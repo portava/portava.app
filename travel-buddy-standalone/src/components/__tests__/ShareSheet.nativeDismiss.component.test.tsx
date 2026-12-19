@@ -16,9 +16,12 @@ jest.mock('react-native', () => {
 });
 // NOTE: The native safe-area provider is unavailable in the test renderer.
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-// NOTE: Post loading is a separate network boundary; this suite verifies native share presentation.
-jest.mock('../../services/posts.ts', () => ({ getPostById: async () => ({ ok: false }) }));
-// NOTE: The native clipboard is not involved in these share-dialog tests.
+const mockApprove = jest.fn();
+const mockCurrent = jest.fn();
+// NOTE: The real request has separate service tests. Hold it at the button/dismissal boundary.
+jest.mock('../../services/posts.ts', () => ({ getPostById: async () => ({ ok: false }), capturePostShare: () => ({ check:mockApprove, isCurrent:mockCurrent }) }));
+import * as Clipboard from 'expo-clipboard';
+// NOTE: The native clipboard is unavailable in the test renderer.
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 // NOTE: Native navigation is asserted at its boundary after the real sheet dismisses.
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -27,6 +30,8 @@ const originalOS = Platform.OS;
 beforeEach(() => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
   _resetDiscoveryViewerScopeForTests(); setDiscoveryViewerFromSession('owner');
+  mockApprove.mockReset().mockResolvedValue(true);
+  mockCurrent.mockReset().mockReturnValue(true);
   mockModal.mockClear();
   jest.mocked(router.push).mockClear();
   jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
@@ -86,4 +91,50 @@ it('does not carry a queued profile share into another account', async () => {
   await act(async () => { setDiscoveryViewerFromSession('new-owner'); });
   await dismiss();
   expect(router.push).not.toHaveBeenCalled();
+});
+
+it.each(['Share Post','Share to my profile','Copy Link'])('rechecks before %s and refuses a withdrawn source', async label => {
+  const shared = jest.fn();
+  mockApprove.mockResolvedValue(false);
+  jest.mocked(Clipboard.setStringAsync).mockClear();
+  const ui = await render(<ShareSheet visible postId="post" onClose={jest.fn()} onShareSuccess={shared} />);
+  await fireEvent.press(ui.getAllByText(label).at(-1)!);
+  if (label !== 'Copy Link') {
+    expect(mockApprove).not.toHaveBeenCalled();
+    await dismiss();
+  }
+  expect(mockApprove).toHaveBeenCalledWith(label==='Share to my profile');
+  expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
+  expect(Share.share).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+  expect(shared).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith('Sharing unavailable',expect.any(String));
+});
+
+it('ignores an old permission reply after another login, even for the same person', async () => {
+  let finish!: (value:boolean) => void;
+  mockApprove.mockReturnValue(new Promise<boolean>(resolve => { finish=resolve; }));
+  const ui = await render(<ShareSheet visible postId="post" onClose={jest.fn()} />);
+  await fireEvent.press(ui.getAllByText('Share Post')[1]!);
+  await dismiss();
+  expect(mockApprove).toHaveBeenCalledTimes(1);
+  mockCurrent.mockReturnValue(false);
+  await act(async () => { finish(true); });
+  expect(Share.share).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+it('refuses conflicting card and post identities', async () => {
+  const ui = await render(<ShareSheet visible postId="post" telegraphObject={{objectType:'POST',objectId:'other'}} onClose={jest.fn()} />);
+  await fireEvent.press(ui.getAllByText('Share Post')[1]!);
+  await dismiss();
+  expect(Share.share).not.toHaveBeenCalled();
+});
+
+it('retires a queued share when dismissal switches to a different source', async () => {
+  const view = await render(<ShareSheet visible postId="first" onClose={jest.fn()} />);
+  await fireEvent.press(view.getAllByText('Share Post')[1]);
+  await view.rerender(<ShareSheet visible={false} postId="second" onClose={jest.fn()} />);
+  await dismiss();
+  expect(Share.share).not.toHaveBeenCalled();
 });

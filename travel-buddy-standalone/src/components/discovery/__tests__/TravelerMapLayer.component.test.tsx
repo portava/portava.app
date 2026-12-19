@@ -175,6 +175,8 @@ describe('TravelerAvatarMarker — signed-URL hydration and fallback', () => {
     // settles), confirming the URL was passed into the hydration layer.
     const img = findImages(tr.root)[0];
     expect(img.props.source?.uri).toBe(PROFILE_MEDIA_URL);
+    // This case inspects the pre-resolution frame. Cancel hydration before leaving it.
+    act(() => { tr.unmount(); });
   });
 
   it('(a) updates Image source to the signed URL once useHydratedMedia resolves', async () => {

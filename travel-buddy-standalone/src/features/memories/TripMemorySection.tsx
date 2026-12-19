@@ -1,3 +1,5 @@
+import { MemoryCollection } from './social/MemoryCollection.tsx';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { PostReferenceCover } from '../../components/PostReferenceCard.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../../services/postDestinations.ts';
 /**
@@ -14,13 +16,16 @@ import { CachedImage } from '../../components/CachedImage.tsx';
 import { getTripMemory, createTripMemory, type Memory } from '../../services/memories.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
 
-export function TripMemorySection({
-  tripId, isOwner, tripStatus,
-}: {
-  tripId: string;
-  isOwner: boolean;
-  tripStatus?: string;
-}) {
+type TripMemoryProps = { tripId: string; isOwner: boolean; tripStatus?: string; ownerId?: string };
+
+export function TripMemorySection(props: TripMemoryProps) {
+  return <MemoryCollection key={JSON.stringify([props.tripId, props.ownerId, props.tripStatus, props.isOwner])}>
+    {access => <TripMemoryCard {...props} access={access} />}
+  </MemoryCollection>;
+}
+
+function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMemoryProps & { access: MemoryDetailAccess }) {
+  const pending = React.useRef(false);
   const [memory, setMemory] = useState<Memory | null>(null);
   const [memLoading, setMemLoading] = useState(true);
   // §28.11. Non-null when the read could not be performed. Only a `not_found`
@@ -36,31 +41,41 @@ export function TripMemorySection({
     let cancelled = false;
     setMemLoading(true);
     setLoadError(null);
-    getTripMemory(tripId).then((res) => {
-      if (cancelled) return;
+    if (!access.isCurrent()) return;
+    getTripMemory(tripId, access, ownerId).then((res) => {
+      if (cancelled || !access.isCurrent()) return;
       if (res.ok) setMemory(res.memory);
       else if (res.kind === 'not_found') setMemory(null);
       else setLoadError(res.message || 'Could not load this trip’s memory.');
       setMemLoading(false);
     }).catch(() => {
-      if (cancelled) return;
+      if (cancelled || !access.isCurrent()) return;
       setLoadError('Could not load this trip’s memory.');
       setMemLoading(false);
     });
     return () => { cancelled = true; };
-  }, [tripId, reloadKey]);
+  }, [tripId, reloadKey, access, ownerId]);
 
   async function handleCreate() {
-    if (creating) return;
+    if (pending.current || !access.isCurrent() || !isOwner || tripStatus !== 'completed'
+        || (ownerId && access.viewerId !== ownerId)) return;
+    pending.current = true;
     setCreating(true);
-    const res = await createTripMemory(tripId);
-    if (res.ok) {
-      setMemory(res.memory);
-      router.push(`/memory/${res.memory.id}` as any);
-    } else {
-      Alert.alert('Error', res.message ?? 'Could not create memory');
+    try {
+      const res = await createTripMemory(tripId, undefined, access);
+      if (!access.isCurrent()) return;
+      if (res.ok) {
+        setMemory(res.memory);
+        router.push(`/memory/${res.memory.id}` as any);
+      } else {
+        Alert.alert('Error', res.message ?? 'Could not create memory');
+      }
+    } catch {
+      if (access.isCurrent()) Alert.alert('Error', 'Could not confirm this Memory. Please try again.');
+    } finally {
+      pending.current = false;
+      if (access.isCurrent()) setCreating(false);
     }
-    setCreating(false);
   }
 
   if (memLoading) return null;
@@ -86,9 +101,9 @@ export function TripMemorySection({
 
   return (
     <View style={tm.wrap}>
-      <View style={tmRecap.row}><Text style={tm.title}>Trip Memory</Text>{memory ? <Pressable testID="trip-open-recap" onPress={() => router.push(`/trip/${tripId}/recap` as any)} accessibilityRole="button" hitSlop={6}><Text style={tmRecap.link}>View trip recap</Text></Pressable> : null}</View>
+      <View style={tmRecap.row}><Text style={tm.title}>Trip Memory</Text>{memory ? <Pressable testID="trip-open-recap" onPress={() => { if (access.isCurrent()) router.push(`/trip/${tripId}/recap` as any); }} accessibilityRole="button" hitSlop={6}><Text style={tmRecap.link}>View trip recap</Text></Pressable> : null}</View>
       {memory ? (
-        <Pressable style={tm.card} onPress={() => router.push(`/memory/${memory.id}` as any)}>
+        <Pressable style={tm.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${memory.id}` as any); }}>
           {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={tm.cover}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl && !memoryCoverFailed ? (
             <CachedImage source={{ uri: memory.cover.mediaUrl }} style={tm.cover} onError={() => setMemoryCoverFailed(true)} />
           ) : (
@@ -111,6 +126,7 @@ export function TripMemorySection({
           style={[tm.createBtn, creating && { opacity: 0.5 }]}
           onPress={handleCreate}
           disabled={creating}
+          accessibilityRole="button" accessibilityState={{ disabled: creating, busy: creating }}
         >
           {creating ? (
             <ActivityIndicator size="small" color={color.signal} />

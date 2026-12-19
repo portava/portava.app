@@ -25,7 +25,8 @@ import { Text } from 'react-native';
 jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: jest.fn().mockResolvedValue(undefined) }));
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 
-let mockAuthCallback: ((uid: string | null) => void) | null = null;
+const mockRole = jest.fn(async () => ({ data: { role: null as string | null } }));
+let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 // NOTE: intentionally exhaustive — services/profile.ts pulls in the API client
 // chain at module level, so spreading requireActual would execute it.
@@ -39,7 +40,7 @@ jest.mock('../../services/profile.ts', () => ({
 // client at import time.
 jest.mock('../../services/auth.ts', () => ({
   getSessionUserId: () => Promise.resolve('user-x'),
-  onAuthChange: (cb: (uid: string | null) => void) => {
+  onAuthChange: (cb: (uid: string | null, sessionId?: string) => void) => {
     mockAuthCallback = cb;
     return () => { mockAuthCallback = null; };
   },
@@ -52,10 +53,17 @@ jest.mock('../../services/auth.ts', () => ({
 jest.mock('../../lib/supabase.ts', () => ({
   isSupabaseConfigured: true,
   supabase: {
-    auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
+    auth: {
+      getSession: jest.fn().mockResolvedValue({ data: { session: null } }),
+      listeners: new Set<unknown>(),
+      onAuthStateChange(listener: unknown) {
+        this.listeners.add(listener);
+        return { data: { subscription: { unsubscribe: () => this.listeners.delete(listener) } } };
+      },
+    },
     from: () => ({
       select: () => ({
-        eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }),
+        eq: () => ({ maybeSingle: mockRole }),
       }),
     }),
   },
@@ -72,6 +80,11 @@ jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
+import { _setTestNotifier, createReminder, getReminder } from '../../services/reminders.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { signOut as signOutSdk } from '../../services/auth.ts';
+import { postAuthDestination, setPostAuthRedirect, clearPostAuthRedirect } from '../../lib/postAuthRedirect.ts';
+import { clearThreadCursors, cursorHeaderValue, noteThreadCursor } from '../../features/telegraph/connection/sequenceCursorStore.ts';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
 import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts';
 import {
@@ -81,9 +94,11 @@ import {
 } from '../../services/discoveryViewerScope.ts';
 
 let signOutFromUi: (() => Promise<void>) | null = null;
+let visibleRole: string | null = null;
 function Probe() {
-  const { userId, signOut } = useSession();
+  const { userId, signOut, role } = useSession();
   const mediaScope = useMediaScopeKey();
+  visibleRole = role;
   signOutFromUi = signOut;
   return <><Text>{userId ?? 'signed-out'}</Text><Text testID="media-scope">{mediaScope}</Text></>;
 }
@@ -102,6 +117,25 @@ async function mountProvider() {
 }
 
 describe('SessionProvider → Discovery viewer scope', () => {
+  it.each(['user-y', null])('retires an unconsumed invite before publishing %s', async next => {
+    await mountProvider();
+    setPostAuthRedirect('/invite/unconsumed');
+    await act(async () => { mockAuthCallback!('user-x'); });
+    expect(postAuthDestination()).toBe('/invite/unconsumed');
+    await act(async () => { mockAuthCallback!(next); });
+    expect(postAuthDestination()).toBe('/(tabs)');
+  });
+
+  it('retains a signed-out invite on first sign-in, including double redirect', async () => {
+    await mountProvider();
+    await act(async () => { mockAuthCallback!(null); });
+    setPostAuthRedirect('/invite/requested');
+    await act(async () => { mockAuthCallback!('user-y'); });
+    expect(postAuthDestination()).toBe('/invite/requested');
+    expect(postAuthDestination()).toBe('/invite/requested');
+    clearPostAuthRedirect();
+  });
+
   it('the initial session names the viewer', async () => {
     await mountProvider();
     expect(currentDiscoveryScope().viewer).toBe('u:user-x');
@@ -150,7 +184,9 @@ describe('SessionProvider → Discovery viewer scope', () => {
     await mountProvider();
     const cleared = jest.fn();
     const off = onDiscoveryScopeChange(cleared);
+    setPostAuthRedirect('/invite/unconsumed');
     await act(async () => { await signOutFromUi!(); });
+    expect(postAuthDestination()).toBe('/(tabs)');
     expect(currentDiscoveryScope().viewer).toBe('anon');
     expect(cleared).toHaveBeenCalled();
     off();
@@ -179,12 +215,32 @@ describe('Layover device cache boundary', () => {
 });
 
 
+it('the viewer change observes an empty Telegraph cursor header even before cleanup finishes', async () => {
+  await mountProvider();
+  clearThreadCursors();
+  const seen: Array<string|null> = [];
+  const off = onDiscoveryScopeChange(() => seen.push(cursorHeaderValue()));
+  try {
+    noteThreadCursor('old-thread', 71);
+    await act(async () => { mockAuthCallback!('user-x'); });
+    expect(cursorHeaderValue()).toBe('old-thread:71');
+    await act(async () => { mockAuthCallback!('user-y'); });
+    expect(seen).toEqual([null]);
+    noteThreadCursor('other-thread', 8);
+    await act(async () => { mockAuthCallback!(null); });
+    expect(seen).toEqual([null,null]);
+    expect(cursorHeaderValue()).toBeNull();
+  } finally { off(); clearThreadCursors(); }
+});
+
 it('waits for the old account outbox erase before publishing the replacement account', async () => {
   const view = await mountProvider();
   let release!: () => void;
   jest.mocked(clearTelegraphOutboxForOwner).mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
   await act(async () => { mockAuthCallback!('replacement'); });
   expect(clearTelegraphOutboxForOwner).toHaveBeenCalledWith('user-x');
+  // Repeated SDK events must not publish early while the erase is pending.
+  await act(async () => { mockAuthCallback!('replacement'); });
   expect(view.queryByText('replacement')).toBeNull();
   // Request fences move immediately, even while encrypted storage is being erased.
   expect(currentDiscoveryScope().viewer).toBe('u:replacement');
@@ -199,4 +255,80 @@ it('continues account replacement on a secure erase failure with old requests al
   await waitFor(() => expect(view.getByText('replacement')).toBeTruthy());
   expect(currentDiscoveryScope().viewer).toBe('u:replacement');
   expect(clearTelegraphOutboxForOwner).toHaveBeenCalledWith('user-x');
+});
+
+it.each(['user-y', 'user-x'])('does not finish an outgoing logout against a new session for %s during cleanup', async next => {
+  const ui = await mountProvider();
+  await act(async () => { mockAuthCallback!('user-x', 'initial'); });
+  jest.mocked(signOutSdk).mockClear();
+  let resume!: () => void;
+  let entered!: () => void;
+  const suspended = new Promise<void>(resolve => { entered = resolve; });
+  jest.mocked(clearTelegraphOutboxForOwner).mockImplementationOnce(async () => {
+    entered();
+    await new Promise<void>(resolve => { resume = resolve; });
+  });
+  await act(async () => {
+    const signOut = signOutFromUi!();
+    await suspended;
+    mockAuthCallback!(next, 'new');
+    resume();
+    await signOut;
+  });
+  expect(signOutSdk).not.toHaveBeenCalled();
+  expect(ui.getByText(next)).toBeTruthy();
+  expect(currentDiscoveryScope().viewer).toBe('u:' + next);
+});
+
+it('discards the previous viewer’s late admin role after a switch', async () => {
+  let finish!: () => void;
+  mockRole.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: { role: 'admin' } });
+  }));
+  const ui = await mountProvider();
+  await act(async () => { mockAuthCallback!('user-y'); });
+  await waitFor(() => expect(ui.getByText('user-y')).toBeTruthy());
+  await act(async () => { finish(); });
+  expect(visibleRole).toBeNull();
+});
+
+it('reconciles personal alerts at startup, switch, return and logout through the session provider', async () => {
+  const native = new Map([['legacy-notice', 'rem_old_entry']]);
+  let next = 0;
+  _setTestNotifier({
+    async scheduleAt(_date, content) {
+      const id = 'os-' + ++next;
+      native.set(id, String(content.data?.reminderId));
+      return id;
+    },
+    async pending() { return new Map(native); },
+    async cancel(id) { if (id) native.delete(id); },
+  });
+  seedObservedOwnerSession('user-x', 'one');
+  try {
+    await mountProvider();
+    await waitFor(() => expect(native.size).toBe(0));
+    const r = await createReminder({ title: 'fixture', remindAt: new Date(Date.now() + 3600000).toISOString(), targetType: 'custom' });
+    expect([...native.values()]).toEqual([r.id]);
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-y', 'two'));
+      mockAuthCallback!('user-y', 'two');
+    });
+    await waitFor(() => expect(native.size).toBe(0));
+    expect(await getReminder(r.id)).toBeNull();
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-x', 'three'));
+      mockAuthCallback!('user-x', 'three');
+    });
+    await waitFor(() => expect([...native.values()]).toEqual([r.id]));
+    expect((await getReminder(r.id))?.notificationId).not.toBe(r.notificationId);
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_OUT', null);
+      mockAuthCallback!(null);
+    });
+    await waitFor(() => expect(native.size).toBe(0));
+  } finally {
+    _setTestNotifier(null);
+    disposeObservedOwnerSession();
+  }
 });

@@ -262,6 +262,7 @@ export async function notifyTrustedCircle(
     fetchAreaLabel(db, session.userId),
     fetchPlanItemTitle(db, session.planItemId, session.userId),
   ]);
+  const placeFor = await placeReader(db, session, false); if (await checkedInSince(db, session)) return CHECKED_IN;
 
   const missedTime = session.timerEndAt
     ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -276,7 +277,7 @@ export async function notifyTrustedCircle(
     inAppContacts.map((c) =>
       createAndRoute(db, c.contactUserId!, "safe_return.trusted_circle_alert", {
         travelerName: userName,
-        area: locationPhrase,
+        area: placeFor(c.contactUserId!, locationPhrase),
         missedTime,
       }, session.id),
     ),
@@ -350,10 +351,11 @@ export async function notifyHost(
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
+    const placeFor = await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
 
     const ok = await createAndRoute(db, hostId, "safe_return.trusted_circle_alert", {
       travelerName: userName,
-      area,
+      area: placeFor(hostId, area),
       missedTime: session.timerEndAt
         ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
         : "a scheduled time",
@@ -390,17 +392,16 @@ export async function notifyTripCrew(
     // was true both for "this trip has no other crew" and for "trip_members
     // could not be read", and only the first is a reason to alert nobody.
     // §17.4 (2794): a Safe Return attached to a subgroup execution context
-    // alerts that subgroup's CURRENT members, not the whole crew.
-    const { data: members, error: membersErr } = session.subgroupId
-      ? await db
+    // alerts that subgroup's CURRENT members, not the whole crew (subgroupOnTrip, below).
+    const group = await subgroupOnTrip(db, session.tripId, session.subgroupId, session.id);
+    const ofGroup = group.id === null ? null : await db
           .from("trip_subgroup_members")
-          .select("user_id")
-          .eq("subgroup_id", session.subgroupId)
+          .select("user_id").eq("subgroup_id", group.id)
           .is("left_at", null)
-          .neq("user_id", session.userId)
-      : await db
+          .neq("user_id", session.userId);
+    if (ofGroup?.error) logger.error({ err: ofGroup.error, sessionId: session.id }, "notifyTripCrew: subgroup members unreadable — the whole crew is alerted, without the place"); const groupUnread = !group.readable || Boolean(ofGroup?.error); const { data: members, error: membersErr } = ofGroup && !ofGroup.error ? ofGroup : await db
           .from("trip_members")
-          .select("user_id")
+          .select("user_id, status")
           .eq("trip_id", session.tripId)
           .in("role", ["owner", "member"])
           .neq("user_id", session.userId);
@@ -414,13 +415,13 @@ export async function notifyTripCrew(
       return alertOutcome(0, 0, true, "trip_members unreadable");
     }
 
-    if (!members || (members as any[]).length === 0) return alertOutcome(0, 0);
+    const onTrip = ((members ?? []) as any[]).filter(isAcceptedStatus); if (onTrip.length === 0) return alertOutcome(0, 0); // the role does not change when someone leaves; the status does
 
     const [userName, area] = await Promise.all([
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
-    const memberIds = (members as any[]).map((m) => m.user_id as string);
+    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread ? () => "an unknown area" : await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
 
     const missedTime = session.timerEndAt
       ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -430,14 +431,14 @@ export async function notifyTripCrew(
       memberIds.map((id) =>
         createAndRoute(db, id, "safe_return.trusted_circle_alert", {
           travelerName: userName,
-          area,
+          area: placeFor(id, area),
           missedTime,
         }, session.id),
       ),
     );
 
     const delivered = results.filter(Boolean).length;
-    const outcome = alertOutcome(memberIds.length, delivered);
+    const outcome = alertOutcome(memberIds.length, delivered, groupUnread, groupUnread ? "subgroup unreadable" : undefined);
     if (delivered > 0) {
       await logNotificationEvent(db, session, "crew_notified", { crewCount: delivered, attempted: outcome.attempted });
     }
@@ -457,4 +458,140 @@ export async function notifyTripCrew(
   }
 }
 
-import { planItemAccessFor, withholdPrivatePlanItems } from "./safeReturnPlanItemAccess.js";
+import { planItemAccessFor, withholdPrivatePlanItems } from "./safeReturnPlanItemAccess.js"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { isAcceptedStatus, readAcceptedTripMembership } from "../../domain/trips/invariants/tripMembership.js";
+
+/** Nothing was sent because the traveller is already back. Not a shortfall. */
+export const CHECKED_IN: AlertOutcome = { attempted: 0, delivered: 0, failed: 0, incomplete: false, reason: "session already closed" };
+
+/**
+ * Did the traveller check in (or cancel) after this alert was decided? Asked
+ * last, once everything the alert says has been read. Only a closed session that
+ * was READ stops an alert: an unreadable one still goes out.
+ */
+async function checkedInSince(db: SupabaseClient, session: SafeReturnSession): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("safe_return_sessions").select("status").eq("id", session.id).maybeSingle();
+    if (error || !data?.status) {
+      logger.warn({ reason: statusReadFailure(error) }, "checkedInSince: session status unreadable, continuing alert");
+      return false;
+    }
+    return ["safe", "cancelled"].includes(String(data.status));
+  } catch {
+    logger.warn({ reason: "read_threw" }, "checkedInSince: session status unavailable, continuing alert");
+    return false;
+  }
+}
+
+/**
+ * The place, for the people who may still know it. A block in either direction
+ * (lib/blocks.ts), a traveller who has left the trip whose host or crew is being
+ * told, or a read that failed: the alert still goes out, without the place.
+ * Whether it should go out at all in those cases is not decided here.
+ */
+async function placeReader(db: SupabaseClient, session: SafeReturnSession, viaTrip: boolean): Promise<(recipientId: string, place: string) => string> {
+  const [blocked, onTrip] = await Promise.all([
+    fetchBlockedSet(db, session.userId),
+    viaTrip ? readAcceptedTripMembership(db, session.tripId!, session.userId).then((m) => m.member) : true,
+  ]);
+  return (recipientId, place) => blocked && onTrip && !blocked.has(recipientId) ? place : "an unknown area";
+}
+
+/**
+ * The session's subgroup, if it is one of the session's own trip. A row written before migration
+ * 4399 can name a subgroup of another trip: that one counts as no subgroup, so the trip's own crew
+ * is told. `readable` is false when it could not be asked.
+ */
+async function subgroupOnTrip(db: SupabaseClient, tripId: string, subgroupId: string | null | undefined, sessionId: string): Promise<{ id: string | null; readable: boolean }> {
+  if (!subgroupId) return { id: null, readable: true };
+  const { data, error } = await db.from("trip_subgroups").select("id").eq("id", subgroupId).eq("trip_id", tripId).maybeSingle();
+  if (error) logger.error({ err: error, sessionId }, "Safe Return: the session's subgroup could not be read");
+  else if (!data) logger.warn({ sessionId }, "Safe Return: the session names a subgroup that is not on its trip; it is ignored");
+  return { id: data ? subgroupId : null, readable: !error };
+}
+
+// Keep diagnostics actionable without recording session IDs or provider text.
+function statusReadFailure(error: { code?: string } | null): string {
+  if (!error) return "missing_status";
+  switch (error.code) {
+    case "42501": return "read_denied";
+    case "57014": return "read_cancelled";
+    case "PGRST116": return "unexpected_row_count";
+    default: return "read_error";
+  }
+}
+
+/**
+ * For a late push retry of a trusted-circle, host or crew alert: the text a
+ * first dispatch would write now for a recipient who must not see the place,
+ * or null when the place may still be shown. The rule is placeReader's, asked
+ * again (placeStillAllowed, below): a block either way, a traveller or
+ * recipient no longer on the trip the alert went through, or a read that fails
+ * hides the place. Never throws for a failed read.
+ */
+export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId: string, recipientId: string): Promise<{ title: string; body: string } | null> {
+  let travellerId: string | null = null;
+  let tripId: string | null = null;
+  let timerEndAt: string | null = null; let how: PlaceRule = { tripId: null, subgroupId: null, trustedCircle: false };
+  try {
+    const { data, error } = await db.from("safe_return_sessions").select("user_id, trip_id, subgroup_id, trusted_circle_enabled, timer_end_at").eq("id", sessionId).maybeSingle();
+    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; how = { tripId, subgroupId: (data as any).subgroup_id ?? null, trustedCircle: (data as any).trusted_circle_enabled === true }; } else if (error) logger.warn({ err: error, sessionId }, "safeReturnAlertWithoutPlace: session unreadable, the place is left out");
+  } catch { /* hidden below */ }
+  if (travellerId && await placeStillAllowed(db, sessionId, travellerId, how, recipientId)) return null;
+  const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
+  const rendered = renderTemplate("safe_return.trusted_circle_alert", {
+    travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
+    area: "an unknown area",
+    missedTime: timerEndAt ? new Date(timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "a scheduled time",
+  });
+  // The template is registered in this repository; without it the queued text is all there is, and it names the place.
+  if (!rendered) throw new Error("safe_return.trusted_circle_alert template missing");
+  return { title: rendered.title, body: rendered.body };
+}
+
+/** What the session says about who is alerted: read with it, so the retry applies the first dispatch's rule. */
+interface PlaceRule { tripId: string | null; subgroupId: string | null; trustedCircle: boolean }
+
+/**
+ * placeReader's rule, asked again for one recipient of a stored alert. The notice does not record
+ * which of the three alerts it was, so the session decides, as the first dispatch does:
+ *
+ *  - a trusted-circle contact (the circle is switched on for the session, and the session lists
+ *    the recipient as an in-app contact) is held to the block rule alone (placeReader, viaTrip false);
+ *  - anybody else was told as the trip's host or crew (viaTrip true): the traveller must still be
+ *    on the trip, and so must the recipient. For a session attached to a subgroup of its trip the crew is that
+ *    subgroup's current members, so the recipient must be one of them, or the trip's host, whom
+ *    the first dispatch alerts whatever the subgroup.
+ *
+ * Any read that fails answers false: the alert goes out without the place.
+ */
+async function placeStillAllowed(db: SupabaseClient, sessionId: string, travellerId: string, how: PlaceRule, recipientId: string): Promise<boolean> {
+  // Outside the try on purpose: fetchBlockedSet answers null when it cannot read, and null hides the place.
+  const blocked = await fetchBlockedSet(db, travellerId);
+  if (!blocked || blocked.has(recipientId)) return false;
+  const unreadable = (what: string, err: unknown): false => {
+    logger.warn({ err, sessionId }, `safeReturnAlertWithoutPlace: ${what} unreadable, the place is left out`);
+    return false;
+  };
+  try {
+    if (how.trustedCircle) {
+      const contact = await db.from("safe_return_contacts").select("id").eq("session_id", sessionId).eq("contact_user_id", recipientId).eq("contact_method", "in_app").limit(1);
+      if (contact.error || !Array.isArray(contact.data)) return unreadable("contacts", contact.error);
+      if (contact.data.length > 0) return true;
+    }
+    if (!how.tripId) return false;
+    const [traveller, recipient] = await Promise.all([
+      readAcceptedTripMembership(db, how.tripId, travellerId),
+      readAcceptedTripMembership(db, how.tripId, recipientId),
+    ]);
+    if (!(traveller.readable && traveller.member && recipient.readable && recipient.member)) return false;
+    const group = await subgroupOnTrip(db, how.tripId, how.subgroupId, sessionId); // the first dispatch's rule: a subgroup of another trip counts as none
+    if (!group.readable) return false;
+    if (group.id === null) return true;
+    const inSubgroup = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", group.id).eq("user_id", recipientId).is("left_at", null).limit(1);
+    if (inSubgroup.error || !Array.isArray(inSubgroup.data)) return unreadable("subgroup members", inSubgroup.error);
+    if (inSubgroup.data.length > 0) return true;
+    const trip = await db.from("trips").select("owner_id").eq("id", how.tripId).maybeSingle();
+    if (trip.error) return unreadable("trip host", trip.error);
+    return (trip.data as { owner_id?: unknown } | null)?.owner_id === recipientId;
+  } catch { return false; }
+}

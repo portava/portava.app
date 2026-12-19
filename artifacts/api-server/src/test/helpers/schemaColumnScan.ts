@@ -58,6 +58,7 @@
  * reached only through a parameter no call site binds is not seen at all.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import {
@@ -778,7 +779,15 @@ export function declarationsIn(sqlText: string): Declared {
     if (!out.columns.has(t)) out.columns.set(t, new Set());
   }
   for (const m of sql.matchAll(CREATE_VIEW)) out.views.add(m[1]!.toLowerCase());
-  for (const m of sql.matchAll(CREATE_FUNCTION)) out.functions.add(m[1]!.toLowerCase());
+  for (const m of sql.matchAll(CREATE_FUNCTION)) {
+    const fn = m[1]!.toLowerCase();
+    out.functions.add(fn);
+    // PostgREST computed fields require one composite argument of that
+    // relation. A same-named helper taking a different row is not evidence.
+    const row = /^\s*public\.([a-z_]\w*)\s*\)\s*returns\s+(?!setof\b|table\b|trigger\b|void\b)/i
+      .exec(sql.slice(m.index! + m[0].length));
+    if (row) addCol(row[1]!.toLowerCase(), fn);
+  }
   // ALTER TABLE statements, top-level and inside procedural bodies alike.
   const statements = splitStatements(sql).flatMap((s) => (/\$[a-z_]*\$/i.test(s) ? [s, ...s.split(/;|\$[a-z_]*\$|'/i)] : [s]));
   for (const stmt of statements) {
@@ -851,6 +860,26 @@ export function provenance(): Provenance {
     for (const v of d.views) { note(out.tables, v, relName); out.views.add(v); }
     for (const [t, cols] of d.columns) for (const c of cols) note(out.columns, `${t}.${c}`, relName);
     for (const f of d.functions) note(out.functions, f, relName);
+  }
+  // PR #827 is installed on shared CI, but outside the release migration
+  // chain. Only count the report views declared by its pinned rehearsal SQL.
+  // They remain class B until the production catalog records them.
+  for (const name of ["pr827_4059_discovery_request_event_retention.sql", "pr827_4075_discovery_shadow_event_retention.sql"]) {
+    const rel = "src/test/db/proposals/" + name;
+    const sql = fs.readFileSync(path.join(API_ROOT, rel), "utf8");
+    for (const view of declarationsIn(sql).views) {
+      note(out.tables, view, rel);
+      out.views.add(view);
+    }
+  }
+  const audit = "src/test/db/proposals/pr827_4053_trail_audit_minimization.sql";
+  const auditSql = fs.readFileSync(path.join(API_ROOT, audit), "utf8");
+  if (createHash("sha256").update(auditSql).digest("hex") !== "3c79fc48041d2f9b315b8750c7f8cb772288364abb73bcec563899596192e3c4") {
+    throw new Error("Trail audit rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const trailFunctions = declarationsIn(auditSql).functions;
+  for (const fn of ["trail_admin_audit_assigned", "read_trail_admin_audit"]) {
+    if (trailFunctions.has(fn)) note(out.functions, fn, audit);
   }
   provCache = out;
   return out;

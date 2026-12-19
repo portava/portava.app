@@ -16,9 +16,9 @@ export default function MemoryPeopleHistoryRoute() {
   const params = useLocalSearchParams<{ personId?: string; name?: string }>();
   const personId = firstParam(params.personId);
   const name = firstParam(params.name) || 'this person';
-  const load = useCallback<MemoryRowsLoad>(async () => {
+  const load = useCallback<MemoryRowsLoad>(async access => {
     if (!personId) return { ok: false, message: 'No person was given.' };
-    const res = await getMemoryPeopleHistory(personId);
+    const res = await getMemoryPeopleHistory(personId, access);
     if (!res.ok) return { ok: false, message: res.kind === 'not_found' ? 'There is no shared history with this person.' : res.message };
     return {
       ok: true,
@@ -32,7 +32,7 @@ export default function MemoryPeopleHistoryRoute() {
     };
   }, [personId]);
   return (
-    <MemoryRowsScreen
+    <MemoryRowsScreen key={personId}
       testID="memory-people-history-screen"
       title={`You and ${name}`}
       intro="Your memories where they approved being tagged. Only you can see this."

@@ -107,3 +107,26 @@ it('parses a local date-time and rejects anything else', () => {
   expect(parseLocalDateTime('2030-01-01 08:30')).toBe(new Date(2030, 0, 1, 8, 30).toISOString());
   expect(parseLocalDateTime('tomorrow')).toBeNull();
 });
+
+it('keeps note privacy distinct from document privacy when changing tabs', async () => {
+  const c = client({
+    createNote: jest.fn().mockResolvedValue({state:'done',data:{},status:201}),
+    createDocument: jest.fn().mockResolvedValue({state:'done',data:{},status:201}),
+  });
+  await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
+  const note = await screen.findByRole('switch',{ name:'Only me and the owner, note' });
+  await fireEvent(note,'valueChange',true);
+  await fireEvent.changeText(screen.getByTestId('shared-note-input'),'Private note');
+  await fireEvent.press(screen.getByTestId('shared-note-add'));
+  expect(c.createNote).toHaveBeenCalledWith('t1',expect.objectContaining({ isPrivate:true }));
+  await fireEvent.press(screen.getByTestId('shared-tab-documents'));
+  const doc = await screen.findByRole('switch',{ name:'Only me and the owner, document' });
+  // Existing policy defaults documents to private, independently of notes.
+  expect(doc.props.value).toBe(true);
+  await fireEvent(doc,'valueChange',false);
+  expect(screen.getByRole('switch',{name:'Only me and the owner, document'}).props.value).toBe(false);
+  await fireEvent(screen.getByRole('switch',{name:'Only me and the owner, document'}),'valueChange',true);
+  await fireEvent.changeText(screen.getByTestId('shared-doc-title'),'Private document');
+  await fireEvent.press(screen.getByTestId('shared-doc-add'));
+  expect(c.createDocument).toHaveBeenCalledWith('t1',expect.objectContaining({ isPrivate:true }));
+});

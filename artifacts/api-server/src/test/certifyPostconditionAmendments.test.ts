@@ -43,6 +43,7 @@ import {
 } from "../scripts/lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "../scripts/lib/postconditionAmendments.js";
 import { findSessionStateFindings } from "../scripts/lib/migrationSessionState.js";
+import { OPEN_LIMITS_SQL, SERVER_PRIVILEGE_LIMITS, limitsVerdict } from "../scripts/lib/serverPrivilegeLimits.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIG = resolve(HERE, "..", "migrations");
@@ -78,7 +79,8 @@ export function objectTokens(text: string): Set<string> {
 /**
  * The objects a dropped span depends on: those it names, plus those named by
  * the block's statements that assign a variable the span reads (`d :=
- * pg_get_functiondef(...)`, `SELECT ... INTO ins FROM ... WHERE table_name = ...`).
+ * pg_get_functiondef(...)`, `SELECT ... INTO ins FROM ... WHERE table_name = ...`),
+ * and the names a loop around the span walks (`FOREACH t IN ARRAY ARRAY['a', 'b'] LOOP`).
  */
 export function dependencyTokens(blockText: string, span: string): Set<string> {
   const tokens = objectTokens(span);
@@ -88,6 +90,22 @@ export function dependencyTokens(blockText: string, span: string): Set<string> {
     const into = /\binto\s+([a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*)/i.exec(st)?.[1]?.split(",").map((x) => x.trim().toLowerCase()) ?? [];
     if ([...assigned, ...into].some((v) => vars.has(v))) for (const t of objectTokens(st)) tokens.add(t);
   }
+  if (tokens.size > 0) return tokens;
+  // Named at one remove: an IN list, the loop around the span, or the DECLARE section.
+  const body = stripComments(blockText);
+  for (const st of body.split(";")) {
+    const into = /\binto\s+([a-z_][a-z0-9_]*)/i.exec(st)?.[1]?.toLowerCase();
+    if (!into || !vars.has(into)) continue;
+    for (const m of st.matchAll(/\b(?:table_name|tablename|relname)\s+in\s*\(([^)]*)\)/gi)) for (const n of m[1]!.matchAll(/'([a-z0-9_]+)'/gi)) tokens.add(n[1]!.toLowerCase());
+  }
+  if (tokens.size > 0) return tokens;
+  const before = body.slice(0, Math.max(0, body.indexOf(stripComments(span))));
+  const loop = [...before.matchAll(/\bFOR(?:EACH)?\s+([a-z_]+)\s+IN\b((?:(?!\bLOOP\b)[\s\S])*)\bLOOP\b/gi)].at(-1);
+  if (loop && vars.has(loop[1]!.toLowerCase())) for (const m of loop[2]!.matchAll(/'([a-z][a-z0-9]*_[a-z0-9_]+)'/g)) tokens.add(m[1]!);
+  if (tokens.size > 0) return tokens;
+  const declared = body.slice(0, Math.max(0, body.search(/\bBEGIN\b/i)));
+  for (const t of objectTokens(declared)) tokens.add(t);
+  for (const m of declared.matchAll(/"([a-z0-9_]+)"\s*:\s*\[/g)) tokens.add(m[1]!);
   return tokens;
 }
 
@@ -288,9 +306,38 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 37 blocks and 56 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 37);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 56);
+  it("anti-vacuity: the 76 blocks and 119 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329, + the client rights 4399 took away)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 76);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 119);
+  });
+
+  it("2401 keeps the original checks until their specific successors are recorded", () => {
+    const file = "2401_telegraph_messages_rls_latent_disclosure.sql";
+    const membership = "2402_telegraph_membership_rls_recursion.sql";
+    const live = "4324_telegraph_live_reference_visibility.sql";
+    const trip = "4329_trip_chat_departure.sql";
+    for (const version of [[], [membership], [live], [trip], [membership, live], [membership, trip], [live, trip], [membership, live, trip]]) {
+      const applied = new Set(version);
+      const plan = planPostconditionAmendments({ files: [file], applied, amendments: POSTCONDITION_AMENDMENTS, sqlOf });
+      assert.deepEqual(plan.refused, []);
+      const block = plan.blocks.find((b) => b.file === file && b.line === 127)!;
+      assert.ok(block.text.includes("messages_hide_blocked_sender must be RESTRICTIVE"));
+      assert.ok(block.text.includes("msg_select still compares a column to itself"));
+      assert.equal(block.text.includes("mtm.thread_id = messages.thread_id"), !applied.has(membership));
+      assert.equal(plan.reasserted.some((r) => r.file === membership), applied.has(membership));
+      const extra = Number(applied.has(live)) + Number(applied.has(trip));
+      assert.equal(block.text.includes("v_count <> 4"), extra === 0);
+      assert.equal(plan.blocks.filter((b) => b.file.endsWith(" (re-assertion)")).length, extra ? 1 : 0);
+      if (applied.has(membership)) {
+        const thread = plan.blocks.find((b) => b.file === membership && b.line === 186)!;
+        assert.equal(thread.text.includes("expected 2 / 4 / 1"), !extra);
+      }
+      const pin = plan.blocks.find((b) => b.file === file + " (re-assertion)")?.text ?? "";
+      assert.equal(pin.includes("messages_live_reference_service_read"), applied.has(live));
+      assert.equal(pin.includes("trip_chat_return_history"), applied.has(trip));
+      if (extra) assert.ok(pin.includes(`total <> ${4 + extra} OR matched <> ${4 + extra}`));
+      else assert.equal(pin, "");
+    }
   });
 
   it("anti-vacuity for the count-pin rule (V-714 F4): it binds the 16 superseded kernel count statements (3826 superseded 2786's engine count)", () => {
@@ -495,3 +542,168 @@ describe("E. scripts/local-db/run-tests.sh runs the amendments db suite first an
   });
 });
 
+
+describe("committed owner checks for the release through 4391", () => {
+  const files = ORDER.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384|4391)_/.test(f));
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), sqlOf: source, amendments: POSTCONDITION_AMENDMENTS,
+  });
+  it("replaces ten obsolete checks with ten read-only assertions and keeps apply SQL intact", () => {
+    assert.equal(files.length, 9);
+    const result = plan(ORDER);
+    assert.deepEqual(result.refused, []);
+    assert.equal(result.blocks.length, 10);
+    assert.equal(result.reasserted.length, 10);
+    for (const b of result.blocks) {
+      assert.ok(isAssertionOnlyDoBlock(b.text));
+      assert.match(b.text, /DO \$committed\$/);
+      assert.ok(!sqlOf(b.file).includes("$committed$"));
+    }
+    const changed = plan(ORDER, f => sqlOf(f) + "\n-- unreviewed change");
+    assert.equal(changed.reasserted.length, 0);
+    for (const b of changed.blocks) assert.ok(sqlOf(b.file).includes(b.text));
+  });
+  it("selects only the last recorded coordinator and account protocol", () => {
+    for (const [n, expected] of [["4323","4d02ec8"],["4330","3122364"],["4334","6acdc28"],["4343","e51ac01"],["4363","a9efc98"],["4391","48d699e"]] as const) {
+      const result = plan(ORDER.filter(f => f.slice(0,4) <= n));
+      const checks = result.blocks.filter(b => b.file.startsWith("4323_"));
+      assert.equal(checks.length, 2);
+      for (const b of checks) assert.ok(b.text.includes(expected));
+    }
+    for (const version of [3, 4]) {
+      const result = plan(ORDER.filter(f => version === 4 || !f.startsWith("4378_")));
+      assert.ok(result.blocks.some(b => b.text.includes("account_deletion_terminal_ready(" + version + ")")));
+    }
+  });
+});
+
+describe("historical checks with recorded successors", () => {
+  const files = applier.listMigrationFiles(MIG).filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f));
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  it("uses ten read-only checks only after the reviewed migrations", () => {
+    assert.equal(files.length, 9);
+    const result = plan(ORDER);
+    assert.deepEqual(result.refused, []);
+    const changed = result.blocks.filter(b => !sqlOf(b.file).includes(b.text));
+    assert.equal(changed.length, 10);
+    for (const block of changed) assert.ok(isAssertionOnlyDoBlock(block.text));
+    const original = plan(files);
+    for (const b of original.blocks) assert.ok(sqlOf(b.file).includes(b.text));
+    for (const alterEarlier of [true, false]) {
+      const altered = plan(ORDER, name => sqlOf(name) + (files.includes(name) === alterEarlier ? "\n-- changed" : ""));
+      assert.deepEqual(altered.blocks, original.blocks);
+    }
+  });
+});
+
+it("keeps the KYC prohibition before retirement and requires absence only after reviewed 3932", () => {
+  const file = ORDER.find(name => name.startsWith("2085_"))!;
+  const successor = ORDER.find(name => name.startsWith("3932_"))!;
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files: [file], applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const before = plan([file]);
+  assert.match(before.blocks.find(b => b.line === 97)!.text, /IS DISTINCT FROM false/);
+  const current = plan([file, successor]);
+  assert.deepEqual(current.refused, []);
+  assert.equal(current.reasserted.length, 2);
+  assert.doesNotMatch(current.blocks.find(b => b.line === 73)!.text, /without_kyc/);
+  assert.match(current.blocks.find(b => b.line === 97)!.text, /retired booking override/);
+  assert.deepEqual(current.blocks.find(b => b.line === 117), before.blocks.find(b => b.line === 117));
+  for (const changed of [file, successor]) {
+    assert.deepEqual(plan([file, successor], f => sqlOf(f) + (f === changed ? "\n-- changed" : "")).blocks, before.blocks);
+  }
+});
+
+it("requires reviewed ownership for the memory trigger and private SQL helpers", () => {
+  const files = ORDER.filter(f => /^(2190|2973)_/.test(f));
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const current = plan(ORDER);
+  assert.deepEqual(current.refused, []);
+  assert.equal(current.reasserted.length, 2);
+  const before = plan(files);
+  assert.equal(before.reasserted.length, 0);
+  for (const number of ["2994", "3890", "3992", "4241", "4254", "4281", "4287", "4316", "4385"]) {
+    const owner = ORDER.find(f => f.startsWith(number + "_"))!;
+    const missing = plan(ORDER.filter(f => f !== owner));
+    assert.equal(missing.reasserted.length, 1, number);
+    assert.deepEqual(plan(ORDER, f => sqlOf(f) + (f === owner ? "\n-- changed" : "")).blocks, missing.blocks);
+  }
+});
+
+describe("the Trail payment checks after 4395", () => {
+  const boundary = ORDER.find(f => f.startsWith("2973_"))!;
+  const file = "4385_trail_capture_withdrawal_fence.sql", later = "4395_trail_payment_cancellation.sql";
+  const without = ORDER.filter(f => f !== later);
+  const plan = (files: string[], applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const edited = (name: string) => (f: string) => sqlOf(f) + (f === name ? "\n-- changed" : "");
+
+  it("lets its fourteen private helpers be private, and only once the reviewed file is installed", () => {
+    const helpers = /trail_fare_over\(uuid\)|trail_fare_payment_ended\(uuid\)|trail_fare_share_(?:ended|unsettled|waiting)\(uuid,uuid,integer\)|trail_fare_(?:returned|terms_changed|share|others_unpaid|blocks_new|news)\(uuid\)|trail_fare_end_withdrawn\(\)|trail_fare_activity\(uuid,integer,uuid\)|trail_fare_earlier\(uuid,uuid,jsonb\)/g;
+    const current = plan([boundary], ORDER), before = plan([boundary], without);
+    assert.deepEqual(current.refused, []);
+    assert.equal(current.blocks.find(b => b.line === 419)!.text.match(helpers)?.length, 28, "each exempted once and checked once");
+    assert.equal(before.reasserted.length, 1, "a database without 4395 keeps the reviewed helpers of the files it has");
+    assert.equal(before.blocks.find(b => b.line === 419)!.text.match(helpers), null);
+    assert.equal(plan([boundary], ORDER, edited(later)).reasserted.length, 0, "an unreviewed 4395 exempts nothing");
+  });
+
+  it("reads 4385's four definitions as 4395 left them, and as 4385 left them before that", () => {
+    const original = plan([file], without), current = plan([file], ORDER);
+    assert.deepEqual(current.refused, []);
+    assert.equal(current.blocks.length, 1);
+    assert.ok(sqlOf(file).includes(original.blocks[0]!.text));
+    const pins = (text: string): string[] => text.match(/'[0-9a-f]{64}'/g) ?? [];
+    const was = pins(original.blocks[0]!.text), is = pins(current.blocks[0]!.text), own = pins(postconditionBlocks(sqlOf(later))[0]!.text);
+    assert.deepEqual([...is].sort(), [...own].sort(), "exactly the four definitions 4395 itself pins");
+    assert.deepEqual(was.map((pin, i) => pin === is[i]), [true, false, true, false]);
+    assert.ok(isAssertionOnlyDoBlock(current.blocks[0]!.text));
+    assert.equal(is.reduce((text, pin, i) => text.replace(pin, was[i]!), current.blocks[0]!.text), original.blocks[0]!.text, "nothing else changed");
+    for (const name of [file, later]) assert.deepEqual(plan([file], ORDER, edited(name)).blocks, original.blocks);
+  });
+});
+
+it("pins all four last-call functions and their grants only after reviewed 4390", () => {
+  const file = "4350_roam_inbox_receipts.sql", later = "4390_roam_last_call.sql";
+  const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files: [file], applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const original = plan([file]);
+  const current = plan([file, later]);
+  assert.equal(current.blocks.length, 1);
+  assert.deepEqual(current.refused, []);
+  const text = current.blocks[0]!.text;
+  assert.ok(isAssertionOnlyDoBlock(text));
+  assert.match(text, /IS DISTINCT FROM item.updated/);
+  assert.match(text, /roam_issue_last_call\(uuid\)/);
+  assert.equal(text.match(/has_function_privilege/g)?.length, 3);
+  assert.match(text, /roam_inbox_receipts/);
+  assert.match(text, /roam_delivery_jobs/);
+  for (const name of [file, later]) {
+    assert.deepEqual(plan([file, later], f => sqlOf(f) + (f === name ? "\n-- changed" : "")).blocks, original.blocks);
+  }
+});
+
+// Run against real catalogs by docs/qualification/migration-crosswalk-dec18/check-service-boundary.mjs.
+it("asks for the four server limits of owner decision D1 after every apply, and fails on an open one", () => {
+  assert.deepEqual(limitsVerdict([]).ok, true);
+  const open = SERVER_PRIVILEGE_LIMITS.map(([filename, privilege, tbl]) => ({ filename, privilege, tbl }));
+  assert.equal(open.length, 4);
+  for (const o of open) {
+    const verdict = limitsVerdict([o]);
+    assert.equal(verdict.ok, false);
+    assert.ok(verdict.detail.includes(`service_role has ${o.privilege} on public.${o.tbl}, which ${o.filename} takes away`));
+    assert.ok(OPEN_LIMITS_SQL.includes(`('${o.filename}', '${o.privilege}', '${o.tbl}')`));
+  }
+  assert.ok(!/\b(insert into|update|delete|grant|revoke|create|alter|drop)\b/i.test(OPEN_LIMITS_SQL), "read-only");
+  const certify = readFileSync(resolve(HERE, "..", "scripts", "certifyMigrations.ts"), "utf8");
+  const asked = certify.indexOf("query<OpenLimit>(OPEN_LIMITS_SQL).then(limitsVerdict"), stage4 = certify.indexOf("// ── STAGE 4");
+  assert.ok(asked > certify.indexOf("// ── STAGE 3") && asked < stage4, "asked in stage 3");
+  assert.match(certify.slice(asked, stage4), /if \(!record\(STAGES\[2\] \+ " \(server limits\)", limits\)\) \{\s+return finish\(results, failedStage\);/);
+});

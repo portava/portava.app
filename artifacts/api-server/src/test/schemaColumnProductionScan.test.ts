@@ -296,6 +296,13 @@ describe("dated catalog observations: names production HAS that the capture pred
   });
 });
 
+it("assigns a computed field only to its declared PostgREST row type", () => {
+  const fields = declarationsIn("CREATE FUNCTION public.place_key(public.hidden_gems) RETURNS uuid LANGUAGE sql AS $$ SELECT NULL $$;");
+  assert.ok(fields.columns.get("hidden_gems")?.has("place_key"));
+  assert.equal(fields.columns.has("places"), false);
+  assert.equal(declarationsIn("CREATE FUNCTION public.place_key(public.hidden_gems, text) RETURNS uuid").columns.size, 0);
+});
+
 describe("class A / dropped: a name production lacks that no unapplied migration explains is on a shrink-only ledger", () => {
   it("no NEW dead name; every ledger entry is exactly what the scan finds in its file", () => {
     const found = byFile(["A", "dropped"]);

@@ -14,10 +14,10 @@
  */
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { constants, cpSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { STATE_MACHINES } from "../lib/stateMachines/registry.js";
@@ -37,6 +37,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const API_ROOT = resolve(HERE, "..", "..");
 const SCRIPT = join(API_ROOT, "src", "scripts", "checkStateMachineWriters.ts");
 const TMP = mkdtempSync(join(tmpdir(), "state-machines-"));
+// Remove only this run's private copy after every mutation and child process has finished.
+after(() => rmSync(TMP, { recursive: true, force: true }));
 
 type Registry = any[];
 
@@ -391,7 +393,8 @@ let TREE: string | null = null;
 function tree(): string {
   if (TREE === null) {
     const dst = join(TMP, "tree");
-    cpSync(join(API_ROOT, "src"), dst, { recursive: true });
+    // Prefer an isolated copy-on-write clone where available. Never share writable files.
+    cpSync(join(API_ROOT, "src"), dst, { recursive: true, mode: constants.COPYFILE_FICLONE });
     TREE = dst;
   }
   return TREE;

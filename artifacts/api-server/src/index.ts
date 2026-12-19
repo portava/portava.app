@@ -1,5 +1,5 @@
 import { startOutcomeRetention } from './lib/telegraphOutcomeRetention.js';
-import { startForwardMediaSweep } from './lib/telegraphForwardMediaSweep.js';
+import { startForwardMediaSweep } from './lib/telegraphForwardMediaSweep.js'; import { startTrailFareReleaseSweep } from './lib/trailFareReleaseSweep.js';
 import { startMapNavigationRetentionScheduler } from './lib/mapNavigationRetentionScheduler.js';
 import { startTripNearbyRetentionScheduler } from './lib/tripNearbyRetention.js';
 // Sentry must be the very first import so it can instrument the process before
@@ -40,7 +40,7 @@ import { runSchemaDriftCheck } from "./lib/schemaDriftCheck";
 import { startCreatorActivityScoreScheduler } from "./lib/creatorActivityScoreScheduler"; import { startPlaceCooccurrenceRebuildScheduler } from "./lib/discoveryPlaceCooccurrence.js"; /* census-discovery §95 (DV-72): hourly, one flag read until discovery_place_cooccurrence_enabled (3496, FALSE) */ import { startCreatorAttributionScheduler } from "./lib/creatorAttributionScheduler"; import { startDiscoveryTrendRebuildScheduler } from "./lib/discoveryTrendRebuildScheduler.js"; // census-discovery §52 (DV-56); §84 (DC-07)
 import { startRankingFatigueSweeper } from "./lib/rankingFatigueSweeper";
 import { startTrustMaintenanceScheduler } from "./lib/trustMaintenanceScheduler";
-import { startBuddyRequestSweeper } from "./lib/rentBuddyRequestSweeper";
+import { startBuddyRequestSweeper } from "./lib/rentBuddyRequestSweeper"; import { startEndingNoticeScheduler } from "./lib/rentBuddyEndingNotices";
 import { startNotificationMaintenanceScheduler } from "./lib/notificationMaintenanceScheduler.js";
 import { startPostPlaceBackfillWorker } from "./lib/places/postPlaceBackfillWorker";
 import { startMediaDedupWorker } from "./lib/media/mediaDedupWorker.js"; import { startMediaProcessingWorker } from "./lib/media/mediaProcessingWorker.js"; import { startPendingUploadSweepScheduler } from "./lib/media/pendingUploadSweepScheduler.js"; import { startMessageMediaPartsSweepScheduler } from "./lib/messageMediaPartsSweep.js"; // census-telegraph T223 (3656)
@@ -63,6 +63,9 @@ import { registerScopedTrustApplier } from "./lib/intelScopedTrustApply.js";
 import { startMemoryProjectionScheduler } from "./lib/memoryProjectionScheduler.js"; import { startMemoryDeletionRedriveScheduler } from "./lib/memoryDeletionRedriveScheduler.js"; // one line: this file is cited by line
 import { startMemoryOutboxScheduler } from "./services/memoryProjections/outboxDrainRunner.js"; import { startHighlightExpiryEventScheduler } from "./lib/highlightExpiryEventScheduler.js"; import { startTelegraphOutboxDrainScheduler } from "./lib/telegraphOutboxDrainScheduler.js"; // census H157 (3677), one line so no cited line moves; census-telegraph T154 (3655)
 // §61 (census-trips TR440): the Trips outbox loop and the trip projection workers, each started as one thing.
+import { startRoamCoordinator } from "./server/trips/roamCoordinator.js";
+import { startRoamSlateRetention } from "./services/roam/SlateRetention.js";
+import { startRoamDeliveryWorker } from "./services/roam/InboxDelivery.js";
 import { startTripOutboxWorker } from "./server/trips/outboxWorker.js";
 import { startTripProjectionWorkers } from "./server/trips/projectionWorkers/index.js";
 import { startPlaceDayLifecycleWorker } from "./lib/places/placeDaysWorker.js";
@@ -206,6 +209,9 @@ app.listen(port, (err) => {
   // aggregate_version. Flag-gated on trip_map_projection_worker_enabled,
   // fail-closed; a no-op (one flag read a minute) until enabled. Production
   // has no outbox yet, so it has no input there until 2334→2337→2420→2520 apply.
+  startRoamDeliveryWorker();
+  startRoamSlateRetention();
+  startRoamCoordinator();
   startTripOutboxWorker(); // drains trip_outbox for every registered consumer — server/trips/outboxWorker
   // Trips spec §5.3 / §21.3 retention: calls 2789's trip_activity_log_prune()
   // and 2791's trip_reservations_forget_raw_text() every six hours while
@@ -303,7 +309,7 @@ app.listen(port, (err) => {
   // Near-duplicate media collapse worker — groups visually-similar post_media
   // images at the same canonical place using 64-bit pHash difference hashing.
   // Runs every 20 minutes; fail-soft (never affects uploads or post creation).
-  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
+  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startTrailFareReleaseSweep(() => app.locals.trailFareOwners); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
 
   // Place collections precompute worker — maintains place_best_of,
   // place_top_contributors, and place_living_cache so popular destination
@@ -337,6 +343,7 @@ app.listen(port, (err) => {
   // dispute window closes (so a completed booking never auto-confirms), and no
   // reported no-show ever escalates to a dispute.
   startBuddyRequestSweeper();
+  startEndingNoticeScheduler(); // what both people of a Buddy booking are told, 15 minutes after any ending (4406)
   // Drives the notification pipeline's two scheduled jobs. Neither had a
   // driver: NotificationDigestService.runForAllUsers and
   // NotificationService.expireOldNotifications were reachable ONLY from

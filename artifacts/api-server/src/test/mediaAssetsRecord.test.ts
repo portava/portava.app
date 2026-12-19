@@ -546,6 +546,7 @@ describe("MediaLifecycleService — owner-only deletion and retry", () => {
         const b: any = {
           select: () => b,
           eq: () => b,
+          is: () => b,
           maybeSingle: async () => (table === "feature_flags" ? { data: { enabled: true }, error: null } : { data: row, error: null }), // the worker flag reads ON here, so a retry that may write does (census-media §30.12)
           update: (payload: any) => { writes.push({ table, row: payload }); return b; },
           insert: async (payload: any) => { writes.push({ table, row: payload }); return { error: null }; },
@@ -585,12 +586,12 @@ describe("MediaLifecycleService — owner-only deletion and retry", () => {
 
   it("does not re-queue an asset already queued or in flight, and never revives a purged one", async () => {
     for (const status of ["queued", "processing"]) {
-      const client = assetClient({ id: ASSET, owner_user_id: OWNER, processing_status: status });
+      const client = assetClient({ id: ASSET, owner_user_id: OWNER, processing_status: status, purge_status: "not_requested", deleted_at: null });
       assert.deepEqual(await retryMediaProcessing(client, ASSET, OWNER), { ok: true, alreadyQueued: true });
       assert.deepEqual(client.writes, [], `a ${status} asset must not be re-queued`);
     }
     const purged = assetClient({
-      id: ASSET, owner_user_id: OWNER, processing_status: "failed", purge_status: "completed",
+      id: ASSET, owner_user_id: OWNER, processing_status: "failed", purge_status: "completed", deleted_at: null,
     });
     assert.deepEqual(await retryMediaProcessing(purged, ASSET, OWNER), { ok: false, alreadyQueued: false });
     assert.deepEqual(purged.writes, [], "a purged asset has no bytes left to process");
@@ -608,7 +609,7 @@ describe("MediaLifecycleService — owner-only deletion and retry", () => {
       "processing", "active", "limited", "rejected", "removed", "owner_deleted",
       "pending", "approved", "flagged",
     ]);
-    const retryClient = assetClient({ id: ASSET, owner_user_id: OWNER, processing_status: "failed" });
+    const retryClient = assetClient({ id: ASSET, owner_user_id: OWNER, processing_status: "failed", purge_status: "not_requested", deleted_at: null });
     await retryMediaProcessing(retryClient, ASSET, OWNER); assert.ok(retryClient.writes.some((w: any) => typeof w.row?.processing_status === "string"), "the retry must write, or this case checks nothing (census-media §30.12)");
     for (const w of retryClient.writes) {
       if (typeof w.row?.processing_status === "string") {

@@ -73,7 +73,7 @@ export function RouteItPlaceSheet({
           <Navigation size={18} color={color.signal} />
           <Text style={s.title}>Route It</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Route It" onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

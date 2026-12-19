@@ -871,10 +871,10 @@ router.post("/unrelated", async (req, res) => { return unrelated<{ id: string }>
 
   it("§64: the reviewed exceptions are narrow — another file, another unit or one more creation is NOT excepted", () => {
     const thread = join(CLIENT, "app/messages/[id].tsx");
-    assert.equal(isReviewedClient(thread, { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet"] }), true, "CONTROL");
-    assert.equal(isReviewedClient(thread, { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet", "call:createMemory"] }), false);
+    assert.equal(isReviewedClient(thread, { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet"] }), true, "CONTROL");
+    assert.equal(isReviewedClient(thread, { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet", "call:createMemory"] }), false);
     assert.equal(isReviewedClient(thread, { unit: "function SomethingElse() {", creates: ["call:LongPressActionSheet"] }), false);
-    assert.equal(isReviewedClient(join(CLIENT, "app/other.tsx"), { unit: "export default function TelegraphThread() {", creates: ["call:LongPressActionSheet"] }), false);
+    assert.equal(isReviewedClient(join(CLIENT, "app/other.tsx"), { unit: "function ThreadContent({ params, userId, sessionRevision }: {", creates: ["call:LongPressActionSheet"] }), false);
   });
 
   it("a synthetic screen that loads a thread and creates a memory from it is caught (the scan can fire)", () => {
@@ -1049,8 +1049,20 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
         for (const x of c[0]!.creates) assert.ok(r.components.some((k) => x === `call:${k}`), `${x} is not a reviewed component`);
       });
     }
+    it("PIN — Circle opens a thread and feeds its social list to CircleUserRow", () => {
+      const src = stripComments(readFileSync(join(CLIENT,"app/circle.tsx"),"utf8"));
+      const open = src.slice(src.indexOf("async function handleOpenCircleChat()"),src.indexOf("const freeCount"));
+      assert.match(open,/const \{ threadId, title \} = res\.data/);
+      assert.match(open,/router\.push\(\x60\/messages\/\$\{threadId\}/);
+      assert.doesNotMatch(open,/setFollowing|setFollowers|createMemory|addMemoryItem|saveMessageAsMemoryDraft/);
+      assert.match(src,/const list = tab === 'circle' \? following : followers/);
+      assert.match(src,/list\.map\(\(u\) => \(\s*<CircleUserRow key=\{u\.id\} u=\{u\}/);
+    });
     it("PIN — the thread screen's LongPressActionSheet creates ONE message's private draft, only on its own press", () => {
       const src = stripComments(readFileSync(join(CLIENT, "app/messages/[id].tsx"), "utf8"));
+      assert.match(src, /<ThreadContent key=\{JSON\.stringify\(\[params\.id, userId, sessionRevision\]\)\}/);
+      assert.match(src, /<LongPressActionSheet\s+message=\{actionMsg\}/);
+      assert.equal(src.match(/\bsaveMessageAsMemoryDraft\(/g)?.length, 1);
       const sheet = src.slice(src.indexOf("function LongPressActionSheet("), src.indexOf("export default function TelegraphThread("));
       const creations = [...sheet.matchAll(/\b(saveMessageAsMemoryDraft|createMemory|createMemoryDraft|executeMemoryCommand)\s*\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
       assert.deepEqual(creations, ["saveMessageAsMemoryDraft(message.id)"]);
@@ -1417,7 +1429,7 @@ describe("T366 wave 5 correction — a history read consumed only as a yes/no (R
   const clientViolations = (a: Analysis) => a.files.flatMap((f) => a.crossings(f)
     .filter((c) => !REVIEWED_CLIENT_JSX_NON_FLOWS.some((r) => relative(CLIENT, f) === r.file && c.unit.startsWith(r.unit) && c.creates.every((x) => r.components.some((k) => x === `call:${k}`))))
     .map((c) => `${relative(CLIENT, f)} :: ${c.unit} — reads ${c.reads.join(",")} → creates ${c.creates.join(",")}`)).sort();
-  const MEMORY_DETAIL = "app/memory/[id].tsx :: export default function MemoryDetailScreen()";
+  const MEMORY_DETAIL = "app/memory/[id].tsx :: function MemoryDetail({ id, userId, social, requestedAction, claimAction }:";
 
   it("every entry holds on the real tree: a declared boolean, primitive parameters, no module state, exactly its reads and selects", () => {
     assert.ok(REVIEWED_PREDICATE_READS.length >= 1);
@@ -1605,4 +1617,43 @@ describe("T366 release source-reference and recap controls", () => {
     assert.match(recap, /onPress=\{\(\) => void save\(\)\}/);
     assert.equal((recap.match(/saveMessageAsMemoryDraft\(/g) ?? []).length, 1);
   });
+});
+
+describe("T366 reviewed channels used by direct and group conversations", () => {
+  const source = (file: string) => stripComments(readFileSync(join(CLIENT, file), "utf8"));
+
+  it("only the current receipt page supplies reader faces and only the thread ID selects preferences", () => {
+    for (const [file, id] of [["app/messages/[id].tsx", "id"], ["src/components/GroupChatScreen.tsx", "thread?.id"]] as const) {
+      const screen = source(file);
+      assert.deepEqual(callArguments(screen, "useReaderAvatars"), [["readState.readerFaces"]], file);
+      assert.deepEqual(callArguments(screen, "useThreadPreferences"), [[id]], file);
+    }
+    const preferences = source("src/features/telegraph/translation/useThreadPreferences.ts");
+    assert.match(preferences, /thread_preferences:v2:\$\{JSON\.stringify\(\[userId, threadId\]\)\}/);
+    assert.doesNotMatch(preferences, /thread_ai_hidden:|thread_translation:/);
+    const avatars = source("src/features/telegraph/lifecycle/useReaderAvatars.ts");
+    assert.doesNotMatch(avatars, /useSyncExternalStore|publishReaderFaces/);
+  });
+
+  it("a private hide can refresh menus without passing any payload to the subscriber", () => {
+    const event = source("src/services/eventMenuEvidence.ts");
+    const revision = source("src/services/eventMenuRevision.ts");
+    assert.match(event, /kind === 'hide' && owner\.isCurrent\(\)\) invalidateEventMenus\(\)/);
+    assert.match(revision, /let revision = 0;/);
+    assert.match(revision, /const snapshot = \(\) => revision;/);
+    assert.match(revision, /function invalidateEventMenus\(\)\s*\{\s*revision\+\+;\s*for \(const listener of listeners\) listener\(\);\s*\}/);
+  });
+});
+
+it("T366 detects a Compass memory commit fed by conversation history", () => {
+  const unit = [
+    'router.post("/test", async (req, res) => {',
+    '  const { data } = await sc.from("messages").select("body");',
+    '  await sc.rpc("compass_commit_memory", { p_item: data[0] });',
+    "});",
+  ].join("\n");
+  const crossings = crossingsInFile(stripComments(unit), new Set());
+  assert.equal(crossings.length, 1);
+  assert.deepEqual(crossings[0]!.reads, ["messages"]);
+  assert.deepEqual(crossings[0]!.creates, ["rpc:compass_commit_memory"]);
 });

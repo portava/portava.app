@@ -1,13 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -15,8 +13,8 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { fetchGamingFlags, markGamingFlagReviewed, type TrustReview } from '../../src/services/trustAdmin';
-import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 
 const PATTERN_LABELS: Record<string, string> = {
@@ -29,20 +27,24 @@ function FlagRow({
   item,
   onView,
   onDismiss,
+  pending,
 }: {
   item: TrustReview;
   onView: () => void;
   onDismiss: () => void;
+  pending: boolean;
 }) {
-  const pattern = (item.metadata as any)?.pattern as string | undefined;
-  const label   = pattern ? (PATTERN_LABELS[pattern] ?? pattern) : 'Suspected Gaming';
-  const count   = (item.metadata as any)?.count;
+  const pattern = item.metadata?.pattern;
+  const label = typeof pattern === 'string' && pattern
+    ? (Object.prototype.hasOwnProperty.call(PATTERN_LABELS, pattern) ? PATTERN_LABELS[pattern] : pattern)
+    : 'Suspected Gaming';
+  const count = item.metadata?.count;
 
   return (
     <Pressable style={styles.row} onPress={onView} android_ripple={{ color: '#E5E7EB' }}>
       <View style={styles.rowTop}>
         <Text style={styles.patternLabel}>{label}</Text>
-        {count !== undefined && (
+        {typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && (
           <View style={styles.countBadge}>
             <Text style={styles.countText}>×{count}</Text>
           </View>
@@ -55,8 +57,8 @@ function FlagRow({
         <TouchableOpacity style={styles.viewBtn} onPress={onView}>
           <Text style={styles.viewBtnText}>View User</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.dismissBtn} onPress={onDismiss}>
-          <Text style={styles.dismissBtnText}>Mark Reviewed</Text>
+        <TouchableOpacity style={styles.dismissBtn} onPress={onDismiss} disabled={pending}>
+          <Text style={styles.dismissBtnText}>{pending ? 'Saving…' : 'Mark Reviewed'}</Text>
         </TouchableOpacity>
       </View>
     </Pressable>
@@ -64,70 +66,27 @@ function FlagRow({
 }
 
 export default function GamingFlagsScreen() {
+  return <ReportQueueGate queue={FlagQueue}/>;
+}
+
+async function readFlags({page,limit}:{page:number;limit:number}, context:OwnedApiContext) {
+  const result=await fetchGamingFlags(limit,page,context);
+  return {reports:result.flags,total:result.total};
+}
+function FlagQueue({operator}:ReportQueueProps) {
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-  const [flags, setFlags]           = useState<TrustReview[]>([]);
-  const [total, setTotal]           = useState(0);
-  const [loading, setLoading]       = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError]           = useState<string | null>(null);
-  const [dismissingId, setDismissingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) { router.replace('/(auth)/sign-in' as any); }
-  }, [isAuthed, sessionLoading]);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const data = await fetchGamingFlags(100);
-      setFlags(data.flags);
-      setTotal(data.total);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load gaming flags');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load().finally(() => setLoading(false));
-  }, [load, isAuthed, sessionLoading]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
+  const {reports:flags, total, loading, refreshing, error, load, onRefresh, onLoadMore,
+    prompt, ask, cancelPrompt, decide, isCurrentRow, actioningId} =
+    useReportQueue<TrustReview,'all','dismiss'>(operator,readFlags,'all');
+  const onView=(item:TrustReview)=>{
+    if (isCurrentRow(item)) router.push({pathname:'/admin/trust-detail' as any, params:{userId:item.user_id}});
   };
-
-  // Cross-platform note prompt (Alert.prompt is iOS-only — a silent no-op on
-  // Android/web), backed by a modal with a TextInput.
-  const [reviewTarget, setReviewTarget] = useState<TrustReview | null>(null);
-
-  const onDismiss = (item: TrustReview) => {
-    if (dismissingId) return; // in-flight guard: don't reopen the prompt mid-request
-    setReviewTarget(item);
-  };
-
-  const submitReview = async (notes: string) => {
-    const item = reviewTarget;
-    if (!item || dismissingId) return;
-    setReviewTarget(null);
-    setDismissingId(item.id);
-    try {
-      await markGamingFlagReviewed(item.id, notes || undefined);
-      setFlags((prev) => prev.filter((f) => f.id !== item.id));
-      setTotal((t) => t - 1);
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not mark as reviewed');
-    } finally {
-      setDismissingId(null);
-    }
-  };
-
-  const onView = (item: TrustReview) => {
-    router.push({ pathname: '/admin/trust-detail' as any, params: { userId: item.user_id } });
+  const submitReview = (notes:string) => {
+    if (!prompt) return;
+    void decide(prompt.report, async context => {
+      await markGamingFlagReviewed(prompt.report.id,notes || undefined,context);
+      return {removed:true};
+    },prompt);
   };
 
   return (
@@ -147,7 +106,7 @@ export default function GamingFlagsScreen() {
       ) : error ? (
         <View style={styles.centered} testID="gaming-flags-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={load}>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => load()}>
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
@@ -158,15 +117,19 @@ export default function GamingFlagsScreen() {
         </View>
       ) : (
         <FlatList
+          testID="gaming-flags-list"
           data={flags}
           keyExtractor={(f) => f.id}
           renderItem={({ item }) => (
             <FlagRow
               item={item}
               onView={() => onView(item)}
-              onDismiss={() => onDismiss(item)}
+              onDismiss={() => ask(item, "dismiss")}
+              pending={item.id===actioningId}
             />
           )}
+          onEndReached={onLoadMore}
+          onEndReachedThreshold={0.3}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
           contentContainerStyle={{ paddingBottom: 32 }}
@@ -174,13 +137,13 @@ export default function GamingFlagsScreen() {
       )}
 
       <ReasonPromptModal
-        visible={reviewTarget != null}
+        visible={prompt != null}
         title="Mark as Reviewed"
         message="Add an optional note for this decision:"
         placeholder="Optional note"
         confirmLabel="Mark Reviewed"
         requireValue={false}
-        onCancel={() => setReviewTarget(null)}
+        onCancel={cancelPrompt}
         onSubmit={submitReview}
       />
     </View>

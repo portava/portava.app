@@ -89,7 +89,7 @@ not just add the column to the select.
    who can *see the tagger's avatar while typing an @-mention*. The searcher need not be
    connected to the suggested user at all.
 
-8. **`routes/discovery.ts:2041,2105`** (community "hidden gems" discovery-by-city feed).
+8. **`routes/discovery.ts:2020,2084`** (community "hidden gems" discovery-by-city feed).
    Existing gate: none on the `submitted_by` profile join — any authenticated viewer of
    that city's feed sees the submitter's avatar.
 
@@ -99,7 +99,7 @@ not just add the column to the select.
    admirer list leaks every admirer's avatar to any viewer who can see the stamp.
 
 **Likely but unconfirmed** (ran out of investigation budget, not folded into the
-confirmed nine above): `routes/mediaFeed.ts:150,402` — appears to share the same
+confirmed nine above): `routes/mediaFeed.ts:131,383` — appears to share the same
 `PROFILE_COLUMNS`/`GEM_PROFILE_COLUMNS` shape as `pulse.ts`/`featured.ts`, but the
 response-construction line where `avatarUrl` actually gets assigned wasn't traced to
 confirm it's unconditional. Check this first if resuming — it may turn out to be a

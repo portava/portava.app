@@ -207,7 +207,7 @@ describe('HighlightViewer — §21 archive', () => {
       />,
     );
 
-    fireEvent.press(await screen.findByTestId('highlight-archive'));
+    await fireEvent.press(await screen.findByTestId('highlight-archive'));
 
     await waitFor(() => expect(mockArchive).toHaveBeenCalledWith(HID));
     // The whole point of §21's separation: archiving must not delete.
@@ -225,7 +225,7 @@ describe('HighlightViewer — §21 archive', () => {
       <HighlightViewer visible highlights={[highlight()]} currentUserId={OWNER} onClose={onClose} />,
     );
 
-    fireEvent.press(await screen.findByTestId('highlight-archive'));
+    await fireEvent.press(await screen.findByTestId('highlight-archive'));
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     // Closing on a failed write would tell the owner it was archived.

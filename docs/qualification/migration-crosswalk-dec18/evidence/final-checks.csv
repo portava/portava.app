@@ -1,0 +1,38 @@
+order,files checked,list of replaced checks,failing check,on clean release,on clean PR 827,message
+release,whole ledger,release,3675_memory_graph_backfill.sql:59,fails,fails,
+pr827,whole ledger,pr827,3675_memory_graph_backfill.sql:59,fails,fails,
+pr827-first,whole ledger,release,none,,,
+pr827-first,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,passes,passes,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+pr827-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+pr827-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+pr827-first,whole ledger,both,none,,,
+shared-ci,whole ledger,release,none,,,
+shared-ci,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,passes,passes,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+shared-ci,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+shared-ci,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+shared-ci,whole ledger,both,none,,,
+release-first,whole ledger,release,none,,,
+release-first,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,passes,passes,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+release-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+release-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+release-first,whole ledger,both,none,,,
+merged,whole ledger,release,none,,,
+merged,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,passes,passes,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+merged,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+merged,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+merged,whole ledger,both,none,,,
+shared-ci-4383,whole ledger,release,4059_discovery_request_event_retention.sql:144,not there,passes,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci-4383,whole ledger,release,4075_discovery_shadow_event_retention.sql:117,not there,passes,Unexpected local shadow retention privileges
+shared-ci-4383,whole ledger,pr827,2401_telegraph_messages_rls_latent_disclosure.sql:127,passes,passes,"POSTCONDITION FAILED: public.messages must carry exactly 4 policies (rlsDispositions), has 6"
+shared-ci-4383,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes,passes,POSTCONDITION FAILED: policy counts on the three Telegraph tables no longer match rlsDispositions (expected 2 / 4 / 1).
+shared-ci-4383,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
+shared-ci-4383,whole ledger,pr827,4059_discovery_request_event_retention.sql:144,not there,passes,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci-4383,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,not there,passes,Unexpected local shadow retention privileges
+shared-ci-4383,whole ledger,both,4059_discovery_request_event_retention.sql:144,not there,passes,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
+shared-ci-4383,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,not there,passes,Unexpected local shadow retention privileges
+release,"last apply (188 files, 29 checks)",release,none,,,
+pr827-first,"last apply (188 files, 29 checks)",release,none,,,
+shared-ci,"last apply (70 files, 29 checks)",release,none,,,
+release-first,"last apply (53 files, 3 checks)",release,none,,,
+merged,"last apply (186 files, 28 checks)",release,none,,,
+shared-ci-4383,"last apply (71 files, 29 checks)",release,none,,,

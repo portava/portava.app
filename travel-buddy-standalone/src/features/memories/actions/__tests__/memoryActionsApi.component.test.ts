@@ -115,3 +115,8 @@ describe('directionsUrl', () => {
       .toBe('https://www.google.com/maps/dir/?api=1&destination=Cafe%2C%201%20Main%20St');
   });
 });
+
+it('rejects an action menu for a different Memory', async () => {
+  respond(200, { menu: { memoryId: 'another', isOwner: true, place: null, actions: [] } });
+  expect((await getMemoryActions(MEM)).ok).toBe(false);
+});

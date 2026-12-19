@@ -9,8 +9,18 @@
  * Runs under jest because both services import the token module at scope.
  */
 const mockGetThumbnail = jest.fn(async (_uri: string, _opts: unknown) => ({ uri: 'file:///frame.jpg' }));
-// NOTE: intentionally exhaustive — freshToken is the only export the services use.
-jest.mock('../../apiToken.ts', () => ({ freshToken: async () => 'tok' }));
+import '../../../context/__tests__/callOwnerFixture.ts';
+import { observedOwnerAccessToken } from '../../__tests__/observedOwnerSessionFixture.ts';
+import { freshToken } from '../../apiToken.ts';
+import { Platform } from 'react-native';
+jest.mock('../../apiToken.ts', () => ({ ...jest.requireActual('../../apiToken.ts'), freshToken: jest.fn() }));
+const originalOS = Platform.OS;
+beforeEach(() => {
+  jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken('me', 'initial'));
+  // Exercise the browser's binary transfer. Native streaming has separate transport tests.
+  Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+});
+afterEach(() => { Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true }); });
 
 import { uploadStoryMedia } from '../../stories.ts';
 import { uploadMemoryMedia } from '../../memories.ts';
@@ -18,7 +28,7 @@ import { uploadMemoryMedia } from '../../memories.ts';
 // loaded lazily, which jest's VM cannot do).
 import { _setTestMediaNatives } from '../mediaProcessing.ts';
 
-const PATH = 'f0000000-0000-4000-a000-000000000001/1790000000000.mp4';
+const PATH = 'me/1790000000000.mp4';
 
 function installFetch(posterStatus = 201): Array<{ url: string; method: string }> {
   const calls: Array<{ url: string; method: string }> = [];

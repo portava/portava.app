@@ -1,7 +1,11 @@
+import { EventMenuFlatList, EventMenuScrollView } from '../src/features/eventMenu/EventMenuScrollView.tsx';
+import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
+import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, TextInput, FlatList, Pressable, StyleSheet,
+  View, Text, TextInput, Pressable, StyleSheet,
   ActivityIndicator, ScrollView,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
@@ -94,8 +98,22 @@ function buildIntentParams(
 }
 
 export default function SearchScreen() {
-  const plainInset = usePlainBottomInset();
+  const scope = usePrivateSurfaceKey();
+  const initialScope = useRef(scope);
   const params = useLocalSearchParams<{ q?: string; type?: string }>();
+  // A deep link belongs to its initial audience. Never re-submit a private
+  // search under the next account, including history and Compass signals.
+  const initial = initialScope.current === scope;
+  const previousScope = useRef(scope);
+  useEffect(() => {
+    if (previousScope.current !== scope && params.q) router.setParams({ q: undefined, type: undefined });
+    previousScope.current = scope;
+  }, [scope, params.q]);
+  return <SearchForViewer key={scope} params={initial ? params : {}} />;
+}
+
+function SearchForViewer({ params }: { params: { q?: string; type?: string } }) {
+  const plainInset = usePlainBottomInset();
   const { locationState, requestLocation } = useActiveLocation();
 
   const [query, setQuery] = useState(params.q ?? '');
@@ -301,7 +319,7 @@ export default function SearchScreen() {
           fetchCompassRecommendations({
             surface: 'search',
             q: trimmed,
-            city: intent.locationHint ?? userCoords?.city,
+            city: intent.locationHint ?? undefined, // Compass decides whether it may use the device city.
             limit: 6,
           }).then((cr) => {
             if (trimmed !== activeQueryRef.current) return;
@@ -534,10 +552,10 @@ export default function SearchScreen() {
     runSearch(query, activeTab, nextCursor, currentIntent);
   }
 
-  function handleActionStateChange(resultId: string, updates: Record<string, boolean>) {
+  function handleActionStateChange(source: UnifiedSearchResult, resultId: string, updates: Record<string, boolean>) {
     setResults((prev) =>
       prev.map((r) =>
-        r.id === resultId
+        r.id === resultId && r.type === source.type && r.recommendationId === source.recommendationId
           ? { ...r, actionState: { ...(r.actionState ?? {}), ...updates } }
           : r,
       ),
@@ -603,6 +621,7 @@ export default function SearchScreen() {
           value={query}
           onChangeText={handleQueryChange}
           onSubmitEditing={() => submitSearch(query)}
+          accessibilityLabel="Search travelers, trips, events and places"
           placeholder="Search travelers, trips, events, places…"
           placeholderTextColor={color.faint}
           autoFocus
@@ -611,7 +630,7 @@ export default function SearchScreen() {
           autoCorrect={false}
         />
         {query.length > 0 && (
-          <Pressable onPress={clearQuery} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} hitSlop={8}>
             <X size={16} color={color.mute} />
           </Pressable>
         )}
@@ -639,6 +658,7 @@ export default function SearchScreen() {
         </ScrollView>
       )}
 
+      {submitted && viewerId && (detectedIntent?.locationHint || userCoords?.city) && activeTab === 'all' && <RoamMediaMatches key={[viewerId, query,detectedIntent?.locationHint || userCoords?.city].join('|')} city={(detectedIntent?.locationHint || userCoords?.city)!} query={query.trim()} />}
       {/* "Compass understood" summary pill */}
       {showTabs && compassUnderstood && !loading && (
         <View style={styles.intentRow}>
@@ -698,18 +718,20 @@ export default function SearchScreen() {
 
       {/* Content area */}
       {suggestActive ? (
-        <SearchSuggestionsPanel
-          query={query}
-          groups={suggestGroups}
-          loading={suggestLoading}
-          recentSearches={recentSearches}
-          onSubmit={submitSearch}
-          onPickRecent={handlePickRecent}
-          onPickResult={handleSuggestionPick}
-          actionSuggestions={actionSuggestions}
-          onPickAction={handleSuggestionAction}
-          refused={suggestRefused} incomplete={suggestIncomplete}
-        />
+        <EventMenuScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+          <SearchSuggestionsPanel
+            query={query}
+            groups={suggestGroups}
+            loading={suggestLoading}
+            recentSearches={recentSearches}
+            onSubmit={submitSearch}
+            onPickRecent={handlePickRecent}
+            onPickResult={handleSuggestionPick}
+            actionSuggestions={actionSuggestions}
+            onPickAction={handleSuggestionAction}
+            refused={suggestRefused} incomplete={suggestIncomplete}
+          />
+        </EventMenuScrollView>
       ) : loading ? (
         <View style={styles.center}>
           <ActivityIndicator color={color.signal} />
@@ -773,14 +795,14 @@ export default function SearchScreen() {
               <View style={styles.chipsRow}>
                 <Pressable
                   style={styles.chip}
-                  onPress={() => router.push('/create' as any)}
+                  accessibilityRole="button" onPress={() => router.push('/events/create')}
                 >
                   <PlusCircle size={12} color={color.signal} />
                   <Text style={styles.chipText}>Create Event</Text>
                 </Pressable>
                 <Pressable
                   style={styles.chip}
-                  onPress={() => router.push('/(tabs)/ai' as any)}
+                  accessibilityRole="button" onPress={() => router.push('/create')}
                 >
                   <Sparkles size={12} color={color.signal} />
                   <Text style={styles.chipText}>Post in Pulse</Text>
@@ -866,22 +888,30 @@ export default function SearchScreen() {
             <View style={styles.historySection}>
               <View style={styles.historyHeader}>
                 <Text style={styles.historyTitle}>Recent</Text>
-                <Pressable onPress={handleClearAllHistory} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear all recent searches" onPress={handleClearAllHistory} hitSlop={8}>
                   <Text style={styles.clearAll}>Clear all</Text>
                 </Pressable>
               </View>
               {recentSearches.map((item) => (
-                <Pressable
-                  key={item.id}
-                  style={styles.historyRow}
-                  onPress={() => handlePickRecent(item)}
-                >
-                  <Clock size={14} color={color.mute} />
-                  <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
-                  <Pressable hitSlop={8} onPress={() => handleClearOneHistory(item.id)}>
+                <View key={item.id} style={styles.historyRow}>
+                  <Pressable
+                    style={styles.repeatSearch}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search again for ${item.query}`}
+                    onPress={() => handlePickRecent(item)}
+                  >
+                    <Clock size={14} color={color.mute} />
+                    <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.removeSearch}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.query} from recent searches`}
+                    onPress={() => handleClearOneHistory(item.id)}
+                  >
                     <X size={14} color={color.faint} />
                   </Pressable>
-                </Pressable>
+                </View>
               ))}
             </View>
           )}
@@ -920,14 +950,14 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
         /* Results list */
-        <FlatList
+        <EventMenuFlatList
           data={results}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
-            <SearchResultCard
+            <VisibleRecommendation item={item.id} token={item.recommendationId}><SearchResultCard key={item.recommendationId}
               result={item}
-              onActionStateChange={handleActionStateChange} onSearchTerm={submitSearch}
-            />
+              onActionStateChange={(id, change) => handleActionStateChange(item, id, change)} onSearchTerm={submitSearch}
+            /></VisibleRecommendation>
           )}
           contentContainerStyle={{ paddingBottom: plainInset }}
           keyboardShouldPersistTaps="handled"
@@ -1262,10 +1292,21 @@ const styles = StyleSheet.create({
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.haze,
+  },
+  repeatSearch: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  removeSearch: {
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   historyRowText: {
     flex: 1,

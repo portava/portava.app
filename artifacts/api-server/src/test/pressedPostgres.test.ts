@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
+import { assertSnapshotFixturesEmpty, assertSnapshotRestorable, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
 import { Client } from 'pg';
 import { pressedPostgresServer, pressedPostgresConnection } from "./db/pressedPostgres.js";
 import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql } from './db/pressedLayoverDb.js';
@@ -82,4 +82,39 @@ test('snapshot tools must match the actual server major, including both archive 
  }
  for (const server of ['', '16.15', 'unknown']) assert.throws(() => assertSnapshotToolchain(server, 'pg_dump (PostgreSQL) 16.15', 'pg_restore (PostgreSQL) 16.15'));
  for (const bad of ['', 'pg_dump (PostgreSQL) 16devel', 'unrecognized tool 16.15']) assert.throws(() => assertSnapshotToolchain('160015', bad, 'pg_restore (PostgreSQL) 16.15'));
+});
+
+test('snapshot preflight refuses delivery rows left behind after profile cleanup', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  try {
+    await assertSnapshotFixturesEmpty(db);
+    await db.exec(`CREATE TABLE profiles(id int);
+      CREATE TABLE notifications(user_id int);
+      CREATE TABLE notification_delivery_attempts(user_id int);
+      INSERT INTO notification_delivery_attempts VALUES (1);`);
+    await assert.rejects(assertSnapshotFixturesEmpty(db), /public\.notification_delivery_attempts/);
+    assert.equal((await db.query('SELECT * FROM notification_delivery_attempts')).rows.length, 1);
+    await db.exec('DELETE FROM notification_delivery_attempts; INSERT INTO notifications VALUES (1)');
+    await assert.rejects(assertSnapshotFixturesEmpty(db), /public\.notifications/);
+    await db.exec('DELETE FROM notifications');
+    await assertSnapshotFixturesEmpty(db);
+  } finally { await db.close(); }
+});
+
+test('snapshot preflight names a row whose parent is gone, before anything is cleared', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  try {
+    await assertSnapshotRestorable(db);
+    await db.exec(`CREATE TABLE booking(id int PRIMARY KEY, day int, UNIQUE(id, day));
+      CREATE TABLE terms(booking_id int CONSTRAINT terms_booking REFERENCES booking);
+      CREATE TABLE "Odd name"(b int, "Day" int, CONSTRAINT odd_pair FOREIGN KEY (b, "Day") REFERENCES booking(id, day));
+      INSERT INTO booking VALUES (1, 5); INSERT INTO terms VALUES (1), (NULL); INSERT INTO "Odd name" VALUES (1, 5), (2, NULL);`);
+    await assertSnapshotRestorable(db);
+    await db.exec("SET session_replication_role=replica; DELETE FROM booking; SET session_replication_role=origin");
+    await assert.rejects(assertSnapshotRestorable(db), /"Odd name" \(odd_pair\), terms \(terms_booking\); finish their cleanup/);
+    await db.exec('DELETE FROM terms WHERE booking_id = 1; DELETE FROM "Odd name" WHERE "Day" = 5');
+    await assertSnapshotRestorable(db);
+  } finally { await db.close(); }
 });

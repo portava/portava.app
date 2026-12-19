@@ -1,14 +1,18 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
 import { useFocusEffect, router, useLocalSearchParams } from 'expo-router';
 import { Users } from 'lucide-react-native';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { Avatar } from '../src/components/ui/Avatar';
 import { OfficialBadge } from '../src/components/OfficialBadge';
 import { color, space, radius, type as t } from '../src/theme/tokens';
+import { useSession } from '../src/context/SessionContext';
+import { identityHandle, identityRealName } from '../src/lib/displayIdentity';
+import { navigateToProfile } from '../src/lib/navigateToProfile';
 import { getMyFollowers, getUserFollowers } from '../src/services/follows';
 import type { FollowUser } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
@@ -16,22 +20,35 @@ import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
 export default function FollowersScreen() {
   const { userId, title } = useLocalSearchParams<{ userId?: string; title?: string }>();
+  const scope = usePrivateSurfaceKey();
+  return <FollowersList key={scope + ':' + (userId ?? '')} userId={userId} title={title}/>;
+}
+
+function FollowersList({userId,title}: {userId?: string;title?: string}) {
+  const generation = useRef(0);
   const [users, setUsers] = useState<FollowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
+  const { userId: currentUserId } = useSession();
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     setLoading(true);
-    const res = userId ? await getUserFollowers(userId) : await getMyFollowers();
-    if (res.ok && res.data) setUsers(res.data);
-    else setUsers([]);
-    // A failed read is said as one, not shown as an empty list.
-    setLoadError(!res.ok);
-    setLoading(false);
+    try {
+      const res = userId ? await getUserFollowers(userId) : await getMyFollowers();
+      if (request !== generation.current) return;
+      setUsers(res.ok && res.data ? res.data : []);
+      setLoadError(!res.ok);
+    } catch {
+      if (request !== generation.current) return;
+      setUsers([]); setLoadError(true);
+    } finally {
+      if (request === generation.current) setLoading(false);
+    }
   }, [userId]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); return () => { generation.current++; }; }, [load]));
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
@@ -56,35 +73,50 @@ export default function FollowersScreen() {
       ) : (
         <FlatList
           data={users}
-          keyExtractor={(u) => u.id}
+          keyExtractor={(u, index) => u.id || 'unresolved-' + index}
           contentContainerStyle={{ padding: space.lg, gap: space.sm }}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
           ListFooterComponent={<NavBarFiller />}
-          renderItem={({ item }) => (
-            <Pressable
-              style={s.row}
-              onPress={() => router.push(`/u/${item.handle}` as any)}
-            >
-              <Avatar
-                uri={item.avatarUrl}
-                name={item.name ?? item.handle}
-                size={44}
-                style={s.avatarBox}
-              />
-              <View style={{ flex: 1 }}>
-                <View style={s.nameRow}>
-                  <Text style={s.name} numberOfLines={1}>
-                    {item.name ?? item.handle ?? 'Unknown'}
-                  </Text>
-                  {item.isOfficial ? <OfficialBadge size="sm" /> : null}
+          renderItem={({ item }) => {
+            const handle = identityHandle({ handle: item.handle });
+            const shown = identityRealName(item) ?? handle;
+            const content = (
+              <>
+                <Avatar
+                  uri={item.avatarUrl}
+                  name={shown}
+                  size={44}
+                  style={s.avatarBox}
+                />
+                <View style={{ flex: 1 }}>
+                  <View style={s.nameRow}>
+                    <Text style={s.name} numberOfLines={1}>
+                      {shown ?? 'Unknown'}
+                    </Text>
+                    {item.isOfficial ? <OfficialBadge size="sm" /> : null}
+                  </View>
+                  {handle ? (
+                    <Text style={s.handle} numberOfLines={1}>@{handle}</Text>
+                  ) : null}
                 </View>
-                {item.handle ? (
-                  <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
-                ) : null}
-              </View>
-            </Pressable>
-          )}
+              </>
+            );
+            // Without a handle only the viewer's own row has a destination:
+            // /u/<id> does nothing but look up the handle this row is missing.
+            if (!handle && !(currentUserId && item.id === currentUserId)) {
+              return <View style={s.row} accessible>{content}</View>;
+            }
+            return (
+              <Pressable
+                style={s.row}
+                onPress={() => navigateToProfile(handle ?? item.id, item.id, currentUserId)}
+                accessibilityRole="button"
+              >
+                {content}
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>

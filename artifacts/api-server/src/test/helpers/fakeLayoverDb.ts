@@ -224,7 +224,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
 
   return {
     from,
-    rpc(fn: string) {
+    rpc(fn: string) { if (fn === "notification_insert_unless_duplicate") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }); // NotificationService then makes its plain insert, which this double models
       throw new Error(
         `fakeLayoverDb does not model rpc (called "${fn}"). A double that answers every rpc with a plausible ` +
           "shape is exactly what hid the dead writes; use fakeMapDb or failClosedSupabase, which take explicit handlers.",

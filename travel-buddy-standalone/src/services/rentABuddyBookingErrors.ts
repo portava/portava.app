@@ -75,6 +75,8 @@ const GENERIC_BOOKING_ERROR =
 // the only fact that helps them. This class says what is missing AND where to
 // go and get it.
 const BOOKING_ACTIONABLE_COPY: Record<string, string> = {
+  report_not_stored: 'Your session is over, but your report has not reached our safety team yet. Please send it again. If you are in danger, call emergency services.', handoff_review_required: 'Open the booking to review the remaining service and its price.',
+  plan_consent_required: 'Open the service plan in this booking to review its dates and total.',
   verification_required:
     "Your ID isn't verified yet, and Rent a Buddy needs it before a booking can go through — it's how we can tell you who you're meeting. Verify once and you can come straight back here.",
   age_verification_required: "This location checks your age before a booking can go through, and we couldn't find a date of birth on your profile. Add it and you can come straight back here.", }; // census-trust §31 (TV-5b), 403 `age_verification_required`: see the note at the foot of this file. On the closing line so cited lines keep their numbers.
@@ -206,6 +208,8 @@ export function isBookingIneligible(code: string | null | undefined): boolean {
 const BOOKING_FAILURE_COPY: Record<string, string> = {
   age_verification_unavailable:
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
+  appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',
+  booking_changed: 'This booking changed while you were looking at it. Check it, then try again.',
 };
 
 // census-trust §31 (TV-5b): 403 `age_verification_required` (in
@@ -230,3 +234,8 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
  layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
 };
+
+/** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
+export function noReply(res: { ok: boolean; transportFailed?: boolean; httpStatus?: number }): boolean {
+  return !res.ok && (res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504);
+}

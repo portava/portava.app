@@ -25,6 +25,8 @@
  * codes, not the Discovery refusal envelope.
  */
 
+import { currentDiscoveryScope, isCurrentDiscoveryScope, isCurrentDiscoveryRequest } from './discoveryViewerScope.ts';
+
 export type OutputKind = 'trails' | 'shared_moments' | 'emerging_discoveries';
 
 /** A served Trail (api-server services/trails TrailRow), as the rail reads it. */
@@ -65,14 +67,38 @@ export function outputKindItemId(kind: OutputKind, item: OutputKindItem): string
   return kind === 'emerging_discoveries' ? String((item as OutputKindEmerging).place?.id) : String((item as OutputKindTrail).id);
 }
 
+// Serve point 13 issues one token per source and position. A conflicting
+// page cannot safely be relabelled, deduplicated or attributed by the device.
+function validPage(kind: OutputKind, rows: unknown): rows is OutputKindItem[] {
+  if (!Array.isArray(rows)) return false;
+  const sources = new Set<string>();
+  const exposures = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') return false;
+    const place = kind === 'emerging_discoveries';
+    const id = place ? row.place?.id : row.id;
+    const label = place ? row.place?.name : row.title;
+    const token = row.recommendationId;
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim() || sources.has(id)
+      || (label !== null && typeof label !== 'string')
+      || typeof token !== 'string' || !token.trim() || token !== token.trim() || exposures.has(token)) return false;
+    sources.add(id);
+    exposures.add(token);
+  }
+  return true;
+}
+
 export async function getOutputKindRecommendations(
   kind: OutputKind,
   opts: { destination?: string | null } = {},
 ): Promise<OutputKindResult> {
   const base = apiBase();
   if (!base) return { ok: false, reason: 'not_configured' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, reason: 'signed_out' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) {
+    return { ok: false, reason: 'signed_out' };
+  }
   const params = new URLSearchParams();
   if (opts.destination) params.set('destination', opts.destination);
   const qs = params.toString();
@@ -94,12 +120,13 @@ export async function getOutputKindRecommendations(
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
-  if (!body || !Array.isArray(body.items)) return { ok: false, reason: 'unavailable' };
+  if (!isCurrentDiscoveryScope(scope)) return { ok: false, reason: 'signed_out' };
+  if (body?.kind !== kind || !validPage(kind, body.items)) return { ok: false, reason: 'unavailable' };
   return {
     ok: true,
     kind,
     rankedBy: typeof body.rankedBy === 'string' ? body.rankedBy : 'none',
-    items: body.items as OutputKindItem[],
+    items: body.items,
   };
 }
 

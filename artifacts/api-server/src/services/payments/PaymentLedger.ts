@@ -140,6 +140,8 @@ export type PaymentLedgerRefusal =
   | "open_balance"
   /** A serialisation failure or deadlock: nothing was written, the same request may be retried. */
   | "retryable_contention"
+  /** A lost trail fare dispute that other evidence contradicts (4347). Nothing was written; `detail` is the reason. */
+  | "held"
   | "db_error";
 
 /** One account of a party whose balance is not zero. */
@@ -350,6 +352,8 @@ export interface PostedPaymentTransaction {
 export async function postPaymentTransaction(
   sc: any,
   input: PostPaymentTransactionInput,
+  // 4347's takes the same payload, and books a lost trail fare dispute only while nothing contradicts it.
+  fn: "payment_post_transaction" | "trail_post_fare_chargeback" = "payment_post_transaction",
 ): Promise<PaymentLedgerResult<PostedPaymentTransaction>> {
   const original = toMinorUnits(input.originalAmountMinor);
   if (original === null) return refuse("invalid_request", "originalAmountMinor is not a whole number of minor units");
@@ -385,11 +389,12 @@ export async function postPaymentTransaction(
   if (input.reversesTransactionId) payload["reverses_transaction_id"] = input.reversesTransactionId;
   if (input.externalRef) payload["external_ref"] = input.externalRef;
 
-  const r = await call(sc, "payment_post_transaction", payload);
+  const r = fn === "trail_post_fare_chargeback" ? await call(sc, "trail_post_fare_chargeback", payload) : await call(sc, "payment_post_transaction", payload);
   if (!r.ok) return r;
+  if (fn === "trail_post_fare_chargeback" && typeof r.data.held === "string") return refuse("held", r.data.held);
   const transactionId = r.data.transaction_id;
   if (typeof transactionId !== "string" || transactionId === "") {
-    return refuse("db_error", "payment_post_transaction returned no transaction_id");
+    return refuse("db_error", `${fn} returned no transaction_id`);
   }
   const balances = Array.isArray(r.data.balances) ? r.data.balances : [];
   return {

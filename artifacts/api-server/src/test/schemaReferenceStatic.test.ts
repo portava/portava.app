@@ -33,7 +33,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -78,7 +79,7 @@ function withColumnRemoved(s: CanonicalSchema, table: string, column: string): C
   const cols = new Set(columns.get(table) ?? []);
   cols.delete(column);
   columns.set(table, cols);
-  return { columns, unmodelled: s.unmodelled, sources: s.sources };
+  return { ...s, columns };
 }
 
 
@@ -187,10 +188,39 @@ describe("canonical schema — the model the static check judges against", () =>
 
 describe("static schema-reference check — catches the recurrence", () => {
   const fixture: CanonicalSchema = {
+    computedFields: new Map(),
     columns: new Map([["places", new Set(["id", "name", "city", "country_code", "neighborhood"])]]),
     unmodelled: new Set(),
     sources: { baseline: "fixture", migrationFiles: 0 },
   };
+
+  it("recognizes the Gem row function only on hidden_gems and only for reads", () => {
+    const column = "roam_gem_place_key";
+    const site = { file: "gem.ts", line: 1, columns: [column], method: "select", table: "hidden_gems" };
+    assert.deepEqual(findUndeclaredReferences(schema(), [site], new Set()), []);
+    assert.equal(findUndeclaredReferences(schema(), [{ ...site, table: "places" }], new Set()).length, 1);
+    assert.equal(findUndeclaredReferences(schema(), [{ ...site, method: "update" }], new Set()).length, 1);
+    assert.equal(schema().computedFields.get("hidden_gems")?.has("roam_gem_link_uuid"), false);
+  });
+
+  it("tracks row-function overloads and drops by relation", (t) => {
+    const dir = mkdtempSync(resolve(tmpdir(), "row-fields-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const baseline = resolve(dir, "baseline.sql");
+    writeFileSync(baseline, `
+      CREATE TABLE public.a (id integer);
+      CREATE TABLE public.b (id integer);
+      CREATE FUNCTION public.field(public.a) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.field(item public.b) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION private.hidden(public.b) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.multi(public.b, integer) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.related(public.b) RETURNS SETOF uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      DROP FUNCTION public.field(public.a);
+    `);
+    const { computedFields } = buildCanonicalSchema(baseline, []);
+    assert.deepEqual([...computedFields.get("a") ?? []], []);
+    assert.deepEqual([...computedFields.get("b") ?? []], ["field"]);
+  });
 
   it("rejects the exact places.country defect", () => {
     const found = findUndeclaredReferences(fixture, [{
@@ -216,6 +246,7 @@ describe("static schema-reference check — catches the recurrence", () => {
     // Over-flagging blocks unrelated work; silence about an unmodelled table is
     // the safe direction, and the live check still owns it.
     const s: CanonicalSchema = {
+      computedFields: new Map(),
       columns: new Map([["weird", new Set(["id"])]]),
       unmodelled: new Set(["weird"]),
       sources: { baseline: "fixture", migrationFiles: 0 },

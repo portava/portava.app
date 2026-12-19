@@ -1,3 +1,5 @@
+import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
 import React, { useState, useCallback } from 'react';
 import {
@@ -270,7 +272,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
       <KeyboardSafeView>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
-          <Pressable onPress={onClose} hitSlop={8} disabled={isBusy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={8} disabled={isBusy}>
             <X size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -340,7 +342,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                 </View>
               )}
               {!uploading && (
-                <Pressable style={cm.photoRemoveBtn} onPress={handleRemovePhoto} hitSlop={8} disabled={isBusy}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Remove memory photo" style={cm.photoRemoveBtn} onPress={handleRemovePhoto} hitSlop={8} disabled={isBusy}>
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
@@ -412,13 +414,38 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
 interface MemoryCardProps {
   memory: PassportMemory;
-  onVisibilityChange: (id: string, v: MemoryVisibility) => void;
+  onVisibilityChange: (id: string, v: MemoryVisibility, owner: MessagingOwnerRequest) => Promise<boolean>;
   onEdit: (memory: PassportMemory) => void;
   onViewVideo?: (memory: PassportMemory) => void;
 }
 
 function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOwner, setMenuOwner] = useState<MessagingOwnerRequest | null>(null);
+  const [pending, setPending] = useState<MemoryVisibility | null>(null);
+  const [failed, setFailed] = useState(false);
+  const saving = React.useRef(false);
+  function openMenu() {
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) { Alert.alert('Sign in again', 'Sign in to change who can see this memory.'); return; }
+    setFailed(false);
+    setMenuOwner(owner);
+  }
+  function closeMenu() { setMenuOwner(null); }
+  async function chooseAudience(value: MemoryVisibility) {
+    if (!menuOwner?.isCurrent() || saving.current) return;
+    saving.current = true;
+    setPending(value);
+    setFailed(false);
+    try {
+      const saved = await onVisibilityChange(memory.id, value, menuOwner);
+      if (!menuOwner.isCurrent()) return;
+      if (saved) closeMenu();
+      else setFailed(true);
+    } finally {
+      saving.current = false;
+      setPending(null);
+    }
+  }
   const badge = verificationBadge(memory.verificationLevel);
   const cat = CATEGORIES.find((c) => c.key === memory.category);
   const isVideo = memory.mediaType === 'video';
@@ -426,7 +453,8 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
   return (
     <View style={mc.card}>
       {isVideo && memory.photoUrl ? (
-        <Pressable onPress={() => onViewVideo?.(memory)} style={mc.photoWrap}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Play memory video, ${memory.title || 'Untitled memory'}`}
+          onPress={() => onViewVideo?.(memory)} style={mc.photoWrap}>
           <VideoThumbnail posterUri={memory.photoUrl} style={mc.photo} />
           <View style={mc.videoBadge}>
             <Video size={10} color="#fff" />
@@ -456,7 +484,8 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
             </View>
             <Text style={mc.title} numberOfLines={2}>{memory.title ?? 'Untitled memory'}</Text>
           </View>
-          <Pressable onPress={() => onEdit(memory)} hitSlop={8} style={mc.editBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit memory, ${memory.title || 'Untitled memory'}`}
+            onPress={() => onEdit(memory)} hitSlop={8} style={mc.editBtn}>
             <Pencil size={14} color={color.mute} />
           </Pressable>
         </View>
@@ -475,7 +504,9 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
           <Text style={mc.date}>
             {new Date(memory.earnedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
           </Text>
-          <Pressable style={mc.visBadge} onPress={() => setMenuOpen(true)}>
+          <Pressable style={mc.visBadge} onPress={openMenu} disabled={pending !== null}
+            accessibilityRole="button" accessibilityState={{busy:!!pending,disabled:!!pending}}
+            accessibilityLabel={`Memory visibility, ${memory.title || 'Memory'}, ${visibilityLabel(memory.visibility)}`}>
             {visibilityIcon(memory.visibility)}
             <Text style={mc.visText}>{visibilityLabel(memory.visibility)}</Text>
           </Pressable>
@@ -484,20 +515,27 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
       </View>
 
       {/* Visibility picker */}
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={mc.overlay} onPress={() => setMenuOpen(false)}>
+      <Modal visible={!!menuOwner} transparent animationType="fade" onRequestClose={closeMenu}>
+        <Pressable accessible={false} style={mc.overlay} onPress={closeMenu}>
           <View style={mc.menuBox}>
             <Text style={mc.menuTitle}>Memory visibility</Text>
             {(['public', 'circle_only', 'trip_crew', 'private'] as MemoryVisibility[]).map((v) => (
               <Pressable
                 key={v}
                 style={[mc.menuItem, memory.visibility === v && mc.menuItemActive]}
-                onPress={() => { onVisibilityChange(memory.id, v); setMenuOpen(false); }}
+                accessibilityRole="radio" accessibilityLabel={visibilityLabel(v)} disabled={pending !== null}
+                accessibilityState={{checked:memory.visibility === v, busy:pending === v, disabled:!!pending}}
+                onPress={() => { void chooseAudience(v); }}
               >
                 {visibilityIcon(v)}
                 <Text style={mc.menuItemText}>{visibilityLabel(v)}</Text>
+                {pending === v && <ActivityIndicator color={color.deep} />}
               </Pressable>
             ))}
+            {failed && <Text accessibilityRole="alert" style={mc.menuItemText}>Could not confirm visibility. Check the audience and try again.</Text>}
+            <Pressable style={mc.menuItem} accessibilityRole="button" onPress={closeMenu}>
+              <Text style={mc.menuItemText}>{pending ? 'Close' : 'Cancel visibility change'}</Text>
+            </Pressable>
           </View>
         </Pressable>
       </Modal>
@@ -622,7 +660,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       <KeyboardSafeView>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>
-          <Pressable onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
         </View>
         <View style={cm.body}>
           <Text style={cm.label}>Title *</Text>
@@ -698,7 +736,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
                 </View>
               )}
               {!uploading && (
-                <Pressable style={cm.photoRemoveBtn} onPress={removeMedia} hitSlop={8} disabled={isBusy}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Remove selected media" style={cm.photoRemoveBtn} onPress={removeMedia} hitSlop={8} disabled={isBusy}>
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
@@ -803,7 +841,11 @@ interface MemoriesTabProps {
   unreadable?: boolean;
 }
 
-export function MemoriesTab({ memories, loading, onReload, collapsed, trips, unreadable = false }: MemoriesTabProps) {
+export function MemoriesTab(props: MemoriesTabProps) {
+  return <MemoryList key={usePrivateSurfaceKey()} {...props} />;
+}
+
+function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable = false }: MemoriesTabProps) {
   const [localMemories, setLocalMemories] = useState<PassportMemory[]>(memories);
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -830,10 +872,17 @@ export function MemoriesTab({ memories, loading, onReload, collapsed, trips, unr
     [localMemories],
   );
 
-  const handleVisibilityChange = useCallback(async (id: string, vis: MemoryVisibility) => {
-    setLocalMemories((prev) => prev.map((m) => m.id === id ? { ...m, visibility: vis } : m));
-    await updatePassportMemory(id, { visibility: vis });
-  }, []);
+  const handleVisibilityChange = useCallback(async (id: string, vis: MemoryVisibility, owner: MessagingOwnerRequest) => {
+    const result = await updatePassportMemory(id, {visibility:vis}, {owner});
+    if (!owner.isCurrent()) return false;
+    if (result.ok) {
+      setLocalMemories(prev => prev.map(m => m.id === id ? {...m, visibility:vis} : m));
+    }
+    // A missing acknowledgement may still represent a committed change.
+    // Ask the existing Passport owner for a fresh read, never replay a write.
+    onReload();
+    return result.ok;
+  }, [onReload]);
 
   const handleCreated = useCallback((memory: PassportMemory) => {
     setLocalMemories((prev) => [memory, ...prev]);
@@ -932,7 +981,7 @@ export function MemoriesTab({ memories, loading, onReload, collapsed, trips, unr
                 <View style={vv.container}>
                   <View style={vv.header}>
                     <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-                    <Pressable onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
                       <X size={22} color={color.ink} />
                     </Pressable>
                   </View>
@@ -1092,7 +1141,7 @@ export function MemoriesTab({ memories, loading, onReload, collapsed, trips, unr
           <View style={vv.container}>
             <View style={vv.header}>
               <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-              <Pressable onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
                 <X size={22} color={color.ink} />
               </Pressable>
             </View>

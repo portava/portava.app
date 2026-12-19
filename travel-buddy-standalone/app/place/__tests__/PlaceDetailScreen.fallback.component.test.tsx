@@ -13,18 +13,25 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { loadSavedPlaces } from '../../../src/services/savedPlaces.ts';
+jest.mock('../../../src/services/savedPlaces.ts', () => ({
+  ...jest.requireActual('../../../src/services/savedPlaces.ts'), loadSavedPlaces: jest.fn(),
+}));
 import PlaceDetailScreen from '../[id].tsx';
 import type { CanonicalPlace } from '../../../src/types/canonicalPlace.ts';
 import type { PlaceLivingResponse } from '../../../src/types/placeLiving.ts';
 import type { DiscoveryPlace } from '../../../src/services/discovery.ts';
+import { checkSaved } from '../../../src/services/collections.ts';
 import { getPlaceLiveStatus } from '../../../src/services/discovery.ts';
 
 // ── Controllable mock state (must be `mock`-prefixed for jest hoisting) ────────
 
 const mockGetCanonicalPlace = jest.fn<Promise<CanonicalPlace | null>, [string]>();
 // The route params the screen receives; the discovery-fallback case swaps them.
-let mockParams: Record<string, string> = { id: 'place-uuid-1' };
+let mockViewer = 'user-test-1';
+let mockParams: Record<string, string | string[]> = { id: 'place-uuid-1' };
 const mockGetPlaceLiving    = jest.fn<Promise<PlaceLivingResponse | null>, [string]>();
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
@@ -51,7 +58,7 @@ jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({
 
 jest.mock('../../../src/context/SessionContext.tsx', () => ({
   ...jest.requireActual('../../../src/context/SessionContext.tsx'),
-  useSession: () => ({ isAuthed: true, userId: 'user-test-1' }),
+  useSession: () => ({ isAuthed: !!mockViewer, userId: mockViewer }),
 }));
 
 // NOTE: intentionally exhaustive — react-native-safe-area-context pulls native
@@ -209,9 +216,72 @@ function makeLiving(): PlaceLivingResponse {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
+  mockViewer = 'user-test-1';
   mockGetCanonicalPlace.mockReset();
   mockGetPlaceLiving.mockReset();
   mockParams = { id: 'place-uuid-1' };
+});
+
+it.each(['node/42', 'legacy-favourite'])('reopens %s from the current library without an invented canonical request', async id => {
+  const synced = id === 'legacy-favourite';
+  mockParams = { id, savedPlaceId: id };
+  jest.mocked(getPlaceLiveStatus).mockClear();
+  jest.mocked(checkSaved).mockClear();
+  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: synced ? 'ready' : 'offline', unavailableSources: synced ? [] : ['wishlist'],
+    places: [{ key: id, placeId: id, collectionEntityId: synced ? 'private-reference' : null, title: 'Pier market', pending: !synced,
+      city: 'Lima', country: 'Peru', latitude: 0, longitude: -77, savedAt: null, sources: synced ? ['collections'] : ['wishlist'],
+      listIds: synced ? [] : ['global'], collectionIds: synced ? ['mine'] : [] }] });
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Pier market')).toBeTruthy();
+  expect(view.getByText('0.0000, -77.0000')).toBeTruthy();
+  expect(getPlaceLiveStatus).not.toHaveBeenCalled();
+  expect(checkSaved).not.toHaveBeenCalled();
+  expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
+  expect(mockGetPlaceLiving).not.toHaveBeenCalled();
+});
+
+it.each(['mismatch', 'duplicate', 'gem', 'signed out'])('refuses a saved preview for %s', async scenario => {
+  const id = 'node/42';
+  mockParams = { id, savedPlaceId: scenario === 'mismatch' ? 'node/43' : id };
+  const row = { key: id, placeId: id, collectionEntityId: null, title: 'Private title', pending: true,
+    city: null, country: null, latitude: null, longitude: null, savedAt: null, sources: ['wishlist'] as ['wishlist'],
+    listIds: ['global'], collectionIds: [], savedPlaceKind: scenario === 'gem' ? 'hidden_gem' as const : undefined };
+  jest.mocked(loadSavedPlaces).mockReset().mockResolvedValue({ state: 'ready', unavailableSources: [],
+    places: scenario === 'duplicate' ? [row, row] : [row] });
+  if (scenario === 'signed out') mockViewer = '';
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Private title')).toBeNull();
+  if (scenario === 'signed out') expect(loadSavedPlaces).not.toHaveBeenCalled();
+});
+
+it('discards a late library response after switching accounts', async () => {
+  mockParams = { id: 'node/42', savedPlaceId: 'node/42' };
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  jest.mocked(loadSavedPlaces).mockImplementationOnce(async () => {
+    await pending;
+    return { state: 'ready', unavailableSources: [], places: [{ key: 'node/42', placeId: 'node/42',
+      title: 'Previous owner', pending: false, city: null, country: null, latitude: 1, longitude: 2,
+      collectionEntityId: null, savedAt: null, sources: ['wishlist'], listIds: [], collectionIds: [] }] };
+  }).mockResolvedValueOnce({ state: 'ready', places: [], unavailableSources: [] });
+  const view = await render(<PlaceDetailScreen />);
+  mockViewer = 'other';
+  await view.rerender(<PlaceDetailScreen />);
+  await act(async () => { finish(); });
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Previous owner')).toBeNull();
+});
+
+it('does not replace a refused library read with a place supplied in the link', async () => {
+  mockParams = { id: 'node/42', savedPlaceId: 'node/42',
+    placeJson: encodeURIComponent(JSON.stringify({ id: 'node/42', name: 'Stale title' })) };
+  mockGetCanonicalPlace.mockResolvedValue(null);
+  mockGetPlaceLiving.mockResolvedValue(null);
+  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'unavailable', unavailableSources: ['wishlist'], places: [] });
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Stale title')).toBeNull();
 });
 
 describe('PlaceDetailScreen — living endpoint unavailable (null)', () => {
@@ -269,6 +339,61 @@ describe('PlaceDetailScreen — discovery-place fallback (lead ruling D-67)', ()
     openingHours: null, rating: null, isOpenNow: null,
   };
 
+  beforeEach(() => {
+    mockGetCanonicalPlace.mockResolvedValue(null);
+    mockGetPlaceLiving.mockResolvedValue(null);
+    jest.mocked(getPlaceLiveStatus).mockClear();
+    jest.mocked(checkSaved).mockClear();
+  });
+
+  it.each(['parsed', 'legacy'])('preserves a bare percent sign in a %s map preview', async kind => {
+    const name = '100% vegan + 米';
+    const json = JSON.stringify({...discoveryPlace, name, description:'Dinner 50% off'});
+    const query = 'placeJson=' + encodeURIComponent(json);
+    mockParams = {id:discoveryPlace.id, placeJson:kind === 'parsed'
+      ? new URLSearchParams(query).get('placeJson')! : encodeURIComponent(json)};
+    const view = await render(<PlaceDetailScreen />);
+    expect(await view.findByText('Dinner 50% off')).toBeTruthy();
+    expect(getPlaceLiveStatus).toHaveBeenCalledWith(name,{lat:discoveryPlace.lat,lng:discoveryPlace.lng});
+  });
+
+  it('preserves literal escape text from Map when the local hook decodes it again', async () => {
+    const params = {id:discoveryPlace.id,placeJson:JSON.stringify({...discoveryPlace,description:'Gate%20A'})};
+    mockParams = {...params,placeJson:decodeURIComponent(params.placeJson)};
+    const view = await render(<NavigationRouteContext.Provider value={{key:'p1',name:'place/[id]',params}}>
+      <PlaceDetailScreen />
+    </NavigationRouteContext.Provider>);
+    expect(await view.findByText('Gate%20A')).toBeTruthy();
+  });
+
+  it.each(['repeated','mismatched','malformed','missing tags','invalid latitude','wrong canonical ID'])(
+    'withholds a %s map preview from display, live status and saves', async kind => {
+      const p: Record<string,unknown> = {...discoveryPlace};
+      if (kind === 'missing tags') delete p.tags;
+      if (kind === 'invalid latitude') p.lat = 'north';
+      if (kind === 'wrong canonical ID') p.canonicalPlaceId = 'another';
+      const json = JSON.stringify(p);
+      mockParams = {id:kind === 'mismatched' ? 'other' : discoveryPlace.id,
+        placeJson:kind === 'repeated' ? [json,json] : kind === 'malformed' ? '%broken' : json};
+      const view = await render(<PlaceDetailScreen />);
+      expect(await view.findByText('Place not available')).toBeTruthy();
+      expect(getPlaceLiveStatus).not.toHaveBeenCalled();
+      expect(checkSaved).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refreshes live status when Map corrects a name without changing the canonical ID', async () => {
+    const id = 'bbbbaaaa-1111-4444-8111-111111111111';
+    const preview = (name:string) => ({id, placeJson:JSON.stringify({...discoveryPlace,canonicalPlaceId:id,name})});
+    mockParams = preview('Old kiosk');
+    const view = await render(<PlaceDetailScreen />);
+    await waitFor(() => expect(getPlaceLiveStatus).toHaveBeenCalledWith('Old kiosk',expect.anything()));
+    mockParams = preview('New kiosk 100%');
+    await view.rerender(<PlaceDetailScreen />);
+    await waitFor(() => expect(getPlaceLiveStatus).toHaveBeenCalledWith('New kiosk 100%',expect.anything()));
+    expect(getPlaceLiveStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('looks the place up live with its own coordinates', async () => {
     mockParams = { id: 'osm/node/1', placeJson: encodeURIComponent(JSON.stringify(discoveryPlace)) };
     mockGetCanonicalPlace.mockResolvedValue(null);
@@ -290,4 +415,33 @@ describe('PlaceDetailScreen — discovery-place fallback (lead ruling D-67)', ()
     expect(await findByTestId('place-fallback-listed-hours')).toHaveTextContent(/^Listed hours: Mo-Su 07:00-17:00/);
     expect(queryByText('Mo-Su 07:00-17:00')).toBeNull();
   });
+});
+
+import * as tagging from '../../../src/services/tagging.ts';
+
+it('rechecks a community mention, retries on the same ID and never substitutes a canonical or saved place', async () => {
+  const id = '33333333-3333-4333-8333-000000000002';
+  mockParams = { id, mention: '1' };
+  const read = jest.spyOn(tagging, 'getMentionPlace').mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id, name: 'Pier gallery', type: 'museum', category: 'for_you', address: 'Lisbon',
+      lat: null, lng: null, tags: [], description: null, distanceKm: null, website: null,
+      phone: null, openingHours: null, rating: null, isOpenNow: null });
+  jest.mocked(loadSavedPlaces).mockClear();
+  try {
+    const view = await render(<PlaceDetailScreen />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Try again' }));
+    expect(await view.findByText('Pier gallery')).toBeTruthy();
+    expect(read.mock.calls.map(([key]) => key)).toEqual([id, id]);
+    mockViewer = '';
+    await view.rerender(<PlaceDetailScreen />);
+    expect(view.queryByText('Pier gallery')).toBeNull();
+    expect(view.getByText('Place not available')).toBeTruthy();
+    mockViewer = 'other';
+    mockParams = { id, mention: '1', placeJson: JSON.stringify({ id, name: 'Fake preview' }) };
+    await view.rerender(<PlaceDetailScreen />);
+    expect(view.queryByText('Fake preview')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(loadSavedPlaces).not.toHaveBeenCalled();
+    expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
 });

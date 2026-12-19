@@ -34,8 +34,13 @@ export function mapAcceptResultToAction(
     // screen transitions to the 'full' state instead of showing a generic error.
     return { kind: 'reload' };
   }
-  if (result.error === 'gone') {
+  if (result.error === 'gone' && result.reason === 'trip_inactive') {
+    // The trip ended between preview and accept. A new link would not help.
     return { kind: 'set_gone', message: 'This trip is no longer active.' };
+  }
+  if (result.error === 'gone') {
+    // Cancelled, expired or used-up link. A server older than the reason says this for an ended trip too.
+    return { kind: 'set_gone', message: 'This invite link no longer works. Please ask the trip owner for a new one.' };
   }
   const message =
     result.error === 'not_authenticated'

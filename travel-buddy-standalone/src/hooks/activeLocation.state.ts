@@ -150,6 +150,7 @@ export function buildGpsRevokedState(
   const isGpsSource =
     prev.source === 'gps_fresh' ||
     prev.source === 'gps_cached' ||
+    prev.source === 'last_known' ||
     prev.source === 'gps';
 
   if (!isGpsSource) {
@@ -172,6 +173,8 @@ export function buildGpsRevokedState(
     source: 'none',
     freshness: 'unavailable',
     coords: null,
+    coordsPrecision: null,
+    place: { ...prev.place, lat: null, lng: null },
     userMessage:
       permStatus === 'denied'
         ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
@@ -308,11 +311,15 @@ export function savedPlaceFromApi(
 export function buildGpsSavePayload(
   next: { source: string; place: unknown },
   gps: { lat: number | null; lng: number | null; accuracyMeters: number | null },
-): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null }; place: unknown; manualCity: null; manualCountry: null } {
+  observedAt?: string,
+): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null; observedAt?: string }; place: unknown; manualCity: null; manualCountry: null } {
   return {
     source: next.source,
     permissionStatus: 'granted',
-    coords: { lat: gps.lat, lng: gps.lng, accuracyMeters: gps.accuracyMeters },
+    coords: {
+      lat: gps.lat, lng: gps.lng, accuracyMeters: gps.accuracyMeters,
+      ...(observedAt ? { observedAt } : {}),
+    },
     place: next.place,
     manualCity: null,
     manualCountry: null,

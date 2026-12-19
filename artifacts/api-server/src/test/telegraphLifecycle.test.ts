@@ -309,6 +309,7 @@ interface State {
    * this flag came to exist.
    */
   failMemberReadsAfterGate?: boolean;
+  duringProfiles?: 'leave' | 'block';
   bobReadAt?: string | null;
   /**
    * `telegraph_unsend_message_before_seen` itself fails.
@@ -362,6 +363,8 @@ function makeClient(state: State) {
     const filters: Array<(r: any) => boolean> = [];
     let pendingUpdate: any = null;
 
+    if (table === 'profiles' && memberReads >= 2 && state.duringProfiles === 'leave') db.message_thread_members[0].left_at = mins(-1);
+    if (table === 'profiles' && memberReads >= 2 && state.duringProfiles === 'block') db.blocks.push({blocker_id:BOB, blocked_id:ALICE});
     const rowsNow = () => (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
     const err = () => {
       if (state.errorTable === table) return { message: `injected failure on ${table}`, code: "XX000" };
@@ -719,6 +722,16 @@ describe("§7.4 — the read-vs-unsend race is LOCKED, not compensated", () => {
 });
 
 describe("GET /threads/:id/receipts", () => {
+  for (const change of ['leave','block'] as const) {
+    it(`withholds receipts and faces after a ${change} during the profile read`, async () => {
+      useState({bobReadAt:mins(-5), duringProfiles:change});
+      const r = await call('GET', `/api/threads/${THREAD}/receipts?messageIds=${M_UNSEEN}`, ALICE);
+      assert.equal(r.status, 403);
+      assert.equal(r.body.receipts, undefined);
+      assert.equal(r.body.readerFaces, undefined);
+      assert.equal(JSON.stringify(r.body).includes(BOB), false);
+    });
+  }
   it("returns §7.3's receipt for the caller's own messages", async () => {
     useState({ bobReadAt: mins(-5) });
     const r = await call("GET", `/api/threads/${THREAD}/receipts?messageIds=${M_UNSEEN},${M_SEEN}`, ALICE);

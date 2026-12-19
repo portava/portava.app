@@ -272,6 +272,9 @@ export function claimsCaptureProtection(text: string): boolean {
  * new one is red, a stale one is red.
  */
 export const REVIEWED_CLAIM_SHAPED_COPY: readonly { readonly text: string; readonly why: string }[] = [
+  { text: "Unable to verify this record. Check your access and reload.", why: "Trust administration could not verify a database record. The advice concerns read access." },
+  { text: "Unable to verify the complete trust record. Check access and try again.", why: "The admin detail view withholds an incomplete trust record and suggests a fresh read." },
+  { text: "Unable to confirm the decision. Reload the record to check its current status.", why: "A trust action has an uncertain outcome. The administrator should fetch the current decision before retrying." },
   { text: "Open the menu on a profile, post, message, event, or listing to report a concern. Choose the closest reason and include the details needed for review. Reports do not automatically prove wrongdoing. You can also block or mute an account. Eligible moderation decisions can be appealed; the appeal screen shows the status of your request.", why: "Account blocking and the moderation appeal screen describe reporting controls, without making a promise about capturing or copying content." },
   { text: "This capture session cannot accept this recording.", why: "The recording-stamp upload refuses bytes outside their app capture session. This describes admission to a provenance protocol, not protection from copying." },
   { text: "This recording cannot be stamped for this publication.", why: "The recording-stamp issuer refuses a mismatched publication binding. It does not claim that somebody cannot record or copy the publication." },

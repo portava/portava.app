@@ -341,6 +341,9 @@ describe("§48 DV-46 — an outcome carrying the served id binds to THAT exposur
   it("O4. a STALE id (the exposure already moved past this outcome) is refused and moves nothing", async () => {
     install({ flags: SERVE_LOG_ON });
     const { ids, items } = await servedToAlice();
+    // The first save in this retry/ordering test follows the exact card becoming visible.
+    const exposed = db.impressions().find(row => row.recommendation_id === ids[1])!;
+    exposed.first_visible_at = new Date().toISOString();
     assert.equal((await postOutcome("alice-token", { item_id: items[1], surface: "discovery", outcome: "save", recommendation_id: ids[1] })).status, 200);
     const o = await postOutcome("alice-token", { item_id: items[1], surface: "discovery", outcome: "tap", recommendation_id: ids[1] });
     assert.equal(o.status, 404);
@@ -453,6 +456,9 @@ describe("§48 DV-37 — retried, concurrent and half-failed outcome reports con
       failUpserts: { rank_events: { times: 1, error: { code: "57014", message: "canceling statement due to statement timeout" } } },
     });
     const { ids, items } = await servedToAlice();
+    // The first save in this retry/ordering test follows the exact card becoming visible.
+    const exposed = db.impressions().find(row => row.recommendation_id === ids[3])!;
+    exposed.first_visible_at = new Date().toISOString();
     const body = { item_id: items[3], surface: "discovery", outcome: "save", recommendation_id: ids[3] };
     assert.equal((await postOutcome("alice-token", body)).status, 200, "the funnel moved; its fire-and-forget analytics row did not");
     await quiesce();

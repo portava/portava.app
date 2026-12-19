@@ -190,6 +190,19 @@ describe("MD216 — loadPeopleAffinities resolves the two missing §27 populatio
     assert.equal(aff.tripCrewIds.has(VIEWER), false, "the viewer is not their own crew");
   });
 
+  it("withholds trip affinity on either record-only membership and keeps independent moments", async () => {
+    for (const restricted of [VIEWER, CREW]) {
+      const sc = makeSc(baseData({
+        trip_members: CREW_MEMBERSHIPS.map(m => m.user_id === restricted
+          ? { ...m, permissions: {access:"retained_record_only"} } : m),
+        shared_moment_memberships: MOMENT_MEMBERSHIPS,
+      }));
+      const aff = await loadPeopleAffinities(sc, VIEWER);
+      assert.deepEqual([...aff.tripCrewIds], []);
+      assert.deepEqual([...aff.sharedMomentIds], [MOMENT_PAL]);
+    }
+  });
+
   it("names the viewer's Shared Moment participants, excluding the viewer", async () => {
     const sc = makeSc(baseData({ shared_moment_memberships: MOMENT_MEMBERSHIPS }));
     const aff = await loadPeopleAffinities(sc, VIEWER);

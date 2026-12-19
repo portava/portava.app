@@ -271,6 +271,19 @@ describe('mapTelemetry — the §35 catalogue', () => {
 // ── 2. Privacy: the point of the module ───────────────────────────────────────
 
 describe('mapTelemetry — scrubPayload', () => {
+  it('preserves supported intent values and rejects arbitrary intent or text fields at any depth', () => {
+    for (const intent of ['bored','eat','party','explore','meet_people','date_night','chill','local','surprise_me','food_now','nightlife']) {
+      assert.equal(scrubPayload({intent}).intent,intent);
+    }
+    const privateText = 'PRIVATE_SEARCH';
+    const scrubbed = scrubPayload({intent: privateText, query: privateText, searchText:privateText,
+      nested:[{notes:privateText, intent:['eat',privateText], raw_text:privateText}],
+      ref:{message:privateText, objectId:'p1'}, decisionId:'d1'});
+    assert.doesNotMatch(JSON.stringify(scrubbed),/PRIVATE_/);
+    assert.deepEqual(scrubbed.ref,{objectId:'p1'});
+    assert.equal(scrubbed.decisionId,'d1');
+  });
+
   it('removes raw lat/lng keys and replaces them with a coarse cell', () => {
     const out = scrubPayload({ objectId: 'p1', lat: 16.0544, lng: 108.2022, kind: 'place' });
     assert.equal(out['lat'], undefined);

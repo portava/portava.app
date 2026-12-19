@@ -141,6 +141,7 @@ function makeFakeClient(state: FakeState = {}) {
 
   const client: any = {
     from: builder,
+    rpc: async (name:string) => { assert.equal(name,"rab_radar_claim");return {data:(state.rentBuddyProfiles??[]).filter(b=>b.status==="active"&&b.admin_status==="active"&&b.city===REQUEST.city&&b.categories?.includes(REQUEST.category)),error:null}; },
     auth: {
       getUser: async (token: string) => {
         if (token === FAKE_TOKEN) return { data: { user: { id: BUDDY1_ID } }, error: null };

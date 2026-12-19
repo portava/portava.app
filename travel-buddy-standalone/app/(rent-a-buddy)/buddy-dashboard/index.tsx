@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert,
+  View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration';
+import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function StatusBanner({ status }: { status: string }) {
   if (status === 'active') return null;
@@ -141,6 +141,14 @@ export default function BuddyDashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Resume: the request count and previews were read before the app went to the
+  // background; a request may have closed meanwhile (the server only counts and
+  // lists what the Buddy can still answer). Re-read silently when active again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') void load(true); });
+    return () => sub.remove();
+  }, [load]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -281,8 +289,8 @@ export default function BuddyDashboard() {
         />
         <StatCard
           label="Est. earnings"
-          value={summary?.totalEarningsUsd != null ? `$${summary.totalEarningsUsd.toFixed(0)}` : '—'}
-          sub="All time · estimated"
+          value={summary?.totalEarningsUsd != null ? signedUsd(summary.totalEarningsUsd) : '—'}
+          sub={summary?.totalEarningsUsd != null ? 'All time · after commission' : "Couldn't be totalled"}
           icon={TrendingUp}
           iconColor={color.success}
         />
@@ -323,6 +331,14 @@ export default function BuddyDashboard() {
       {/* Navigation tiles */}
       <TravelSectionHeader title="Manage" />
       <View style={s.cardList}>
+        <NavTile
+          label="Experience Studio"
+          sub="Draft, preview and submit versioned experiences"
+          onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=studio' as any)}
+        />
+        <NavTile label="Nearby request Radar" sub="Choose your service radius, hours and alerts" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=radar' as any)}/>
+        <NavTile label="Private insights" sub="Your offers, service time and local demand" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=insights' as any)}/>
+        <NavTile label="Introductions" sub="Review traveler-approved introductions" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}/>
         <NavTile
           label="Booking requests"
           sub="Review and respond to incoming bookings"

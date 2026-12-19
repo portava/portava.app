@@ -49,10 +49,11 @@ const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.ma
 function valid(action: TrendingAction, raw: unknown): boolean {
   const b = rec(raw);
   if (typeof b.destination !== 'string') return false;
-  if (b.unavailable !== null && b.unavailable !== undefined && typeof b.unavailable !== 'string') return false;
-  if (action === 'areas') return Array.isArray(b.areas) && rows(b.areas).every((a) => typeof a.area === 'string' && isReason(a.reason));
-  if (!Array.isArray(b.items) || !rows(b.items).every((i) => typeof i.placeId === 'string' && isReason(i.reason))) return false;
-  if (action === 'emerging') return Array.isArray(b.trails) && rows(b.trails).every((t) => typeof t.trailId === 'string' && isReason(t.reason));
+  if (b.unavailable != null && !['no_snapshot','not_located','stale_snapshot'].includes(String(b.unavailable))) return false;
+  const located = (row: Record<string,unknown>, key: string) => typeof row[key] === 'string' && typeof row.state === 'string' && row.state.length > 0 && isReason(row.reason);
+  if (action === 'areas') return Array.isArray(b.areas) && rows(b.areas).every((a) => located(a,'area'));
+  if (!Array.isArray(b.items) || !rows(b.items).every((i) => located(i,'placeId'))) return false;
+  if (action === 'emerging') return Array.isArray(b.trails) && rows(b.trails).every((t) => located(t,'trailId'));
   return true;
 }
 

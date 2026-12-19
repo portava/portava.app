@@ -17,8 +17,9 @@
 import React from 'react';
 import fs from 'fs';
 import path from 'path';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StampsTab } from '../StampsTab.tsx';
+import { PassportStampsFullView } from '../passport/PassportStampsFullView.tsx';
 
 // ── Service mocks ─────────────────────────────────────────────────────────────
 
@@ -41,8 +42,10 @@ jest.mock('../../services/stamps', () => ({
 
 // NOTE: intentionally exhaustive — BlockedIdsContext pulls Supabase realtime;
 // only the hook return value is needed here.
+const mockBlocked = new Set<string>();
+const mockBlockers = new Set<string>();
 jest.mock('../../context/BlockedIdsContext', () => ({
-  useBlockedIds: () => ({ blockedIds: new Set(), blockerIds: new Set() }),
+  useBlockedIds: () => ({ blockedIds: mockBlocked, blockerIds: mockBlockers }),
 }));
 
 // ── Heavy sub-component stubs (null renders, no native side-effects) ──────────
@@ -53,9 +56,15 @@ jest.mock('../stamps/StampCategoryFilter', () => ({
   StampCategoryFilter: () => null,
 }));
 // NOTE: intentionally exhaustive — the real grid imports native image/SVG
-// modules; this stub surfaces only the item count needed by the assertions.
+// modules. Simulate the final row entering or leaving the rendered window.
+let mockLastRowMeasured = true;
 jest.mock('../stamps/StampGrid', () => ({
-  StampGrid: ({ stamps }: { stamps: unknown[] }) => {
+  StampGrid: ({ stamps, endMeasured }: { stamps: unknown[]; endMeasured?: React.MutableRefObject<boolean> }) => {
+    require('react').useLayoutEffect(() => {
+      if (!endMeasured) return;
+      endMeasured.current = mockLastRowMeasured;
+      return () => { endMeasured.current = false; };
+    });
     const { Text } = require('react-native');
     return <Text testID="grid-count">{stamps.length}</Text>;
   },
@@ -71,7 +80,10 @@ jest.mock('../stamps/UniversalStampArtwork', () => ({
 }));
 // NOTE: intentionally exhaustive — imports native Modal/share modules.
 jest.mock('../stamps/StampDetailModal', () => ({
-  StampDetailModal: () => null,
+  StampDetailModal: ({ stamp, visible }: { stamp: { id: string; city: string } | null; visible: boolean }) => {
+    const { Text } = require('react-native');
+    return visible && stamp ? <Text testID="detail">{stamp.id + ' ' + stamp.city}</Text> : null;
+  },
 }));
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -100,6 +112,78 @@ function renderOwnerTab(loadMoreRef: React.MutableRefObject<(() => void) | null>
     <StampsTab stamps={[]} isOwner viewingUserId="user-test-1" loadMoreRef={loadMoreRef} />,
   );
 }
+
+describe('StampsTab — current collection and detail', () => {
+  const profile = (name: string) => <StampsTab viewingUserId={name} viewingUsername={name} />;
+  const open = () => fireEvent.press(screen.getByLabelText('Most recent stamp: Stamp a'));
+  beforeEach(() => {
+    mockGetUserStampsByUsername.mockReset();
+    mockBlocked.clear();
+    mockBlockers.clear();
+  });
+
+  it.each(['blocked', 'blocker'])('discards the old collection and detail across a %s change', async direction => {
+    const ids = direction === 'blocked' ? mockBlocked : mockBlockers;
+    let resolve!: (result: unknown) => void;
+    mockGetUserStampsByUsername.mockResolvedValueOnce({ ok: true, data: PAGE_1 })
+      .mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await render(profile('traveler'));
+    await open();
+    expect(screen.getByTestId('detail').props.children).toBe('a Lisbon');
+    ids.add('traveler');
+    await screen.rerender(profile('traveler'));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.queryByTestId('grid-count')).toBeNull();
+    ids.clear();
+    await screen.rerender(profile('traveler'));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.queryByLabelText('Most recent stamp: Stamp a')).toBeNull();
+    await act(async () => resolve({ ok: true, data: PAGE_2 }));
+    expect(screen.getByLabelText('Most recent stamp: Stamp c')).toBeTruthy();
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(mockGetUserStampsByUsername.mock.calls).toEqual([['traveler'], ['traveler']]);
+  });
+
+  it('ignores an earlier response even after returning to the same profile', async () => {
+    let resolve!: (result: unknown) => void;
+    mockGetUserStampsByUsername.mockReturnValueOnce(new Promise(done => { resolve = done; }))
+      .mockResolvedValueOnce({ ok: true, data: PAGE_1 })
+      .mockResolvedValueOnce({ ok: true, data: PAGE_2 });
+    await render(profile('first'));
+    await screen.rerender(profile('second'));
+    await open();
+    await screen.rerender(profile('first'));
+    await act(async () => resolve({ ok: true, data: PAGE_1 }));
+    expect(screen.getByLabelText('Most recent stamp: Stamp c')).toBeTruthy();
+    expect(screen.queryByTestId('detail')).toBeNull();
+  });
+
+  it.each([{ visibility: 'private' }, { isRevoked: true }])('closes a public detail immediately on %j', async change => {
+    const page = (data: typeof PAGE_1) => <StampsTab viewingUsername="traveler" data={data as any} />;
+    await render(page(PAGE_1));
+    await open();
+    expect(screen.getByTestId('detail')).toBeTruthy();
+    await screen.rerender(page([{ ...PAGE_1[0], ...change }, PAGE_1[1]]));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    expect(screen.getByText('1 stamp')).toBeTruthy();
+    await screen.rerender(page(PAGE_1));
+    expect(screen.queryByTestId('detail')).toBeNull();
+  });
+
+  it('tracks owner edits and closes a removed detail without reopening when the stamp returns', async () => {
+    const page = (data: typeof PAGE_1) => <StampsTab isOwner data={data as any} />;
+    await render(page(PAGE_1));
+    await open();
+    await screen.rerender(page([{ ...PAGE_1[0], city: 'Porto', visibility: 'private' }]));
+    expect(screen.getByTestId('detail').props.children).toBe('a Porto');
+    await screen.rerender(page(PAGE_2));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    await screen.rerender(page(PAGE_1));
+    expect(screen.queryByTestId('detail')).toBeNull();
+    await open();
+    expect(screen.getByTestId('detail').props.children).toBe('a Lisbon');
+  });
+});
 
 describe('StampsTab — pagination (owner mode, as wired by passport.tsx)', () => {
   beforeEach(() => {
@@ -191,5 +275,80 @@ describe('passport.tsx wiring — owner Stamps tab stays on the paginated path',
       expect(block).toContain('isOwner');
       expect(block).toContain('loadMoreRef={stampsLoadMoreRef}');
     }
+  });
+});
+
+describe('shared stamp page in full view', () => {
+  const more = jest.fn();
+  const props = {
+    visible: true, isOwner: true, stamps: [], onClose: jest.fn(), viewingUserId: 'owner-1',
+    page: { data: PAGE_1 as any, dataTotal: TOTAL, onLoadMore: more },
+  };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetMyPassportStamps.mockResolvedValue({ ok: true, data: [], total: 0 });
+  });
+  const scroll = async (y: number) => {
+    await fireEvent.scroll(screen.getByTestId('passport-full-stamps-scroll'), {
+      nativeEvent: { contentOffset: { x: 0, y }, layoutMeasurement: { width: 360, height: 500 },
+        contentSize: { width: 360, height: 1500 } },
+    });
+  };
+  it('ignores a short measured tail until the last loaded stamp is measured', async () => {
+    mockLastRowMeasured = false;
+    try {
+      await render(<PassportStampsFullView {...props} />);
+      await scroll(900);
+      expect(more).not.toHaveBeenCalled();
+      mockLastRowMeasured = true;
+      await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page }} />);
+      await scroll(600);
+      expect(more).toHaveBeenCalledTimes(1);
+      mockLastRowMeasured = false;
+      await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page }} />);
+      await scroll(900);
+      expect(more).toHaveBeenCalledTimes(1);
+    } finally {
+      mockLastRowMeasured = true;
+    }
+  });
+  it('uses the existing page, pages near the end and retains the expanded list across reopen', async () => {
+    await render(<PassportStampsFullView {...props} />);
+    expect(mockGetMyPassportStamps).not.toHaveBeenCalled();
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('1');
+    await scroll(599);
+    expect(more).not.toHaveBeenCalled();
+    await scroll(600);
+    expect(more).toHaveBeenCalledTimes(1);
+    const page = { ...props.page, data: [...PAGE_1, ...PAGE_2] as any };
+    await screen.rerender(<PassportStampsFullView {...props} visible={false} />);
+    expect(screen.queryByTestId('grid-count')).toBeNull();
+    await screen.rerender(<PassportStampsFullView {...props} page={page} />);
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('2');
+    expect(screen.queryByRole('button', { name: 'Load more stamps' })).toBeNull();
+    await scroll(700);
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(mockGetMyPassportStamps).not.toHaveBeenCalled();
+  });
+  it('offers manual continuation for short lists and explicit retry after a failure', async () => {
+    await render(<PassportStampsFullView {...props} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Load more stamps' }));
+    expect(more).toHaveBeenCalledTimes(1);
+    await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page, dataLoadingMore: true }} />);
+    expect(screen.getByTestId('stamps-loading-more')).toBeTruthy();
+    await screen.rerender(<PassportStampsFullView {...props} page={{ ...props.page, dataError: 'more' }} />);
+    await scroll(700);
+    expect(more).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading more stamps' }));
+    expect(more).toHaveBeenCalledTimes(2);
+  });
+  it('never passes the owner page to a public profile', async () => {
+    mockGetUserStampsByUsername.mockResolvedValueOnce({ ok: true, data: [] });
+    await render(<PassportStampsFullView {...props} isOwner={false} viewingUsername="guest" />);
+    await scroll(700);
+    expect(mockGetUserStampsByUsername).toHaveBeenCalledWith('guest');
+    expect(screen.getByTestId('grid-count')).toHaveTextContent('0');
+    expect(more).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Load more stamps' })).toBeNull();
   });
 });

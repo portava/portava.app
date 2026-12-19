@@ -64,6 +64,7 @@ import { decodeObjectReference } from './objectReference.js';
 // ── the registry ─────────────────────────────────────────────────────────────
 
 export const SHARED_CARD_KINDS = [
+  "live_reference",
   "discovery_card",
   "post_card",
   "compass_card",
@@ -154,6 +155,16 @@ export function compassCardRef(body: Body): ShareRef | null {
 const caption = ["caption"] as const;
 
 export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpec>> = {
+  live_reference: {
+    msgTypes: ["card"],
+    subtypes: ["live_reference"],
+    refOf: () => null,
+    referenceFields: [],
+    senderFields: [],
+    liveFields: () => ({}),
+    textForm: "Shared a live update.",
+    note: "The message ID opens the authorized live-reference reader. Stored claims, notes and names stay out of ordinary messages and search.",
+  },
   discovery_card: {
     msgTypes: ["system", "text"],
     subtypes: ["discovery_card"],

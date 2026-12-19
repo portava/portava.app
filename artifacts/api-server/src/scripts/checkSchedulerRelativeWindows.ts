@@ -240,6 +240,16 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "the same rows. Scheduled monitoring replaces current-window gauges; it does not claim a cumulative event ledger or historical alert catch-up.",
   },
   {
+    key: 'lib/pushRetryWorker.ts::queryPushRetryHealth::notification_delivery_attempts.gte("created_at")',
+    kind: "governed",
+    requires: ["accepted_unconfirmed_24h: unconfirmedCount", '{ count: "exact", head: true }'],
+    reason:
+      "A health gauge, not a selection of work (owner decision F, 2026-12-18: count pushes the provider answered " +
+      "with success and no ticket). queryPushRetryHealth returns counts for the health log; this read is a head " +
+      "count of accepted_unconfirmed push attempts in the last 24 hours. No row is processed, marked or consumed " +
+      "per window, so a gap between calls skips no work: the next call counts the rows that are in its window.",
+  },
+  {
     key: 'services/airport/LayoverMetricsReport.ts::readLayoverMetricsReport::layover_events.gte("created_at")',
     kind: "governed",
     requires: ['.lt("created_at", toIso)', 'countedLayoverWindow(ev, EVENT_COLUMNS, EVENT_WINDOW_LIMIT)', 'computeLayoverMetrics'],

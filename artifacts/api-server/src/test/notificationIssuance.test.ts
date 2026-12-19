@@ -64,7 +64,7 @@ function makeRecordingFetch(respond: Responder): typeof fetch {
       body,
     };
     calls.push(call);
-    lifetimeCalls += 1;
+    lifetimeCalls += 1; if (call.path === "/rest/v1/rpc/notification_insert_unless_duplicate") return new Response(JSON.stringify({ code: "PGRST202", details: null, hint: null, message: "Could not find the function" }), { status: 404, headers: { "content-type": "application/json" } }); // the store before the guarded-insert proposal: NotificationService makes the plain insert these cases count (the guarded write: notificationProducerRace.test.ts)
     const payload = respond(call);
     if (payload instanceof Response) return payload;
     return new Response(JSON.stringify(payload ?? []), {
@@ -155,6 +155,19 @@ beforeEach(() => {
 afterEach(() => { _setTestFetch(null); });
 
 describe("NotificationService.create — the notification row is actually POSTed", () => {
+  for (const receipt of [null, {}, {id:""}, {id:"notice",user_id:"someone-else"}]) {
+    it("refuses an unverified call notification receipt " + JSON.stringify(receipt), async () => {
+      const sc = realClient(c => c.method === "POST" && c.path === "/rest/v1/notifications"
+        ? new Response(JSON.stringify(receipt), {status:201, headers:{"content-type":"application/json"}})
+        : healthyResponder(c));
+      const result = await new NotificationService(sc as any).createDetailed({
+        userId: USER_ID, eventType: "call.event_room_started", params: { eventTitle:"Test event" },
+      });
+      assert.equal(callsTo("notifications", "POST").length, 1);
+      assert.deepEqual(result, {row:null, refusal:"insert_failed"});
+    });
+  }
+
   it("issues exactly one POST to /rest/v1/notifications, carrying the row", async () => {
     const sc = realClient(healthyResponder);
     const row = await new NotificationService(sc as any).create({

@@ -16,10 +16,13 @@ import { redactCrashBreadcrumb, redactCrashEvent } from "./lib/crashInputPrivacy
 
 import * as Sentry from "@sentry/node";
 
+import { diagnosticOptions } from "./lib/sentryPrivacy.js";
+
 const dsn = process.env["SENTRY_DSN"];
 
 if (dsn) {
   Sentry.init({
+    ...diagnosticOptions,
     dsn,
     // Include the environment so events are bucketed correctly in the Sentry UI.
     environment: process.env["NODE_ENV"] ?? "development",

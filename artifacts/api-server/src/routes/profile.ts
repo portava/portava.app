@@ -13,7 +13,7 @@ import { detectAndStoreLanguage, invalidateContentTranslations } from "../servic
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags";
 import { invalidateCompassHomeCache } from "./compassHome";
 import { sniffMedia, processImage, type ProcessedImage, type SniffResult } from "../lib/mediaProcessing";
-import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor, AVATAR_REF_REFUSAL } from "../lib/avatarStorageRef.js"; // PRIV-FIX-3: on this line so no cited line moves
+import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor, AVATAR_REF_REFUSAL } from "../lib/avatarStorageRef.js"; import { isOwnStoredFile, namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; // PRIV-FIX-3: on this line so no cited line moves
 import { computeTrustScore } from "../lib/trustScore.js";
 import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
 import { countUserTrips } from "../domain/trips/services/tripCounts.js";
@@ -545,7 +545,7 @@ router.patch("/me/profile", async (req, res) => {
     return;
   }
   const p = parsed.data; if (!avatarRefAcceptedFor(p.avatarUrl, user.id)) { sendError(res, "invalid_payload", AVATAR_REF_REFUSAL); return; } // PRIV-FIX-3 (census-telegraph §97): an avatar is drawn by every viewer, so it is the caller's own upload (profile-media/avatars/<uid>/<file>) or nothing — appMediaRef above admits any https host, which made every viewer's device fetch a URL the person chose
-  const nowMs = Date.now();
+  const nowMs = Date.now(); if (namesAnotherPersonsFile(p.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // a cover may be any https image or an upload, but not a file whose path names another person
 
   const row: Record<string, unknown> = {};
 
@@ -792,14 +792,14 @@ router.patch("/me/profile", async (req, res) => {
 
         if (ref.kind === "unresolvable") {
           req.log?.error?.(
-            { field, userId: user.id, storedValue: ref.value },
+            { field, userId: user.id, storedLength: ref.value.length },
             "profile media cleanup: cannot derive a storage path from the replaced value — " +
               "object orphaned, needs manual removal",
           );
           continue;
         }
 
-        sc.storage
+        if (!isOwnStoredFile(AVATAR_BUCKET, ref.path, user.id)) { req.log?.warn?.({ field }, "profile media cleanup: the replaced file does not carry this profile's owner in its path, kept"); continue; } sc.storage // a file belongs to the person its path names
           .from(AVATAR_BUCKET)
           .remove([ref.path])
           .then(
@@ -1301,7 +1301,7 @@ router.delete("/me/avatar/file", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const path = req.body?.path;
-  if (typeof path !== "string" || !path.startsWith(`avatars/${user.id}/`)) {
+  if (typeof path !== "string" || !path.startsWith(`avatars/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
   }
@@ -1328,7 +1328,7 @@ router.delete("/me/cover/file", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const path = req.body?.path;
-  if (typeof path !== "string" || !path.startsWith(`covers/${user.id}/`)) {
+  if (typeof path !== "string" || !path.startsWith(`covers/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
   }
@@ -1919,3 +1919,5 @@ function settledRows(
 }
 
 export default router;
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";

@@ -12,11 +12,13 @@
  * sends one; it sends `null` when it could not count after a successful write,
  * and then the optimistic count stands rather than a fabricated zero.
  */
-import { useCallback, useEffect, useState } from 'react';
+import type { MemoryDetailAccess } from '../services/memoryOwnerRequest.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { likeMemory, unlikeMemory } from '../services/memories.ts';
 import type { UseStampReturn } from './useStamp.ts';
 
-export function useMemoryLike(memoryId: string, initialCount: number, initialLiked: boolean): UseStampReturn {
+export function useMemoryLike(memoryId: string, initialCount: number, initialLiked: boolean, access?: MemoryDetailAccess): UseStampReturn {
+  const pending = useRef(false);
   const [count, setCount] = useState(initialCount);
   const [isStamped, setIsStamped] = useState(initialLiked);
   const [isLoading, setIsLoading] = useState(false);
@@ -25,7 +27,8 @@ export function useMemoryLike(memoryId: string, initialCount: number, initialLik
   useEffect(() => { setCount(initialCount); setIsStamped(initialLiked); }, [memoryId, initialCount, initialLiked]);
 
   const toggle = useCallback(async () => {
-    if (isLoading) return { isStamped, count };
+    if (pending.current || isLoading || (access && !access.isCurrent())) return { isStamped, count };
+    pending.current = true;
     setIsLoading(true);
     const wasLiked = isStamped;
     const prevCount = count;
@@ -34,7 +37,9 @@ export function useMemoryLike(memoryId: string, initialCount: number, initialLik
     setIsStamped(nextLiked);
     setCount(optimisticCount);
     try {
-      const res = wasLiked ? await unlikeMemory(memoryId) : await likeMemory(memoryId);
+      const update = wasLiked ? unlikeMemory : likeMemory;
+      const res = await (access ? update(memoryId, access) : update(memoryId));
+      if (access && !access.isCurrent()) return { isStamped: wasLiked, count: prevCount };
       if (!res.ok) {
         setIsStamped(wasLiked);
         setCount(prevCount);
@@ -48,9 +53,10 @@ export function useMemoryLike(memoryId: string, initialCount: number, initialLik
       setCount(prevCount);
       return { isStamped: wasLiked, count: prevCount };
     } finally {
-      setIsLoading(false);
+      pending.current = false;
+      if (!access || access.isCurrent()) setIsLoading(false);
     }
-  }, [isLoading, isStamped, count, memoryId]);
+  }, [isLoading, isStamped, count, memoryId, access]);
 
   return { count, isStamped, isLoading, toggle };
 }

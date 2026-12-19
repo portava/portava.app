@@ -1,3 +1,4 @@
+import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -394,7 +395,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                 hitSlop={8}
                 onPress={() => {
                   router.push(
-                    `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}&targetLabel=${encodeURIComponent(place.name)}` as any,
+                    `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}${place.type === 'hidden_gem' ? '&savedPlaceKind=hidden_gem' : place.type ? '&savedPlaceKind=place' : ''}&targetLabel=${encodeURIComponent(place.name)}` as any,
                   );
                 }}
                 accessibilityLabel={`Remind me about ${place.name}`}
@@ -738,8 +739,7 @@ function briefItemRoute(item: CompassRecommendation): string {
     return `/gems/${rawId}`;
   }
   if (item.type === 'place') {
-    // No standalone place detail route exists — navigate to Discovery tab
-    return '/(tabs)/discovery';
+    return compassPlaceRoute(item);
   }
   return '/(tabs)/discovery';
 }

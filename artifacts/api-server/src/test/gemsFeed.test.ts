@@ -30,14 +30,15 @@ let base: string;
 const FAKE_TOKEN = "gems-feed-token";
 const USER_ID    = "user-gems-feed-1";
 const OTHER_ID   = "user-gems-feed-2";
-const TRIP_ID    = "trip-0000-0000-0000-000000000001";
-const PLACE_ID_A = "place-aaa";
+const TRIP_ID    = "d0030000-0000-4000-8000-000000000001";
+const PLACE_ID_A = "bbbbbbbb-0000-4000-8000-000000000001";
 
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
   featureFlags?:  Record<string, boolean>;
   gems?:          any[];
+  places?:        any[];
   gemSaves?:      any[];
   gemReports?:    any[];
   profiles?:      any[];
@@ -182,6 +183,7 @@ function makeFakeClient(state: FakeState, userId: string) {
     function rows(): any[] {
       const tableData: Record<string, any[]> = {
         feature_flags:     Object.entries(state.featureFlags ?? {}).map(([key, enabled]) => ({ flag: key, enabled })),
+        places: state.places ?? [{ id: PLACE_ID_A, moderation_status: "visible", merged_into_place_id: null }],
         hidden_gems:       state.gems ?? [],
         hidden_gem_saves:  state.gemSaves ?? [],
         hidden_gem_reports: state.gemReports ?? [],
@@ -219,7 +221,7 @@ function makeFakeClient(state: FakeState, userId: string) {
       }
       return Promise.resolve({ data: filtered[0], error: null });
     }
-    function resolveList() { return Promise.resolve({ data: rows(), error: null }); }
+    function resolveList() { const data = rows(); return Promise.resolve({ data, count: data.length, error: null }); }
 
     return builder;
   }
@@ -332,6 +334,7 @@ function makeGem(id: string, overrides: Partial<any> = {}): any {
     best_time_to_go: "Morning",
     layover_safe: false,
     minimum_layover_minutes: null,
+    visibility: "public",
     sensitivity_level: "public",
     verification_level: "community",
     status: "active",
@@ -679,20 +682,20 @@ describe("Gems feed — DB-level keyset cursor pagination", () => {
     const PAGE_SIZE = 20;
     const gems: any[] = [];
     for (let i = 0; i < TOTAL; i++) {
-      const day = String(i + 1).padStart(3, "0");
       // Use a timestamp that is NOT in insertion order (i % 7 shuffles them)
       const shuffledDay = (i * 7 + 13) % TOTAL;
       const ts = `2026-01-01T${String(shuffledDay % 24).padStart(2, "0")}:${String(shuffledDay % 60).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`;
       gems.push(makeGem(makeId(i + 1000), {
         created_at: ts,
-        canonical_place_id: `place-${day}`,
+        canonical_place_id: makeId(i + 5000),
         source_type: null,
       }));
     }
 
     const profiles = [{ id: OTHER_ID, username: "creator", is_private: false, is_verified: false }];
     const client = makeFakeClient(
-      { featureFlags: { MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED: true }, gems, profiles },
+      { featureFlags: { MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED: true }, gems, profiles,
+        places: gems.map(g => ({ id:g.canonical_place_id, moderation_status:"visible", merged_into_place_id:null })) },
       USER_ID,
     );
     _setTestClient(client, true);

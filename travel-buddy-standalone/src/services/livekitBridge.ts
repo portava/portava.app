@@ -42,6 +42,20 @@ export function createLiveKitBridge(): LiveKitBridge | null {
   const { Room, RoomEvent, ConnectionState } = require('livekit-client');
 
   let room: any = null;
+  let revision = 0;
+  // AudioSession is process-wide. Keep slow native starts/stops ordered even
+  // when the user hangs up and immediately enters another room.
+  let audio = Promise.resolve();
+  function routeAudio(attempt: number, start: boolean) {
+    audio = audio.then(async () => {
+      if (revision !== attempt) return;
+      try {
+        if (start) await sdk!.AudioSession.startAudioSession();
+        else await sdk!.AudioSession.stopAudioSession();
+      } catch { /* non-critical */ }
+    });
+    return audio;
+  }
   let connListeners: Array<(s: 'connected' | 'reconnecting' | 'disconnected') => void> = [];
   let speakerListeners: Array<(userIds: string[]) => void> = [];
 
@@ -59,32 +73,44 @@ export function createLiveKitBridge(): LiveKitBridge | null {
   };
 
   return {
-    async connect({ url, token, videoEnabled }) {
-      if (room) { try { await room.disconnect(); } catch { /* already down */ } }
-      room = new Room();
-      room.on(RoomEvent.ConnectionStateChanged, (state: any) => {
+    async connect({ url, token, videoEnabled, microphoneEnabled = true }) {
+      const attempt = ++revision;
+      const previous = room;
+      room = null;
+      if (previous) { try { await previous.disconnect(); } catch { /* already down */ } }
+      if (attempt !== revision) return;
+      const next = new Room();
+      room = next;
+      next.on(RoomEvent.ConnectionStateChanged, (state: any) => {
+        if (room !== next) return;
         if (state === ConnectionState.Connected) emit('connected');
         else if (state === ConnectionState.Reconnecting) emit('reconnecting');
         else if (state === ConnectionState.Disconnected) emit('disconnected');
       });
-      room.on(RoomEvent.ActiveSpeakersChanged, (speakers: any[]) => {
-        emitSpeakers(speakers);
+      next.on(RoomEvent.ActiveSpeakersChanged, (speakers: any[]) => {
+        if (room === next) emitSpeakers(speakers);
       });
-      await room.connect(url, token);
-      await room.localParticipant.setMicrophoneEnabled(true);
-      if (videoEnabled) await room.localParticipant.setCameraEnabled(true);
+      await next.connect(url, token);
+      if (room !== next) {
+        try { await next.disconnect(); } catch { /* late connection */ }
+        return;
+      }
+      if (microphoneEnabled) await next.localParticipant.setMicrophoneEnabled(true);
+      if (room !== next) return;
+      if (videoEnabled) await next.localParticipant.setCameraEnabled(true);
       // Calls default to the earpiece-style audio session managed by the SDK;
       // speakerphone is a user toggle below.
-      try { await sdk.AudioSession.startAudioSession(); } catch { /* non-critical */ }
+      await routeAudio(attempt, true);
     },
 
     async disconnect() {
+      const attempt = ++revision;
       const r = room;
       room = null;
       connListeners = [];
       speakerListeners = [];
       if (r) { try { await r.disconnect(); } catch { /* already down */ } }
-      try { await sdk.AudioSession.stopAudioSession(); } catch { /* non-critical */ }
+      await routeAudio(attempt, false);
     },
 
     async setMicEnabled(on) {

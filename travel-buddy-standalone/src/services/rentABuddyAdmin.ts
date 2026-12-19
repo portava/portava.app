@@ -83,7 +83,7 @@ export interface AdminBooking {
   cashBalanceUsd: number;
   cashBalanceConfirmedByBuddy: boolean | null;
   cashBalanceConfirmedByTraveler: boolean | null;
-  safetyStatus: string | null;
+  safetyStatus: string | null; safetyStatusHidden?: true; // the administrator is on this booking, or that could not be checked
   telegraphThreadId: string | null;
   createdAt: string;
 }
@@ -418,7 +418,8 @@ export interface AdminReview {
   communication_score: number | null;
   punctuality_score: number | null;
   moderation_status: ReviewModerationStatus | string;
-  is_public: boolean;
+  releasePolicy?: {version: string} | null;
+  is_public: boolean; private_notes?: Array<{ note: string; created_at: string }>; about_you?: true; // about_you: whether there is a note is not said. private_notes: "Admin-only" on the review screen; nobody else is sent them
   created_at: string;
 }
 
@@ -431,6 +432,10 @@ export async function listAdminReviews(
   return res.ok ? { ok: true, data: { reviews: res.data?.reviews ?? [], total: res.data?.total ?? 0 } } : res;
 }
 
+export function holdServiceReview(reviewId: string, basis: 'attendance' | 'delivered_segment' | 'eligibility', reason: string) {
+  return adminPost<string>(`/api/rent-a-buddy/admin/reviews/${reviewId}/eligibility-hold`, {basis, reason});
+}
+
 export async function approveReview(reviewId: string): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/approve`, {});
   return res.ok ? { ok: true } : { ok: false, error: res.error };
@@ -439,4 +444,48 @@ export async function approveReview(reviewId: string): Promise<{ ok: boolean; er
 export async function rejectReview(reviewId: string, reason?: string): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/reject`, { reason: reason ?? null });
   return res.ok ? { ok: true } : { ok: false, error: res.error };
+}
+
+// ── Safety alerts (api-server routes/rentABuddySafetyAlerts.ts) ───────────────
+
+export type SafetyAlertStatus = 'open' | 'reviewing' | 'resolved';
+export interface SafetyAlertPerson { id: string; name: string | null; handle: string | null; role: 'traveler' | 'buddy' | null }
+export interface SafetyAlertStep { action: string; by: string | null; by_me: boolean; note: string | null; at: string }
+/** An alert on a booking of the administrator is not among them, and not in any count: the server leaves it out. */
+export interface SafetyAlert {
+  id: string;
+  event_status: SafetyAlertStatus;
+  created_at: string;
+  booking_id: string;
+  event_type: string;
+  metadata: Record<string, unknown> | null;
+  reporter: SafetyAlertPerson | null;
+  other_person: SafetyAlertPerson | null;
+  booking: {
+    id: string; city: string | null; category: string | null; status: string; zone: string | null;
+    booking_date: string | null; start_time: string | null; duration_h: number | null;
+  } | null;
+  history: SafetyAlertStep[];
+  /** Taken more than an hour ago and not closed. */
+  held_long: boolean;
+}
+
+/** An answer without the list is a failed read, never an empty queue. */
+export async function listSafetyAlerts(
+  status: SafetyAlertStatus, after?: string,
+): Promise<AdminApiResult<{ events: SafetyAlert[]; total: number; next: string | null }>> {
+  const res = await adminGet<{ events: SafetyAlert[]; total: number; next: string | null }>(
+    `/api/rent-a-buddy/admin/safety/events?status=${status}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+  return res.ok && !Array.isArray(res.data?.events) ? { ok: false, error: 'The server gave no list.' } : res;
+}
+
+export interface SafetyAlertCounts { open: number; urgent: number; reviewing: number; held_long: number }
+export async function countSafetyAlerts(): Promise<AdminApiResult<SafetyAlertCounts>> {
+  const res = await adminGet<SafetyAlertCounts>('/api/rent-a-buddy/admin/safety/events/count');
+  return res.ok && ![res.data?.open, res.data?.urgent, res.data?.reviewing, res.data?.held_long].every((n) => typeof n === 'number') ? { ok: false, error: 'The server gave no number.' } : res;
+}
+
+export function actOnSafetyAlert(id: string, action: 'take' | 'release' | 'resolve' | 'reopen', note?: string) {
+  return adminPatch<{ ok: true; event_status: SafetyAlertStatus }>(
+    `/api/rent-a-buddy/admin/safety/events/${id}`, { action, ...(note ? { note } : {}) });
 }

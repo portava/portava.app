@@ -26,6 +26,7 @@
  * here by the predicate the database's own policies use. Nothing
  * person-shaped is on the wire: snapshot and version ids are opaque.
  */
+import { isDeepStrictEqual } from "node:util";
 import { Router } from "express";
 import { readCanonicalPlaceVisibility } from "../lib/places/placeGovernance.js";
 import { z } from "zod";
@@ -104,6 +105,7 @@ async function newestTransition(
 router.post(
   "/telegraph/threads/:threadId/live-references",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -173,6 +175,13 @@ router.post(
       res.status(200).json({ ok: false, refusal: built.refusal, generatedAt: now.toISOString() });
       return;
     }
+    // Claim and version reads may have spanned removal or a catalog correction.
+    const [currentPlace, currentMember] = await Promise.all([
+      readReferenceablePlace(sc, subjectId), isActiveThreadMember(sc, threadId.data, auth.user.id),
+    ]);
+    if (!currentMember.ok) return sendError(res, "db_error", "Could not read thread membership");
+    if (!currentMember.member) return sendError(res, "forbidden", "Not a member of this conversation");
+    if (!isDeepStrictEqual(currentPlace, place)) return sendError(res, "not_found", "Place not found");
     const written = await insertLiveReferenceMessage(sc, { threadId: threadId.data, senderId: auth.user.id, reference: built.reference });
     if (!written.ok) {
       sendError(res, "db_error", "Could not write the reference");
@@ -192,6 +201,7 @@ router.post(
 router.get(
   "/telegraph/live-references/:messageId",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -208,20 +218,10 @@ router.get(
       sendError(res, "invalid_payload", "Invalid message id");
       return;
     }
-    const read = await readLiveReferenceMessage(sc, messageId.data);
+    const read = await readLiveReferenceMessage(sc, messageId.data, auth.user.id);
     if (!read.ok) {
       if (read.reason === "not_found") sendError(res, "not_found", "Reference not found");
       else sendError(res, "db_error", "Could not read the reference");
-      return;
-    }
-    const membership = await isActiveThreadMember(sc, read.message.threadId, auth.user.id);
-    if (!membership.ok) {
-      sendError(res, "db_error", "Could not read thread membership");
-      return;
-    }
-    if (!membership.member) {
-      // The same answer as an absent card: membership is not disclosed.
-      sendError(res, "not_found", "Reference not found");
       return;
     }
     const now = new Date();
@@ -245,6 +245,18 @@ router.get(
       const envelopes = await readLiveClaimEnvelopes(sc, reference.subject.id, { claimTypes: LIVE_REFERENCE_CLAIM_TYPES[reference.kind], now });
       comparison = compareLiveReference(reference, envelopes, nowMs);
       current = { claims: envelopes, truth: truthOfEnvelopes(envelopes, nowMs) };
+    }
+    // The original body contains historical names, notes and claims. A
+    // concurrent deletion or a changed history window must hide all of it.
+    const [currentMessage, currentPlace] = await Promise.all([
+      readLiveReferenceMessage(sc, messageId.data, auth.user.id),
+      readReferenceablePlace(sc, reference.subject.id),
+    ]);
+    if (!currentMessage.ok && currentMessage.reason !== "not_found") {
+      return sendError(res, "db_error", "Could not read the reference");
+    }
+    if (!currentPlace || !currentMessage.ok || !isDeepStrictEqual(read.message, currentMessage.message)) {
+      return sendError(res, "not_found", "Reference not found");
     }
     res.status(200).json({
       ok: true,

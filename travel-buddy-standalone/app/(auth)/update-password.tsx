@@ -1,21 +1,6 @@
-/**
- * update-password.tsx — Password-reset completion screen.
- *
- * Reached via the Supabase password-reset deep link:
- *   travelbuddy://update-password?access_token=...&type=recovery
- *
- * Supabase-js picks up the recovery token from the URL fragment /
- * query params and fires a PASSWORD_RECOVERY onAuthStateChange event,
- * which the root layout detects and navigates here.  This screen then
- * calls supabase.auth.updateUser to set the new password.
- *
- * On mount, the screen verifies that a recovery session is actually
- * present before showing the password form.  If the session is missing
- * after SESSION_TIMEOUT_MS, it shows a clear expiry error so the user
- * knows to request a new reset link.
- */
-
-import React, { useState, useEffect, useRef } from 'react';
+/** Recovery sessions are acknowledged by the root link handler. An ordinary
+ * sign-in never enables this form, even when it predates this screen. */
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   View,
   Text,
@@ -26,124 +11,53 @@ import {
   ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { supabase } from '../../src/lib/supabase';
+import {
+  dismissRecovery, endRecovery, recoverySnapshot, submitRecovery, subscribeRecovery,
+} from '../../src/services/passwordRecovery.ts';
 import { color, space, radius, typography } from '../../src/theme/tokens';
 
 const MIN_PASSWORD_LENGTH = 8;
 /** How long to wait for a recovery session before showing the expiry error. */
 const SESSION_TIMEOUT_MS = 5000;
 
-type SessionState = 'checking' | 'ready' | 'expired';
-
 export default function UpdatePassword() {
   const insets = useSafeAreaInsets();
-  const [sessionState, setSessionState] = useState<SessionState>('checking');
-  const [password, setPassword]       = useState('');
-  const [confirm, setConfirm]         = useState('');
-  const [showPw, setShowPw]           = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [busy, setBusy]               = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [success, setSuccess]         = useState(false);
-  const mountedRef = useRef(true);
-  // Tracks whether the session was already confirmed (by either checkSession
-  // or onAuthStateChange). Prevents the expiry timeout from firing after the
-  // auth event has already set state to 'ready' — the classic TOCTOU race
-  // where checkSession resolves with no session *after* the auth event fired.
-  const sessionConfirmedRef = useRef(false);
-
+  const state = useSyncExternalStore(subscribeRecovery, recoverySnapshot);
+  const { phase, grant } = state;
   useEffect(() => {
-    mountedRef.current = true;
-    sessionConfirmedRef.current = false;
-
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    function scheduleExpiry() {
-      if (sessionConfirmedRef.current) return; // auth event already won the race
-      timeoutId = setTimeout(() => {
-        if (mountedRef.current && !sessionConfirmedRef.current) {
-          setSessionState('expired');
-        }
-      }, SESSION_TIMEOUT_MS);
+    if (phase === 'waiting' || (phase === 'ready' && grant)) {
+      const wait = grant ? Math.max(0, grant.expiresAt - Date.now()) : SESSION_TIMEOUT_MS;
+      const timer = setTimeout(() => dismissRecovery(state), wait);
+      return () => clearTimeout(timer);
     }
-
-    async function checkSession() {
-      try {
-        const { data } = await supabase.auth.getSession();
-        if (!mountedRef.current) return;
-        if (data.session) {
-          sessionConfirmedRef.current = true;
-          setSessionState('ready');
-        } else {
-          // Session not yet present — wait for the timeout, then expire.
-          scheduleExpiry();
-        }
-      } catch {
-        if (mountedRef.current) scheduleExpiry();
-      }
+    if (phase === 'done') {
+      const timer = setTimeout(() => {
+        if (recoverySnapshot() === state) router.replace('/(auth)/sign-in');
+      }, 2500);
+      return () => clearTimeout(timer);
     }
+  }, [phase, grant, state]);
 
-    checkSession();
-
-    // Also listen for the recovery auth event in case the session arrives
-    // slightly after mount (deep-link handler race).
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mountedRef.current) return;
-      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
-        clearTimeout(timeoutId);
-        sessionConfirmedRef.current = true;
-        setSessionState('ready');
-      }
-    });
-
-    return () => {
-      mountedRef.current = false;
-      clearTimeout(timeoutId);
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  async function handleUpdate() {
-    setError(null);
-    if (!password || password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-      return;
-    }
-    if (password !== confirm) {
-      setError('Passwords do not match.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error: err } = await supabase.auth.updateUser({ password });
-      if (err) {
-        setError(err.message ?? 'Could not update password. Please try again.');
-        return;
-      }
-      setSuccess(true);
-      // Sign out so the user starts a fresh session with their new password.
-      await supabase.auth.signOut();
-      setTimeout(() => router.replace('/(auth)/sign-in'), 2500);
-    } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (success) {
+  if (phase === 'ending' || phase === 'retrySignOut' || phase === 'done') {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <CheckCircle size={56} color={color.success} />
         <Text style={styles.successTitle}>Password updated!</Text>
-        <Text style={styles.successSub}>Redirecting you to sign in…</Text>
+        {phase === 'retrySignOut' && grant ? (
+          <Pressable accessibilityRole="button" style={styles.btn} onPress={() => endRecovery(grant)}>
+            <Text style={styles.btnText}>Retry sign out</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.successSub}>{phase === 'done' ? 'Redirecting you to sign in…' : 'Signing out…'}</Text>
+        )}
       </View>
     );
   }
 
-  if (sessionState === 'checking') {
+  if (phase === 'waiting') {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <ActivityIndicator size="large" color={color.ink} />
@@ -152,7 +66,7 @@ export default function UpdatePassword() {
     );
   }
 
-  if (sessionState === 'expired') {
+  if (phase === 'expired' || !grant) {
     return (
       <View style={[styles.center, { paddingTop: insets.top, paddingHorizontal: space.xl }]}>
         <Text style={styles.expiredTitle}>Link expired</Text>
@@ -177,6 +91,35 @@ export default function UpdatePassword() {
         </Pressable>
       </View>
     );
+  }
+
+  return <PasswordForm key={grant.sessionId} state={state} />;
+}
+
+function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> }) {
+  const insets = useSafeAreaInsets();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [validation, setValidation] = useState<string | null>(null);
+  const busy = state.phase === 'submitting';
+  const error = validation ?? state.error;
+  const { attempt, beginAttempt } = useAuthAnnouncement(error);
+
+  async function handleUpdate() {
+    if (busy || !state.grant) return;
+    beginAttempt();
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setValidation(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      return;
+    }
+    if (password !== confirm) {
+      setValidation('Passwords do not match.');
+      return;
+    }
+    setValidation(null);
+    await submitRecovery(state.grant, password);
   }
 
   return (
@@ -208,7 +151,7 @@ export default function UpdatePassword() {
         />
         <Pressable
           onPress={() => setShowPw(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
         >
@@ -234,7 +177,7 @@ export default function UpdatePassword() {
         />
         <Pressable
           onPress={() => setShowConfirm(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
         >
@@ -244,13 +187,15 @@ export default function UpdatePassword() {
         </Pressable>
       </View>
 
-      {error && <Text style={styles.errorText}>{error}</Text>}
+      {error && <Text key={attempt} style={styles.errorText}
+        accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
 
       <Pressable
         style={[styles.btn, busy && { opacity: 0.7 }]}
         onPress={handleUpdate}
         disabled={busy}
         accessibilityRole="button"
+        accessibilityState={{ busy, disabled: busy }}
         accessibilityLabel="Update password"
       >
         {busy
@@ -260,7 +205,8 @@ export default function UpdatePassword() {
 
       <Pressable
         style={styles.cancelBtn}
-        onPress={() => router.replace('/(auth)/sign-in')}
+        disabled={busy}
+        onPress={() => { dismissRecovery(state); router.replace('/(auth)/sign-in'); }}
         accessibilityRole="button"
         accessibilityLabel="Back to sign in"
       >
@@ -300,11 +246,12 @@ const styles = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
+    paddingVertical: 2,
     marginBottom: space.md,
     gap: space.sm,
     backgroundColor: color.paperRaised,
   },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm },
   input: {
     flex: 1,
     ...typography.body,

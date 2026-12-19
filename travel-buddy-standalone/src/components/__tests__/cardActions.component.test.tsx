@@ -1,0 +1,73 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { ProfileCard } from '../cards/ProfileCard.tsx';
+import { EventCard } from '../cards/EventCard.tsx';
+import { CompassTelegraphTray } from '../CompassTelegraphTray.tsx';
+import { ChangingNowCard } from '../../features/media/components/ChangingNowCard.tsx';
+
+// NOTE: intentional stub — no account session or image network in this action test.
+jest.mock('../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigured: false }));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// NOTE: intentional stub — render the event fallback without issuing a media request.
+jest.mock('../../services/mediaUrl.ts', () => ({ useHydratedMedia: () => ({ resolved: {} }) }));
+// NOTE: intentional stub — force a deterministic fallback thumbnail.
+jest.mock('../../hooks/useEntityHeaderImage.ts', () => ({ useEntityHeaderImage: () => null }));
+// NOTE: intentional stub — only the tray service response is synthetic.
+jest.mock('../../services/compass.ts', () => ({
+  fetchCompassTelegraphCards: async () => ({ ok: true, cards: [{ id: 'p', title: 'Park', type: 'place' }] }),
+}));
+
+function action(name: string) {
+  const button = screen.getByRole('button', { name });
+  expectSeparateAction(button);
+  return button;
+}
+
+it.each([true, false])('keeps profile navigation separate from following a private account (%s)', async isPrivate => {
+  const open = jest.fn(), request = jest.fn(), follow = jest.fn();
+  await render(<ProfileCard id="p" displayName="Alex" isPrivate={isPrivate} onPress={open} onFollow={follow} onRequest={request} />);
+  await fireEvent.press(action(isPrivate ? 'Request to follow' : 'Follow'));
+  expect(request).toHaveBeenCalledTimes(isPrivate ? 1 : 0);
+  expect(follow).toHaveBeenCalledTimes(isPrivate ? 0 : 1);
+  expect(open).not.toHaveBeenCalled();
+  await fireEvent.press(action('Alex'));
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it('saves and joins an event without opening details', async () => {
+  const open = jest.fn(), save = jest.fn(), join = jest.fn();
+  await render(<EventCard id="event" title="Walk" state="open" startsAt={null} goingCount={1} onPress={open} onToggleSave={save} onRsvp={join} />);
+  await fireEvent.press(action('Save event'));
+  await fireEvent.press(action('RSVP to event'));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(join).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+  await fireEvent.press(action('Walk'));
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it('explains the changing zone without opening it', async () => {
+  const open = jest.fn(), explain = jest.fn();
+  const item = { id: 'zone', title: 'Market', freshness: 'recent' as const, whyThis: 'Nearby' };
+  await render(<ChangingNowCard item={item} onPress={open} onWhyThis={explain} />);
+  await fireEvent.press(action('Why am I seeing this?'));
+  expect(explain).toHaveBeenCalledWith(item);
+  expect(open).not.toHaveBeenCalled();
+  await fireEvent.press(action('Market'));
+  expect(open).toHaveBeenCalledWith(item);
+});
+
+it('previews a recommendation before exposing a separate share button', async () => {
+  const share = jest.fn();
+  await render(<CompassTelegraphTray visible threadId="thread" onDismiss={jest.fn()} onShareCard={share} />);
+  await screen.findByLabelText('Preview Park');
+  await fireEvent.press(action('Preview Park'));
+  expect(share).not.toHaveBeenCalled();
+  await fireEvent.press(action('Share to chat'));
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ id: 'p' }));
+  expect(action('Shared')).toBeDisabled();
+});

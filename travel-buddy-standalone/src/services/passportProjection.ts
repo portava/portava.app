@@ -16,6 +16,9 @@
  *
  * Auth + fetch follow the same freshToken() pattern as passportStamps.ts.
  */
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { validOverlap, type SharedContextProjection } from './passportSharedContext.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 // ── Shared scaffold ──────────────────────────────────────────────────────────
@@ -497,6 +500,7 @@ export interface PassportSharedContextSummary {
   factCount: number;
   facts: Array<{ key: string; label: string; detail: string | null }>;
   handoffEligible: boolean;
+  expiresAt?: string | null;
 }
 
 /** §5 traveler-state kinds — the closed set the server projects. */
@@ -541,7 +545,7 @@ export interface PassportTrustView {
   label: string;
   publicLevel: string;
   score: number | null;
-  confidence: 'low' | 'medium' | 'high';
+  confidence: 'low' | 'medium' | 'high' | null;
 }
 
 /** Minimal identity slice the client needs (Plans header + QR projection). */
@@ -719,19 +723,21 @@ function mapAvailability(r: any): PassportAvailabilityView | null {
   };
 }
 
-function mapTrust(r: any): PassportTrustView | null {
+function mapTrust(r: any, self: boolean): PassportTrustView | null {
   if (!r || typeof r !== 'object') return null;
   const conf = asString(r.confidence);
   return {
     label: asString(r.label) ?? 'Trust',
     publicLevel: asString(r.publicLevel ?? r.public_level) ?? '',
-    score: typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
-    confidence: (conf === 'low' || conf === 'medium' || conf === 'high' ? conf : 'low'),
+    score: self && typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
+    confidence: (conf === 'low' || conf === 'medium' || conf === 'high' ? conf : null),
   };
 }
 
 function mapSharedContext(r: any): PassportSharedContextSummary | null {
   if (!r || typeof r !== 'object') return null;
+  const handoff = r.compassHandoff ?? r.compass_handoff;
+  const window = handoff?.overlapWindow ?? handoff?.overlap_window;
   const rawFacts: unknown[] = Array.isArray(r.facts) ? r.facts : [];
   const facts = rawFacts.map((f: any) => ({
     key: String(f?.key ?? ''),
@@ -742,7 +748,8 @@ function mapSharedContext(r: any): PassportSharedContextSummary | null {
     summaryLabel: asString(r.summaryLabel ?? r.summary_label) ?? 'Some overlap',
     factCount: facts.length,
     facts,
-    handoffEligible: (r.compassHandoff ?? r.compass_handoff)?.eligible === true,
+    handoffEligible: handoff?.eligible === true,
+    expiresAt: asString(window?.expiresAt ?? window?.expires_at),
   };
 }
 
@@ -771,7 +778,7 @@ export function mapProjection(raw: any): PassportProjectionView {
     viewerContext: (p.viewerContext ?? 'public') as PassportViewerContext,
     travelerState: mapTravelerState(p.travelerState ?? p.traveler_state),
     availability: mapAvailability(p.availability),
-    trust: mapTrust(p.trust),
+    trust: !p.restricted && actions.can_view_trust === true ? mapTrust(p.trust, p.viewerContext === 'self') : null,
     hasTravelIdentity: p.travelIdentity != null && typeof p.travelIdentity === 'object',
     stats: mapStats(p.stats),
     recentStamps: stamps.map(mapStamp),
@@ -785,21 +792,41 @@ export function mapProjection(raw: any): PassportProjectionView {
   };
 }
 
-/** Fetch the passport projection for `userId` (UUID or @handle) as this viewer. */
-export async function getPassportProjection(userId: string): Promise<ApiResult<PassportProjectionView>> {
-  const token = await authToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+/** One §29 read. Keep the complete pair-specific seed outside the cacheable view. */
+type ProjectionResult =
+  | { ok: true; data: PassportProjectionView; overlap: SharedContextProjection | null }
+  | { ok: false; message: string };
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const unverified = { ok: false, message: 'Could not verify this Passport. Try again.' } as const;
+
+// Resolve the viewer and target once for both Passport Home and Trust.
+// The selector keeps the full wire payload out of the preview cache.
+export async function readPassportProjection<T>(
+  userId: string,
+  select: (raw: any, overlap: SharedContextProjection | null) => T,
+): Promise<ApiResult<T>> {
+  const owner = captureMessagingOwnerRequest();
+  const target = userId.trim().toLowerCase();
+  if (!owner || !/^@?[a-z0-9_]+$/.test(target) && !uuid.test(target)) return unverified;
   try {
-    const res = await fetch(`${apiBase()}/api/passport/${encodeURIComponent(userId)}/projection`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
-    }
+    const res = await fetchOwnedApi(`/api/passport/${encodeURIComponent(target)}/projection`, { owner });
+    if (!res.ok) return unverified;
     const json = await res.json();
-    return { ok: true, data: mapProjection(json) };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    const raw = json?.projection;
+    if (!owner.isCurrent() || typeof raw?.userId !== 'string' || !uuid.test(raw.userId)
+      || raw.identity?.userId !== raw.userId || raw.restricted
+      || (uuid.test(target) ? target !== raw.userId.toLowerCase() : target.replace(/^@/, '') !== raw.identity.handle?.toLowerCase())
+      || (raw.viewerContext === 'self') !== (owner.ownerId === raw.userId)) return unverified;
+    const overlap = raw.sharedContext ?? raw.shared_context ?? null;
+    if (overlap !== null && !validOverlap(overlap, owner.ownerId, raw.userId)) return unverified;
+    return { ok: true, data: select(raw, overlap) };
+  } catch {
+    return unverified;
   }
+}
+
+export async function getPassportProjection(userId: string): Promise<ProjectionResult> {
+  const result = await readPassportProjection(userId, (raw, overlap) => ({ data: mapProjection(raw), overlap }));
+  return result.ok ? { ok: true, ...result.data } : result;
 }

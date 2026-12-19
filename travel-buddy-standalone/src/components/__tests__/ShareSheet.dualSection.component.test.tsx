@@ -136,7 +136,7 @@ async function renderSheet(onClose = jest.fn()) {
 /** Opens picker mode and returns the search input element. */
 async function openPicker() {
   const btn = await screen.findByText(SEND_IN_CHAT_LABEL);
-  fireEvent.press(btn);
+  await fireEvent.press(btn);
   return screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 }
 
@@ -152,7 +152,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
 
     // Type a query that matches both the thread member name ("Bob Explorer")
     // and the user result ("Bob Traveler").
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     // Thread row — otherMembers[0].name contains "bob" (local filter hit).
     await waitFor(
@@ -171,7 +171,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     await waitFor(
       () => expect(screen.queryByText('PEOPLE')).not.toBeNull(),
@@ -183,7 +183,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     // Wait for results to settle so the search is not still in-flight.
     await waitFor(
@@ -231,7 +231,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'zzznomatch');
+    await fireEvent.changeText(searchInput, 'zzznomatch');
 
     await waitFor(
       () => expect(screen.queryByText(/No people or chats found for/)).not.toBeNull(),

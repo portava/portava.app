@@ -13,7 +13,9 @@
  * Calls the corresponding API service functions; navigation to edit screens
  * uses expo-router.
  */
-import React, { useCallback } from 'react';
+import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
+import { useMediaStore } from '../../stores/mediaStore.ts';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -59,6 +61,8 @@ export interface MediaMoreMenuProps {
   visible: boolean;
   /** Media item (post) ID. */
   mediaId: string | null;
+  /** Some Gem tiles carry a separate media ID for playback. */
+  gemId?: string | null;
   /** Creator user ID. */
   creatorId: string | null;
   /** Whether the viewing user owns this media item. */
@@ -115,6 +119,7 @@ function Row({ icon, label, onPress, destructive }: RowProps) {
 export function MediaMoreMenu({
   visible,
   mediaId,
+  gemId,
   creatorId,
   isOwner,
   isGems = false,
@@ -129,19 +134,40 @@ export function MediaMoreMenu({
 
   // ── Viewer actions ────────────────────────────────────────────────────────
 
-  const handleNotInterested = useCallback(async () => {
-    onClose();
-    if (!mediaId) return;
-    await hideMedia(mediaId);
-    onItemRemoved?.(mediaId);
-  }, [mediaId, onClose, onItemRemoved]);
+  const { dismissMedia } = useMediaStore();
+  const active = useRef<{ busy: boolean; owner: ReturnType<typeof captureObservedOwnerSnapshot> } | null>(null);
+  const [preference, setPreference] = useState<'ready' | 'pending' | 'failed'>('ready');
+  useLayoutEffect(() => {
+    active.current = visible ? { busy: false, owner: captureObservedOwnerSnapshot() } : null;
+    setPreference('ready');
+    return () => { active.current = null; };
+  }, [visible, mediaId, isGems, gemId]);
 
-  const handleHide = useCallback(async () => {
-    onClose();
-    if (!mediaId) return;
-    await reportMedia(mediaId, 'hide_from_feed');
-    onItemRemoved?.(mediaId);
-  }, [mediaId, onClose, onItemRemoved]);
+  async function hide(notInterested: boolean) {
+    const visit = active.current;
+    const sourceType = isGems ? 'gem' : 'post';
+    const id = isGems ? gemId ?? mediaId : mediaId;
+    if (!visit || visit.busy || !mediaId || !id) return;
+    const { owner } = visit;
+    if (!owner?.isCurrent()) { setPreference('failed'); return; }
+    visit.busy = true;
+    setPreference('pending');
+    const result = notInterested
+      ? await hideMedia(id, sourceType)
+      : await reportMedia(id, 'hide_from_feed', undefined, { sourceType });
+    if (!owner.isCurrent()) return;
+    const receipt = result.data;
+    const confirmed = result.ok && receipt?.ok === true && (isGems
+      ? receipt.hidden === false && receipt.store === 'none'
+      : receipt.hidden === true && receipt.store === 'post_hides');
+    // Keep the confirmed choice if the person left the menu while waiting,
+    // without closing a new menu or delivering an earlier error to it.
+    if (confirmed) dismissMedia(owner, sourceType, id);
+    if (visit !== active.current) return;
+    visit.busy = false;
+    if (confirmed) onClose();
+    else setPreference('failed');
+  }
 
   const handleMuteCreator = useCallback(async () => {
     onClose();
@@ -314,7 +340,16 @@ export function MediaMoreMenu({
         </View>
 
         <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-          {isOwner ? (
+          {preference === 'failed' && (
+            <Text accessibilityRole="alert" style={s.feedback}>
+              {isGems ? 'Couldn’t hide this Gem. Try again.' : 'Couldn’t hide this post. Try again.'}
+            </Text>
+          )}
+          {preference === 'pending' ? (
+            <Text accessibilityLiveRegion="polite" style={s.feedback}>
+              {isGems ? 'Hiding Gem…' : 'Hiding post…'}
+            </Text>
+          ) : isOwner ? (
             /* ── Owner rows ─────────────────────────────────── */
             /* Gems (isGems=true) only support Delete — Edit and Change visibility are post-only. */
             <>
@@ -342,13 +377,14 @@ export function MediaMoreMenu({
               <Row
                 icon={<ThumbsDown size={iconSize} color={iconColor} strokeWidth={1.8} />}
                 label="Not interested"
-                onPress={handleNotInterested}
+                onPress={() => { void hide(true); }}
               />
               <Row
                 icon={<EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
                 label="Hide"
-                onPress={handleHide}
+                onPress={() => { void hide(false); }}
               />
+              {isGems && <Text style={s.feedback}>This hides the Gem for this session only.</Text>}
               <Row
                 icon={<BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
                 label="Mute creator"
@@ -430,6 +466,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingBottom: space.sm,
   },
+  feedback: { ...t.body, color: color.ink, padding: space.md },
   sheetTitle: {
     ...t.heading,
     color: color.ink,

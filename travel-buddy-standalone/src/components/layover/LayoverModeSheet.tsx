@@ -283,7 +283,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             {searching
               ? <ActivityIndicator size="small" color={color.deep} />
               : airport
-                ? <Pressable onPress={clearAirport} hitSlop={8}><X size={16} color={color.faint} /></Pressable>
+                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={8}><X size={16} color={color.faint} /></Pressable>
                 : null}
           </View>
 
@@ -386,6 +386,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
               <View key={label} style={[styles.toggleRow, i < arr.length - 1 && styles.toggleDivider]}>
                 <Text style={styles.toggleLabel}>{label}</Text>
                 <Switch
+                  accessibilityLabel={label}
                   value={value}
                   onValueChange={set}
                   trackColor={{ true: color.deep, false: color.haze }}

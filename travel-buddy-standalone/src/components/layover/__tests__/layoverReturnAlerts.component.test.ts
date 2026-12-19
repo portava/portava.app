@@ -27,7 +27,7 @@ const DEADLINE = new Date(NOW + 3 * 60 * MIN).toISOString(); // 13:00Z
 
 function fakeDeps(perms: { granted?: boolean; status?: string }, opts: { failOn?: number; failWrite?: boolean } = {}) {
   const store = new Map<string, string>();
-  const scheduled = new Map<string, { at: string; title: string; body: string }>();
+  const scheduled = new Map<string, { at: string; title: string; body: string; data: Record<string, unknown> }>();
   const cancelled: string[] = [];
   let n = 0;
   const deps: ReturnAlertDeps = {
@@ -36,7 +36,7 @@ function fakeDeps(perms: { granted?: boolean; status?: string }, opts: { failOn?
       n += 1;
       if (opts.failOn === n) return null;
       const id = `notif-${n}`;
-      scheduled.set(id, { at: at.toISOString(), title: content.title, body: content.body });
+      scheduled.set(id, { at: at.toISOString(), title: content.title, body: content.body, data: content.data });
       return id;
     },
     cancel: async (id) => { cancelled.push(id); scheduled.delete(id); },
@@ -79,6 +79,9 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
     expect(status).toEqual({ state: 'scheduled', alerts: plan().alerts.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: false });
     expect([...f.scheduled.values()].map((s) => s.at)).toEqual(plan().alerts.map((a) => a.at));
     const stored = JSON.parse(f.store.get(returnAlertsKey('s1'))!);
+    expect([...f.scheduled.values()].map(s => s.data)).toEqual(plan().alerts.map(({ rung }) => ({
+      actionUrl: '/layover/s1', url: '/layover/s1', rung,
+    })));
     expect(stored.ids).toEqual(['notif-1', 'notif-2']);
     expect(stored.hardReturnTime).toBe(DEADLINE);
   });

@@ -12,8 +12,10 @@
  * - Can be called from outside a React component via `fireRankOutcome`.
  */
 
-import { useCallback, useRef } from 'react';
-import { freshToken } from '../services/apiToken.ts';
+import { useCallback, useMemo } from 'react';
+import { discoveryViewKey, livePulseViewKey, isLivePulseSession, pendingFor } from '../services/pendingVisibleEvidence.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts';
 import { newClientEventId } from '../services/discoveryDwell.ts';  // census-discovery §63 (DV-37): the outcome's idempotency key
 /**
@@ -134,8 +136,19 @@ export function fireRankOutcome(
   if (!base) return;
   (async () => {
     try {
-      const token = await freshToken();
-      if (!token) return;
+      const owner = captureMessagingOwnerRequest();
+      if (!owner) return;
+      if (surface === 'live_pulse') {
+        const issued = servedRecommendationId(recommendationId);
+        if (!issued || !isLivePulseSession(sessionId)) return;
+        const pending = pendingFor(livePulseViewKey(itemId, issued, sessionId), owner, 'confirmed-action');
+        if (pending && (!await pending || !owner.isCurrent())) return;
+      } else if (surface === 'discovery' && recommendationId && (outcome === 'save' || outcome === 'trip_add')) {
+        const pending = pendingFor(discoveryViewKey(itemId, recommendationId), owner);
+        if (pending && (!await pending || !owner.isCurrent())) return;
+      }
+      const token = await messagingOwnerToken(owner);
+      if (!token || !owner.isCurrent()) return;
       const body = outcomeBody(itemId, surface, outcome, sessionId, recommendationId, newClientEventId());
       fetch(`${base}/api/rank-events/outcome`, {
         method: 'POST',
@@ -172,31 +185,30 @@ export function useRankOutcome({
   surface: Surface | null | undefined;
   sessionId?: string | null;
 }) {
-  // Per-mount dedup set: once an outcome fires for (itemId, outcome) we skip retries.
-  const sent = useRef(new Set<string>());
-  const dismissKeys = useRef(new Map<string, string>());  // §63 (DV-37): each "Not interested" key the server has not yet ACCEPTED — see pendingDismissKey
+  // The plan picker may outlive the login and several pages of recommendations.
+  // Retained callbacks must still belong to the login that rendered them.
+  const login = loginKey();
+  const actions = useMemo(() => ({
+    sent: new Set<string>(), dismissKeys: new Map<string, string>(),
+  }), [login]);
   // `recommendationId` is the served item's own exposure id (DV-46) — pass
   // `place.recommendationId` straight through; absent is fine and is omitted.
   const report = useCallback(
     (itemId: string, outcome: Outcome, recommendationId?: string | null) => {
-      if (!surface) return; // no served context → nothing to attribute the outcome to
-      const key = `${itemId}:${outcome}`;
-      if (sent.current.has(key)) return;
-      sent.current.add(key);
+      if (!surface || !login || login !== loginKey()) return;
+      const key = JSON.stringify([surface, sessionId || null, itemId, servedRecommendationId(recommendationId), outcome]);
+      if (actions.sent.has(key)) return;
+      actions.sent.add(key);
       fireRankOutcome(itemId, surface, outcome, sessionId, recommendationId);
     },
-    [surface, sessionId],
+    [surface, sessionId, login, actions],
   );
 
   const reportTap  = useCallback((itemId: string, recommendationId?: string | null) => report(itemId, 'tap', recommendationId),  [report]);
   const reportSave = useCallback((itemId: string, recommendationId?: string | null) => report(itemId, 'save', recommendationId), [report]);
   const reportJoin = useCallback((itemId: string, recommendationId?: string | null) => report(itemId, 'join', recommendationId), [report]);
   const reportRsvp = useCallback((itemId: string, recommendationId?: string | null) => report(itemId, 'rsvp', recommendationId), [report]);
-  // Dedup is per mount and PlanPickerController's provider is mounted for the
-  // app's lifetime, so adding the SAME item to a second trip reports once. That
-  // matches the server: rank_events holds one mutable row per
-  // (user, item, surface) at the furthest rung reached, so the second report
-  // would upgrade nothing.
+  // Two adds from the same impression still count once.
   const reportTripAdd = useCallback((itemId: string, recommendationId?: string | null) => report(itemId, 'trip_add', recommendationId), [report]);
 
   /**
@@ -222,13 +234,17 @@ export function useRankOutcome({
    */
   const reportDismiss = useCallback(
     async (itemId: string, recommendationId?: string | null): Promise<boolean> => {
-      if (!surface) return false;
+      if (!surface || !login || login !== loginKey()) return false;
       const base = API_BASE();
       if (!base) return false;
       try {
-        const token = await freshToken();
-        if (!token) return false;
-        const body = outcomeBody(itemId, surface, 'dismiss' satisfies NegativeOutcome, sessionId, recommendationId, pendingDismissKey(dismissKeys.current, surface, itemId));
+        const owner = captureMessagingOwnerRequest();
+        if (!owner) return false;
+        const token = await messagingOwnerToken(owner);
+        if (!token || !owner.isCurrent()) return false;
+        const slot = JSON.stringify([surface, sessionId || null, itemId, servedRecommendationId(recommendationId)]);
+        const action = pendingDismissKey(actions.dismissKeys, slot);
+        const body = outcomeBody(itemId, surface, 'dismiss' satisfies NegativeOutcome, sessionId, recommendationId, action);
         const res = await fetch(`${base}/api/rank-events/outcome`, {
           method: 'POST',
           headers: {
@@ -240,14 +256,15 @@ export function useRankOutcome({
         // The server stops serving a dismissed place on the very next request,
         // so no device-cached Discovery page that still holds it may be painted
         // again (services/discoveryViewerScope.ts).
-        if (res.ok) invalidateDiscoveryCaches();
-        if (res.ok) dismissKeys.current.delete(dismissKeySlot(surface, itemId));  // §63 — accepted (a `duplicate` included): the next "Not interested" is a new action with a new key
-        return res.ok;
+        if (!res.ok || !owner.isCurrent() || actions.dismissKeys.get(slot) !== action) return false;
+        actions.dismissKeys.delete(slot);
+        invalidateDiscoveryCaches();
+        return true;
       } catch {
         return false;
       }
     },
-    [surface, sessionId],
+    [surface, sessionId, login, actions],
   );
 
   return { reportTap, reportSave, reportJoin, reportRsvp, reportTripAdd, reportDismiss };
@@ -265,17 +282,17 @@ export function useRankOutcome({
  *
  * Minted on the first attempt, kept until an attempt is ACCEPTED, then cleared,
  * so the next "Not interested" on the same item is a new action with a new key.
- * Slotted by surface as well as item: the server refuses a key reused for a
- * different surface (409), and a different surface is a different action.
+ * Retry only for the same login, surface, feed, item and served recommendation.
  */
-function dismissKeySlot(surface: Surface, itemId: string): string {
-  return `${surface}\u0000${itemId}`;
-}
-function pendingDismissKey(keys: Map<string, string>, surface: Surface, itemId: string): string {
-  const slot = dismissKeySlot(surface, itemId);
+function pendingDismissKey(keys: Map<string, string>, slot: string): string {
   const held = keys.get(slot);
   if (held) return held;
   const minted = newClientEventId();
   keys.set(slot, minted);
   return minted;
+}
+
+function loginKey(): string | null {
+  const owner = captureObservedOwnerSnapshot();
+  return owner ? JSON.stringify([owner.ownerId, owner.sessionId]) : null;
 }

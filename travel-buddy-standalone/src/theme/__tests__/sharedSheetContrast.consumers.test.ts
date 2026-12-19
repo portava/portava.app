@@ -146,7 +146,7 @@ const CHANGED: readonly Changed[] = [
   {
     file: SF.placePicker, draws: /<GlobalPlacePicker\b/, consumers: [
       'app/(rent-a-buddy)/become/apply.tsx', 'app/(rent-a-buddy)/buddy-dashboard/requests.tsx', 'app/(rent-a-buddy)/index.tsx', 'app/(rent-a-buddy)/marketplace.tsx',
-      'app/(rent-a-buddy)/request-buddy.tsx', 'app/(rent-a-buddy)/search.tsx', 'app/(rent-a-buddy)/waitlist.tsx', 'app/events/create/index.tsx', 'app/gems/submit.tsx',
+      'app/(rent-a-buddy)/request-appointment.tsx', 'app/(rent-a-buddy)/request-buddy.tsx', 'app/(rent-a-buddy)/search.tsx', 'app/(rent-a-buddy)/waitlist.tsx', 'app/events/create/index.tsx', 'app/gems/submit.tsx',
       'app/memory/edit.tsx', 'app/memory/new.tsx', 'app/trip/edit.tsx', 'app/trip/new.tsx', 'src/components/EventComposerSheet.tsx', 'src/components/HighlightComposer.tsx',
       'src/components/ManualCityPicker.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/MemoriesTab.tsx', 'src/components/PostcardComposer.tsx',
       'src/components/PulseCreate.tsx', 'src/components/RouteBuilderSheet.tsx', 'src/components/circle/MeetingPointCard.tsx', 'src/components/discovery/DestinationBar.tsx',
@@ -246,7 +246,7 @@ const CONSUMER_PAIRS: ConsumerPair[] = [
   { id: 'commentsSection.empty', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [...POST, [SF.comments, "empty: { fontSize: 14, color: color.mute, textAlign: 'center' },"]], component: SF.comments, consumer: 'app/post/[id].tsx' },
   { id: 'commentsSection.loading', fg: color.signal, on: 'sheetPaper', kind: 'ui', at: [...POST, [SF.comments, '<ActivityIndicator color={color.signal} />']], component: SF.comments, consumer: 'app/post/[id].tsx' },
   // CommentsSection repeats the sheet's reply-context close and input as its own JSX, one indent deeper; each copy is anchored on its own.
-  { id: 'commentsSection.replyContext.close', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'ui', at: [...POST, [SF.comments, '\n                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>\n                  <X size={14} color={color.mute} />']], component: SF.comments, consumer: 'app/post/[id].tsx' },
+  { id: 'commentsSection.replyContext.close', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'ui', at: [...POST, [SF.comments, '\n                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">\n                  <X size={14} color={color.mute} />']], component: SF.comments, consumer: 'app/post/[id].tsx' },
   { id: 'commentsSection.input.placeholder', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [...POST, [SF.comments, '\n                  placeholder={inputPlaceholder}\n                  placeholderTextColor={color.mute}']], component: SF.comments, consumer: 'app/post/[id].tsx' },
   // MentionInput's hashtag-cap warning sits on whatever holds the input.
   ...([
@@ -337,7 +337,7 @@ test('the counts: consumers, pairs, improved, unchanged, worse', () => {
   };
   assert.equal(counts.improved + counts.unchanged + counts.worse, counts.pairs);
   // Recorded in census-media §33. A change to any of these is a change to what §33 claims.
-  assert.deepEqual(counts, { changedComponents: 16, consumers: 71, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
+  assert.deepEqual(counts, { changedComponents: 16, consumers: 72, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
 });
 
 test('print the before/after table when SHEET_CONTRAST_TABLE=1', () => {
@@ -616,13 +616,21 @@ function tripsCardAdopters(): TokenAdopter[] {
   const zonedInStages: Needle[] = [[stg, '<ZonedTimeField label="Starts" zone={st.timezone}'], [stg, '<View testID={`stage-control-form-${st.id}`}>'], ...raised(stg, stgCard)];
   const zonedInFields: Needle[] = [[sdf, '<ZonedTimeField label="Starts" zone={zone}'], [sdf, '<View testID="stage-bounds-fields">'], ...boundsInComposer];
   const zonedOwn: Needle[] = [[ztf, '<View testID={testID}>'], unfilledInput(ztf)];
+  // Event preferences and Whole-Trail private constraints both draw ZonedTimeField on a paperRaised card.
+  const ev = 'src/features/eventMenu/EventSession.tsx', evc = 'src/features/eventMenu/controls.tsx';
+  const wtr = `${T}planning/WholeTrailReviews.tsx`, dss = 'src/features/discovery/shared/discoveryStyles.ts';
+  const zonedInEvent: Needle[] = [[ev, 'testID="event-menu-start"'], [ev, "<View style={{ gap: 8 }} pointerEvents={saving ? 'none' : 'auto'}>"],
+    [ev, '<View style={ui.card}>'], [evc, /\bcard: \{[^}]*backgroundColor: color\.paperRaised,/]];
+  const zonedInTrail: Needle[] = [[wtr, '<ZonedTimeField label="My earliest start" zone={zone}'],
+    [wtr, '  return <View>\n    <Text style={ds.title}>Private planning constraints</Text>'], [wtr, '{!!review.version && <PrivateFacts review={review}'],
+    [wtr, '  return <View style={ds.card}>\n    <Text style={ds.heading}>Whole-Trail reviews</Text>'], [dss, /\bcard: \{[^}]*backgroundColor: color\.paperRaised,/]];
   const inList: Needle[] = [
     [cms, '<CrewMemberCard'], [cms, '<View style={s.listCard}>'], [cms, /\blistCard: \{\s*backgroundColor: color\.paperRaised,/],
     [cmc, /\bcard: \{(?:(?!backgroundColor)[^}])*\}/], // the member row paints nothing
   ];
   const badge: Needle[] = [...inList,
     [cmc, "<View style={[s.badge, { borderColor: status.color + '33', backgroundColor: status.color + '11' }]}>"],
-    [cmc, '<Text style={[s.badgeText, { color: status.color }]}>{status.label}</Text>']];
+    [cmc, '<Text accessible={false} style={[s.badgeText, { color: status.color }]}>{status.label}</Text>']];
   const lssSheet: Needle[] = [[lss, '<View style={s.sheet}>'], [lss, /\bsheet: \{\s*backgroundColor: color\.paperRaised,/]];
   const scPrimary: Needle = [sc, 'primary: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'];
   const scLabel = (id: string, line: string): AdopterPair =>
@@ -731,7 +739,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       err(lc, 'lifecycle.dangerLabel', lcCard, "<Text style={[s.buttonText, (a === 'delete' || a === 'cancel') && { color: color.signalStrong }]}>{ACTION_COPY[a].label}</Text>",
         [[lc, /\bbutton: \{(?:(?!backgroundColor)[^}])*\}/]]),
       err(lc, 'lifecycle.refused', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-lifecycle-refused-${last.action}`}>'),
-      err(lc, 'lifecycle.unreached', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>'),
+      err(lc, 'lifecycle.unreached', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>'), err(lc, 'lifecycle.payment', lcCard, '{last.result.payment ? <Text style={[s.detail, { color: color.signalStrong, marginTop: 0, flex: 1 }]} testID="trip-lifecycle-payment">{TRAIL_PAYMENT_TEXT[last.result.payment]}</Text> : null}'),
       err(lc, 'lifecycle.retryLink', lcCard, "link: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },",
         [[lc, '<Pressable onPress={() => void run()} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>Retry</Text></Pressable>']]),
     ]),
@@ -775,7 +783,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute },',
         [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({st.who})</Text>']]),
     ]),
-    card(ztf, /<ZonedTimeField\b/, [stg, sdf], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields)]),
+    card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [
       // A badge's label and its tint are both `status.color`, so a status that moved took its tint with it.
       pair(cmc, 'crewMember.badge.notSharing', color.mute, color.faint, 'tripsBadgeMute11', 'text',

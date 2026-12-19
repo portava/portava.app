@@ -65,7 +65,7 @@ function ThreadRow({
   selected: boolean;
   onPress: () => void;
 }) {
-  const isDirect = thread.threadType === 'direct';
+  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const other = thread.otherMembers[0];
   const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const avatarUrl = isDirect && other ? other.avatarUrl : null;
@@ -333,7 +333,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             </View>
             <Text style={s.title}>Share to Telegraph</Text>
           </View>
-          <Pressable onPress={handleClose} hitSlop={8}>
+          <Pressable onPress={handleClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close share sheet">
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -380,7 +380,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             returnKeyType="search"
           />
           {threadSearch.length > 0 && (
-            <Pressable onPress={() => handleSearchChange('')} hitSlop={8}>
+            <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
               <X size={13} color={color.mute} />
             </Pressable>
           )}

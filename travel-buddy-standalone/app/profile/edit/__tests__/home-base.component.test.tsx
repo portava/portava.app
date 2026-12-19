@@ -140,13 +140,13 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
   it('save button is disabled before any field is changed', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     // Wait for the screen to finish loading.
     await waitFor(() => expect(screen.getByText('Save changes')).toBeTruthy());
 
     // Pressing save with no changes must not reach updateMyProfile.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     expect(mockUpdateMyProfile).not.toHaveBeenCalled();
   });
@@ -155,7 +155,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
     mockUpdateMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ currentCity: 'Berlin' }) });
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Where are you right now?')).toBeTruthy(),
@@ -163,14 +163,14 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     // Edit the currentCity field to make the form dirty.
     await act(async () => {
-      fireEvent.changeText(
+      await fireEvent.changeText(
         screen.getByPlaceholderText('Where are you right now?'),
         'Berlin',
       );
     });
 
     // Press save — now enabled because form is dirty.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     await waitFor(() => expect(mockUpdateMyProfile).toHaveBeenCalledTimes(1));
 
@@ -186,7 +186,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Where are you right now?')).toBeTruthy(),
@@ -194,7 +194,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     // Make the form dirty by editing currentCity.
     await act(async () => {
-      fireEvent.changeText(
+      await fireEvent.changeText(
         screen.getByPlaceholderText('Where are you right now?'),
         'Tokyo',
       );
@@ -204,7 +204,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
     expect(capturedBeforeRemoveHandler).not.toBeNull();
 
     // Simulate a back-navigation attempt with unsaved changes.
-    act(() => {
+    await act(async () => {
       capturedBeforeRemoveHandler!({ preventDefault: jest.fn(), data: { action: {} } });
     });
 

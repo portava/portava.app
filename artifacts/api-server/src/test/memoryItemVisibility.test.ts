@@ -83,7 +83,7 @@ function makeClient(store: Record<string, any[]>, opts: FakeOpts = {}) {
       in: (c: string, vs: any[]) => f(c, (r) => vs.includes(r[c])),
       is: (c: string, v: any) => f(c, (r) => (v === null ? r[c] == null : r[c] === v)),
       gte() { return obj; }, lte() { return obj; }, gt() { return obj; }, lt() { return obj; },
-      not() { return obj; }, or() { return obj; }, order() { return obj; }, limit() { return obj; }, range() { return obj; },
+      not() { return obj; }, or: (expr: string) => f('or', orPredicate(expr)), order() { return obj; }, limit() { return obj; }, range() { return obj; },
       contains() { return obj; },
       maybeSingle() { single = true; return run(); },
       single() { single = true; return run(); },
@@ -485,3 +485,137 @@ describe("H-17a — the crew's recap: C matches two catalog rows and the owner r
     assert.ok((await recap(OWNER)).text.includes(PICK));
   });
 });
+
+describe("Trip Memory and trip recap — permission changes across requests", () => {
+  const recapPath = `/trips/${TRIP}/memories/recap`;
+  const cardPath = `/trips/${TRIP}/memory`;
+  it("bounds relationship reads to the request, keeps row hides and checks membership again", async (t) => {
+    const s = seed();
+    s.user_follows = [{ follower_id: OWNER, following_id: VIEWER }, { follower_id: VIEWER, following_id: OWNER }];
+    s.circle_memberships = [{ user_id: OWNER, other_id: VIEWER }];
+    const base = s.memories[0];
+    s.memories = Array.from({length: 90}, (_, i) => ({
+      ...base, id: `11111111-1111-4111-8111-${String(i).padStart(12,'0')}`,
+      title: 'Visit ' + i, visibility: ['trip_crew','friends_only','circle_only'][i % 3],
+      hidden_user_ids: i < 3 ? [VIEWER] : [],
+    }));
+    app = await start(s);
+    const reads = new Map<string,number>();
+    const client = makeClient(s);
+    _setTestClient({ ...client, from(table: string) {
+      reads.set(table, (reads.get(table) ?? 0) + 1);
+      return client.from(table);
+    } } as any, true);
+    const out = await call(app, 'GET', recapPath, VIEWER);
+    const counts = Object.fromEntries(reads);
+    t.diagnostic(JSON.stringify({ candidates:90, counts }));
+    assert.equal(out.status, 200, out.text.slice(0,160));
+    const rows = JSON.parse(out.text).recap.rows;
+    assert.equal(rows.length, 87);
+    assert.deepEqual(new Set(rows.map((r:any) => r.memory_id)),new Set(s.memories.slice(3).map(r => r.id)));
+    s.circle_memberships = [];
+    s.user_follows.pop();
+    const narrowed = await call(app, 'GET', recapPath, VIEWER);
+    assert.equal(narrowed.status,200);
+    assert.deepEqual(new Set(JSON.parse(narrowed.text).recap.rows.map((r:any)=>r.memory_id)),
+      new Set(s.memories.slice(3).filter(r=>r.visibility==='trip_crew').map(r=>r.id)));
+    s.trip_members[1].status = 'removed';
+    const denied = await call(app, 'GET', recapPath, VIEWER);
+    assert.equal(denied.status,404);
+    assert.ok(!denied.text.includes('Visit'));
+    assert.ok(counts.user_follows <= 2 && counts.circle_memberships <= 1 && counts.trip_members <= 2 && counts.trips <= 3, JSON.stringify(counts));
+  });
+
+  it("cannot cache private trip memories, chapters or recaps, even when access is refused", async () => {
+    const s = seed();
+    s.memories[0].visibility='trip_crew';
+    app=await start(s);
+    for(const path of [cardPath,recapPath,'/memories/graph']) {
+      const res = await fetch(app.base+'/api'+path,{headers:{Authorization:'Bearer '+VIEWER}});
+      await res.text();
+      assert.match(res.headers.get('cache-control')??'',/private, no-store/,path);
+      assert.match(res.headers.get('vary')??'',/Authorization/i,path);
+    }
+    s.trip_members[1].status='removed';
+    for(const path of [cardPath,recapPath]) {
+      const res = await fetch(app.base+'/api'+path,{headers:{Authorization:'Bearer '+VIEWER}});
+      assert.equal(res.status,404);
+      assert.ok(!(await res.text()).includes('Dinner'));
+      assert.match(res.headers.get('cache-control')??'',/no-store/,path);
+    }
+  });
+
+  it("withholds a removed Memory even on the owner's trip card and recap", async () => {
+    const s = seed();
+    s.memories[0].state = 'removed';
+    app = await start(s);
+    const card = await call(app, 'GET', cardPath, OWNER);
+    const recap = await call(app, 'GET', recapPath, OWNER);
+    // A normal owner 404 offers creation. A moderation restriction must not.
+    assert.equal(card.status,403);
+    assert.equal((await call(app,'GET',cardPath,VIEWER)).status,404);
+    assert.ok(!card.text.includes("Dinner"));
+    assert.equal(recap.status,200);
+    assert.deepEqual(JSON.parse(recap.text).recap.rows,[]);
+  });
+});
+
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
+
+describe("Trip recap participant visibility and current membership", () => {
+  const path = `/trips/${TRIP}/memories/recap`;
+  it("batches participant block checks without disclosing hidden or withdrawn tags", async t => {
+    const s = seed();
+    const people=Array.from({length:36}, (_,i)=>`33333333-3333-4333-8333-${String(i).padStart(12,'0')}`);
+    s.memory_tags=people.map((tagged_user_id,i)=>({memory_id:MEM,tagged_user_id,status:i===2?'withdrawn':'approved'}));
+    s.blocks=[{blocker_id:VIEWER,blocked_id:people[0]},{blocker_id:people[1],blocked_id:VIEWER}];
+    app=await start(s);
+    let blocks=0;
+    const client=makeClient(s);
+    _setTestClient({...client,from(table:string) {
+      if(table==='blocks') blocks++;
+      return client.from(table);
+    }} as any,true);
+    const r=await call(app,'GET',path,VIEWER);
+    t.diagnostic(JSON.stringify({participants:people.length,blockReads:blocks}));
+    assert.equal(r.status,200);
+    assert.deepEqual(new Set(JSON.parse(r.text).recap.rows[0].people),new Set(people.slice(3)));
+    assert.ok(blocks<=3);
+  });
+  it("withholds the whole recap when access is revoked during assembly", async () => {
+    const s=seed();
+    app=await start(s);
+    const client=makeClient(s);
+    _setTestClient({...client,from(table:string) {
+      if(table==='memory_tags') s.trip_members[1].status='removed';
+      return client.from(table);
+    }} as any,true);
+    const r=await call(app,'GET',path,VIEWER);
+    assert.equal(r.status,404);
+    assert.ok(!r.text.includes('Dinner'));
+  });
+});
+
+for (const failure of ["block", "block read"] as const) {
+  it(`withholds all recap rows after a late ${failure} prevents participant disclosure`, async () => {
+    const s = seed();
+    const participant = "44444444-4444-4444-8444-444444444444";
+    s.memory_tags = [{ memory_id: MEM, tagged_user_id: participant, status: "approved" }];
+    app = await start(s);
+    const client = makeClient(s);
+    let assembling = false;
+    _setTestClient({ ...client, from(table: string) {
+      if (table === "memory_tags") {
+        assembling = true;
+        if (failure === "block") s.blocks = [{ blocker_id: OWNER, blocked_id: VIEWER }];
+      }
+      if (assembling && table === "blocks" && failure === "block read") throw new Error("block read interrupted");
+      return client.from(table);
+    }} as any, true);
+    const response = await call(app, "GET", `/trips/${TRIP}/memories/recap`, VIEWER);
+    assert.equal(assembling, true);
+    assert.equal(response.status, 404);
+    assert.ok(!response.text.includes(participant));
+    assert.ok(!response.text.includes("Dinner"));
+  });
+}

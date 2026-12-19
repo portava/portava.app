@@ -1,24 +1,3 @@
-/**
- * tabsLayout.wallEntry.component.test.tsx
- *
- * THE DEFECT THIS PINS
- * --------------------
- * PR #441 made the Wall's tab entry follow `wall_enabled` by setting `href` on
- * `<Tabs.Screen name="wall">`. That was NOT enough, and the gap is invisible to
- * any source-level check: `Tabs.Screen` configures expo-router's DEFAULT tab
- * bar, and this app does not render it. The visible navigation is drawn by
- * FloatingTabBar (mobile) and DesktopSidebar (web), both of which iterate
- * NAV_ITEMS — a hardcoded five-entry array that did not include the Wall.
- *
- * So the Wall was mounted, its routes served once the flag was on, its
- * Tabs.Screen href resolved... and no user could see a way in. "Live and
- * invisible" is indistinguishable from "the feature does not work".
- *
- * A source-level assertion would have passed on #441. Only rendering the bar
- * and looking for the entry catches it, which is why this is a component test.
- *
- * Run: pnpm run test:component -- tabsLayout.wallEntry
- */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, View } from 'react-native';
@@ -28,6 +7,7 @@ import { router } from 'expo-router';
 
 // jest only permits a `mock`-prefixed out-of-scope variable inside a mock factory.
 let mockWallFlagOn = false;
+const mockWallRoute = jest.fn();
 let mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 };
 let mockPathname = '/';
 let mockDesktop = false;
@@ -69,7 +49,10 @@ jest.mock('expo-router', () => {
   const React2 = require('react');
   const { View } = require('react-native');
   const Tabs: any = ({ children }: any) => React2.createElement(View, null, children);
-  Tabs.Screen = () => null;
+  Tabs.Screen = (props: any) => {
+    if (props.name === 'wall') mockWallRoute(props.options);
+    return null;
+  };
   return {
     Tabs,
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
@@ -126,7 +109,7 @@ jest.mock('react-native-safe-area-context', () => ({
 import TabLayout from '../(tabs)/_layout.tsx';
 function Clearance() { const inset = useBottomInset(); return <View testID="tab-scroll-clearance" style={{ paddingBottom: inset }}><NavBarFiller /></View>; }
 
-describe('(tabs)/_layout — the Wall entry appears in the navigation that is actually rendered', () => {
+describe('(tabs)/_layout — primary navigation', () => {
   afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
 
   for (const desktop of [false, true]) it(`uses the viewer's profile photo for Passport and retains its destination (desktop=${desktop})`, async () => {
@@ -171,34 +154,39 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     expect(screen.getByTestId('passport-menu-avatar').props.source).toBeUndefined();
   });
 
-  it('shows no Wall entry while wall_enabled is off', async () => {
-    mockWallFlagOn = false;
-    await render(<TabLayout />);
-    expect(screen.queryByText('Wall')).toBeNull();
-  });
-
-  it('shows the Wall entry once wall_enabled is on', async () => {
-    mockWallFlagOn = true;
-    await render(<TabLayout />);
-    expect(
-      screen.queryByText('Wall'),
-      // Setting href on <Tabs.Screen name="wall"> does NOT satisfy this: the
-      // rendered bar iterates NAV_ITEMS, not the Tabs.Screen list.
-    ).not.toBeNull();
-  });
+  it.each([[false, false], [false, true], [true, false], [true, true]])(
+    'keeps Wall out of the primary navigation on desktop=%s with wall_enabled=%s',
+    async (desktop, enabled) => {
+      mockDesktop = desktop;
+      mockWallFlagOn = enabled;
+      await render(<TabLayout />);
+      expect(screen.queryByLabelText('Wall')).toBeNull();
+      expect(screen.queryByText('Wall')).toBeNull();
+      expect(mockWallRoute).toHaveBeenCalledWith({ href: null, title: 'Wall' });
+    },
+  );
 
   it('keeps the five always-on tabs in both states', async () => {
     mockWallFlagOn = true;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
       expect(screen.queryByText(label)).not.toBeNull();
     }
   });
 
-  it('keeps six narrow-screen labels in bounded slots with full accessibility names and intentional overflow', async () => {
+  it.each([true, false])('opens RAB from the main navigation on desktop=%s', async desktop => {
+    mockDesktop = desktop;
+    await render(<TabLayout />);
+    expect(screen.queryByLabelText('Trips')).toBeNull();
+    expect(screen.queryByLabelText('Events')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('RAB'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/rab');
+  });
+
+  it('keeps five narrow-screen labels in bounded slots with full accessibility names and intentional overflow', async () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320 };
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport', 'Wall']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
       const button = screen.getByLabelText(label);
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 44, minWidth: 0 });
       expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 2 });
@@ -221,10 +209,11 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
   it.each([
     ['/', 'Pulse'], ['/(tabs)/', 'Pulse'], ['/passport', 'Passport'],
     ['/(tabs)/passport/', 'Passport'], ['/passport/edit', 'Passport'], ['/discovery/', 'Discovery'],
+    ['/rab', 'RAB'], ['/trips', 'Pulse'], ['/events', 'Pulse'],
   ])('selects only the correct tab for pathname %s', async (pathname, selected) => {
     mockWallFlagOn = true; mockPathname = pathname;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport', 'Wall']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
       expect(screen.getByLabelText(label).props.accessibilityState.selected).toBe(label === selected);
     }
   });
@@ -245,10 +234,10 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
   });
 
   it.each<[string, number, string | null]>([
-    ['/passport', -100, null], ['/passport', 100, '/(tabs)/trips'],
+    ['/passport', -100, null], ['/passport', 100, '/(tabs)/rab'],
     ['/discovery', -100, '/(tabs)/media'], ['/discovery', 100, '/(tabs)/'],
     ['/', -100, '/(tabs)/discovery'], ['/', 100, null],
-    ['/(tabs)/passport/edit/', 100, '/(tabs)/trips'], ['/passportx', -100, null], ['/media', 100, null],
+    ['/(tabs)/passport/edit/', 100, '/(tabs)/rab'], ['/passportx', -100, null], ['/media', 100, null],
   ])('swipes from %s by %s using the real current tab and retains end bounds', async (pathname, translationX, destination) => {
     mockPathname = pathname;
     await render(<TabLayout />);

@@ -389,6 +389,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                 <Text style={fm.toggleSub}>Used by default for trip entry checks</Text>
               </View>
               <Switch
+                accessibilityLabel="Set as primary"
                 value={form.isPrimary}
                 onValueChange={(v) => setForm((s) => ({ ...s, isPrimary: v }))}
                 trackColor={{ true: PP.inkLight, false: PP.paperShadow }}

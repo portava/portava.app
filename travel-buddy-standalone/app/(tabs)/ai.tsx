@@ -11,6 +11,9 @@ import {
   postCompassFrontloadEvent, postCompassAskStream,
   confirmCompassProposal, declineCompassProposal,
 } from '../../src/services/compass';
+import { currentSocialVersion, useSocialVersion } from '../../src/hooks/useSocialVersion.ts';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { passportDispatch, reviewPassportPlan, takePassportPlan, type PassportPlan } from '../../src/features/passport/passportPlanHandoff.ts';
 import { sensingZoneHint } from '../../src/services/sensing/sensingZoneHint';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../src/services/discoveryViewerScope';
 import type { CompassAskResponse, CompassPendingProposal, CompassUiPlace } from '../../src/services/compass';
@@ -39,22 +42,24 @@ type ChatEntry =
   // Failed request (timeout, network, server error) — always offers a retry
   // of the exact prompt that failed, so a slow or stalled reply never leaves
   // the user stuck with no next step.
-  | { kind: 'ai_error'; id: string; text: string; prompt: string; mediaId?: string }
+  | { kind: 'ai_error'; id: string; text: string; prompt: string; mediaId?: string; plan?: PassportPlan }
   // Live-streaming assistant reply — replaced by a 'rec' entry on finalize.
   | { kind: 'stream';  id: string; text: string };
 
-type CompassHandoff = { prompt: string; mediaId?: string; owner: DiscoveryScope };
+type CompassHandoff = { prompt: string; mediaId?: string; owner: DiscoveryScope; passportPlan?: string; plan?: PassportPlan };
 const scopeEpoch = () => currentDiscoveryScope().epoch;
 
 export default function AiChat() {
   const epoch = useSyncExternalStore(onDiscoveryScopeChange, scopeEpoch, scopeEpoch);
-  const { prefillMessage, mediaId } = useLocalSearchParams<{ prefillMessage?: string; mediaId?: string }>();
+  const scope = usePrivateSurfaceKey();
+  const { prefillMessage, mediaId, passportPlan } = useLocalSearchParams<{ prefillMessage?: string; mediaId?: string; passportPlan?: string }>();
   const handoff = useMemo<CompassHandoff | null>(() => (
+    passportPlan !== undefined ? { passportPlan: typeof passportPlan === 'string' ? passportPlan : '', prompt: '', owner: currentDiscoveryScope() } :
     typeof prefillMessage === 'string' && prefillMessage.trim()
       ? { prompt: prefillMessage, mediaId: typeof mediaId === 'string' ? mediaId : undefined, owner: currentDiscoveryScope() }
       : null
-  ), [prefillMessage, mediaId]);
-  return <CompassConversation key={epoch} handoff={handoff} />;
+  ), [prefillMessage, mediaId, passportPlan]);
+  return <CompassConversation key={scope + ':' + epoch} handoff={handoff} />;
 }
 
 function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
@@ -68,9 +73,12 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   // knows — mirrors the "Using home city" notice shown on Discovery.
   const { resolvedLocation } = useLocationContext();
   const currentCity = resolvedLocation.place.city ?? undefined;
-  const [entries, setEntries]       = useState<ChatEntry[]>([]);
+  const social = useSocialVersion();
+  const [history, setEntries] = useState<Array<ChatEntry & { passportScope?: number }>>([]);
+  const entries = history.filter(e => e.passportScope == null || e.passportScope === social);
   const [input, setInput]           = useState('');
   const [loading, setLoading]       = useState(false);
+  const [checkingPlan, setCheckingPlan] = useState(false);
   const [layoverOpen, setLayoverOpen] = useState(false);
   // Phase 7 (§22/§56): opt-in AI continuation for the compass prompt. Until the
   // user taps "Improve with AI" nothing is requested; the deterministic starters
@@ -97,6 +105,8 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     sessionContext: { surface: 'compass' },
     enabled: showStarters,
   });
+  const mounted = useRef(true);
+  React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const scroll = useRef<ScrollView>(null);
   const navScrollHandler = useNavBarScrollHandler();
 
@@ -104,7 +114,14 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   // scrolls up mid-stream; resumes once they return near the bottom.
   const followBottom = useRef(true);
   const streamingRef = useRef(false);
-  const conversationId = useRef<string | undefined>(undefined);
+  // Follow-ups can refer back to the permitted facts. Retire their thread
+  // with the relationship while keeping unrelated questions and the draft.
+  const thread = useRef<{ id?: string; passportScope?: number }>({});
+  React.useLayoutEffect(() => {
+    if (thread.current.passportScope != null && thread.current.passportScope !== social) thread.current = {};
+    setEntries(prev => prev.some(e => e.passportScope != null && e.passportScope !== social)
+      ? prev.filter(e => e.passportScope == null || e.passportScope === social) : prev);
+  }, [social]);
 
   // Pull-to-refresh — always available. On the empty chat it refreshes the
   // Compass Home surface; mid-conversation it re-syncs the live-session
@@ -129,12 +146,19 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   useEffect(() => {
     if (handoff && handoff !== consumedHandoff.current && isCurrentDiscoveryScope(handoff.owner)) {
       consumedHandoff.current = handoff;
-      pendingHandoffs.current.push(handoff);
-      router.setParams({ prefillMessage: undefined, mediaId: undefined });
+      if (handoff.passportPlan !== undefined) {
+        const plan = takePassportPlan(handoff.passportPlan);
+        if (plan) pendingHandoffs.current.push({ ...handoff, plan });
+        else setEntries(prev => [...prev, { kind: 'ai_text', id: 'expired_' + Date.now(), text: 'Open Passport again to check what you still share.' }]);
+        router.setParams({ prefillMessage: undefined, mediaId: undefined, passportPlan: undefined });
+      } else {
+        pendingHandoffs.current.push(handoff);
+        router.setParams({ prefillMessage: undefined, mediaId: undefined });
+      }
     }
     if (loading || streamingRef.current) return;
     const next = pendingHandoffs.current.shift();
-    if (next && isCurrentDiscoveryScope(next.owner)) void send(next.prompt, next.mediaId);
+    if (next && isCurrentDiscoveryScope(next.owner)) void send(next.prompt, next.mediaId, undefined, next.plan);
     // send uses the current render's city and conversation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff, loading]);
@@ -161,32 +185,60 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     }
   }, []);
 
-  async function send(promptOverride?: string, mediaIdOverride?: string, retryId?: string) {
-    const text = (promptOverride ?? input).trim();
-    if (!text || streamingRef.current) return;
+  async function send(promptOverride?: string, mediaIdOverride?: string, retryId?: string, plan?: PassportPlan) {
+    let text = (promptOverride ?? input).trim();
+    if ((!text && !plan) || streamingRef.current || !mounted.current) return;
     streamingRef.current = true;
-    const includeArea = !promptOverride && selectedArea && isCurrentDiscoveryScope(selectedArea.owner)
+    const guard = plan && passportDispatch(plan, () => mounted.current);
+    if (plan && guard) {
+      setLoading(true);
+      setCheckingPlan(true);
+      const verified = await reviewPassportPlan(plan).catch(() => null);
+      if (mounted.current) setCheckingPlan(false);
+      if (!verified || !guard.current()) {
+        streamingRef.current = false;
+        if (mounted.current) {
+          setLoading(false);
+          setEntries(prev => [...prev.filter(e => e.id !== retryId), {
+            kind: 'ai_text', id: 'expired_' + Date.now(),
+            text: 'Shared plans could not be verified. Open Passport again to check what you still share.',
+          }]);
+        }
+        return;
+      }
+      text = verified;
+    }
+    const includeArea = !plan && !promptOverride && selectedArea && isCurrentDiscoveryScope(selectedArea.owner)
       && selectedArea.zone === sensingZoneHint() ? selectedArea.zone : null;
     setSelectedArea(null);
-    if (!promptOverride) setInput('');
+    if (!plan && !promptOverride) setInput('');
 
+    // A missing acknowledgement cannot prove the server did not append the
+    // question to the previous conversation. Bind it before sending.
+    if (plan && thread.current.id) thread.current.passportScope = plan.social;
+    const passportScope = plan?.social ?? thread.current.passportScope;
+    const stillPermitted = () => passportScope == null || passportScope === currentSocialVersion();
     const pendingId = 'reply_' + Date.now();
+    const questionLabel = plan ? 'Make a plan from Passport' : text;
     setEntries((prev) => [
-      ...(retryId ? prev.filter(e => e.id !== retryId) : [...prev, { kind: 'user' as const, id: 'u_' + Date.now(), text }]),
-      { kind: 'typing', id: pendingId },
+      ...(retryId ? prev.filter(e => e.id !== retryId) : [...prev, { kind: 'user' as const, id: 'u_' + Date.now(), text: questionLabel, passportScope }]),
+      { kind: 'typing', id: pendingId, passportScope },
     ]);
     setLoading(true);
     followBottom.current = true;
     scrollToEnd();
 
     function finish(entry: ChatEntry) {
-      setEntries(prev => prev.map(e => e.id === pendingId ? entry : e));
+      if (!mounted.current || !stillPermitted()) return;
+      setEntries(prev => prev.map(e => e.id === pendingId ? { ...entry, passportScope } : e));
     }
     try {
-      const result = await postCompassAskStream(text, { currentCity, mediaId: mediaIdOverride, conversationId: conversationId.current, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
-        onDelta: (messageSoFar) => finish({ kind: 'stream', id: pendingId, text: messageSoFar }),
+      const result = await postCompassAskStream(text, { currentCity, mediaId: mediaIdOverride, conversationId: thread.current.id, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
+        ...(guard ? { guard } : {}),
+        onDelta: (messageSoFar) => (!plan || plan.owner.isCurrent()) && finish({ kind: 'stream', id: pendingId, text: messageSoFar }),
       });
-      if (result.data?.conversationId) conversationId.current = result.data.conversationId;
+      if (!mounted.current || !stillPermitted() || (plan && !plan.owner.isCurrent())) return;
+      if (result.data?.conversationId) thread.current = { id: result.data.conversationId, passportScope };
       if (result.ok && result.data?.message?.trim() && !result.data.fallback) {
         finish({ kind: 'rec', id: pendingId, rec: result.data });
       } else {
@@ -196,10 +248,10 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           result.error === 'http_429' ? "Compass has reached its request limit. Try again shortly." :
           "Compass couldn't finish this reply. Try again."
         );
-        finish({ kind: 'ai_error', id: pendingId, text: message, prompt: text, mediaId: mediaIdOverride });
+        finish({ kind: 'ai_error', id: pendingId, text: message, prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
       }
     } catch {
-      finish({ kind: 'ai_error', id: pendingId, text: "Compass couldn't finish this reply. Try again.", prompt: text, mediaId: mediaIdOverride });
+      finish({ kind: 'ai_error', id: pendingId, text: "Compass couldn't finish this reply. Try again.", prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
     } finally {
       streamingRef.current = false;
       setLoading(false);
@@ -215,7 +267,9 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     rec: CompassAskResponse,
     proposal: CompassPendingProposal,
     decision: 'confirm' | 'decline',
+    passportScope?: number,
   ) {
+    if (passportScope != null && passportScope !== currentSocialVersion()) return;
     if (!rec.conversationId || resolvedProposals[proposal.proposalId]) return;
     setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: 'busy' }));
     const fn = decision === 'confirm' ? confirmCompassProposal : declineCompassProposal;
@@ -224,7 +278,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       // Proposal expired server-side — show it as expired, don't re-enable the buttons.
       setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: 'expired' }));
       setEntries((prev) => [...prev, {
-        kind: 'ai_text', id: 'pexp_' + Date.now(),
+        kind: 'ai_text', passportScope, id: 'pexp_' + Date.now(),
         text: `That proposal for "${proposal.title}" has expired — just ask me again if you still want it.`,
       }]);
       scrollToEnd();
@@ -237,14 +291,14 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         return next;
       });
       setEntries((prev) => [...prev, {
-        kind: 'ai_text', id: 'perr_' + Date.now(),
+        kind: 'ai_text', passportScope, id: 'perr_' + Date.now(),
         text: "Couldn't update that proposal — try again in a moment.",
       }]);
       return;
     }
     setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: decision === 'confirm' ? 'confirmed' : 'declined' }));
     setEntries((prev) => [...prev, {
-      kind: 'ai_text', id: 'pok_' + Date.now(),
+      kind: 'ai_text', passportScope, id: 'pok_' + Date.now(),
       text: decision === 'confirm'
         ? `Added "${proposal.title}" to your trip.`
         : `Okay — I won't add "${proposal.title}".`,
@@ -332,6 +386,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           refreshNonce={refreshNonce}
           onRefreshed={() => setRefreshing(false)}
         />
+        {checkingPlan && <Text accessibilityLiveRegion="polite" style={styles.aiText}>Checking Passport permissions…</Text>}
         {entries.length === 0 ? (
           // Phase 10: context-aware Compass Home replaces the blank-chat state.
           <CompassHome
@@ -390,7 +445,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                 </View>
                 <Text style={styles.aiText}>{e.text}</Text>
                 <Pressable
-                  onPress={() => send(e.prompt, e.mediaId, e.id)}
+                  onPress={() => send(e.prompt, e.mediaId, e.id, e.plan)}
                   disabled={loading}
                   style={({ pressed }) => [styles.retryButton, pressed && { opacity: 0.7 }]}
                 >
@@ -405,7 +460,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               key={e.id}
               rec={e.rec}
               proposalStates={resolvedProposals}
-              onProposal={(proposal, decision) => resolveProposal(e.rec, proposal, decision)}
+              onProposal={(proposal, decision) => resolveProposal(e.rec, proposal, decision, e.passportScope)}
               onAction={(kind) => handleAction(e.rec, kind)}
             />
           );

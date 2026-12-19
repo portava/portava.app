@@ -405,6 +405,24 @@ describe("dismissing a suggestion that is not there is not a success", () => {
 });
 
 describe("a card that could not be retired says so", () => {
+  it("a repeated dismissal acknowledges the original receipt without a second preference", async () => {
+    const db = use(store());
+    for (let n=0; n<2; n++) {
+      const r = await call(harness.base,"POST",SUGGESTIONS+"/"+SUG+"/dismiss",A);
+      assert.equal(r.status,200);
+      assert.equal(r.body.suggestionId,SUG);
+    }
+    assert.equal(db._observed.inserts.filter(row=>row.table==="user_preference_events").length,1);
+  });
+  it("dismiss cannot replace an already acted receipt", async () => {
+    const state = store();
+    state.telegraph_chat_suggestions![0].status = "acted";
+    const db = use(state);
+    const r = await call(harness.base,"POST",SUGGESTIONS+"/"+SUG+"/dismiss",A);
+    assert.equal(r.status,404);
+    assert.equal(db._store.telegraph_chat_suggestions![0].status,"acted");
+    assert.equal(db._observed.inserts.length,0);
+  });
   it("CONTROL — on a healthy tree add-to-plan reports suggestionRetired true", async () => {
     use(store({ trip_plan_items: [] }));
     const r = await call(harness.base, "POST", `${SUGGESTIONS}/${SUG}/add-to-plan`, A,
@@ -427,5 +445,163 @@ describe("a card that could not be retired says so", () => {
       c._observed.inserts.filter((i) => i.table === "trip_plan_items").length, 1,
       "the primary write must still have landed — that is why this is not a refusal",
     );
+  });
+});
+
+describe("Telegraph preferences and previously issued suggestions", () => {
+  const path = "/me/telegraph-chat-settings";
+  const settings = { show_telegraph_dm: false, show_telegraph_trip: true, show_telegraph_circle: false };
+  const profile = { id: A, ...settings, name: "private name" };
+  it("returns only the current user's exact settings after a one-field change", async () => {
+    const db = use(store({profiles: [{...profile}]}));
+    const r = await call(harness.base, "PATCH", path, A, {show_telegraph_trip:false});
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, {ok:true, userId:A, settings:{...settings, show_telegraph_trip:false}});
+    assert.equal(db._store.profiles?.[0]?.show_telegraph_trip, false);
+    assert.deepEqual((await call(harness.base, "GET", path, A)).body, r.body);
+  });
+  it("a filtered or missing profile cannot acknowledge a write", async () => {
+    use(store({profiles: []}));
+    const r = await call(harness.base, "PATCH", path, A, {show_telegraph_dm:true});
+    assert.ok(r.status >= 400);
+    assert.notEqual(r.body?.ok, true);
+  });
+  it("a partial settings read is not a full preference receipt", async () => {
+    use(store({profiles:[{id:A, show_telegraph_dm:true}]}));
+    const r = await call(harness.base, "GET", path, A);
+    assert.ok(r.status >= 400);
+    assert.equal(r.body?.settings, undefined);
+  });
+  for (const type of ["direct","circle","trip"]) {
+    it(`withdrawal in a ${type} thread also withholds stored cards, without deleting their history`, async () => {
+      const state = store({profiles:[{...profile, show_telegraph_trip:false}]});
+      Object.assign(state.message_threads![0], {thread_type:type, trip_id:type==="trip"?TRIP:null, circle_owner_id:type==="circle"?A:null});
+      const db = use(state);
+      const r = await call(harness.base, "GET", SUGGESTIONS, A);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.suggestions, []);
+      assert.equal(db._store.telegraph_chat_suggestions?.[0]?.status, "shown");
+    });
+  }
+  it("removing the traveler from the trip withholds the earlier suggestion", async () => {
+    use(store({trip_members:[], trips:[], profiles:[{...profile}]}));
+    const r = await call(harness.base, "GET", SUGGESTIONS, A);
+    assert.equal(r.status,200);
+    assert.deepEqual(r.body.suggestions, []);
+  });
+  for (const action of ["create-meetup","start-poll","add-to-plan"]) {
+    for (const reason of ["another thread","expired","dismissed","opted out"]) {
+      it(`${action} refuses a retained suggestion after ${reason}`, async () => {
+        const state = store({profiles:[{...profile,show_telegraph_trip:reason!=="opted out"}]});
+        const row = state.telegraph_chat_suggestions![0];
+        if (reason==="another thread") row.thread_id=E2EE_THREAD;
+        if (reason==="expired") row.expires_at="2001-01-01T00:00:00.000Z";
+        if (reason==="dismissed") row.status="dismissed";
+        const db = use(state);
+        const r = await call(harness.base,"POST",`${SUGGESTIONS}/${SUG}/${action}`,A,{tripId:TRIP,options:["Morning","Evening"]});
+        assert.ok([403,404].includes(r.status), JSON.stringify(r.body));
+        assert.equal(r.body?.prefill,undefined);
+        assert.ok(!db._observed.inserts.some(i=>["messages","trip_plan_items"].includes(i.table)));
+        assert.ok(!db._observed.updates.some(i=>i.table==="telegraph_chat_suggestions"));
+      });
+    }
+  }
+});
+
+describe("suggestion generation from an acknowledged message", () => {
+  const messageId = "77777777-0000-4000-8000-000000000007";
+  function source(over: Record<string, unknown> = {}) {
+    return store({ telegraph_chat_suggestions: [], messages: [{
+      id: messageId, thread_id: THREAD, sender_id: A, msg_type: "text", body: INTENT_MSG,
+      created_at: new Date().toISOString(), deleted_at: null, ...over,
+    }] });
+  }
+  it("generates from one's own confirmed text and binds the list to the viewer and thread", async () => {
+    const db = use(source());
+    const r = await call(harness.base, "POST", SUGGESTIONS, A, {messageId});
+    assert.equal(r.status, 200);
+    assert.equal(r.body.userId, A);
+    assert.equal(r.body.threadId, THREAD);
+    assert.ok(db._observed.inserts.some(i => i.table === "telegraph_chat_suggestions"));
+    assert.ok(!JSON.stringify(r.body).includes(INTENT_MSG));
+  });
+  for (const [name, over] of Object.entries({
+    cardDisguisedAsText: {body:JSON.stringify({kind:"activity",envelopeVersion:"1",title:INTENT_MSG})},
+    anotherSender: {sender_id:GONE}, anotherThread: {thread_id:E2EE_THREAD}, removed: {deleted_at:new Date().toISOString()},
+    stale: {created_at:"2020-01-01T00:00:00Z"}, attachment: {msg_type:"media"},
+  })) it("does not use " + name, async () => {
+    const db = use(source(over));
+    const r = await call(harness.base, "POST", SUGGESTIONS, A, {messageId});
+    assert.equal(r.status, 404);
+    assert.ok(!db._observed.inserts.length);
+  });
+  it("does not analyze an unsent message on a kernel thread", async () => {
+    const state = source({unsent_at:new Date().toISOString()});
+    state.feature_flags = [{flag:"telegraph_message_kernel_enabled",enabled:true}];
+    const db = use(state);
+    const r = await call(harness.base,"POST",SUGGESTIONS,A,{messageId});
+    assert.equal(r.status,404);
+    assert.ok(!db._observed.inserts.length);
+  });
+  it("rejects message text in the new contract", async () => {
+    const db = use(source());
+    assert.equal((await call(harness.base,"POST",SUGGESTIONS,A,{messageId,message:INTENT_MSG})).status,400);
+    assert.ok(!db._observed.inserts.length);
+  });
+  it("checks opt-out before reading any text", async () => {
+    const state = source();
+    state.profiles![0].show_telegraph_trip = false;
+    const db = use(state, { errors: {messages:down("messages")} });
+    const r = await call(harness.base,"POST",SUGGESTIONS,A,{messageId});
+    assert.equal(r.status,200);
+    assert.deepEqual(r.body.suggestions,[]);
+    assert.ok(!db._observed.inserts.length);
+  });
+  for (const flag of [true,null]) it("withholds cards on both transports for is_e2ee " + flag, async () => {
+    const state = store();
+    state.message_threads![0].is_e2ee = flag;
+    const db = use(state);
+    for (const r of [await call(harness.base,"GET",WITH_MSG,A),await call(harness.base,"POST",SUGGESTIONS,A,{messageId})]) {
+      assert.equal(r.status,flag ? 200 : 503);
+      if (flag) assert.deepEqual(r.body.suggestions,[]);
+    }
+    assert.ok(!db._observed.inserts.length);
+  });
+  it("distinguishes a failed source read from a missing message", async () => {
+    use(source(), {errors:{messages:down("messages")}});
+    assert.equal((await call(harness.base,"POST",SUGGESTIONS,A,{messageId})).status,503);
+  });
+});
+
+describe("the actual plan chosen for a suggestion", () => {
+  const add = SUGGESTIONS + "/" + SUG + "/add-to-plan";
+  it("returns the actual trip and a matching receipt for accepted co-hosts", async () => {
+    use(store({trip_members:[{trip_id:TRIP,user_id:A,role:"co_host",status:"accepted"}],trip_plan_items:[]}));
+    const list = await call(harness.base,"GET",SUGGESTIONS,A);
+    assert.equal(list.body.suggestions[0].trip_id,TRIP);
+    const r = await call(harness.base,"POST",add,A,{tripId:TRIP});
+    assert.equal(r.status,200);
+    assert.deepEqual([r.body.userId,r.body.threadId,r.body.suggestionId,r.body.tripId],[A,THREAD,SUG,TRIP]);
+    assert.ok(r.body.planItem?.id);
+  });
+  it("refuses a different destination even when also a member there", async () => {
+    const state = store({trip_plan_items:[]});
+    state.trips!.push({id:GONE,created_by:A,title:"Elsewhere"});
+    state.trip_members!.push({trip_id:GONE,user_id:A,role:"owner",status:"accepted"});
+    const db = use(state);
+    assert.equal((await call(harness.base,"POST",add,A,{tripId:GONE})).status,403);
+    assert.ok(!db._observed.inserts.some(i=>i.table==="trip_plan_items"));
+  });
+  it("rechecks destination membership outside of trip chats, including removal", async () => {
+    for (const status of ["removed","declined","pending","accepted"]) {
+      const state = store({trip_plan_items:[]});
+      Object.assign(state.message_threads![0],{thread_type:"direct",trip_id:null});
+      state.telegraph_chat_suggestions![0].trip_id=null;
+      state.trip_members![0].status=status;
+      const db = use(state);
+      const r = await call(harness.base,"POST",add,A,{tripId:TRIP});
+      assert.equal(r.status,status === "accepted" ? 200 : 403);
+      assert.equal(db._observed.inserts.some(i=>i.table==="trip_plan_items"),status==="accepted");
+    }
   });
 });

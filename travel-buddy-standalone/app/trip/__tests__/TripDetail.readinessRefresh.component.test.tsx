@@ -2,7 +2,7 @@
  * Trip Detail (app/trip/[id].tsx) — pull-to-refresh readiness propagation test.
  *
  * Confirms that when the ScrollView's RefreshControl fires onRefresh,
- * TripReadinessCard receives refresh=true and therefore calls
+ * TripReadinessCard receives a fresh pull request and calls
  * fetchTripReadiness(tripId, true).
  *
  * Strategy:
@@ -16,7 +16,19 @@
  */
 
 import React from 'react';
-import { render, act, waitFor, screen } from '@testing-library/react-native';
+// NOTE: control the initiating session and delay the owned transport across navigation.
+jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
+  captureMessagingOwnerRequest: jest.fn().mockReturnValue(null),
+}));
+// NOTE: use local replies only. The real evidence service checks these replies.
+jest.mock('../../../src/services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+// NOTE: intentional stub, the list of Roam withdrawals reads the network; TripDetail.roamWithdrawals covers it.
+jest.mock('../../../src/features/roam/InterruptedRoamActions.tsx', () => ({ InterruptedRoamActions: () => null }));
+import { recordCardEvidence } from '../../../src/services/eventMenuEvidence.ts';
+import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
+
+import { render, act, waitFor, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -27,7 +39,7 @@ jest.mock('react-native-safe-area-context', () => ({
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: 'trip-abc' }),
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
@@ -60,7 +72,7 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
 // ── Session ───────────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ configured: true, isAuthed: true, userId: 'u1' }),
+  useSession: () => ({ configured: true, isAuthed: mockTripState !== 'signed-out', userId: mockTripState === 'signed-out' ? null : 'u1' }),
 }));
 
 // ── Rent-a-buddy flag ─────────────────────────────────────────────────────────
@@ -76,32 +88,47 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
+let mockTripState = 'ready';
+// NOTE: the private preview has separate rendering tests. Here only the enclosing exit is under test.
+jest.mock('../../../src/components/privacy/PrivateTripCard', () => ({ PrivateTripCard: () => null }));
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
+// The real useTrip delivers a new read as hook state. The compiled screen skips a
+// re-render with unchanged props, so tests must deliver it the same way.
+const mockTripReaders = new Set<() => void>();
+const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify => notify()); });
 // NOTE: intentional stub — not under test here; only reload spy and trip shape matter.
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useTrip: () => ({
-    data: {
-      id: 'trip-abc',
-      title: 'Readiness Test Trip',
-      destinationCity: 'Tokyo',
-      destinationCountry: 'Japan',
-      neighborhoods: [],
-      startDate: '2026-09-01',
-      endDate: '2026-09-10',
-      status: 'planning',
-      visibility: 'public',
-      travelStyle: 'balanced',
-      openToMeet: true,
-      ownerId: 'u1',
-      coverUrl: null,
-      coverMediaType: null,
-      progress: 0,
-      tripNotes: null,
-    },
-    loading: false,
-    error: null,
-    reload: mockReloadTrip,
-  }),
+  useTrip: () => {
+    const { useEffect, useReducer } = require('react');
+    const [, notify] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      mockTripReaders.add(notify);
+      return () => { mockTripReaders.delete(notify); };
+    }, []);
+    return {
+      data: mockTripState !== 'ready' ? null : {
+        id: 'trip-abc',
+        title: 'Readiness Test Trip',
+        destinationCity: 'Tokyo',
+        destinationCountry: 'Japan',
+        neighborhoods: [],
+        startDate: '2026-09-01',
+        endDate: '2026-09-10',
+        status: 'planning',
+        visibility: 'public',
+        travelStyle: 'balanced',
+        openToMeet: true,
+        ownerId: 'u1',
+        coverUrl: null,
+        coverMediaType: null,
+        progress: 0,
+        tripNotes: null,
+      },
+      loading: mockTripState === 'loading',
+      error: mockTripState === 'unavailable' ? 'offline' : null,
+      reload: mockReloadTrip,
+    };
+  },
   usePendingTripInvites: () => ({ invites: [] }),
 }));
 
@@ -134,6 +161,7 @@ jest.mock('../../../src/services/trips',      () => ({
   updateTrip:           jest.fn(),
   createInviteLink:     jest.fn(),
   getTripMemberRole:    jest.fn().mockResolvedValue(null),
+  fetchTripPrivatePreview: jest.fn().mockResolvedValue(null),
 }));
 
 // ── ScreenErrorBoundary ───────────────────────────────────────────────────────
@@ -145,7 +173,7 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 // ── Heavy sub-components — null stubs ─────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripPage', () => ({
-  TripHero:                  () => null,
+  TripHero: jest.fn(() => null),
   TodayNextUp:               () => null,
   SavedIdeas:                () => null,
   TripSavedPlacesSection:    () => null,
@@ -202,6 +230,38 @@ function getOnRefresh(): (() => void) | undefined {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+describe('Trip return after an invite', () => {
+  const {router} = jest.requireMock('expo-router');
+  const {fetchTripPrivatePreview} = jest.requireMock('../../../src/services/trips');
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTripState = 'ready';
+    router.canGoBack.mockReturnValue(false);
+    fetchTripPrivatePreview.mockResolvedValue(null);
+  });
+  afterEach(() => { mockTripState = 'ready'; });
+
+  it.each(['ready','signed-out','unavailable','not-found','private'])('leaves a cold %s entry for Trips', async state => {
+    mockTripState = state;
+    if (state === 'private') fetchTripPrivatePreview.mockResolvedValue({ id:'trip-abc' });
+    await render(<TripDetail />);
+    if (state === 'ready') await fireEvent.press(screen.getByText('My Trip'));
+    else if (state === 'private') await fireEvent.press(await screen.findByRole('button', {name:'Back'}));
+    else await fireEvent.press(screen.getByText('Go back'));
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
+    expect(router.back).not.toHaveBeenCalled();
+    if (state === 'signed-out' || state === 'unavailable') expect(fetchTripPrivatePreview).not.toHaveBeenCalled();
+  });
+  it('returns to the prior screen without replacing history on a warm entry',async()=>{
+    router.canGoBack.mockReturnValue(true);
+    await render(<TripDetail />);
+    await fireEvent.press(screen.getByRole('button',{name:'Back'}));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
 describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
   beforeEach(() => {
     mockFetchTripReadiness.mockClear();
@@ -242,6 +302,68 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
     });
   });
 
+  it('keeps the forced result after the old timer boundary without a trailing cache read', async () => {
+    jest.useFakeTimers();
+    try {
+      await render(<TripDetail />);
+      mockFetchTripReadiness.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+      await act(async () => { await getOnRefresh()!(); });
+      expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(250); });
+      expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', true]]);
+      expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('requests fresh readiness on consecutive pulls and discards the slower reply', async () => {
+    await render(<TripDetail />);
+    let finish!: (value: object) => void;
+    mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+    await act(async () => { await getOnRefresh()!(); });
+    await act(async () => { await getOnRefresh()!(); });
+    await act(async () => { finish({ state: 'off' }); });
+    expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', true], ['trip-abc', true]]);
+    expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+
+    // A later, unrelated trip reload must not inherit a settled pull.
+    mockTripState = 'loading';
+    try { await deliverTripRead(); } finally { mockTripState = 'ready'; }
+    await deliverTripRead();
+    expect(mockFetchTripReadiness.mock.calls.slice(3)).toEqual([['trip-abc', false]]);
+    expect(screen.queryByTestId('trip-readiness-unavailable')).toBeNull();
+  });
+
+  it('clears the old header during a trip reload and keeps a pull pending across a card remount', async () => {
+    const { TripHero } = jest.requireMock('../../../src/components/TripPage');
+    const header = () => TripHero.mock.lastCall[0].trip;
+    const summary = { score: 60, explanation: { headline: 'Previous assessment', byCategory: [] },
+      categories: {}, criticalItems: [], items: [] };
+    mockFetchTripReadiness.mockResolvedValueOnce({ state: 'ok', summary });
+    await render(<TripDetail />);
+    expect(header().readinessHeadline).toBe(summary.explanation.headline);
+
+    // useTrip removes the detail and card while a saved trip is re-read.
+    mockTripState = 'loading';
+    try { await deliverTripRead(); } finally { mockTripState = 'ready'; }
+    let finish!: (value: object) => void;
+    mockFetchTripReadiness.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await deliverTripRead();
+    expect(header().readinessHeadline).toBeNull();
+    await act(async () => { finish({ state: 'off' }); });
+
+    mockReloadTrip.mockImplementationOnce(async () => { mockTripState = 'loading'; });
+    try { await act(async () => { await getOnRefresh()!(); }); } finally { mockTripState = 'ready'; }
+    expect(screen.queryByTestId('trip-detail-scroll')).toBeNull();
+    mockFetchTripReadiness.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+    await deliverTripRead();
+    expect(mockFetchTripReadiness.mock.calls).toEqual([['trip-abc', false], ['trip-abc', false], ['trip-abc', true]]);
+    expect(header().progress).toBeNull();
+    expect(screen.getByTestId('trip-readiness-unavailable')).toBeTruthy();
+  });
+
   it('also reloads trip data (reloadTrip) when RefreshControl fires onRefresh', async () => {
     await render(<TripDetail />);
     await act(async () => {});
@@ -257,4 +379,50 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
       expect(mockReloadTrip).toHaveBeenCalledTimes(1);
     });
   });
+});
+
+
+it('publishes preferences for this trip and refreshes its nearby events', async () => {
+  const module = jest.requireActual<typeof import('../../../src/features/eventMenu/EventSession')>('../../../src/features/eventMenu/EventSession');
+  const editor = jest.spyOn(module, 'EventSession');
+  try {
+    const { getEventsNearTrip } = require('../../../src/services/events');
+    await render(<TripDetail />);
+    expect(screen.getByLabelText('Event preferences')).toBeTruthy();
+    expect(editor.mock.lastCall![0].scope).toEqual({ surface: 'trip_planning', tripId: 'trip-abc', city: 'Tokyo' });
+    getEventsNearTrip.mockClear();
+    await act(async () => { editor.mock.lastCall![0].onPublished(); });
+    expect(getEventsNearTrip).toHaveBeenCalledWith('trip-abc');
+  } finally {
+    editor.mockRestore();
+  }
+});
+
+it('retires a returned Trips menu when a delayed hide settles and does not replay a lost write', async () => {
+  const { getEventsNearTrip } = require('../../../src/services/events');
+  getEventsNearTrip.mockClear();
+  getEventsNearTrip.mockResolvedValueOnce({ ok: true, data: { events: [{ id: 'e', title: 'Before hide' }] } })
+    .mockResolvedValueOnce({ ok: true, data: { events: [{ id: 'other', title: 'Still available' }] } })
+    .mockResolvedValueOnce({ ok: true, data: { events: [] } });
+  let reply!: (value: object) => void;
+  (fetchOwnedApi as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }))
+    .mockRejectedValueOnce(new Error('lost reply'));
+  const owner = { ownerId: 'viewer', sessionId: 'login', isCurrent: () => true, invalidate: jest.fn() };
+  jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
+  const hiding = recordCardEvidence('e', 'issued', 'hide');
+  await render(<TripDetail />);
+  expect(await screen.findByText('Before hide')).toBeTruthy();
+  await act(async () => {
+    reply({ ok: true, status: 200, json: async () => ({ status: 'replayed' }) });
+    expect(await hiding).toBe(true);
+  });
+  expect(screen.queryByText('Before hide')).toBeNull();
+  expect(await screen.findByText('Still available')).toBeTruthy();
+  await act(async () => {
+    jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
+    await expect(recordCardEvidence('other', 'next', 'hide')).rejects.toThrow('lost reply');
+  });
+  expect(screen.queryByText('Still available')).toBeNull();
+  expect(getEventsNearTrip).toHaveBeenCalledTimes(3);
+  expect(fetchOwnedApi).toHaveBeenCalledTimes(2);
 });

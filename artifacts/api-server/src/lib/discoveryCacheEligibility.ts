@@ -38,6 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
+import { fetchBlockedSet } from "./blocks.js";
 import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
@@ -461,4 +462,30 @@ export function isAdultOnlyVenue(
   adultTypes: ReadonlySet<string>,
 ): boolean {
   return adultTypes.has(venueKey(place.type)) || adultTypes.has(venueKey(place.category));
+}
+
+/** Early refusal for a retained card. Migration 4355 repeats the decision at the write.
+ * Use the joined profile from the place read, just as the community list does. */
+export async function communityPlaceAccess(
+  sc: any, viewer: string, id: string,
+): Promise<{ status: 'available' } | { status: 'withdrawn' | 'unreadable' }> {
+  try {
+    const { data, error } = await sc.from('discovery_places')
+      .select('status, submitted_by, profiles:submitted_by!left (account_status)')
+      .eq('id', id).maybeSingle();
+    if (error) return { status: 'unreadable' };
+    if (!data || data.status !== 'active') return { status: 'withdrawn' };
+    if (data.submitted_by !== null) {
+      if (typeof data.submitted_by !== 'string' || !data.submitted_by) return { status: 'unreadable' };
+      const excluded = await withMutedAuthors(sc, viewer, await fetchBlockedSet(sc, viewer));
+      if (!excluded) return { status: 'unreadable' };
+      if (excluded.has(data.submitted_by) ||
+          !submitterInGoodStanding(data.submitted_by, inactiveSubmittersFromEmbed([data]))) {
+        return { status: 'withdrawn' };
+      }
+    }
+    return { status: 'available' };
+  } catch {
+    return { status: 'unreadable' };
+  }
 }

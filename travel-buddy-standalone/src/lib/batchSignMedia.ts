@@ -249,13 +249,18 @@ export async function batchSignUrls(
             if (cacheTtlMs > 0) _cacheSet(url + transformSuffix, { url: signedUrl, expiresAt: now + cacheTtlMs });
             result.set(url, signedUrl);
           } else {
+            // A refusal also revokes every cached size of this reference.
+            if (signedUrl === null) _evictBatchSignEntry(url);
             noteSignOutcome(url, signedUrl === null ? 'denied' : 'unavailable');
             result.set(url, url);
           }
         }
       } catch {
         if (!current()) return fallback();
-        for (const url of batch) { result.set(url, url); noteSignOutcome(url, failure); }
+        for (const url of batch) {
+          if (failure === 'denied') _evictBatchSignEntry(url);
+          result.set(url, url); noteSignOutcome(url, failure);
+        }
       }
     }
     return current() ? result : fallback();

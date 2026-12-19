@@ -194,11 +194,17 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         // the number of seats this pass freed, and therefore the number of
         // promotions it is entitled to make. A concurrent pass that read the
         // same expired rows deletes zero and promotes zero.
+        //
+        // The DELETE re-asserts the lapse it read. Between the read and this
+        // statement the person may have been re-queued and offered the seat
+        // again (a new, live offer on the same key); deleting by key alone
+        // removed that live offer after its push had gone out.
         const { data: deleted, error: delErr } = await sc
           .from("event_waitlist")
           .delete()
           .eq("event_id", eventId)
           .in("user_id", userIds)
+          .lt("offer_expires_at", now)
           .select("user_id");
         if (delErr) {
           // Previously discarded. The sweep credited itself with clearing these

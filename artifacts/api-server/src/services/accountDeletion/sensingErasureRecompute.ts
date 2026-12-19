@@ -141,7 +141,7 @@ export async function recomputeSnapshotsAfterErasure(
       .in("status", LIVE_ELIGIBLE_CLAIM_STATUSES as unknown as string[]);
     if (error) {
       outcome.claimsUnreadable += 1;
-      logger.warn({ err: error, subject: g.subjectId, zone: g.zoneId }, "erasure recompute: claim read failed; affected snapshots will be retracted");
+      logger.warn({ err: error }, "erasure recompute: claim read failed; affected snapshots will be retracted");
       continue;
     }
     const claims = (((data as ClaimRow[]) ?? [])).filter((c) => (c.zone_id ?? "") === g.zoneId);
@@ -152,7 +152,7 @@ export async function recomputeSnapshotsAfterErasure(
       outcome.written += t.written; outcome.suppressed += t.suppressed; outcome.skipped += t.skipped;
     } catch (err) {
       outcome.skipped += claims.length;
-      logger.warn({ err, subject: g.subjectId, zone: g.zoneId }, "erasure recompute: projection threw; affected snapshots will be retracted");
+      logger.warn({ err }, "erasure recompute: projection threw; affected snapshots will be retracted");
     }
   }
 
@@ -190,7 +190,7 @@ export async function recomputeSnapshotsAfterErasure(
       .eq("id", a.id);
     if (updErr) {
       outcome.retractionFailures += 1;
-      logger.warn({ err: updErr, snapshot: a.id }, "erasure recompute: retraction update failed");
+      logger.warn({ err: updErr }, "erasure recompute: retraction update failed");
       continue;
     }
     outcome.retracted += 1;
@@ -221,7 +221,7 @@ export async function recomputeSnapshotsAfterErasure(
       // The current row IS retracted; only the history entry is missing. Count
       // it so the step warns, but do not un-retract.
       outcome.retractionFailures += 1;
-      logger.warn({ err: verErr, snapshot: a.id }, "erasure recompute: retraction version append failed (row is retracted)");
+      logger.warn({ err: verErr }, "erasure recompute: retraction version append failed (row is retracted)");
     }
   }
 
@@ -339,7 +339,7 @@ export async function pruneMemoryLineageAfterErasure(
       .eq("id", id);
     if (updErr) {
       outcome.failures += 1;
-      logger.warn({ err: updErr, memory: id }, "erasure memory lineage: prune update failed");
+      logger.warn({ err: updErr }, "erasure memory lineage: prune update failed");
       continue;
     }
     outcome.pruned += 1;

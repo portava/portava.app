@@ -31,7 +31,7 @@ Read-only access to production (`ajrurzioarfkagpuxfnb`) is required for the
 capture itself. **Ordinary CI does not need it** — the staleness tripwire is
 entirely offline and compares two committed files.
 
-Capture the four components with exactly the method recorded in the snapshot's
+Capture the components with exactly the method recorded in the snapshot's
 `method` field:
 
 ```sql
@@ -44,6 +44,15 @@ SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronam
  WHERE n.nspname = 'public'
    AND NOT EXISTS (SELECT 1 FROM pg_depend d
                     WHERE d.objid = p.oid AND d.deptype = 'e' AND d.classid = 'pg_proc'::regclass);
+
+-- computedFields (JSON array of table.field names, separate from physical columns)
+SELECT DISTINCT c.relname || '.' || p.proname
+  FROM pg_proc p
+  JOIN pg_class c ON c.reltype = p.proargtypes[0]
+  JOIN pg_type result ON result.oid = p.prorettype
+ WHERE p.pronamespace = 'public'::regnamespace AND c.relnamespace = p.pronamespace
+   AND c.relkind IN ('r','p','v','m','f') AND p.prokind = 'f' AND p.pronargs = 1
+   AND NOT p.proretset AND result.typtype IN ('b','d','e') AND p.proargmodes IS NULL;
 
 -- enums
 SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace

@@ -80,32 +80,46 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
+let mockTripRead: 'visible' | 'pending' | 'private' = 'visible';
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
+// The real useTrip delivers a new read as hook state. The compiled screen skips a
+// re-render with unchanged props, so tests must deliver it the same way.
+const mockTripReaders = new Set<() => void>();
+const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify => notify()); });
 // NOTE: intentional stub — fixed trip fixture; not under test here.
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useTrip: () => ({
-    data: {
-      id: 'trip-abc',
-      title: 'Remind Me Test Trip',
-      destinationCity: 'Lisbon',
-      destinationCountry: 'Portugal',
-      neighborhoods: [],
-      startDate: '2026-09-01',
-      endDate: '2026-09-10',
-      status: 'planning',
-      visibility: 'public',
-      travelStyle: 'balanced',
-      openToMeet: true,
-      ownerId: 'u1',
-      coverUrl: null,
-      coverMediaType: null,
-      progress: 0,
-      tripNotes: null,
-    },
-    loading: false,
-    error: null,
-    reload: mockReloadTrip,
-  }),
+  useTrip: () => {
+    const { useEffect, useReducer } = require('react');
+    const [accessRevision, notify] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      mockTripReaders.add(notify);
+      return () => { mockTripReaders.delete(notify); };
+    }, []);
+    return {
+      accessRevision,
+      data: mockTripRead !== 'visible' ? null : {
+        id: 'trip-abc',
+        title: 'Remind Me Test Trip',
+        destinationCity: 'Lisbon',
+        destinationCountry: 'Portugal',
+        neighborhoods: [],
+        startDate: '2026-09-01',
+        endDate: '2026-09-10',
+        status: 'planning',
+        visibility: 'public',
+        travelStyle: 'balanced',
+        openToMeet: true,
+        ownerId: 'u1',
+        coverUrl: null,
+        coverMediaType: null,
+        progress: 0,
+        tripNotes: null,
+      },
+      loading: mockTripRead === 'pending',
+      error: null,
+      reload: mockReloadTrip,
+    };
+  },
   usePendingTripInvites: () => ({ invites: [] }),
 }));
 
@@ -115,8 +129,9 @@ jest.mock('../../../src/services/tripIntel', () => ({
   fetchTripReadiness: jest.fn().mockResolvedValue({ state: 'off' }),
 }));
 // NOTE: intentional stub — not under test here.
+const mockActiveSession = jest.fn();
 jest.mock('../../../src/services/safeReturn', () => ({
-  getActiveSession: jest.fn().mockResolvedValue({ session: null }),
+  getActiveSession: () => mockActiveSession(),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/services/messaging',  () => ({ openTripChat:      jest.fn() }));
@@ -133,7 +148,9 @@ jest.mock('../../../src/services/events',     () => ({
 const mockGetTripMemberRole = jest.fn().mockResolvedValue(null);
 const mockCreateInviteLink = jest.fn();
 // NOTE: intentional stub — not under test here.
+const mockPreview = jest.fn();
 jest.mock('../../../src/services/trips',      () => ({
+  fetchTripPrivatePreview: (id: string) => mockPreview(id),
   updateTrip:           jest.fn(),
   createInviteLink:     (...a: unknown[]) => mockCreateInviteLink(...a),
   getTripMemberRole:    (...a: unknown[]) => mockGetTripMemberRole(...a),
@@ -162,7 +179,7 @@ jest.mock('../../../src/components/TripPage', () => ({
   TripMapPreview:            () => null,
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/safeReturn/ActiveSafeReturnCard',  () => ({ ActiveSafeReturnCard:   () => null }));
+jest.mock('../../../src/components/safeReturn/ActiveSafeReturnCard',  () => ({ ActiveSafeReturnCard: mockMarker('active-safe-return') }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/safeReturn/SafeReturnSetupSheet',  () => ({ SafeReturnSetupSheet:   () => null }));
 // NOTE: intentional stub — not under test here.
@@ -220,10 +237,57 @@ const props = (id: string) => JSON.parse(String(screen.getByTestId(id).props.chi
 
 describe('Trip Detail — WP-10 surfaces', () => {
   beforeEach(() => {
+    mockTripRead = 'visible';
     mockSessionValue = { isAuthed: true, configured: true, userId: 'u1' };
     mockRunLifecycleAction.mockReset();
+    mockActiveSession.mockReset().mockResolvedValue({ session: null });
     mockGetTripMemberRole.mockReset().mockResolvedValue(null);
     mockCreateInviteLink.mockReset();
+    mockPreview.mockReset().mockImplementation(async (id: string) => ({ isPrivate: true, id, title: null }));
+  });
+
+  it('a trip this person is not on: open, not there, not readable — and nothing claimed before the answer', async () => {
+    mockTripRead = 'private';
+    let answer!: (value: unknown) => void;
+    mockPreview.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+    const waiting = await render(<TripDetail />);
+    expect(screen.queryByText('Trip not found')).toBeNull();
+    await act(async () => { answer({ isPrivate: false, id: 'trip-abc', title: 'Da Nang weekend', visitor: { destination: 'Da Nang', startDate: null, endDate: null, openToMeet: false, allowJoinRequests: true } }); });
+    expect(screen.getByText('Da Nang weekend')).toBeTruthy();
+    expect(screen.queryByText(/private/i)).toBeNull();
+    await waiting.unmount();
+
+    mockPreview.mockResolvedValueOnce(null);
+    const missing = await render(<TripDetail />);
+    expect(screen.getByText('Trip not found')).toBeTruthy();
+    await missing.unmount();
+
+    mockPreview.mockRejectedValueOnce(new Error('offline'));
+    await render(<TripDetail />);
+    expect(screen.getByText("Couldn't load this trip")).toBeTruthy();
+    expect(screen.queryByText('Trip not found')).toBeNull();
+  });
+
+  it('keeps the active Safe Return card through both kinds of read failure until a confirmed empty read', async () => {
+    jest.useFakeTimers();
+    try {
+      const session = { id: 'active', tripId: 'trip-abc', status: 'active' };
+      mockActiveSession.mockResolvedValueOnce({ session })
+        .mockResolvedValueOnce({ unavailable: true, session: null })
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ session: null });
+      const view = await render(<TripDetail />);
+      const poll = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(props('active-safe-return').session).toEqual(session);
+      await poll();
+      expect(screen.queryByTestId('active-safe-return')).toBeNull();
+      expect(mockActiveSession).toHaveBeenCalledTimes(4);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
   });
 
   it('mounts every collaboration surface for the owner, with the owner flag set', async () => {
@@ -255,6 +319,58 @@ describe('Trip Detail — WP-10 surfaces', () => {
     await render(<TripDetail />);
     await act(async () => {});
     expect(props('wp10-join').tripId).toBe('trip-abc');
+  });
+
+  it('withdraws co-host actions while a continuously visible trip rechecks the same viewer', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    let finish!: (role: string) => void;
+    const next = new Promise<string>(resolve => { finish = resolve; });
+    mockGetTripMemberRole.mockResolvedValueOnce('co_host').mockReturnValueOnce(next);
+    await render(<TripDetail />);
+    expect(props('wp10-join').tripId).toBe('trip-abc');
+    await deliverTripRead();
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(props('wp10-shared').isHost).toBe(false);
+    await act(async () => { finish('member'); });
+    expect(props('wp10-geofence').isMember).toBe(true);
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
+  });
+
+  it('withholds a removed co-host’s controls during a recheck, in the private preview and after a member-only return', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    mockGetTripMemberRole.mockResolvedValueOnce('co_host').mockResolvedValue('member');
+    await render(<TripDetail />);
+    expect(props('wp10-join').tripId).toBe('trip-abc');
+    mockTripRead = 'pending';
+    await deliverTripRead();
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    mockTripRead = 'private';
+    await deliverTripRead();
+    expect(screen.getByLabelText('Request access to this trip')).toBeTruthy();
+    expect(screen.queryByTestId('wp10-shared')).toBeNull();
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    mockTripRead = 'visible';
+    await deliverTripRead();
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(props('wp10-geofence').isMember).toBe(true);
+    expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a late co-host role from the visit before access was rechecked', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    let finish!: (role: string) => void;
+    const previous = new Promise<string>(resolve => { finish = resolve; });
+    mockGetTripMemberRole.mockReturnValueOnce(previous).mockResolvedValue(null);
+    await render(<TripDetail />);
+    mockTripRead = 'pending';
+    await deliverTripRead();
+    mockTripRead = 'visible';
+    await deliverTripRead();
+    await act(async () => { finish('co_host'); });
+    expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(props('wp10-geofence').isMember).toBe(false);
   });
 
   it('a plain member still gets no review queue', async () => {

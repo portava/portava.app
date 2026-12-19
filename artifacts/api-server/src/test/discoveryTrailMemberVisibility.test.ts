@@ -71,7 +71,7 @@ const ago = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 type Row = Record<string, any>;
 
 /** A PostgREST-shaped fake with a real `.or()`, per-table failures and a read log. */
-function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
+function makeDb(seed: Record<string, Row[]>, erroring: string[] = [], rowCaps: Record<string, number> = {}) {
   const tables: Record<string, Row[]> = {
     trails: [], content_trails: [], trail_follows: [], trail_reports: [], trail_edges: [],
     trail_health_snapshots: [], rank_events: [], blocks: [], posts: [], events: [],
@@ -95,6 +95,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
       let out = store().filter((r) => filters.every((f) => f(r)));
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limitN !== null) out = out.slice(0, limitN);
+      if (rowCaps[table] !== undefined) out = out.slice(0, rowCaps[table]);
       return out.map((r) => ({ ...r }));
     };
     const b: any = {
@@ -338,6 +339,26 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, TRIP_OWNER, unread), []);
     assert.deepEqual([...unread], ["trips"]);
+  });
+
+  it("bounds membership reads and withholds just the incomplete batch without legacy-owner fallback", async () => {
+    const routes = Array.from({ length: 66 }, (_, i) => route({ id: `route-${i}`, trip_id: `trip-${i}` }));
+    const links = routes.map(r => member(r.id, { source_type: "route", source_id: r.id, contributor_id: OWNER }));
+    const seed = {
+      route_plans: routes,
+      trips: routes.map(r => ({ id: r.trip_id, owner_id: CREW })),
+      trip_members: routes.map(r => ({ trip_id: r.trip_id, user_id: CREW, role: "member", status: "accepted" })),
+    };
+    const complete = makeDb(seed);
+    assert.equal((await servedTo(complete, links, CREW)).length, links.length);
+    assert.equal(complete._reads.filter(table => table === "trip_members").length, 2);
+
+    const capped = makeDb(seed, [], { trip_members: 32 });
+    const unread = new Set<string>();
+    const visible = await servedTo(capped, links, CREW, unread);
+    assert.deepEqual(visible, routes.slice(64).map(row => row.id));
+    assert.deepEqual([...unread], ["trip_members"]);
+    assert.ok(!capped._reads.includes("trips"));
   });
 
   it("R4. no membership is read for a route no one but its owner could be served", async () => {

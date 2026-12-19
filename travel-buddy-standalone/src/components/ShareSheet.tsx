@@ -56,6 +56,7 @@ import { SectionHeader } from './ui/SectionHeader.tsx';
 import { getMyThreads, sendMessage, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { fetchConversationProjection } from '../features/telegraph/conversation/conversationProjection.ts';
+import { capturePostShare } from '../services/posts.ts';
 import { canonicalMediaLink } from '../features/telegraph/sharing/canonicalMediaLink.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
@@ -121,7 +122,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [userSearchFailed, setUserSearchFailed] = useState(false);
   const accountEpoch = useInputAccountEpoch();
-  const context = useMemo(() => ({ active: false, scope: currentDiscoveryScope() }), [visible, accountEpoch, postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
+  const item = useMemo(() => ({ postId, url: canonicalLink?.url, type: telegraphObject?.objectType, id: telegraphObject?.objectId }),
+    [postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
+  const context = useMemo(() => ({ active: false, item, scope: currentDiscoveryScope() }), [visible, accountEpoch, item]);
   const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const pickerVersionRef = useRef(0);
@@ -136,6 +139,34 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const isCurrent = () => context.active && currentContext.current === context && isCurrentDiscoveryScope(context.scope);
   const isCurrentPicker = () => isCurrent() && pickerActive.current && pickerVersion === pickerVersionRef.current;
   const isCurrentAction = () => isCurrentPicker() && actionVersion === actionVersionRef.current;
+
+  const deliveryEpoch = useRef(0);
+  // Normal iOS dismissal retires the picker, but the queued system action
+  // belongs to this opening only. Reopening or changing the item retires it.
+  useLayoutEffect(() => {
+    if (visible || currentContext.current.item !== item) deliveryEpoch.current++;
+  }, [context]);
+
+  function prepareShare() {
+    const epoch = deliveryEpoch.current;
+    const link = linkOnly ? canonicalMediaLink(shareUrl) : null;
+    const source = linkOnly ? (link?.objectType === 'POST' ? link.objectId : null) : postId;
+    const reference = telegraphObject?.objectType === 'POST' ? telegraphObject.objectId : null;
+    const conflict = !!reference && source !== reference;
+    const permission = source && !conflict ? capturePostShare(source) : null;
+    const current = () => mounted.current && deliveryEpoch.current === epoch
+      && isCurrentDiscoveryScope(context.scope) && (!permission || permission.isCurrent());
+    const allowed = async (repost: boolean) => {
+      if (!current() || conflict) return false;
+      if (!source) return linkOnly;
+      return !!permission && await permission.check(repost) && current();
+    };
+    return {current, allowed};
+  }
+
+  function shareUnavailable() {
+    Alert.alert('Sharing unavailable', 'This post could not be shared. Check your connection or reopen the post.');
+  }
 
   function resetSearch() {
     actionVersionRef.current++;
@@ -252,10 +283,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     setSelectedId(thread.id);
   }
 
-  async function sendToChat(threadId: string, knownEncryption?: boolean) {
+  async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>) {
     const encrypted = typeof knownEncryption === 'boolean' ? knownEncryption
       : (await fetchConversationProjection(threadId))?.conversation?.isE2ee;
     if (!isCurrentAction() || typeof encrypted !== 'boolean' || !shareUrl) return { ok: false };
+    if (!await source.allowed(false) || !isCurrentAction() || !source.current()) return { ok: false };
     const note = caption.trim();
     if (encrypted) return sendMessage(threadId, [note, shareUrl].filter(Boolean).join('\n'), {isE2ee: true});
     const reference = telegraphObject ?? (linkOnly ? canonicalMediaLink(shareUrl) : null);
@@ -270,15 +302,23 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     sendingRef.current = true;
     setSending(true);
     try {
+      const source = prepareShare();
+      // Opening a direct chat can create it. Check before creation and again
+      // at send time in case the audience changes while the room opens.
+      if (!await source.allowed(false)) {
+        if (isCurrentAction() && source.current()) shareUnavailable();
+        return;
+      }
+      if (!isCurrentAction() || !source.current()) return;
       const threadRes = await openDirectThread(user.id);
-      if (!isCurrentAction()) return;
+      if (!isCurrentAction() || !source.current()) return;
       if (!threadRes.ok || !threadRes.data) {
         Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
         return;
       }
       const threadId = threadRes.data.threadId;
-      const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee);
-      if (!isCurrentAction()) return;
+      const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee, source);
+      if (!isCurrentAction() || !source.current()) return;
       if (msgRes.ok) {
         onShareSuccess?.('dm');
         handleClose();
@@ -298,17 +338,22 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   async function handleNativeShare() {
     if (!isCurrent() || !shareUrl) return;
-    const scope = context.scope;
+    const source = prepareShare();
     const present = async () => {
-      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      if (!source.current()) return;
+      if (!await source.allowed(false)) {
+        if (source.current()) shareUnavailable();
+        return;
+      }
+      if (!source.current()) return;
       try {
         const result = await Share.share({
           message: linkOnly ? shareUrl : `Check out this post on Portava!\n${shareUrl}`,
           ...(Platform.OS === 'ios' ? { url: shareUrl } : {}),
         });
-        if (mounted.current && isCurrentDiscoveryScope(scope) && result.action === Share.sharedAction) onShareSuccess?.('external');
+        if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
-        if (mounted.current && isCurrentDiscoveryScope(scope)) Alert.alert('Could not open sharing', 'Please try again, or use Copy Link.');
+        if (source.current()) Alert.alert('Could not open sharing', 'Please try again, or use Copy Link.');
       }
     };
     // UIKit cannot present a second controller while this sheet is dismissing.
@@ -326,9 +371,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   function openProfileComposer() {
     if (!isCurrent() || linkOnly) return;
-    const scope = context.scope;
-    const navigate = () => {
-      if (mounted.current && isCurrentDiscoveryScope(scope)) {
+    const source = prepareShare();
+    const navigate = async () => {
+      if (!await source.allowed(true)) {
+        if (source.current()) shareUnavailable();
+        return;
+      }
+      if (source.current()) {
         router.push({ pathname: '/create', params: { sharePostId: postId } });
       }
     };
@@ -339,11 +388,16 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   async function handleCopyLink() {
     if (!isCurrent() || !shareUrl) return;
-    const scope = context.scope;
+    const source = prepareShare();
     handleClose();
+    if (!await source.allowed(false)) {
+      if (source.current()) shareUnavailable();
+      return;
+    }
+    if (!source.current()) return;
     try {
       await Clipboard.setStringAsync(shareUrl);
-      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      if (!source.current()) return;
       onShareSuccess?.('copy_link');
       if (Platform.OS === 'android') {
         ToastAndroid.show('Link copied', ToastAndroid.SHORT);
@@ -351,7 +405,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
         Alert.alert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
       }
     } catch (_) {
-      if (mounted.current && isCurrentDiscoveryScope(scope)) Alert.alert('Error', 'Could not copy link. Please try again.');
+      if (source.current()) Alert.alert('Error', 'Could not copy link. Please try again.');
     }
   }
 
@@ -362,8 +416,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     sendingRef.current = true;
     setSending(true);
     try {
-      const res = await sendToChat(selectedId, thread.isE2ee);
-      if (!isCurrentAction()) return;
+      const source = prepareShare();
+      const res = await sendToChat(selectedId, thread.isE2ee, source);
+      if (!isCurrentAction() || !source.current()) return;
       if (res.ok) {
         onShareSuccess?.(targetForThread(thread.threadType));
         handleClose();
@@ -420,7 +475,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           <>
             <View style={s.header}>
               <Text style={s.title}>{shareTitle}</Text>
-              <Pressable onPress={handleClose} hitSlop={10}>
+              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -491,7 +546,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 <Text style={s.backText}>‹ Back</Text>
               </Pressable>
               <Text style={s.title}>Send to</Text>
-              <Pressable onPress={handleClose} hitSlop={10}>
+              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -531,7 +586,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 returnKeyType="search"
               />
               {threadSearch.length > 0 && (
-                <Pressable onPress={() => handleSearchChange('')} hitSlop={8}>
+                <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
                   <X size={13} color={color.mute} />
                 </Pressable>
               )}
@@ -689,7 +744,7 @@ function ThreadRow({
   selected: boolean;
   onPress: () => void;
 }) {
-  const isDirect = thread.threadType === 'direct';
+  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const other = thread.otherMembers[0];
   const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const avatarUrl = isDirect && other ? other.avatarUrl : null;

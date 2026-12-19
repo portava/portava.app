@@ -30,15 +30,15 @@
 | # | file:line | Surface | Entity | Component | What it does today | Proposed replacement |
 |---|---|---|---|---|---|---|
 | 1 | `src/components/ShareSheet.tsx:228` | Post share sheet → "Share Post" | post | ShareSheet | `Share.share` with `https://travelbuddy.app/posts/{id}`; iOS also sets `url` | UniversalShareSheet external action |
-| 2 | `app/post/[id].tsx:300` | Post detail header | post | inline `handleShare` | `Linking.createURL('post/{id}')` — **expo deep link, not a web URL**; no ShareSheet | route through UniversalShareSheet |
+| 2 | `app/post/[id].tsx:303` | Post detail header | post | inline `handleShare` | `Linking.createURL('post/{id}')` — **expo deep link, not a web URL**; no ShareSheet | route through UniversalShareSheet |
 | 3 | `src/components/PulseFeedCard.tsx:96` | Pulse feed card | post | inline `sharePost` | hardcoded `travelbuddy.app/posts/{id}`; bypasses ShareSheet **and** `recordShare` | UniversalShareSheet |
 | 4 | `app/trip/[id].tsx:232` | Trip detail | trip | inline | `createInviteLink()` → `travelbuddy://invite/{token}`, else `https://travelbuddy.app/trips/{id}` | UniversalShareSheet (invite-link variant) |
 | 5 | `app/event/[id].tsx:518` | Event detail | event | inline | `shareEvent()` → server `shareUrl`, else `travelbuddy.app/event/{id}` | UniversalShareSheet |
 | 6 | `app/media-viewer/[id].tsx:680` | Media viewer | media | inline | `Share.share({message:'Check this out on Portava!'})` — **no URL at all**; then `recordMediaShare(id,'native')` | UniversalShareSheet |
 | 7 | `src/components/media/WatchItemOverlay.tsx:198` | Watch overlay | media | inline | platform-split; iOS `url: posterUrl`, Android appends URL to message; `recordMediaShare` | UniversalShareSheet |
-| 8 | `src/components/media/WatchFeedList.tsx:194` | Watch feed row | media | inline `handleShareTelegraph` | despite the name, calls native `Share.share` with caption only — **no URL, no Telegraph** | UniversalShareSheet |
+| 8 | `src/components/media/WatchFeedList.tsx:198` | Watch feed row | media | inline `handleShareTelegraph` | despite the name, calls native `Share.share` with caption only — **no URL, no Telegraph** | UniversalShareSheet |
 | 9 | `src/components/map/MapEntityActionRow.tsx:225` | Map entity action row | place / person / event | inline | `travelbuddy.app` + `entity.detailRoute` (untyped `as any`) | UniversalShareSheet |
-| 10 | `app/messages/[id].tsx:800` | AI recommendation card in chat | compass_recommendation | TelegraphRecommendationCard | title + reason text only, **no link, no entity id** | UniversalShareSheet |
+| 10 | `app/messages/[id].tsx:799` | AI recommendation card in chat | compass_recommendation | TelegraphRecommendationCard | title + reason text only, **no link, no entity id** | UniversalShareSheet |
 | 11 | `src/hooks/usePassportShare.ts:74` | Passport share (image) | profile/passport | usePassportShare | captured JPEG via RN Share `url` | UniversalShareSheet image branch |
 | 12 | `src/hooks/usePassportShare.ts:84` | Passport share (Android fallback) | profile/passport | usePassportShare | message + title | ″ |
 | 13 | `src/hooks/usePassportShare.ts:96` | Passport share (text fallback) | profile/passport | usePassportShare | message + title | ″ |
@@ -51,7 +51,7 @@
 
 | # | file:line | Surface | Entity | What it does | Proposed |
 |---|---|---|---|---|---|
-| 18 | `src/components/HighlightViewer.tsx:520` | Highlight viewer | highlight | `Sharing.shareAsync(mediaUrl, {mimeType})`; alerts if unavailable | UniversalShareSheet file branch |
+| 18 | `src/components/HighlightViewer.tsx:521` | Highlight viewer | highlight | `Sharing.shareAsync(mediaUrl, {mimeType})`; alerts if unavailable | UniversalShareSheet file branch |
 | — | `usePassportShare.ts:76`, `useStampShare.ts:106` | Android image branch of #11/#14 | — | `ExpoSharing` | folded into #11/#14 |
 
 ### Clipboard copy-a-URL
@@ -62,7 +62,7 @@
 | 20 | `app/stamp/[stampId].tsx:83` | Stamp detail | stamp | copies `makeStampShareLinks().webUrl` | ″ |
 | 21 | `src/components/stamps/StampDetailModal.tsx:74` | Stamp modal | stamp | copies `makeStampShareLinks().webUrl` | ″ |
 
-> `app/messages/[id].tsx:176` and `src/components/GroupChatScreen.tsx:208` also call `Clipboard.setStringAsync`, but they copy **message text**, not a URL. Not share triggers — excluded.
+> `app/messages/[id].tsx:175` and `src/components/GroupChatScreen.tsx:208` also call `Clipboard.setStringAsync`, but they copy **message text**, not a URL. Not share triggers — excluded.
 
 ### In-app send (Telegraph)
 
@@ -79,15 +79,15 @@
 | 25 | `src/components/TripInviteSheet.tsx` (487 ln) | Trip detail → invite | trip | circle list in 3 sections → `POST /api/trips/:id/invite`; server write, no share | keep separate — membership, not sharing |
 | 26 | `src/components/TripInviteLinksSheet.tsx` (450 ln) | Trip detail → manage links | trip | lists/revokes invite links | keep separate |
 | 27 | `src/components/tripCrew/LiveShareSheet.tsx` | Crew map | live_location | starts temporary location share | keep separate — safety, not content |
-| 28 | `src/components/safeReturn/ActiveSafeReturnCard.tsx:261,341` | Safe Return card | live_location | lucide `Share2`, **deliberately not** PortavaShareIcon (documented in-file) | leave alone |
+| 28 | `src/components/safeReturn/ActiveSafeReturnCard.tsx:267,347` | Safe Return card | live_location | lucide `Share2`, **deliberately not** PortavaShareIcon (documented in-file) | leave alone |
 
 ### Icon-only entry points that route into the above
 
-`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:68`, `app/(tabs)/passport.tsx:678,700`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:530`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
+`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:531`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
-`TelegraphSendIcon` marks the in-app send affordance at `DiscoveryWall.tsx:434` and `discovery/ForYouTab.tsx:361`.
+`TelegraphSendIcon` marks the in-app send affordance at `DiscoveryWall.tsx:440` and `discovery/ForYouTab.tsx:382`.
 
 ### The 7 distinct implementations
 
@@ -136,7 +136,7 @@ interface Props {
 ```
 
 - **Entity types:** one — `trip`. Operates on circle members, not shareable content.
-- **Call sites:** 1 — `app/trip/[id].tsx:756`.
+- **Call sites:** 1 — `app/trip/[id].tsx:779`.
 - **On send:** `POST /api/trips/:tripId/invite` (real server write) + toast. No native share, no clipboard, no Telegraph message. Sheet stays open for repeat invites.
 
 ### `TagPreviewSheet.tsx` — 453 lines
@@ -168,7 +168,7 @@ Three things in its shape fight the spec and must change:
 2. **`ShareTarget` is analytics-shaped, not transport-shaped.** `'dm' | 'group_chat' | 'trip_crew' | 'circle'` describes *where it landed* for `recordShare`; the sheet needs a separate notion of *what action ran*. Keep `ShareTarget` for the callback, add an action enum internally.
 3. **The server write lives in the parent.** `PostEngagementBar` calls `recordShare`; every other surface would have to remember to. Move the write inside the sheet behind an injected recorder so no caller can forget it.
 
-Nothing about the modal chrome, the picker, the search debounce, or the send path needs rewriting. **Extend.** Then delete `DiscoveryShareSheet` and re-point its two call sites (`DiscoveryWall.tsx:447`, `discovery/ForYouTab.tsx:437`).
+Nothing about the modal chrome, the picker, the search debounce, or the send path needs rewriting. **Extend.** Then delete `DiscoveryShareSheet` and re-point its two call sites (`DiscoveryWall.tsx:453`, `discovery/ForYouTab.tsx:458`).
 
 ---
 
@@ -279,7 +279,7 @@ const subtype    = typeof req.body?.subtype === 'string' ? req.body.subtype : nu
 | event | `app/event/[id].tsx` | ✅ |
 | place | `app/place/[id].tsx` (+ `/day`, `/moments` sub-routes) | ✅ |
 | memory | `app/memory/[id].tsx` | ✅ |
-| compass_recommendation | — | ⚠️ **ZERO ROUTE.** Only `app/compass-settings`, `app/compass-memories`, `app/compass-preferences` exist. The share at `app/messages/[id].tsx:800` therefore cannot include a link — and doesn't. |
+| compass_recommendation | — | ⚠️ **ZERO ROUTE.** Only `app/compass-settings`, `app/compass-memories`, `app/compass-preferences` exist. The share at `app/messages/[id].tsx:799` therefore cannot include a link — and doesn't. |
 | buddy_profile | `app/(rent-a-buddy)/buddy/[id].tsx` | ✅ |
 | stamp | `app/stamp/[stampId].tsx` (+ list `app/stamps.tsx`, deep link `travelbuddy://stamps/{id}`) | ✅ |
 
@@ -296,9 +296,9 @@ Worth noting as precedent: `app/review/[entityType]/[entityId].tsx` already esta
 | Domain | Where it appears | Role |
 |---|---|---|
 | `travelbuddy.app` | **9 occurrences in production code** (below) | The domain actually emitted in share output |
-| `app.travel-buddy.io` | `artifacts/api-server/src/app.ts:31` | Allowed CORS origin |
-| `www.travel-buddy.io` | `artifacts/api-server/src/app.ts:32` | Allowed CORS origin |
-| `portava.replit.app` | `artifacts/api-server/src/app.ts:33` | Allowed CORS origin; also the (stale) production deployment |
+| `app.travel-buddy.io` | `artifacts/api-server/src/app.ts:32` | Allowed CORS origin |
+| `www.travel-buddy.io` | `artifacts/api-server/src/app.ts:33` | Allowed CORS origin |
+| `portava.replit.app` | `artifacts/api-server/src/app.ts:34` | Allowed CORS origin; also the (stale) production deployment |
 | `portava.app` | `src/routes/mediaFile.ts:37` (asset URL), `buddy-dashboard/safety.tsx:246` (support email) | Brand domain, used for assets only |
 | `internal.portava.app` | `src/scripts/seed-portava-account.ts:32` | Internal seed account email |
 
@@ -366,9 +366,9 @@ There is **no function named `serveSharePage`** anywhere in the tree. The name s
 
 | Endpoint | File | Writes? |
 |---|---|---|
-| `POST /api/posts/:postId/share` | `routes/posts.ts:2774` | **Yes** — upserts `post_shares` |
-| `POST /api/media/:id/share` | `routes/mediaFeed.ts:2023` | Yes — media analytics |
-| `POST /api/memories/:id/share` | `routes/memories.ts:1036` | Yes |
+| `POST /api/posts/:postId/share` | `routes/posts.ts:2838` | **Yes** — upserts `post_shares` |
+| `POST /api/media/:id/share` | `routes/mediaFeed.ts:2011` | Yes — media analytics |
+| `POST /api/memories/:id/share` | `routes/memories.ts:1041` | Yes |
 | `POST /api/hidden-gems/:id/share-telegraph` | `routes/hiddenGems.ts:993` | Yes — inserts a `subtype:"hidden_gem"` message |
 | `POST /api/events/:id/share-link`, `DELETE .../:linkId`, `GET /api/events/share-link/:token/preview` | `routes/events.ts:5057, 5092, 1813` | Yes — event share links |
 | `GET/POST /api/shared-moments…` (14 routes) | `routes/sharedMoments.ts` | Yes |
@@ -404,7 +404,7 @@ Stored as `messages.msg_type='system'` + a free-text `messages.subtype`. Known s
 **Yes — but inconsistently, and the coverage is the problem.**
 
 - Sharing a **post** writes to `post_shares`, but *only because `PostEngagementBar` remembers to call `recordShare`*. `PulseFeedCard.tsx:96` shares the same entity type and writes **nothing**.
-- Sharing **media** writes via `recordMediaShare` from `media-viewer` and `WatchItemOverlay` — but **not** from `WatchFeedList.tsx:194`.
+- Sharing **media** writes via `recordMediaShare` from `media-viewer` and `WatchItemOverlay` — but **not** from `WatchFeedList.tsx:198`.
 - Sharing a **gem** to Telegraph writes a message row.
 - Sharing a **trip, event, stamp, passport, place, map entity, or compass recommendation** writes **nothing**. There is no record that the share happened.
 

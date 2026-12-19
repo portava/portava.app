@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { _setTestFetch } from "../lib/push.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
-import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
+import { NotificationRouter, _setTestRouterNow } from "../services/notifications/NotificationRouter.js"; _setTestRouterNow(() => Date.parse("2026-10-17T00:00:00.000Z")); // the notices here carry a fixed date; the router's lifetime check (decision E) reads this clock
 import { runRouterMatrix, quietWindowAroundNow, type Decision } from "../services/notifications/__tests__/routerDecisionMatrix.js";
 import { bandFor } from "../domain/telegraph/policies/attentionLadder.js";
 
@@ -62,14 +62,14 @@ describe("T254: every P0 safety event, through the real NotificationRouter + Com
     return { pushed: d[0]!.sent.length > 0, push };
   };
 
-  it("the ladder's P0 set is exactly the six safety events, each urgent and filed safe_return", () => {
+  it("the ladder's P0 set is exactly the six safety events filed safe_return and the administrators' Buddy alert, each urgent", () => {
     assert.deepEqual(P0_TYPES.map((t) => t.eventType).sort(), [
-      CIRCLE_ALERT, "safe_return.check_in_prompt", "safe_return.missed", "safe_return.reminder",
+      CIRCLE_ALERT, "rent_buddy.safety_alert_open", "safe_return.check_in_prompt", "safe_return.missed", "safe_return.reminder",
       "safe_return.trusted_circle_alert", "telegraph.sos",
     ]);
     for (const t of P0_TYPES) {
       assert.equal(t.defaultPriority, "urgent", t.eventType);
-      assert.equal(t.category, "safe_return", t.eventType);
+      assert.equal(t.category, t.eventType === "rent_buddy.safety_alert_open" ? "admin" : "safe_return", t.eventType); // 2026-12-18: told to administrators, not to the person's circle
       assert.ok(t.defaultChannels.includes("push"), t.eventType);
     }
   });
@@ -190,7 +190,7 @@ describe("T254: the Compass gate's level for every push template (its own decisi
   });
 
   it("every P0_SAFETY event reaches the gate as emergency_safety (level 1) and is sent in quiet hours", () => {
-    assert.equal(P0_TYPES.length, 6);
+    assert.equal(P0_TYPES.length, 7);
     for (const t of P0_TYPES) {
       assert.deepEqual(level.get(t.eventType), { type: "emergency_safety", level: 1, outcome: "sent", reason: null }, t.eventType);
     }

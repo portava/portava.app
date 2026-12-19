@@ -35,7 +35,8 @@ const mockFreshToken = jest.fn(async (): Promise<string | null> => null);
 // per test.
 jest.mock('../apiToken', () => ({ freshToken: () => mockFreshToken() }));
 
-import { getDiscoveryFeed, recordAlreadyKnown } from '../discovery.ts';
+import { invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
+import { getDiscoveryFeed, recordAlreadyKnown, searchUnified, getSearchSuggestions, getSearchHistory, saveSearchHistory, clearSearchHistory } from '../discovery.ts';
 
 const API_BASE = 'http://api.test';
 
@@ -165,5 +166,43 @@ describe('recordAlreadyKnown', () => {
     nextResponse = { status: 404, body: {} };
     const res = await recordAlreadyKnown('db/missing');
     expect(res.ok).toBe(false);
+  });
+});
+
+describe('event feed privacy', () => {
+  afterEach(() => _resetDiscoveryViewerScopeForTests());
+  it('does not use a previous viewer token', async () => {
+    noteDiscoveryViewer(viewerKeyForToken('new'));
+    expect((await getDiscoveryFeed({ destination: 'Miami' })).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+  it('discards a page after a grant change during the read', async () => {
+    global.fetch = jest.fn(async () => {
+      invalidateDiscoveryCaches();
+      return new Response(JSON.stringify({ posts: [{ id: 'stale' }], sessionId: 'old' }));
+    });
+    expect((await getDiscoveryFeed({ destination: 'Miami' })).ok).toBe(false);
+  });
+});
+
+describe('search identity', () => {
+  afterEach(() => _resetDiscoveryViewerScopeForTests());
+  it('rejects late search pages, suggestions and history after withdrawal', async () => {
+    global.fetch = jest.fn(async () => {
+      invalidateDiscoveryCaches();
+      return new Response(JSON.stringify({ results: [{ id: 'place' }], groups: [{ id: 'place' }], history: [{ id: 'private' }] }));
+    });
+    expect((await searchUnified('coffee', 'all', 'page-2')).ok).toBe(false);
+    expect((await getSearchSuggestions('coffee')).ok).toBe(false);
+    expect(await getSearchHistory()).toEqual([]);
+  });
+  it('never reads, saves or clears history using a different account token', async () => {
+    noteDiscoveryViewer(viewerKeyForToken('new'));
+    await getSearchHistory();
+    await saveSearchHistory('coffee');
+    await clearSearchHistory('old-id');
+    await searchUnified('coffee');
+    await getSearchSuggestions('coffee');
+    expect(calls).toHaveLength(0);
   });
 });

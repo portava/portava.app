@@ -42,6 +42,50 @@ export function assertSnapshotToolchain(serverVersion: string, dumpVersion: stri
   }
 }
 
+export async function assertSnapshotFixturesEmpty(db: {
+  query(sql: string, params?: string[]): Promise<{ rows: { relation?: unknown; empty?: boolean }[] }>;
+}) {
+  // The dump can succeed with orphaned delivery rows but restoring the FK
+  // would fail after clear(). Check these user-owned rows before saving.
+  for (const table of ['auth.users', 'public.profiles', 'public.notifications', 'public.notification_delivery_attempts']) {
+    const lookup = await db.query('SELECT to_regclass($1) AS relation', [table]);
+    if (lookup.rows[0]?.relation === null) continue;
+    if (!lookup.rows[0]?.relation) throw new Error(`Cannot verify snapshot relation ${table}`);
+    const check = await db.query(`SELECT NOT EXISTS(SELECT 1 FROM ${table}) AS empty`);
+    if (check.rows[0]?.empty !== true) {
+      throw new Error(`Pressed replay refuses a database containing user fixtures in ${table}; finish their cleanup first`);
+    }
+  }
+}
+
+/** A row whose foreign key points at nothing (a suite that deleted its parents
+ * with constraints off) dumps cleanly and cannot be restored: the database
+ * would stay empty, and every later suite would fail for it. Name it here,
+ * while nothing has been cleared. Not handled, because no foreign key through
+ * 4390 needs it: MATCH FULL, tables that inherit, and columns whose collations
+ * differ from the referenced ones. */
+export async function assertSnapshotRestorable(db: {
+  query(sql: string): Promise<{ rows: { orphans?: unknown; constraint?: unknown }[] }>;
+}) {
+  const checks = (await db.query(`SELECT format('SELECT %L AS "constraint" WHERE EXISTS (SELECT 1 FROM %s c WHERE %s AND NOT EXISTS (SELECT 1 FROM %s p WHERE %s))',
+      k.conrelid::regclass || ' (' || k.conname || ')', k.conrelid::regclass,
+      string_agg(format('c.%I IS NOT NULL', child.attname), ' AND ' ORDER BY key.n), k.confrelid::regclass,
+      string_agg(format('p.%I OPERATOR(%I.%s) c.%I', parent.attname, ns.nspname, op.oprname, child.attname), ' AND ' ORDER BY key.n)) AS orphans
+    FROM pg_constraint k
+    CROSS JOIN LATERAL unnest(k.conkey, k.confkey, k.conpfeqop) WITH ORDINALITY AS key(child, parent, op, n)
+    JOIN pg_attribute child ON child.attrelid = k.conrelid AND child.attnum = key.child
+    JOIN pg_attribute parent ON parent.attrelid = k.confrelid AND parent.attnum = key.parent
+    JOIN pg_operator op ON op.oid = key.op JOIN pg_namespace ns ON ns.oid = op.oprnamespace
+    WHERE k.contype = 'f' AND k.convalidated AND k.conparentid = 0
+    GROUP BY k.oid, k.conrelid, k.conname, k.confrelid ORDER BY k.conrelid::regclass::text, k.conname`)).rows;
+  const orphaned: unknown[] = [];
+  // In batches: one statement over every constraint would plan thousands of relations at once.
+  for (let at = 0; at < checks.length; at += 100) {
+    orphaned.push(...(await db.query(checks.slice(at, at + 100).map(row => row.orphans).join('\nUNION ALL\n'))).rows.map(row => row.constraint));
+  }
+  if (orphaned.length) throw new Error(`Pressed replay refuses a database it could not restore: orphaned rows in ${orphaned.join(', ')}; finish their cleanup first`);
+}
+
 export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?: string) {
   const name = reusableDatabaseName(url);
   const identity = (await db.query(`SELECT current_database() AS name, current_user AS role,
@@ -59,10 +103,9 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
   const recovery = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) as { identity: typeof identity; baseline: string; checksum: string } : null;
   if (recovery && !recoveryChecksum) throw new Error(`Unfinished pressed recovery; inspect ${marker} before another replay`);
   if (recoveryChecksum && (!recovery || recovery.checksum !== recoveryChecksum || recovery.identity.cluster !== identity.cluster || recovery.identity.name !== name || recovery.baseline !== join(root, 'recovery.dump'))) throw new Error('Explicit recovery does not match the recorded fixture identity and checksum');
-  for (const table of ['auth.users', 'public.profiles']) {
-    if ((await db.query('SELECT to_regclass($1) AS relation', [table])).rows[0].relation &&
-      Number((await db.query(`SELECT count(*) FROM ${table}`)).rows[0].count)) throw new Error('Pressed replay refuses a database containing user fixtures; finish their cleanup first');
-  }
+  await assertSnapshotFixturesEmpty(db);
+  // Recovery saves nothing from this state: it discards it and restores the recorded baseline.
+  if (!recovery) await assertSnapshotRestorable(db);
   if ((await db.query("SELECT 1 FROM pg_extension WHERE extname='pg_cron'")).rowCount &&
     (await db.query("SELECT current_setting('cron.launch_active_jobs',true) AS value")).rows[0].value !== 'off') throw new Error('Pressed replay requires the disposable scheduler to be disabled');
 
@@ -90,11 +133,19 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
     const publications = (await db.query('SELECT pubname FROM pg_publication')).rows;
     const extensions = (await db.query("SELECT extname FROM pg_extension WHERE extname<>'plpgsql'")).rows;
     const schemas = (await db.query("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname<>'information_schema'")).rows;
+    // The CI launcher runs in postgres so portava_local can be cloned.
+    // pg_cron refuses CREATE EXTENSION in a different database. Keep its
+    // installed objects and clear its dumped data before each restore.
+    const keepCron = extensions.some(row => row.extname === 'pg_cron');
+    if (keepCron && (await db.query("SELECT current_setting('cron.launch_active_jobs') AS cron_launch_active_jobs")).rows[0].cron_launch_active_jobs !== 'off') {
+      throw new Error('Pressed reset requires disabled cron jobs');
+    }
     await db.query('BEGIN');
     try {
       for (const row of publications) await db.query(`DROP PUBLICATION ${quote(row.pubname)}`);
-      for (const row of extensions) await db.query(`DROP EXTENSION IF EXISTS ${quote(row.extname)} CASCADE`);
-      for (const row of schemas) await db.query(`DROP SCHEMA IF EXISTS ${quote(row.nspname)} CASCADE`);
+      if (keepCron) await db.query('TRUNCATE cron.job, cron.job_run_details RESTART IDENTITY');
+      for (const row of extensions) if (row.extname !== 'pg_cron') await db.query(`DROP EXTENSION IF EXISTS ${quote(row.extname)} CASCADE`);
+      for (const row of schemas) if (!keepCron || row.nspname !== 'cron') await db.query(`DROP SCHEMA IF EXISTS ${quote(row.nspname)} CASCADE`);
       await db.query('COMMIT');
     } catch (error) { await db.query('ROLLBACK'); throw error; }
   };

@@ -1,0 +1,2168 @@
+{
+ "journey": "J38",
+ "title": "A last-call offer is issued once, holds nothing, and a tap files a pending request",
+ "scoring": "scored",
+ "tags": [
+  "last-call",
+  "receipt",
+  "retry",
+  "seat-count"
+ ],
+ "requirements": [
+  "R-60",
+  "R-61",
+  "R-63",
+  "R-67",
+  "R-69"
+ ],
+ "model_version": "1.0.0",
+ "params": {
+  "HOLD_CAP": 6,
+  "RECONFIRM_CAP": 10,
+  "EARLY_RESERVE": 2,
+  "LASTCALL_OFFER_TTL": 6,
+  "LASTCALL_WALKUP_BUFFER": 1,
+  "LASTCALL_BASE_ENTRY_MIN": 3
+ },
+ "fixture": {
+  "people": {
+   "A": {
+    "consent_early": false,
+    "consent_late": true
+   }
+  },
+  "occurrences": [
+   {
+    "id": "S",
+    "city": "city-1",
+    "venue": "venue-1",
+    "tag": "walk",
+    "hosts": [
+     "host",
+     "cohost"
+    ],
+    "capacity": 2,
+    "start": 60,
+    "end": 105,
+    "request_until": 50,
+    "decision_until": 55,
+    "meet_until": 70,
+    "waitlist": false,
+    "late_admission": true
+   },
+   {
+    "id": "L",
+    "city": "city-1",
+    "venue": "venue-1",
+    "tag": "walk",
+    "hosts": [
+     "host",
+     "cohost"
+    ],
+    "capacity": 6,
+    "start": 188,
+    "end": 260,
+    "request_until": 185,
+    "decision_until": 188,
+    "meet_until": 190,
+    "waitlist": false,
+    "late_admission": true,
+    "lastcall": {
+     "release_at": 170,
+     "send_from": 170,
+     "send_until": 172,
+     "offer_cap": 181,
+     "priority_end": 181,
+     "host_delay": 3,
+     "checkin_close": 190
+    }
+   }
+  ]
+ },
+ "initial": {
+  "now": 0,
+  "occurrences": {
+   "S": {
+    "status": "upcoming",
+    "admission": "open",
+    "checkpoint": 1,
+    "capacity": 2,
+    "occupied": 0,
+    "free": 2,
+    "pending_seats": 0,
+    "pending_queue": [],
+    "waitlist": [],
+    "waitlist_enabled": false
+   },
+   "L": {
+    "status": "upcoming",
+    "admission": "open",
+    "checkpoint": 1,
+    "capacity": 6,
+    "occupied": 0,
+    "free": 6,
+    "pending_seats": 0,
+    "pending_queue": [],
+    "waitlist": [],
+    "waitlist_enabled": false
+   }
+  },
+  "parties": {
+   "S": {},
+   "L": {}
+  },
+  "calendar": {},
+  "backups": [],
+  "offers": [],
+  "unscored": []
+ },
+ "steps": [
+  {
+   "i": 1,
+   "at": 10,
+   "kind": "command",
+   "cmd": {
+    "op": "request",
+    "actor": "P",
+    "occ": "S",
+    "party": 2,
+    "checkpoint": 1,
+    "key": "p1"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "S",
+     "occurrence_status": "upcoming",
+     "membership_state": "pending",
+     "actual_party": 2,
+     "plan_checkpoint": 1,
+     "accepted_checkpoint": 1,
+     "deadline": null,
+     "next_action": "wait_host",
+     "message_reference": "Pending for 2. Awaiting host approval."
+    },
+    "obs": {
+     "now": 10,
+     "occurrences": {
+      "S": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 0,
+       "free": 2,
+       "pending_seats": 2,
+       "pending_queue": [
+        "P"
+       ],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "pending",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "wait_host",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [],
+     "unscored": [
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 2,
+   "at": 11,
+   "kind": "command",
+   "cmd": {
+    "op": "approve",
+    "actor": "host",
+    "occ": "S",
+    "target": "P",
+    "key": "h1"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "S",
+     "plan_checkpoint": 1,
+     "target": {
+      "occurrence": "S",
+      "occurrence_status": "upcoming",
+      "membership_state": "approved",
+      "actual_party": 2,
+      "plan_checkpoint": 1,
+      "accepted_checkpoint": 1,
+      "deadline": null,
+      "next_action": "none",
+      "message_reference": "Approved for 2"
+     }
+    },
+    "obs": {
+     "now": 11,
+     "occurrences": {
+      "S": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": true,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [],
+     "unscored": [
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 3,
+   "at": 12,
+   "kind": "command",
+   "cmd": {
+    "op": "request",
+    "actor": "A",
+    "occ": "S",
+    "party": 2,
+    "checkpoint": 1,
+    "key": "a1"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "rejected",
+     "reason": "no_whole_party_fit",
+     "replayed": false,
+     "occurrence": "S",
+     "occurrence_status": "upcoming",
+     "membership_state": "capacity_denied",
+     "actual_party": 2,
+     "plan_checkpoint": 1,
+     "accepted_checkpoint": 1,
+     "deadline": null,
+     "next_action": "none",
+     "message_reference": null
+    },
+    "obs": {
+     "now": 12,
+     "occurrences": {
+      "S": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": true,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [],
+     "unscored": [
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 4,
+   "at": 169,
+   "note": "No host release yet.",
+   "author_assert": {
+    "reply.issued": [],
+    "obs.offers": []
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_issue",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "issued": [],
+     "suppressed": {
+      "A": "not_released"
+     }
+    },
+    "obs": {
+     "now": 169,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 5,
+   "at": 170,
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_release",
+    "actor": "host",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "L",
+     "plan_checkpoint": 1
+    },
+    "obs": {
+     "now": 170,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 6,
+   "at": 170,
+   "author_assert": {
+    "reply.issued": [
+     "A"
+    ],
+    "obs.offers.0.owner": "A",
+    "obs.offers.0.party": 2,
+    "obs.offers.0.revision": 1,
+    "obs.offers.0.expires": 176,
+    "obs.offers.0.state": "valid",
+    "obs.offers.0.seats": 0,
+    "obs.occurrences.L.occupied": 0
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_issue",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "issued": [
+      "A"
+     ],
+     "suppressed": {}
+    },
+    "obs": {
+     "now": 170,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "queued",
+       "provider_acceptances": 0
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 7,
+   "at": 170,
+   "note": "Once per original denial.",
+   "author_assert": {
+    "reply.issued": [],
+    "obs.offers.length": 1
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_issue",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "issued": [],
+     "suppressed": {}
+    },
+    "obs": {
+     "now": 170,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "queued",
+       "provider_acceptances": 0
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 8,
+   "at": 171,
+   "author_assert": {
+    "reply.job": "accepted",
+    "reply.provider_acceptances": 1
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_dispatch",
+    "owner": "A",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "job": "accepted",
+     "provider_acceptances": 1
+    },
+    "obs": {
+     "now": 171,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 9,
+   "at": 171,
+   "note": "A second worker pass sends nothing new.",
+   "author_assert": {
+    "reply.provider_acceptances": 1,
+    "obs.offers.0.provider_acceptances": 1
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "lastcall_dispatch",
+    "owner": "A",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": true,
+     "job": "accepted",
+     "provider_acceptances": 1
+    },
+    "obs": {
+     "now": 171,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 10,
+   "at": 172,
+   "author_assert": {
+    "reply.offer_state": "valid",
+    "reply.actionable": true,
+    "reply.party": 2,
+    "reply.expires": 176,
+    "obs.occurrences.L.occupied": 0,
+    "obs.parties.L": {}
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "offer_open",
+    "actor": "A",
+    "owner": "A",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "offer_state": "valid",
+     "actionable": true,
+     "target": "L",
+     "party": 2,
+     "revision": 1,
+     "expires": 176
+    },
+    "obs": {
+     "now": 172,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {}
+     },
+     "calendar": {
+      "A": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 11,
+   "at": 173,
+   "author_assert": {
+    "reply.outcome": "ok",
+    "reply.membership_state": "pending",
+    "reply.actual_party": 2,
+    "obs.occurrences.L.occupied": 0,
+    "obs.occurrences.L.pending_queue": [
+     "A"
+    ]
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "offer_request",
+    "actor": "A",
+    "owner": "A",
+    "occ": "L",
+    "key": "a9"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "L",
+     "occurrence_status": "upcoming",
+     "membership_state": "pending",
+     "actual_party": 2,
+     "plan_checkpoint": 1,
+     "accepted_checkpoint": 1,
+     "deadline": null,
+     "next_action": "wait_host",
+     "message_reference": "Pending for 2. Awaiting host approval."
+    },
+    "obs": {
+     "now": 173,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 2,
+       "pending_queue": [
+        "A"
+       ],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "pending",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "wait_host",
+        "via": "last_call"
+       }
+      }
+     },
+     "calendar": {
+      "A": {
+       "L": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       },
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.L.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 12,
+   "at": 173,
+   "author_assert": {
+    "reply.outcome": "replayed",
+    "obs.occurrences.L.pending_queue": [
+     "A"
+    ]
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "offer_request",
+    "actor": "A",
+    "owner": "A",
+    "occ": "L",
+    "key": "a9"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "replayed",
+     "replayed": true,
+     "stored_outcome": "ok",
+     "occurrence": "L",
+     "occurrence_status": "upcoming",
+     "membership_state": "pending",
+     "actual_party": 2,
+     "plan_checkpoint": 1,
+     "accepted_checkpoint": 1,
+     "deadline": null,
+     "next_action": "wait_host",
+     "message_reference": "Pending for 2. Awaiting host approval."
+    },
+    "obs": {
+     "now": 173,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 0,
+       "free": 6,
+       "pending_seats": 2,
+       "pending_queue": [
+        "A"
+       ],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "pending",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "wait_host",
+        "via": "last_call"
+       }
+      }
+     },
+     "calendar": {
+      "A": {
+       "L": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       },
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "valid",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.L.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 13,
+   "at": 181,
+   "note": "The host still decides.",
+   "author_assert": {
+    "reply.outcome": "ok",
+    "obs.occurrences.L.occupied": 2
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "approve",
+    "actor": "host",
+    "occ": "L",
+    "target": "A",
+    "key": "l1"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "L",
+     "plan_checkpoint": 1,
+     "target": {
+      "occurrence": "L",
+      "occurrence_status": "upcoming",
+      "membership_state": "approved",
+      "actual_party": 2,
+      "plan_checkpoint": 1,
+      "accepted_checkpoint": 1,
+      "deadline": null,
+      "next_action": "none",
+      "message_reference": "Approved for 2"
+     }
+    },
+    "obs": {
+     "now": 181,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "upcoming",
+       "admission": "open",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 2,
+       "free": 4,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "last_call"
+       }
+      }
+     },
+     "calendar": {
+      "A": {
+       "L": {
+        "linked": false,
+        "confirmed": true,
+        "occurrence_status": "upcoming",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       },
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "expired",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.L.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.L",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 14,
+   "at": 188,
+   "kind": "command",
+   "cmd": {
+    "op": "start",
+    "actor": "host",
+    "occ": "L"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "L",
+     "plan_checkpoint": 1
+    },
+    "obs": {
+     "now": 188,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "happening",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 2,
+       "free": 4,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "check_in",
+        "via": "last_call"
+       }
+      }
+     },
+     "calendar": {
+      "A": {
+       "L": {
+        "linked": false,
+        "confirmed": true,
+        "occurrence_status": "happening",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       },
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "expired",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.L.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.L",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "i": 15,
+   "at": 189,
+   "author_assert": {
+    "reply.outcome": "ok",
+    "reply.membership_state": "checked_in"
+   },
+   "kind": "command",
+   "cmd": {
+    "op": "check_in",
+    "actor": "A",
+    "occ": "L",
+    "key": "a10"
+   },
+   "expect": {
+    "reply": {
+     "outcome": "ok",
+     "replayed": false,
+     "occurrence": "L",
+     "occurrence_status": "happening",
+     "membership_state": "checked_in",
+     "actual_party": 2,
+     "plan_checkpoint": 1,
+     "accepted_checkpoint": 1,
+     "deadline": null,
+     "next_action": "none",
+     "message_reference": null
+    },
+    "obs": {
+     "now": 189,
+     "occurrences": {
+      "S": {
+       "status": "ended",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 2,
+       "occupied": 2,
+       "free": 0,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      },
+      "L": {
+       "status": "happening",
+       "admission": "closed",
+       "checkpoint": 1,
+       "capacity": 6,
+       "occupied": 2,
+       "free": 4,
+       "pending_seats": 0,
+       "pending_queue": [],
+       "waitlist": [],
+       "waitlist_enabled": false
+      }
+     },
+     "parties": {
+      "S": {
+       "P": {
+        "owner": "P",
+        "party": 2,
+        "state": "approved",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       },
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "capacity_denied",
+        "seats": 0,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "ordinary"
+       }
+      },
+      "L": {
+       "A": {
+        "owner": "A",
+        "party": 2,
+        "state": "checked_in",
+        "seats": 2,
+        "accepted_checkpoint": 1,
+        "deadline": null,
+        "next_action": "none",
+        "via": "last_call"
+       }
+      }
+     },
+     "calendar": {
+      "A": {
+       "L": {
+        "linked": false,
+        "confirmed": true,
+        "occurrence_status": "happening",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       },
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": null
+       }
+      },
+      "P": {
+       "S": {
+        "linked": false,
+        "confirmed": false,
+        "occurrence_status": "ended",
+        "needs_reconfirm": false,
+        "shown_checkpoint": 1,
+        "accepted_checkpoint": 1,
+        "party": 2
+       }
+      }
+     },
+     "backups": [],
+     "offers": [
+      {
+       "owner": "A",
+       "source": "S",
+       "target": "L",
+       "party": 2,
+       "revision": 1,
+       "sent": 170,
+       "expires": 176,
+       "state": "expired",
+       "seats": 0,
+       "job": "accepted",
+       "provider_acceptances": 1
+      }
+     ],
+     "unscored": [
+      {
+       "path": "parties.S.A.state",
+       "amb": "AMB-17"
+      },
+      {
+       "path": "calendar.A.L.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.L",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.A.S.linked",
+       "amb": "AMB-11"
+      },
+      {
+       "path": "calendar.P.S.linked",
+       "amb": "AMB-11"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

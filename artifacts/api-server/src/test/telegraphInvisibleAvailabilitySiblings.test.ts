@@ -150,7 +150,7 @@ function crewWorld(): Record<string, unknown[]> {
     feature_flags: [],
     trips: [{ id: TRIP, owner_id: ALICE, start_date: DAY, end_date: DAY }],
     trip_members: people.map((u, i) => ({ trip_id: TRIP, user_id: u, role: i === 0 ? "owner" : "member", status: "accepted" })),
-    circle_memberships: [BOB, CARL, DANA].map((o) => ({ user_id: ALICE, other_id: o })),
+    circle_memberships: [BOB, CARL, DANA].map((o) => ({ user_id: ALICE, other_id: o })), circle_invites: [BOB, CARL, DANA].map((o) => ({ owner_id: ALICE, recipient_id: o, status: "accepted" })),
     profiles: people.map((u) => ({ id: u, handle: u.slice(0, 4), name: u.slice(0, 4), avatar_url: `https://cdn.example/${u.slice(0, 4)}.jpg` })),
     profile_privacy_settings: [],
     trip_availability: people.map((u) => ({ trip_id: TRIP, user_id: u, open_days: { [DAY]: ["evening"] } })),

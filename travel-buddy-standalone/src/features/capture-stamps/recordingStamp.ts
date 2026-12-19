@@ -67,6 +67,23 @@ export async function readRecordingStamp(owner: MessagingOwnerRequest, targetTyp
 export async function issueRecordingStamp(capture: CameraRecording, targetType: CaptureTarget, targetId: string) {
   if (!issuedCaptures.has(capture) || !capture.session.owner.isCurrent()) throw new Error('This recording is unavailable.');
   const { owner, captureToken } = capture.session;
+  return issueSealed(owner, captureToken, targetType, targetId);
+}
+
+// A sealed upload can finish issuance. It cannot recreate a camera session or authorize an upload.
+export function matchesSealedUpload(owner: MessagingOwnerRequest, mediaUrl: string, token: string) {
+  const id = /^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.[A-Za-z0-9_-]{43}$/.exec(token)?.[1];
+  if (!id) return false;
+  const prefix = 'post-media/' + owner.ownerId + '/capture-stamps/' + id + '.';
+  return mediaUrl.startsWith(prefix) && /^(mp4|mov|webm|m4v|3gp)$/.test(mediaUrl.slice(prefix.length));
+}
+
+export async function retryUploadedStoryStamp(owner: MessagingOwnerRequest, mediaUrl: string, storyId: string, token: string) {
+  if (!owner.isCurrent() || !matchesSealedUpload(owner, mediaUrl, token)) throw new Error('This recording is unavailable.');
+  return issueSealed(owner, token, 'story', storyId);
+}
+
+async function issueSealed(owner: MessagingOwnerRequest, captureToken: string, targetType: CaptureTarget, targetId: string) {
   const result = await api(owner, '/issue', { captureToken, targetType, targetId });
   const stamp = checkedStamp(result.stamp, targetType, targetId);
   if (!stamp) throw new Error('Recording stamp issuance was not confirmed.');

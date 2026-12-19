@@ -16,12 +16,15 @@
  * idempotent "already invited/member" answer) — an invite that never reached
  * the server is not an initiated invite.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { CalendarPlus, Check, MapPin, X } from 'lucide-react-native';
 import { PortavaSheet } from '../../components/ui/PortavaSheet.tsx';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
-import { sendTripInvite } from '../../services/friends.ts';
+import { tripWindowEnded, tripExpiryTime } from '../../lib/tripCalendar.ts';
+import { useNotificationScope } from '../../hooks/useNotificationScope.ts';
+import { intentKey } from '../trips/shared/tripApi.ts';
+import { completeTripRoster, getTripMembers, type FriendResult, tripInviteOutcome, type TripInviteReceipt, sendTripInvite } from '../../services/friends.ts';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
 import { trackTripInviteFromPassport } from './passportTelemetry.ts';
 
@@ -36,12 +39,12 @@ export interface TripInvitePickerSheetProps {
   viewerUserId: string | null;
   /** Test/DI seams — default to the real services. */
   loadTrips?: () => Promise<TripRow[]>;
-  invite?: (tripId: string, userId: string) => Promise<{ ok: boolean; data: { status: string } | null }>;
+  invite?: (tripId: string, userId: string) => Promise<FriendResult<TripInviteReceipt>>;
   /** Where the sheet was opened from. Passport (the default) emits §32 trip_invite_from_passport; search (census G135) does not. */
   source?: 'passport' | 'search';
 }
 
-type RowState = 'idle' | 'sending' | 'invited' | 'already' | 'failed';
+type RowState = 'idle' | 'sending' | 'invited' | 'already' | 'pending' | 'check' | 'failed';
 
 const STATUS_CLOSED = new Set(['completed', 'cancelled', 'canceled', 'archived']);
 
@@ -50,7 +53,7 @@ export function selectInvitableTrips(trips: TripRow[], viewerUserId: string | nu
   if (!viewerUserId) return [];
   return trips
     .filter((tr) => tr.ownerId === viewerUserId)
-    .filter((tr) => !STATUS_CLOSED.has(String(tr.status ?? '').toLowerCase()));
+    .filter((tr) => !tripWindowEnded(tr) && !STATUS_CLOSED.has(String(tr.status ?? '').toLowerCase()));
 }
 
 function tripMeta(tr: TripRow): string {
@@ -59,54 +62,103 @@ function tripMeta(tr: TripRow): string {
   return [place, dates].filter(Boolean).join(' · ');
 }
 
-export function TripInvitePickerSheet({
+export function TripInvitePickerSheet(props: TripInvitePickerSheetProps) {
+  if (!props.visible || !props.viewerUserId || !props.subjectId || props.viewerUserId === props.subjectId) return null;
+  return <InviteForTraveler key={JSON.stringify([props.viewerUserId,props.subjectId,props.source])} {...props} />;
+}
+
+function InviteForTraveler({
   visible,
   onClose,
   subjectId,
   subjectName,
   viewerUserId,
-  loadTrips = listMyTrips,
-  invite = sendTripInvite,
+  loadTrips,
+  invite,
   source = 'passport',
 }: TripInvitePickerSheetProps) {
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rows, setRows] = useState<Record<string, RowState>>({});
 
+  const scope = useNotificationScope();
+  const origin = useRef(scope).current;
+  const allowed = origin === scope && scope.owner?.ownerId === viewerUserId && scope.isCurrent();
+  const sequence = useRef(0);
+  const busy = useRef(new Set<string>());
+  const settled = useRef(new Set<string>());
+  const uncertain = useRef(new Set<string>());
+  const keys = useRef(new Map<string,string>());
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => { if (!allowed) onClose(); }, [allowed, onClose]);
   const load = useCallback(async () => {
+    if (!allowed || !origin.isCurrent()) return;
+    const ticket = ++sequence.current;
+    const current = () => ticket === sequence.current && origin.isCurrent();
     setLoadError(null);
     setTrips(null);
     try {
-      const all = await loadTrips();
-      setTrips(selectInvitableTrips(all, viewerUserId));
+      const all = await (loadTrips ? loadTrips() : listMyTrips({isCurrent: current}));
+      if (current()) setTrips(selectInvitableTrips(all, viewerUserId));
     } catch {
+      if (!current()) return;
       setLoadError("Couldn't load your trips.");
       setTrips([]);
     }
-  }, [loadTrips, viewerUserId]);
-
+  }, [allowed, origin, loadTrips, viewerUserId]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (!visible) return;
-    setRows({});
-    void load();
-  }, [visible, load]);
+    const next = (trips ?? []).reduce((t, trip) => {
+      const end = tripExpiryTime(trip);
+      return end && end > now ? Math.min(end,t) : t;
+    }, Infinity);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(2147483647, Math.max(1, next - Date.now())));
+    return () => clearTimeout(timer);
+  }, [trips, now]);
 
-  const handleInvite = useCallback(async (tripId: string) => {
-    setRows((r) => ({ ...r, [tripId]: 'sending' }));
-    let next: RowState = 'failed';
+  async function handleInvite(trip: TripRow) {
+    const tripId = trip.id;
+    const ticket = sequence.current;
+    const current = () => ticket === sequence.current && origin.isCurrent() && !tripWindowEnded(trip);
+    if (!current() || busy.current.has(tripId) || settled.current.has(tripId)) return;
+    busy.current.add(tripId);
+    setRows(r => ({ ...r, [tripId]: 'sending' }));
+    let next: RowState = 'check';
     try {
-      const res = await invite(tripId, subjectId);
-      if (res.ok) {
-        next = res.data?.status === 'already_member' ? 'already' : 'invited';
-        // §32: the invite reached the server — that is an initiated invite.
-        if (source === 'passport') trackTripInviteFromPassport(subjectId);
+      if (uncertain.current.has(tripId)) {
+        const result = await getTripMembers(tripId, {isCurrent: current});
+        if (!current()) return;
+        if (result.ok && completeTripRoster(result.data)) {
+          next = result.data.members.some(m => m.id === subjectId) ? 'already'
+            : result.data.invited.some(m => m.id === subjectId) ? 'pending' : 'idle';
+        }
+      } else {
+        const key = keys.current.get(tripId) ?? intentKey('invite');
+        keys.current.set(tripId, key);
+        const res = await (invite ? invite(tripId, subjectId) : sendTripInvite(tripId, subjectId, current, key));
+        if (!current()) return;
+        const outcome = res.ok ? tripInviteOutcome(res.data,tripId,subjectId) : 'unknown';
+        if (outcome !== 'unknown') {
+          next = outcome === 'created' ? 'invited' : outcome === 'member' ? 'already' : 'pending';
+          if (source === 'passport') trackTripInviteFromPassport(subjectId);
+        } else if (!res.ok && (res.errorKind === 'invalid_payload' || res.errorKind === 'not_found'
+          || res.errorKind === 'forbidden' || res.errorKind === 'unauthenticated')) {
+          next = 'failed';
+        }
       }
-    } catch {
-      next = 'failed';
-    }
-    setRows((r) => ({ ...r, [tripId]: next }));
-  }, [invite, subjectId, source]);
+    } catch { /* Reconcile an uncertain outcome before offering another send. */ }
+    finally { busy.current.delete(tripId); }
+    if (!current()) return;
+    if (next === 'check') uncertain.current.add(tripId);
+    else uncertain.current.delete(tripId);
+    if (next === 'invited' || next === 'already' || next === 'pending') settled.current.add(tripId);
+    setRows(r => ({ ...r, [tripId]: next }));
+  }
 
+  if (!allowed) return null;
+  const openTrips = trips?.filter(trip => !tripWindowEnded(trip, now)) ?? [];
   const name = subjectName?.trim() || 'this traveler';
 
   return (
@@ -131,16 +183,17 @@ export function TripInvitePickerSheet({
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
-      ) : trips.length === 0 ? (
+      ) : openTrips.length === 0 ? (
         <View style={s.center} testID="trip-invite-empty">
           <Text style={s.emptyTitle}>No trips you can invite to</Text>
           <Text style={s.emptyText}>Only trips you host can send invitations. Create a trip first, then invite {name}.</Text>
         </View>
       ) : (
         <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
-          {trips.map((tr) => {
+          {openTrips.map((tr) => {
             const state = rows[tr.id] ?? 'idle';
-            const done = state === 'invited' || state === 'already';
+            const done = state === 'invited' || state === 'already' || state === 'pending';
+            const label = state === 'already' ? 'Already on trip' : state === 'pending' ? 'Already invited' : 'Invited';
             return (
               <View key={tr.id} style={s.row} testID={`trip-invite-row-${tr.id}`}>
                 <View style={s.rowIcon}><MapPin size={icon.s16} color={color.ink} /></View>
@@ -151,10 +204,10 @@ export function TripInvitePickerSheet({
                 </View>
                 <Pressable
                   style={[s.inviteBtn, done && s.inviteBtnDone]}
-                  onPress={() => void handleInvite(tr.id)}
+                  onPress={() => void handleInvite(tr)}
                   disabled={state === 'sending' || done}
                   accessibilityRole="button"
-                  accessibilityLabel={done ? 'Invited' : `Invite to ${tr.title}`}
+                  accessibilityLabel={done ? label : state === 'check' ? 'Check guest list' : `Invite to ${tr.title}`}
                   testID={`trip-invite-btn-${tr.id}`}
                 >
                   {state === 'sending' ? (
@@ -162,10 +215,10 @@ export function TripInvitePickerSheet({
                   ) : done ? (
                     <>
                       <Check size={icon.s14} color={color.ink} />
-                      <Text style={s.inviteBtnDoneText}>{state === 'already' ? 'Already on trip' : 'Invited'}</Text>
+                      <Text style={s.inviteBtnDoneText}>{label}</Text>
                     </>
                   ) : (
-                    <Text style={s.inviteBtnText}>{state === 'failed' ? 'Retry' : 'Invite'}</Text>
+                    <Text style={s.inviteBtnText}>{state === 'check' ? 'Check guest list' : state === 'failed' ? 'Retry' : 'Invite'}</Text>
                   )}
                 </Pressable>
               </View>

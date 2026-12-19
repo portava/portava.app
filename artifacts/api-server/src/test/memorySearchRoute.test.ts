@@ -38,6 +38,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import memoriesRouter from "../routes/memories.js";
+import { matchesSearchPage } from "../../../../travel-buddy-standalone/src/features/memories/memorySearchPage.ts";
 import { scopeKeyOf } from "../services/memoryProjections/projectionRegistry.js";
 import { CREW_UNION_MEMBER_LIMIT } from "../services/memory/memorySearchService.js";
 
@@ -248,7 +249,7 @@ async function search(app: App, actor: string, body: unknown) {
   const text = await res.text();
   let parsed: any = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, headers: res.headers };
 }
 
 const ids = (b: any) => new Set(((b?.hits ?? []) as any[]).map((h) => h.memoryId));
@@ -267,11 +268,25 @@ describe("§15 POST /memories/search reaches the retrieval engine", () => {
       assert.ok(ids(r.body).has(M_MINE));
       assert.equal(r.body.namespace, "PRIVATE_PERSONAL");
       assert.equal(r.body.projectionId, "MemoryTimelineProjection");
+      assert.equal(matchesSearchPage(r.body, { kind: "mine" }, 50), true);
+      assert.equal(matchesSearchPage(r.body, { kind: "public", ownerId: OWNER }, 50), false);
       assert.equal(r.body.engineVersion, "memory-retrieval@1");
       // A rank with no derivation is not a rank (§15).
       const hit = (r.body.hits as any[])[0];
       for (const d of r.body.capabilities.rankingDimensions) {
         assert.ok(d in hit.dimensions, `ranking dimension ${d} must be reported on the hit`);
+      }
+    } finally { await app.close(); }
+  });
+
+  it("keeps both a personal reply and an invalid request out of shared caches", async () => {
+    const app = await startApp();
+    try {
+      for (const intent of [{ kind: "mine" }, { kind: "invalid" }]) {
+        const r = await search(app, VIEWER, { intent });
+        assert.equal(r.status, intent.kind === "mine" ? 200 : 400);
+        assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+        assert.match(r.headers.get("Vary") ?? "", /\bAuthorization\b/i);
       }
     } finally { await app.close(); }
   });
@@ -382,6 +397,8 @@ describe("§15 namespace isolation: the request never gets to be a cross-namespa
       assert.equal(r.status, 200);
       assert.equal(r.body.namespace, "PUBLIC");
       assert.equal(r.body.projectionId, "PublicMemoryProjection");
+      assert.equal(matchesSearchPage(r.body, { kind: "public", ownerId: OWNER }, 50), true);
+      assert.equal(matchesSearchPage(r.body, { kind: "public", ownerId: VIEWER }, 50), false);
       assert.ok(ids(r.body).has(M_PUB));
       assert.ok(!ids(r.body).has(M_PRIV), "a private Memory must not reach the public derivative");
     } finally { await app.close(); }
@@ -666,6 +683,8 @@ describe("§15 SHARED_CREW: a crew search unions the crew's per-owner derivative
       assert.equal(r.status, 200);
       assert.equal(r.body.namespace, "SHARED_CREW");
       assert.equal(r.body.projectionId, "TripMemoryProjection");
+      assert.equal(matchesSearchPage(r.body, { kind: "crew_trip", tripId: TRIP }, 50), true);
+      assert.equal(matchesSearchPage(r.body, { kind: "crew_trip", tripId: M_MINE }, 50), false);
       // The union: the viewer's own Memory AND two other members'.
       assert.ok(ids(r.body).has(M_CREW_VIEWER), "the viewer's own trip Memory");
       assert.ok(ids(r.body).has(M_CREW_OWNER), "another member's trip Memory — this is the union");
@@ -725,6 +744,8 @@ describe("§15 SHARED_CREW: a crew search unions the crew's per-owner derivative
       assert.ok(!ids(again.body).has(M_CREW_ONLY_ME), "the ladder still keeps it out");
       assert.ok(again.body.audienceWithheldCount >= 1);
       assert.equal(again.body.unionComplete, false);
+      assert.equal(matchesSearchPage(again.body, { kind: "crew_trip", tripId: TRIP }, 50), true);
+      assert.equal(matchesSearchPage({ ...again.body, unionComplete: true }, { kind: "crew_trip", tripId: TRIP }, 50), false);
     } finally { await app.close(); }
   });
 
@@ -848,6 +869,8 @@ describe("§18 / §15 SHARED_CREW partial unions are SERVED and NAMED, never ref
       assert.equal(line.matchCount, null);
       assert.deepEqual(r.body.withheldMembers.map((m: any) => m.memberId), [OWNER]);
       assert.equal(r.body.unionComplete, false);
+      assert.equal(matchesSearchPage(r.body, { kind: "crew_trip", tripId: TRIP }, 50), true);
+      assert.equal(matchesSearchPage({ ...r.body, withheldMembers: [] }, { kind: "crew_trip", tripId: TRIP }, 50), false);
       // STATE: and it was NOT resurrected on the way past.
       assert.equal(ownerReg.revocation_state, "REVOKED");
       assert.equal(JSON.stringify(ownerReg.payload_json), payloadBefore);
@@ -1084,6 +1107,8 @@ describe("§28.3 (H262): a named place or person is resolved before anything is 
       const r = await search(app, OWNER, { intent: { kind: "mine_place", placeId: "place-lisboa" } });
       assert.equal(r.status, 200);
       assert.deepEqual(ids(r.body), new Set([M_PUB, M_PRIV]));
+      assert.equal(matchesSearchPage(r.body, { kind: "mine_place", placeId: "place-lisboa" }, 50), true);
+      assert.equal(matchesSearchPage(r.body, { kind: "mine_place", placeId: CATALOG_PLACE }, 50), false);
     } finally { await app.close(); }
   });
 

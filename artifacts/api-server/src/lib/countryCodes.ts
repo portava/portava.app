@@ -215,6 +215,35 @@ export function toCountryCode(input: string | null | undefined): string | null {
   return NAME_INDEX[norm(trimmed)] ?? null;
 }
 
+/**
+ * Strict ISO2 parse for a request parameter: exactly two letters AND a code the
+ * registry carries. Unlike toCountryCode this never resolves a NAME, so a label
+ * cannot stand in for an authoritative code. Returns the uppercase code or null.
+ */
+export function parseCountryCodeParam(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const t = input.trim();
+  if (!/^[A-Za-z]{2}$/.test(t)) return null;
+  const up = t.toUpperCase();
+  return CODES[up] ? up : null;
+}
+
+/**
+ * Every free-text label (canonical name + registry aliases) that
+ * toCountryCode resolves to `code`, for matching a free-text `country` column
+ * when the table has no code column. Original spelling, deduplicated. Aliases
+ * that are regions/islands (e.g. "bali") resolve to the code in toCountryCode
+ * and are therefore included: that is the registry's own statement.
+ */
+export function countryLabelsForCode(code: string): string[] {
+  const up = code.trim().toUpperCase();
+  const name = CODES[up];
+  if (!name) return [];
+  const out = new Set<string>([name, up]); // the ISO code itself is a label toCountryCode accepts
+  for (const [alias, c] of Object.entries(ALIASES)) if (c === up) out.add(alias);
+  return [...out];
+}
+
 /** Canonical English name for an ISO2 code, or null. */
 export function countryName(code: string | null | undefined): string | null {
   if (!code) return null;

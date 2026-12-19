@@ -100,7 +100,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           </Text>
         </View>
         {status === 'active' && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link"
             style={s.revokeBtn}
             hitSlop={8}
             disabled={revoking}
@@ -252,7 +252,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
       <View style={s.root}>
         <View style={s.header}>
           <Text style={s.title}>Invite Links</Text>
-          <Pressable hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close invite links" hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

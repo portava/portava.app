@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
 /**
  * Account deletion — the storage collectors must PAGE
  *
@@ -49,7 +49,8 @@ import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { removeClaimedAssetFixture } from "./helpers/accountMediaDeletionFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { storedKey } from "./helpers/storageAddress.js";
 import {
   executeAccountDeletion,
   COLLECTION_PAGE_SIZE,
@@ -213,7 +214,9 @@ function makeClient(opts: {
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
+      if (fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
       if (fn === 'advance_media_object_purge') return purge(args);
+      if (fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc" });
@@ -223,7 +226,7 @@ function makeClient(opts: {
     storage: {
       getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from: (bucket: string) => ({
-        info: async (path: string) => objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}},
+        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}}; },
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
           storageRemoved.push({ bucket, paths });
@@ -310,7 +313,8 @@ describe("account deletion — collection pages through every row", () => {
     assert.equal(out.ok, true, JSON.stringify(out.steps));
     assert.equal(stepOf(out, "collect_message_media_paths").count, TOTAL);
     assert.equal(new Set(removedPaths(c)).size, TOTAL);
-    assert.equal(c._reads["messages.select"], 3);
+    // Three pages, and one read for the albums, which name their files in the text.
+    assert.equal(c._reads["messages.select"], 3 + 1);
   });
 
   it("pages EVERY set-returning collection step, not just the one under test", async () => {

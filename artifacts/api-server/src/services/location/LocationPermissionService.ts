@@ -135,7 +135,6 @@ export async function loadPreferences(
   // never be reached by a user who simply has no row yet.
   if (error) {
     logger.error(
-      { err: error, userId },
       "location_preferences unreadable — falling back CLOSED (no sharing); this user's stored preferences were NOT applied",
     );
     return {

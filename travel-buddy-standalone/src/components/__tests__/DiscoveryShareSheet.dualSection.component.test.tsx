@@ -11,9 +11,8 @@
  *
  * ## Act strategy
  *
- * fireEvent calls are bare (no act() wrapper).  Wrapping in await act() in
- * React 19 causes overlapping-act warnings.  Bare fireEvent + waitFor is
- * the canonical pattern for this test suite.
+ * Await each interaction. Advance the search timer inside act only when
+ * testing completed results so close-before-search still exercises cancellation.
  *
  * ## Mock strategy
  *
@@ -26,7 +25,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
 import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 
@@ -107,6 +106,8 @@ const SEARCH_PLACEHOLDER = 'Search chats or find someone…';
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 jest.setTimeout(20000);
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
 describe('DiscoveryShareSheet — dual-section search results', () => {
   it('shows thread rows AND user rows when the query matches both', async () => {
@@ -118,7 +119,8 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
 
     // Type a query that matches both the thread title ("Alice Chat") and
     // the user result ("Alice Explorer").
-    fireEvent.changeText(searchInput, 'alice');
+    await fireEvent.changeText(searchInput, 'alice');
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
 
     // Thread row — title contains "alice" (matched by the local filter).
     await waitFor(
@@ -139,7 +141,8 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
     );
 
     const searchInput = await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
-    fireEvent.changeText(searchInput, 'alice');
+    await fireEvent.changeText(searchInput, 'alice');
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
 
     await waitFor(
       () => expect(screen.queryByText('PEOPLE')).not.toBeNull(),
@@ -153,7 +156,8 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
     );
 
     const searchInput = await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
-    fireEvent.changeText(searchInput, 'alice');
+    await fireEvent.changeText(searchInput, 'alice');
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
 
     // Wait for results to settle so the search is not still in-flight.
     await waitFor(
@@ -178,7 +182,8 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
     );
 
     const searchInput = await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
-    fireEvent.changeText(searchInput, 'zzznomatch');
+    await fireEvent.changeText(searchInput, 'zzznomatch');
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
 
     await waitFor(
       () => expect(screen.queryByText(/No results for/)).not.toBeNull(),

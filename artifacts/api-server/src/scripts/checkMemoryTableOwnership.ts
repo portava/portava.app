@@ -140,10 +140,14 @@ const LEGACY_SIDE = new Set([
 ]);
 
 /** Files that touch the COMMAND kernel's log. */
-const KERNEL_SIDE = new Set([ "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
+const KERNEL_SIDE = new Set([ "migrations/4399_client_database_access.sql" /* closes every client right on it; reads and writes no row */, "scripts/lib/clientGrantsClosedBy4399.ts" /* the list of old grants 4399 removed */, "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
   // 4036's source-origin proof asserts the canonical command event and receipt;
   // it does not use the projection family's memory_events log.
   "test/db/memoryCandidateOrigin.db.test.ts",
+  // The interrupted-deletion suite inserts one kernel event only because a command
+  // receipt must reference it: the receipt names a photo that was taken out of a
+  // memory again. It never names the projection family's log.
+  "test/db/accountDeletionInterruption.db.test.ts",
   // 4007's native proof creates and asserts the COMMAND kernel event log for
   // post-reference destinations; it never reads the projection family's log.
   "test/postDestinations.native.test.ts",
@@ -227,6 +231,10 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   "migrations/2710_memory_command_kernel_tables.sql",
   "lib/memoryTableOwnership.ts",
   "scripts/checkMemoryTableOwnership.ts",
+  // A list of every column whose name could mean a stored file, each with the reason
+  // why account deletion does not read it. Both logs have such a column. The list is
+  // compared with the catalog; nothing in it reads or writes either table.
+  "test/helpers/accountFileColumns.ts",
   // The guard registry's `responsibility` string states what this check is FOR,
   // which cannot be said without naming both logs. It is a description, not a
   // reference: nothing in that file reads or writes either table. Caught by

@@ -59,6 +59,7 @@ export function Chip({
     <Pressable
       onPress={onPress}
       style={[styles.chip, active && styles.chipActive, isEmpty && styles.chipEmpty]}
+      accessibilityState={{ selected: active }}
       accessibilityRole="button"
     >
       <Text style={[styles.chipText, active && styles.chipTextActive, isEmpty && styles.chipTextEmpty]}>

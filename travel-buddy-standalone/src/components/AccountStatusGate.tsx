@@ -108,6 +108,7 @@ function StatusErrorScreen() {
           connection and try again.
         </Text>
         <TouchableOpacity
+          accessibilityRole="button"
           style={[styles.primaryBtn, retrying && styles.btnDisabled]}
           onPress={handleRetry}
           disabled={retrying}

@@ -10,10 +10,10 @@
  * restore, which the backend treats as optional) and — since none of these
  * actions has an "undo" of its own besides /restore — every one of them is
  * gated behind the ReasonPromptModal's destructive styling, with an extra
- * native confirm step for suspend/ban specifically (the two that also flip
- * profiles.account_status for the whole account).
+ * native confirm step for suspend/ban. The API computes enforcement from
+ * user_account_states, separately from the profile lifecycle.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +25,9 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useSession } from '../../src/context/SessionContext';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import {
@@ -72,14 +75,14 @@ const ACTIONS: ActionDef[] = [
   {
     slug: 'suspend', label: 'Suspend', destructive: true, requireReason: true,
     promptMessage: 'Why is this account being suspended?',
-    confirmFirst: 'This sets the account status to "suspended" and blocks sign-in until an admin restores it. Continue?',
+    confirmFirst: 'This suspends access until an admin lifts the restriction. Continue?',
   },
   {
     slug: 'ban', label: 'Ban', destructive: true, requireReason: true,
     promptMessage: 'Why is this account being permanently banned?',
     confirmFirst: 'This permanently bans the account. It can only be reversed with Restore. Continue?',
   },
-  { slug: 'restore', label: 'Lift ban or suspension', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting the ban or suspension. This does not reactivate a deactivated profile.' },
+  { slug: 'restore', label: 'Lift ban or suspension', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting bans and suspensions. This does not reactivate a deactivated profile; deletion requests stay in place.' },
   { slug: 'reactivate-profile', label: 'Reactivate profile', destructive: false, requireReason: true, promptMessage: 'Why should this deactivated profile be recovered? Separate bans and suspensions remain in force.' },
   { slug: 'restrict-bio', label: 'Clear & lock bio', destructive: true, requireReason: true, promptMessage: 'Why is the bio being cleared?' },
   { slug: 'restrict-messaging', label: 'Restrict messaging', destructive: true, requireReason: true, promptMessage: 'Why is messaging being restricted?' },
@@ -87,34 +90,44 @@ const ACTIONS: ActionDef[] = [
   { slug: 'hide-posts', label: 'Hide all posts', destructive: true, requireReason: true, promptMessage: 'Why are this user\u2019s posts being hidden?' },
 ];
 
-function runAction(slug: ActionSlug, userId: string, reason: string, reportId?: string, deactivationId: string | null = null) {
+function runAction(slug: ActionSlug, userId: string, reason: string, current: () => boolean, reportId?: string, deactivationId: string | null = null) {
   const r = reason || null;
   switch (slug) {
-    case 'warn':                return warnUser(userId, r, reportId);
-    case 'restrict':             return restrictUser(userId, reason, reportId);
-    case 'suspend':              return suspendUser(userId, reason, undefined, reportId);
-    case 'ban':                  return banUser(userId, reason, reportId);
-    case 'restore':              return restoreUser(userId, r);
-    case 'reactivate-profile':   return reactivateUserProfile(userId, reason, deactivationId);
-    case 'restrict-bio':         return restrictBio(userId, reason);
-    case 'restrict-messaging':   return restrictMessaging(userId, reason);
-    case 'restrict-visibility':  return restrictVisibility(userId, reason);
-    case 'hide-posts':           return hidePosts(userId, reason);
+    case 'warn':                return warnUser(userId, r, reportId, current);
+    case 'restrict':             return restrictUser(userId, reason, reportId, current);
+    case 'suspend':              return suspendUser(userId, reason, undefined, reportId, current);
+    case 'ban':                  return banUser(userId, reason, reportId, current);
+    case 'restore':              return restoreUser(userId, r, current);
+    case 'reactivate-profile':   return reactivateUserProfile(userId, reason, deactivationId, current);
+    case 'restrict-bio':         return restrictBio(userId, reason, current);
+    case 'restrict-messaging':   return restrictMessaging(userId, reason, current);
+    case 'restrict-visibility':  return restrictVisibility(userId, reason, current);
+    case 'hide-posts':           return hidePosts(userId, reason, current);
   }
 }
 
 export default function UserModerationScreen() {
-  useRequireAdmin();
+  const adminLoading = useRequireAdmin();
+  const { isAuthed, userId, role, loading, roleLoaded } = useSession();
+  const scope = usePrivateSurfaceKey();
+  const [operator] = useState(captureMessagingOwnerRequest);
   const params = useLocalSearchParams<{ userId?: string | string[]; reportId?: string | string[] }>();
   const handoff = readModerationReportHandoff(params.userId, params.reportId);
   const invalidHandoff = !handoff && (params.userId !== undefined || params.reportId !== undefined);
-  return <UserModerationForm key={JSON.stringify([params.userId, params.reportId])} initialHandoff={handoff} invalidHandoff={invalidHandoff} />;
+  if (adminLoading || loading || !roleLoaded) return <ActivityIndicator />;
+  if (!isAuthed || role !== 'admin') return null;
+  if (!operator?.isCurrent() || operator.ownerId !== userId) {
+    return <View style={s.centered}><Pressable accessibilityRole="button" onPress={() => router.replace('/admin/console')}>
+      <Text style={s.backText}>Return to the admin console</Text>
+    </Pressable></View>;
+  }
+  return <UserModerationForm operator={operator} key={JSON.stringify([scope, params.userId, params.reportId])} initialHandoff={handoff} invalidHandoff={invalidHandoff} />;
 }
 
 const REPORT_ACTIONS: readonly ActionSlug[] = ['warn', 'restrict', 'suspend', 'ban'];
 type PendingAction = ActionDef & { userId: string; reportId?: string; revision: number; deactivationId: string | null };
 
-function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff: ModerationReportHandoff | null; invalidHandoff: boolean }) {
+function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { operator: MessagingOwnerRequest; initialHandoff: ModerationReportHandoff | null; invalidHandoff: boolean }) {
 
   const [query, setQuery]         = useState('');
   const [searching, setSearching] = useState(false);
@@ -129,28 +142,29 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
   const mountedRef = useRef(true);
   const actioningRef = useRef(false);
   const initialUserId = initialHandoff?.userId;
+  const current = useCallback(() => mountedRef.current && operator.isCurrent(), [operator]);
 
   const loadSummary = useCallback(async (id: string, revision: number) => {
-    if (!mountedRef.current || revision !== revisionRef.current) return;
+    if (!current() || revision !== revisionRef.current) return;
     setLoadingSummary(true);
     setSummary(null);
     setSearchError(null);
     try {
       const res = await fetchUserSummary(id);
-      if (!mountedRef.current || revision !== revisionRef.current) return;
-      if (res.ok && res.data?.profile?.id?.toLowerCase() === id.toLowerCase()) {
+      if (!current() || revision !== revisionRef.current) return;
+      if (res.ok) {
         setSummary(res.data);
       } else {
-        setSearchError(res.ok ? 'The summary does not match the selected user. Nothing can be changed.' : res.error);
+        setSearchError(res.error);
       }
     } catch (error) {
-      if (mountedRef.current && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not load user summary');
+      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not load user summary');
     } finally {
-      if (mountedRef.current && revision === revisionRef.current) setLoadingSummary(false);
+      if (current() && revision === revisionRef.current) setLoadingSummary(false);
     }
-  }, []);
+  }, [current]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     mountedRef.current = true;
     const revision = ++revisionRef.current;
     if (initialUserId) void loadSummary(initialUserId, revision);
@@ -171,32 +185,32 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
 
   const onSearch = async () => {
     const trimmed = query.trim();
-    if (!trimmed) return;
+    if (!current() || !trimmed) return;
     const revision = resetTarget();
     setSearching(true);
     try {
       const isEmail = trimmed.includes('@');
       const res = await lookupUser(isEmail ? { email: trimmed } : { handle: trimmed });
-      if (!mountedRef.current || revision !== revisionRef.current) return;
+      if (!current() || revision !== revisionRef.current) return;
       if (!res.ok) { setSearchError(res.error); return; }
       const id = res.data.profile.id;
       setUserId(id);
       await loadSummary(id, revision);
     } catch (error) {
-      if (mountedRef.current && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not look up user');
+      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not look up user');
     } finally {
-      if (mountedRef.current && revision === revisionRef.current) setSearching(false);
+      if (current() && revision === revisionRef.current) setSearching(false);
     }
   };
 
   const cancelPending = (revision: number) => {
-    if (!mountedRef.current || revision !== revisionRef.current) return;
+    if (!current() || revision !== revisionRef.current) return;
     revisionRef.current++;
     setPendingAction(null);
   };
 
   const beginAction = (def: ActionDef) => {
-    if (!mountedRef.current || actioningRef.current || !userId || !summary || (reportId && !REPORT_ACTIONS.includes(def.slug))) return;
+    if (!current() || actioningRef.current || !userId || !summary || (reportId && !REPORT_ACTIONS.includes(def.slug))) return;
     const revision = ++revisionRef.current;
     const pending = { ...def, userId, reportId, revision, deactivationId: summary.accountStates.find(state => state.state === 'deactivated')?.id ?? null };
     setPendingAction(null);
@@ -204,7 +218,7 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
       Alert.alert('Confirm', def.confirmFirst, [
         { text: 'Cancel', style: 'cancel', onPress: () => cancelPending(revision) },
         { text: 'Continue', style: 'destructive', onPress: () => {
-          if (mountedRef.current && revision === revisionRef.current) setPendingAction(pending);
+          if (current() && revision === revisionRef.current) setPendingAction(pending);
         } },
       ]);
     } else {
@@ -214,29 +228,50 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
 
   const onSubmitAction = async (reason: string) => {
     const def = pendingAction;
-    if (!mountedRef.current || !def || def.revision !== revisionRef.current || actioningRef.current) return;
+    if (!current() || !def || def.revision !== revisionRef.current || actioningRef.current) return;
     const revision = ++revisionRef.current;
     actioningRef.current = true;
     setPendingAction(null);
     setActioning(def.slug);
+    const active = () => current() && revision === revisionRef.current;
+    const checkHistory = () => {
+      setSummary(null);
+      setSearchError('The change could not be confirmed. Reload the account and check its history before trying again.');
+    };
     try {
-      const res = await runAction(def.slug, def.userId, reason, def.reportId, def.deactivationId);
-      if (!mountedRef.current || revision !== revisionRef.current) return;
+      const res = await runAction(def.slug, def.userId, reason, active, def.reportId, def.deactivationId);
+      if (!current() || revision !== revisionRef.current) return;
       if (!res.ok) {
-        Alert.alert(`${def.label} failed`, res.error);
+        if (res.denied) {
+          setQuery('');
+          resetTarget();
+          setSearchError('Admin access could not be verified. Return to the admin console.');
+        } else if (def.slug === 'restore' && res.reason === 'restriction_lifted_unlock_failed') {
+          Alert.alert('Restriction lifted, sign-in still locked', 'Review the account and retry Restore to unlock sign-in.');
+          await loadSummary(def.userId, revision);
+        } else if (res.uncertain) checkHistory();
+        else Alert.alert(`${def.label} failed`, res.error);
       } else {
+        if ((def.slug === 'suspend' || def.slug === 'ban')
+          && (!('sessionLock' in res.data) || res.data.sessionLock !== 'locked')) {
+          Alert.alert('Sign-in lock not confirmed', 'The account restriction was applied. Check sign-in access separately before taking another action.');
+        }
         await loadSummary(def.userId, revision);
       }
-    } catch (error) {
-      if (mountedRef.current && revision === revisionRef.current) Alert.alert(`${def.label} failed`, error instanceof Error ? error.message : 'Request failed');
+    } catch {
+      if (active()) checkHistory();
     } finally {
       actioningRef.current = false;
-      if (mountedRef.current) setActioning(null);
+      if (current()) setActioning(null);
     }
   };
 
   const profile = summary?.profile;
-  const currentStatus = profile?.account_status ?? 'active';
+  const access = summary?.accessSnapshot;
+  const restriction = access?.restriction?.kind;
+  const currentStatus = restriction === 'banned' || restriction === 'suspended' ? restriction
+    : restriction !== 'none' ? 'Access unknown'
+    : access?.interactionsRestricted ? 'restricted' : profile?.account_status ?? 'unknown';
 
   return (
     <View style={s.container}>
@@ -297,6 +332,8 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
                   <Text style={[s.statusText, { color: STATUS_COLORS[currentStatus] ?? '#6B7280' }]}>{currentStatus}</Text>
                 </View>
               </View>
+              <Text style={s.meta}>Profile status: {profile.account_status ?? 'unknown'}</Text>
+              {access?.checkedAt && <Text style={s.meta}>Access checked {new Date(access.checkedAt).toLocaleString()}</Text>}
               <Text style={s.meta}>Role: {profile.role ?? 'user'} · Verified: {profile.verified ? 'yes' : 'no'}</Text>
               <Text style={s.meta}>Joined {new Date(profile.created_at).toLocaleDateString()}</Text>
               <Text style={s.meta}>
@@ -307,7 +344,7 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
             <View style={s.section}>
               <Text style={s.sectionTitle}>Moderation actions</Text>
               <View style={s.actionsWrap}>
-                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (currentStatus === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).map((def) => (
+                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).map((def) => (
                   <Pressable
                     key={def.slug}
                     style={[s.actionChip, def.destructive && s.actionChipDestructive]}
@@ -339,9 +376,9 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
             </View>
 
             <View style={s.section}>
-              <Text style={s.sectionTitle}>Moderation action log</Text>
+              <Text style={s.sectionTitle}>Moderation action log</Text>{summary.ownAccount ? <Text style={s.emptyText}>This is your own account. Only measures are listed here. Their reasons, and how reports about you were answered, are only shown to other administrators.</Text> : null}
               {summary.moderationActions.length === 0 ? (
-                <Text style={s.emptyText}>No moderation actions recorded.</Text>
+                <Text style={s.emptyText}>{summary.ownAccount ? 'No measures on this account.' : 'No moderation actions recorded.'}</Text>
               ) : summary.moderationActions.map((a) => (
                 <View key={a.id} style={s.historyRow}>
                   <Text style={s.historyState}>{a.action_type.replace(/_/g, ' ')}</Text>
@@ -352,9 +389,9 @@ function UserModerationForm({ initialHandoff, invalidHandoff }: { initialHandoff
             </View>
 
             <View style={s.section}>
-              <Text style={s.sectionTitle}>Reports about this user ({summary.reportsReceived.length})</Text>
+              <Text style={s.sectionTitle}>Reports about this user{summary.ownAccount ? '' : ` (${summary.reportsReceived.length})`}</Text>
               {summary.reportsReceived.length === 0 ? (
-                <Text style={s.emptyText}>None.</Text>
+                <Text style={s.emptyText}>{summary.ownAccount ? 'This is your own account. Whether there are reports about you is only shown to other administrators.' : 'None.'}</Text>
               ) : summary.reportsReceived.map((r) => (
                 <View key={r.id} style={s.historyRow}>
                   <Text style={s.historyState}>{r.reason_code.replace(/_/g, ' ')} · {r.status}</Text>

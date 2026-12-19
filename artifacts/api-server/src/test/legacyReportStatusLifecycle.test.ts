@@ -371,6 +371,35 @@ describe("GET /admin/reports, resolve, dismiss and hide-content move only unreso
     assert.equal(r.body.total, 1);
   });
 
+  it("All is one admin-only, bounded query across statuses with a stable tie break", async () => {
+    const orders: unknown[] = [];
+    const { seed } = install(world(), { reports: calls => {
+      if (calls.some(([method]) => method === "range")) {
+        orders.push(...calls.filter(([method]) => method === "order").map(([, args]) => args));
+      }
+      return null;
+    }});
+    const first = await file("post", POST);
+    const second = await file("trip", TRIP);
+    rowOf(seed, first).status = "resolved";
+    const url = "/admin/reports?view=all&limit=30";
+    assert.equal((await call("GET", url, "reporter-token")).status, 403);
+    const result = await asAdmin("GET", url);
+    assert.equal(result.status, 200, result.raw);
+    assert.equal(result.body.view, "all");
+    assert.equal(result.body.total, 2);
+    assert.deepEqual(result.body.reports.map((r: Row) => r.id).sort(), [first, second].sort());
+    assert.deepEqual(orders, [["created_at", {ascending:false}], ["id", {ascending:false}]]);
+  });
+
+  it("refuses ambiguous views and invalid page bounds", async () => {
+    install(world());
+    for (const query of ["view=all&status=open", "view=bad", "view=all&view=all", "limit=-2", "page=1.5", "page=Infinity"]) {
+      const result = await asAdmin("GET", "/admin/reports?" + query);
+      assert.equal(result.status, 400, query);
+    }
+  });
+
   it("RED before: a status no report carries is refused by name — never an empty page", async () => {
     install(world());
     await file("post", POST);

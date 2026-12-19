@@ -7,7 +7,7 @@
  * GET  /api/me/passport-stamps/gps         — GPS-earned stamps list
  * POST /api/me/passport-stamps/gps         — create/upsert GPS stamp
  */
-import { Router } from "express";
+import { Router } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, sendError } from "../lib/http";
 import { affectedRows } from "../lib/affectedRows.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -221,12 +221,12 @@ router.post("/me/location-state", async (req, res) => {
   // (`coords.observedAt`) gets that instant as `last_known_at`, and a fix
   // older than the one already stored is NOT written over it: a phone that
   // was offline for an hour and replays its last fix on reconnect must not
-  // move the traveller back in time. The rest of the patch (permission,
-  // place, manual city) still applies. A client that sends no observedAt is
+  // move the traveller back in time. The rest of the patch (permission, a
+  // picked city) still applies, not its place. A client that sends no observedAt is
   // the legacy shape: the server's receipt time, exactly as before.
-  let staleObservation: { observedAt: string; storedLastKnownAt: string } | null = null;
+  let staleObservation: { observedAt: string; storedLastKnownAt: string } | null = null; let observedFix: string | null = null;
   if (lat != null) {
-    const observedAt = observedAtOf(body.coords?.observedAt, now);
+    const observedAt = observedFix = observedAtOf(body.coords?.observedAt, now);
     if (observedAt !== null) {
       const { data: current, error: currentErr } = await sc
         .from("user_location_state")
@@ -258,9 +258,8 @@ router.post("/me/location-state", async (req, res) => {
     if (manualCity) patch.manual_selected_at = now;
   } else if (lat != null && !staleObservation && source?.startsWith("gps")) { patch.manual_city = null; patch.manual_country = null; } // a written GPS fix replaces a manual city as the client's own state does, even from a client that does not say so: the published web bundle and the installed iPhone build send no manualCity key on a GPS save, and a surviving manual_city is restored first on every relaunch
 
-  const { error } = await sc
-    .from("user_location_state")
-    .upsert(patch, { onConflict: "user_id" });
+  const { error, overtakenBy } = await saveLocationPatch(sc, observedFix, staleObservation !== null);
+  if (overtakenBy) staleObservation = { observedAt: observedFix!, storedLastKnownAt: overtakenBy };
 
   if (error) {
     req.log.error({ err: error }, "location-state: upsert failed");
@@ -344,6 +343,44 @@ router.post("/me/location-state", async (req, res) => {
     observation: lat != null ? "written" : "no_fix",
     preciseShare: { deviceBound: preciseDeviceBound, reason: preciseDeviceReason },
   });
+
+  /**
+   * Trips §18.3, at the write. The handler's comparison is a separate read, so two
+   * fixes sent together could both pass it and the older one land last. A fix that
+   * says when it was observed is therefore written only over a row that holds no
+   * newer one; when it loses, the rest of the request is still applied.
+   *
+   * The place goes with the fix it was named from (it is what a Safe Return
+   * contact sees), unless the request also carries a city the traveller picked.
+   */
+  async function saveLocationPatch(
+    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean,
+  ): Promise<{ error: { message: string } | null; overtakenBy?: string }> {
+    const withoutFix = async () => {
+      const rest = { ...patch };
+      for (const c of FIX_COLUMNS) {
+        if (patch.manual_city && !["lat", "lng", "accuracy_meters", "last_known_at"].includes(c)) continue;
+        delete rest[c];
+      }
+      if (!patch.manual_city) { delete rest.manual_city; delete rest.manual_country; }
+      return (await sc.from("user_location_state").upsert(rest, { onConflict: "user_id" })).error;
+    };
+    if (alreadyStale) return { error: await withoutFix() };
+    if (observedAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
+
+    // Update, else insert, else update again: the insert loses only to a row that now exists.
+    for (const step of ["update", "insert", "update"] as const) {
+      const { data, error } = step === "update"
+        ? await sc.from("user_location_state").update(patch).eq("user_id", patch.user_id as string)
+            .or(`last_known_at.is.null,last_known_at.lte.${observedAt}`).select("user_id")
+        : await sc.from("user_location_state").upsert(patch, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id");
+      if (error) return { error };
+      if (Array.isArray(data) && data.length > 0) return { error: null };
+    }
+    const { data: held, error: heldErr } = await sc.from("user_location_state").select("last_known_at").eq("user_id", patch.user_id as string).maybeSingle();
+    if (heldErr || typeof held?.last_known_at !== "string") return { error: heldErr ?? { message: "the location row could not be read back" } };
+    return { error: await withoutFix(), overtakenBy: held.last_known_at };
+  }
 });
 
 // ── POST /api/location/reverse-geocode ───────────────────────────────────────
@@ -698,3 +735,6 @@ export default router;
 function hasBodyKey(body: unknown, key: string): boolean {
   return body !== null && typeof body === "object" && Object.prototype.hasOwnProperty.call(body, key);
 }
+
+/** What an overtaken fix may not write: its coordinates, and the place that was named from them. */
+const FIX_COLUMNS = ["lat", "lng", "accuracy_meters", "last_known_at", "city", "district", "country", "country_code", "formatted_location"] as const;

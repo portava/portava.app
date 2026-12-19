@@ -16,6 +16,9 @@ for (const d of definitions) for (const order of ["sorted-gap", "after-3999"] as
   const forward = readFileSync(new URL(`../../migrations/${d.migration}`, import.meta.url), "utf8");
   const rollback = readFileSync(new URL(`../../../../../db/rollback/${d.rollback}`, import.meta.url), "utf8");
   try {
+   // 3873 verifies the SELECT from 2700. Restore it before the baseline
+   // in both historical orders, inside this disposable snapshot lease.
+   if (d.number === "3873") await db.exec("GRANT SELECT ON public.layover_certified_computations TO authenticated");
    if (order === "sorted-gap") await db.exec(rollback);
    await db.seedUser(`rollback_${d.number}`);
    // Changes to unrelated predecessor objects must survive this migration's rollback too.

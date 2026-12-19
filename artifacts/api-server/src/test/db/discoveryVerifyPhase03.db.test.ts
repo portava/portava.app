@@ -269,3 +269,7 @@ const attempt = (label: string, stmt: string) => {
     `EXCEPTION WHEN OTHERS THEN PERFORM set_config('${guc}', SQLSTATE, true); END $a$;\n` +
     `SELECT '${label}:' || current_setting('${guc}', true);`;
 };
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("tags");

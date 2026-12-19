@@ -2,6 +2,7 @@
  * Emergency Contacts mobile service.
  * Profile-level contacts managed from Settings → Emergency Contacts.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -55,7 +56,15 @@ export interface EmergencyContactInput {
 
 // ── API calls ─────────────────────────────────────────────────────────────────
 
-export async function listEmergencyContacts(): Promise<{ contacts: EmergencyContact[]; error?: string }> {
+export async function listEmergencyContacts(context?: OwnedApiContext): Promise<{ contacts: EmergencyContact[]; error?: string }> {
+  if (context) {
+    try {
+      const res = await fetchOwnedApi('/api/me/emergency-contacts', context);
+      const data = res.ok ? await res.json() : null;
+      if (Array.isArray(data?.contacts)) return { contacts:data.contacts };
+    } catch { /* An unreadable contact list must not appear empty. */ }
+    return { contacts:[], error:'unavailable' };
+  }
   const data = await apiFetch('/api/me/emergency-contacts');
   if (data?.error) return { contacts: [], error: data.error };
   return { contacts: data?.contacts ?? [] };

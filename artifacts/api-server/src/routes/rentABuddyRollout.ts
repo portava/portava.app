@@ -15,7 +15,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin, isAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
@@ -853,18 +853,18 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   const buddies  = buddiesRes.data ?? [];
   const bookings = bookingsRes.data ?? [];
   const waitlist = waitlistRes.data ?? [];
-  const cityBookingIds: string[] = bookings.map((b: any) => b.id);
-
+  const cityBookingIds: string[] = bookings.map((b: any) => b.id); const own = await ownBookingIds(req, admin.sc, admin.userId); // null: unreadable, so every booking may be theirs
+  const ownHere = cityBookingIds.filter((id) => !own || own.has(id)), othersHere = cityBookingIds.filter((id) => !ownHere.includes(id)); // what was reported on this administrator's own bookings is not theirs to count
   // Scope reviews, flags, disputes, and checkins to city's own bookings only
   const [reviewsRes, flagsRes, disputesRes, checkinsRes] = cityBookingIds.length > 0
     ? await Promise.all([
         admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_policy_flags").select("id, status").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_safety_checkins").select("id").in("booking_id", cityBookingIds),
+        admin.sc.from("rent_buddy_policy_flags").select("id, status").in("booking_id", othersHere),
+        admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", othersHere),
+        onlyByItsPeople(admin.sc.from("rent_buddy_safety_checkins").select(CHECKIN_WITH_PARTIES).in("booking_id", othersHere)),
       ])
-    : ([{ data: [] }, { data: [] }, { data: [] }, { data: [] }] as const);
-
+    : ([{ data: [] }, { data: [], error: bookingsRes.error }, { data: [], error: bookingsRes.error }, { data: [] }] as const); // no bookings, or bookings that could not be read
+  const openSafetyReports = own && await countOpenSafetyReports(admin.sc, city, ownHere);
   const reviews = reviewsRes.data ?? [];
 
   const realBookings = bookings.filter((b: any) => !b.is_test_booking);
@@ -893,8 +893,8 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     cancelRateUnder20:     realBookings.length > 0
       ? (cancelledReal.length / realBookings.length) < 0.20
       : true,
-    noOpenCriticalFlags:   (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
-    noOpenDisputes:        (disputesRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
+    noOpenCriticalFlags:   ownHere.length === 0 && !flagsRes.error && (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
+    noOpenDisputes:        ownHere.length === 0 && !disputesRes.error && (disputesRes.data ?? []).filter((f: any) => f.status === "open").length === 0 && openSafetyReports === 0, // also support reports and safety events; null (unreadable) is not 0, and reports left out because the administrator is on the booking are not "none"
     repeatRateAbove10:     repeatRate >= 0.1,
   };
   const graduationReady = Object.values(graduationChecklist).every(Boolean);
@@ -930,11 +930,11 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     },
     safety: {
       openPolicyFlags: (flagsRes.data ?? []).filter((f: any) => f.status === "open").length,
-      openDisputes:    (disputesRes.data ?? []).filter((f: any) => f.status === "open").length,
+      openDisputes:    (disputesRes.data ?? []).filter((f: any) => f.status === "open").length, openSafetyReports,
       safetyCheckins:  (checkinsRes.data ?? []).length,
     },
     graduationChecklist,
-    graduationReady,
+    graduationReady, ...(!own || ownHere.length > 0 ? { ownBookingsLeftOut: true } : {}), // the same whether or not anything was reported on them
   });
 }));
 
@@ -1477,4 +1477,37 @@ router.get("/rent-buddy/me/beta-status", asyncHandler(async (req, res) => {
   });
 }));
 
+/**
+ * How many support reports and safety events on a city's bookings are not closed
+ * yet, or null when either could not be read: an unreadable report must never
+ * count as "no report". A number only, never who reported or what. The city is
+ * matched through the booking, so the answer does not depend on how many
+ * bookings fit into one read.
+ */
+async function countOpenSafetyReports(client: any, city: string, leaveOut: string[]): Promise<number | null> { const others = (q: any) => (leaveOut.length ? q.or(`booking_id.is.null,booking_id.not.in.(${leaveOut.join(",")})`) : q);
+  const [reports, events] = await Promise.all([
+    others(client
+      .from("rent_buddy_support_reports")
+      .select("id, booking:rent_buddy_bookings!inner(city)", { count: "exact" }))
+      .in("status", ["open", "in_review"])
+      .ilike("booking.city", city)
+      .limit(1),
+    others(client
+      .from("rent_buddy_safety_events")
+      .select("id, booking:rent_buddy_bookings!inner(city)", { count: "exact" }))
+      .in("event_status", ["open", "reviewing"])
+      .ilike("booking.city", city)
+      .limit(1),
+  ]);
+  if (reports.error || events.error || reports.count == null || events.count == null) return null;
+  return reports.count + events.count;
+}
+
 export default router;
+
+// Only a check-in by a person on the booking counts.
+const CHECKIN_WITH_PARTIES = "id, user_id, booking:rent_buddy_bookings!inner(traveler_id, buddy:rent_buddy_profiles(user_id))";
+async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
+  const read = await query;
+  return { ...read, data: (read.data ?? []).filter((c: any) => c.user_id && [c.booking?.traveler_id, c.booking?.buddy?.user_id].includes(c.user_id)) };
+}

@@ -9,7 +9,10 @@
  * be queued now, the section says so and offers no button that would be
  * refused. A retried upload leaves the list only after the server queued it.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import type { OwnedApiContext } from '../../../services/ownedApiRequest.ts';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import {
@@ -29,33 +32,62 @@ function when(iso: string | null): string {
 }
 
 export function FailedUploadsSection() {
+  const key = usePrivateSurfaceKey();
+  return <OwnerUploads key={key} />;
+}
+
+function OwnerUploads() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const [queued, setQueued] = useState(0);
-  const seq = useRef(0);
-
+  const active = useRef<OwnedApiContext | null>(null);
+  const pending = useRef(false);
   const reload = useCallback(async () => {
-    const mine = ++seq.current;
+    const context = active.current;
+    if (!context?.isCurrent?.() || pending.current) return;
+    pending.current = true;
     setLoad({ state: 'loading' });
-    const r = await fetchFailedUploads();
-    if (mine !== seq.current) return;
+    const r = await fetchFailedUploads(context);
+    if (!context.isCurrent()) return;
+    pending.current = false;
     setLoad(r.ok ? { state: 'ready', items: r.data.items, retryAvailable: r.data.retryAvailable } : { state: 'error' });
   }, []);
 
-  useEffect(() => { void reload(); return () => { seq.current += 1; }; }, [reload]);
+  usePrivateFocusEffect(useCallback(() => {
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) return () => {};
+    const controller = new AbortController();
+    const context = { owner, signal: controller.signal, isCurrent: () => owner.isCurrent() && !controller.signal.aborted };
+    active.current = context;
+    void reload();
+    return () => {
+      controller.abort();
+      active.current = null;
+      pending.current = false;
+      setBusy(null);
+      setQueued(0);
+      setNotice(null);
+      setLoad({ state: 'loading' });
+    };
+  }, [reload]));
 
   const retry = async (item: FailedUpload) => {
+    const context = active.current;
+    if (!context?.isCurrent?.() || pending.current || load.state !== 'ready' || !load.retryAvailable) return;
+    pending.current = true;
     setBusy(item.id);
     setNotice(null);
-    const r = await retryFailedUpload(item.id);
+    const r = await retryFailedUpload(item.id, context);
+    if (!context.isCurrent()) return;
+    pending.current = false;
     setBusy(null);
     if (!r.ok) { setNotice({ id: item.id, text: retryErrorCopy(r.error) }); return; }
     setQueued((n) => n + 1);
     setLoad((prev) => (prev.state === 'ready' ? { ...prev, items: prev.items.filter((i) => i.id !== item.id) } : prev));
   };
 
-  if (load.state === 'loading') return null;
+  if (!active.current?.isCurrent?.() || load.state === 'loading') return null;
   if (load.state === 'error') {
     return (
       <View style={styles.section} testID="failed-uploads-error">
@@ -85,13 +117,13 @@ export function FailedUploadsSection() {
         <View key={item.id} style={styles.row} testID={`failed-upload-${item.id}`}>
           <Text style={styles.rowText}>{item.mediaType === 'video' ? 'Video' : 'Photo'}{when(item.createdAt) ? ` · ${when(item.createdAt)}` : ''}</Text>
           {load.retryAvailable ? (
-            busy === item.id ? <ActivityIndicator color={color.onInk} /> : (
-              <Pressable onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`}>
+            busy === item.id ? <ActivityIndicator color={color.onInk} accessibilityLabel="Requesting upload retry" accessibilityState={{ busy: true }} /> : (
+              <Pressable disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`}>
                 <Text style={styles.action}>Retry</Text>
               </Pressable>
             )
           ) : null}
-          {notice?.id === item.id ? <Text style={styles.notice} testID={`failed-upload-notice-${item.id}`}>{notice.text}</Text> : null}
+          {notice?.id === item.id ? <Text accessibilityRole="alert" style={styles.notice} testID={`failed-upload-notice-${item.id}`}>{notice.text}</Text> : null}
         </View>
       ))}
     </View>

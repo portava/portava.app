@@ -560,6 +560,10 @@ describe("transform parameters are bounded, and the two handlers agree", () => {
  */
 const SIGNING_SITES: ReadonlySet<string> = new Set([
   "routes/postcards.ts",
+  // The private group relay verifies the outing, immutable original and current
+  // group grant through roam_group_upload, before signing and again before
+  // serving bytes. The mounted Roam fixture revokes the asset between reads.
+  "routes/roamOutings.ts",
   "routes/adminMedia.ts",
   "lib/media/adaptive/service.ts",
   "lib/media/imageVariants/canonical.ts",

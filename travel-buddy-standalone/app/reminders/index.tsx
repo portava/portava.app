@@ -10,6 +10,7 @@ import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, BellOff, Plane, CalendarClock, Bookmark, Sparkles, CheckCircle2 } from 'lucide-react-native';
+import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, avatar, type as t, shadow } from '../../src/theme/tokens';
 import { loadReminders, type Reminder, type ReminderTargetType } from '../../src/services/reminders.ts';
@@ -28,11 +29,11 @@ function formatWhen(iso: string): string {
   return `${datePart} · ${timePart}`;
 }
 
-function ReminderRow({ reminder }: { reminder: Reminder }) {
+function ReminderRow({ reminder, current }: { reminder: Reminder; current: () => boolean }) {
   const Icon = TARGET_ICON[reminder.targetType];
   const overdue = reminder.status === 'upcoming' && new Date(reminder.remindAt).getTime() < Date.now();
   return (
-    <Pressable style={styles.row} onPress={() => router.push(`/reminders/${reminder.id}` as any)}>
+    <Pressable style={styles.row} onPress={() => current() && router.push(`/reminders/${reminder.id}` as any)}>
       <View style={[styles.iconWrap, reminder.status === 'completed' && styles.iconWrapDone]}>
         {reminder.status === 'completed'
           ? <CheckCircle2 size={16} color={color.success} />
@@ -59,19 +60,24 @@ function SectionHeader({ title, count }: { title: string; count: number }) {
 }
 
 export default function RemindersScreen() {
+  return <ReminderSession>{current => <OpenedScreen current={current} />}</ReminderSession>;
+}
+
+function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    if (!configured || !isAuthed) return;
+    if (!configured || !isAuthed || !current()) return;
     setLoading(true);
     const all = await loadReminders();
+    if (!current()) return;
     all.sort((a, b) => new Date(a.remindAt).getTime() - new Date(b.remindAt).getTime());
     setReminders(all);
     setLoading(false);
-  }, [configured, isAuthed]);
+  }, [configured, isAuthed, current]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -93,7 +99,7 @@ export default function RemindersScreen() {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Reminders</Text>
-        <Pressable style={styles.createBtn} onPress={() => router.push('/reminders/new' as any)}>
+        <Pressable style={styles.createBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
           <Plus size={16} color={color.onInk} />
           <Text style={styles.createBtnText}>New</Text>
         </Pressable>
@@ -108,7 +114,7 @@ export default function RemindersScreen() {
           <Text style={styles.emptySub}>
             Create a reminder for a trip, a plan item, a saved place, or anything else you don't want to forget.
           </Text>
-          <Pressable style={styles.emptyBtn} onPress={() => router.push('/reminders/new' as any)}>
+          <Pressable style={styles.emptyBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
             <Plus size={16} color={color.onInk} />
             <Text style={styles.emptyBtnText}>Create your first reminder</Text>
           </Pressable>
@@ -118,13 +124,13 @@ export default function RemindersScreen() {
           {upcoming.length > 0 && (
             <>
               <SectionHeader title="Upcoming" count={upcoming.length} />
-              {upcoming.map((r) => <ReminderRow key={r.id} reminder={r} />)}
+              {upcoming.map((r) => <ReminderRow key={r.id} reminder={r} current={current} />)}
             </>
           )}
           {completed.length > 0 && (
             <>
               <SectionHeader title="Completed" count={completed.length} />
-              {completed.map((r) => <ReminderRow key={r.id} reminder={r} />)}
+              {completed.map((r) => <ReminderRow key={r.id} reminder={r} current={current} />)}
             </>
           )}
         </ScrollView>

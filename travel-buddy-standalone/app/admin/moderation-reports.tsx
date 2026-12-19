@@ -22,7 +22,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import {
   fetchModerationReports,
   reviewModerationReport,
@@ -40,7 +40,8 @@ import {
   type ModerationCapturedContent,
 } from '../../src/services/reportsAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
@@ -64,7 +65,6 @@ const DECISION_LABEL: Record<ModerationReviewDecision, string> = {
   dismissed: 'Dismiss',
 };
 
-const PAGE = 30;
 
 /** A string field of an `ok` snapshot, or null. */
 function str(s: Record<string, unknown>, k: string): string | null {
@@ -171,19 +171,11 @@ function canInspectReviewRemoval(report: ModerationReport): boolean {
 }
 
 export default function ModerationReportsScreen() {
-  useRequireAdmin();
-  const { userId, isAuthed, loading: sessionLoading } = useSession();
+  return <ReportQueueGate queue={ModerationQueue} />;
+}
 
-  const [reports, setReports] = useState<ModerationReport[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [incomplete, setIncomplete] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
-  const [actioningId, setActioningId] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState<{ report: ModerationReport; decision: ModerationReviewDecision } | null>(null);
+function ModerationQueue({ operator }: ReportQueueProps) {
+  const { userId, isAuthed, loading: sessionLoading } = useSession();
   const [removalView, setRemovalView] = useState<RemovalView | null>(null);
   const [removalPrompt, setRemovalPrompt] = useState<{ request: ReportedReviewRequest } | null>(null);
   const removalPromptRef = useRef<typeof removalPrompt>(null);
@@ -194,7 +186,6 @@ export default function ModerationReportsScreen() {
   const focused = useRef(false);
   const focusEpoch = useRef(0);
   const removalIdentity = useRef('');
-  removalIdentity.current = `${userId ?? ''}:${isAuthed}:${sessionLoading}:${statusFilter}`;
 
   const closeRemoval = useCallback((discardPending = false) => {
     const active = activeRemoval.current;
@@ -210,13 +201,18 @@ export default function ModerationReportsScreen() {
     setRemovalPrompt(null);
   }, []);
 
+  const { reports, total, incomplete, loading, refreshing, error, statusFilter, actioningId, prompt,
+    ask, cancelPrompt, decide, isQueueCurrent, isCurrentRow, setStatusFilter, load, onRefresh, onLoadMore } =
+    useReportQueue<ModerationReport, StatusFilter, ModerationReviewDecision>(operator, fetchModerationReports, 'open', closeRemoval);
+  removalIdentity.current = `${userId ?? ''}:${isAuthed}:${sessionLoading}:${statusFilter}`;
+
   const blurRemoval = useCallback(() => {
     focused.current = false;
     focusEpoch.current += 1;
     closeRemoval();
   }, [closeRemoval]);
 
-  useFocusEffect(useCallback(() => {
+  usePrivateFocusEffect(useCallback(() => {
     focused.current = true;
     focusEpoch.current += 1;
     refreshRemoval(value => value + 1);
@@ -250,9 +246,9 @@ export default function ModerationReportsScreen() {
   useEffect(() => { closeRemoval(!isAuthed || sessionLoading); }, [userId, isAuthed, sessionLoading, statusFilter, closeRemoval]);
 
   const openRemoval = async (report: ModerationReport | null) => {
-    if (!mounted.current || !focused.current) return;
+    if (!mounted.current || !focused.current || !isQueueCurrent()) return;
     const pending = pendingRemoval.current;
-    if (report && !canInspectReviewRemoval(report)) return;
+    if (report && (!isCurrentRow(report) || !canInspectReviewRemoval(report))) return;
     if (pending && !pending.owner.isCurrent()) { closeRemoval(true); return; }
     if (pending && report && pending.intent.reportId !== report.id.toLowerCase()) {
       Alert.alert('Unresolved removal', 'Recover the pending removal result before confirming another.'); return;
@@ -310,53 +306,10 @@ export default function ModerationReportsScreen() {
     }
   };
 
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!isAuthed) return;
-    try {
-      setError(null);
-      const data = await fetchModerationReports({ page: p, limit: PAGE, status: statusFilter });
-      setReports((prev) => (append ? [...prev, ...data.reports] : data.reports));
-      setTotal(data.total);
-      setPage(p);
-      setIncomplete(data.snapshotsUnavailableFor ?? []);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load the moderation queue');
-    }
-  }, [isAuthed, statusFilter]);
-
-  useEffect(() => {
-    if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load(1).finally(() => setLoading(false));
-  }, [load, isAuthed, sessionLoading]);
-
-  const onRefresh = async () => {
-    closeRemoval();
-    setRefreshing(true);
-    await load(1);
-    setRefreshing(false);
-  };
-
-  const onLoadMore = () => {
-    if (page < Math.ceil(total / PAGE) && !loading) load(page + 1, true);
-  };
-
-  const decide = async (report: ModerationReport, decision: ModerationReviewDecision, note: string | null) => {
-    setActioningId(report.id);
-    try {
-      const out = await reviewModerationReport(report.id, decision, note);
-      const status = out?.report?.status ?? decision;
-      setReports((prev) => prev.map((r) => (r.id === report.id ? { ...r, status } : r)));
-    } catch (e: any) {
-      Alert.alert('Nothing was changed', e?.message ?? 'The review could not be recorded.');
-    } finally {
-      setActioningId(null);
-    }
-  };
-
   const onPress = (report: ModerationReport, decision: ModerationReviewDecision) => {
-    if (decision === 'reviewing') { void decide(report, decision, null); return; }
-    setPrompt({ report, decision });
+    if (decision === 'reviewing') {
+      void decide(report, context => reviewModerationReport(report.id, decision, null, context));
+    } else ask(report, decision);
   };
 
   return (
@@ -379,7 +332,7 @@ export default function ModerationReportsScreen() {
           renderItem={({ item: f }) => (
             <Pressable
               style={[s.chip, statusFilter === f && s.chipActive]}
-              onPress={() => { closeRemoval(); setStatusFilter(f); }}
+              onPress={() => { setStatusFilter(f); }}
               accessibilityRole="button"
               accessibilityState={{ selected: statusFilter === f }}
               testID={`modq-filter-${f}`}
@@ -392,7 +345,7 @@ export default function ModerationReportsScreen() {
         />
       </View>
 
-      {focused.current && pendingRemoval.current && !removalView && pendingRemoval.current.owner.isCurrent() ? (
+      {focused.current && isQueueCurrent() && pendingRemoval.current && !removalView && pendingRemoval.current.owner.isCurrent() ? (
         <Pressable style={s.actionBtn} accessibilityRole="button" testID="review-removal-recover" onPress={() => { void openRemoval(null); }}>
           <Text style={s.actionText}>Recover pending review removal</Text>
         </Pressable>
@@ -445,13 +398,14 @@ export default function ModerationReportsScreen() {
             style={s.retryBtn}
             accessibilityRole="button"
             testID="modq-retry"
-            onPress={() => { setLoading(true); load(1).finally(() => setLoading(false)); }}
+            onPress={() => { void load(); }}
           >
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
       ) : (
         <FlatList
+          testID="modq-list"
           data={reports}
           keyExtractor={(r) => r.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -498,7 +452,7 @@ export default function ModerationReportsScreen() {
                 </Pressable>
               ) : null}
               {r.subject_type === 'place' && r.subject_id ? (
-                <Pressable style={s.actionBtn} accessibilityRole="button" onPress={() => router.push({ pathname: '/admin/reported-place', params: { reportId: r.id, placeId: r.subject_id! } })}>
+                <Pressable style={s.actionBtn} accessibilityRole="button" onPress={() => isCurrentRow(r) && router.push({ pathname: '/admin/reported-place', params: { reportId: r.id, placeId: r.subject_id! } })}>
                   <Text style={s.actionText}>Inspect canonical place action…</Text>
                 </Pressable>
               ) : null}
@@ -506,6 +460,7 @@ export default function ModerationReportsScreen() {
                 && ['open', 'reviewing'].includes(r.status) && r.subject_snapshot?.state === 'ok' ? (
                 <Pressable style={s.actionBtn} accessibilityRole="button" testID={`modq-content-removal-${r.id}`}
                   onPress={() => {
+                    if (!isCurrentRow(r)) return;
                     blurRemoval();
                     router.push({ pathname: '/admin/reported-content', params: { reportId: r.id, subjectType: r.subject_type, subjectId: r.subject_id } });
                   }}>
@@ -520,7 +475,7 @@ export default function ModerationReportsScreen() {
                   testID={`modq-moderate-${r.id}`}
                   onPress={() => {
                     const handoff = reportModerationHandoff(r);
-                    if (handoff) {
+                    if (handoff && isCurrentRow(r)) {
                       blurRemoval();
                       router.push({ pathname: '/admin/user-moderation', params: { ...handoff } });
                     }
@@ -577,21 +532,20 @@ export default function ModerationReportsScreen() {
           }}
         />
       ) : null}
-      <ReasonPromptModal
-        visible={prompt !== null}
-        title={prompt ? `${DECISION_LABEL[prompt.decision]} this report` : ''}
-        message="Optional note for the audit record. The person who reported it never sees this note."
-        placeholder="Note (optional)"
-        confirmLabel={prompt ? DECISION_LABEL[prompt.decision] : 'Confirm'}
-        requireValue={false}
-        destructive={prompt?.decision === 'actioned'}
-        onCancel={() => setPrompt(null)}
-        onSubmit={(value) => {
-          const p = prompt;
-          setPrompt(null);
-          if (p) void decide(p.report, p.decision, value || null);
-        }}
-      />
+      {prompt ? (
+        <ReasonPromptModal visible
+          title={`${DECISION_LABEL[prompt.decision]} this report`}
+          message="Optional note for the audit record. The person who reported it never sees this note."
+          placeholder="Note (optional)"
+          confirmLabel={DECISION_LABEL[prompt.decision]}
+          requireValue={false}
+          destructive={prompt.decision === 'actioned'}
+          onCancel={cancelPrompt}
+          onSubmit={value => {
+            void decide(prompt.report, context => reviewModerationReport(prompt.report.id, prompt.decision, value || null, context), prompt);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

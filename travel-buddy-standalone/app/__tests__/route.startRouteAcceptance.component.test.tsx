@@ -17,14 +17,17 @@
  * state and the server state disagreed, and only rendering shows that.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
+const mockRequestFare = jest.fn().mockResolvedValue(undefined);
+let mockQuoteEnabled = false;
 let mockAcceptCalls = 0;
 let mockAcceptShouldFail = false;
 
 // NOTE: exhaustive by design — acceptRoutePlan is the boundary under test, so it
 // must be driven per-case rather than reaching a real server.
 jest.mock('../../src/services/routePlan', () => ({
+  requestRoundTripFare: (...args: string[]) => mockRequestFare(...args),
   acceptRoutePlan: async (id: string) => {
     mockAcceptCalls++;
     if (mockAcceptShouldFail) throw new Error('server refused');
@@ -47,7 +50,9 @@ jest.mock('../../src/hooks/useRoutePlan', () => ({
         tripAccommodationLocation: null, endLocation: null, startLocation: null,
         routeStyle: 'custom', isApproximated: true, compassExplanation: null,
       },
-      stops: [{ id: 's1', title: 'Stop One', checkpointStatus: 'pending', location: null, orderIndex: 0 }],
+      quoteRequestsAvailable: mockQuoteEnabled,
+      stops: ['One','Two'].map((label,index) => ({id:'s'+(index+1),title:'Stop '+label,
+        sourceType:'place',checkpointStatus:'pending',location:null,orderIndex:index})),
       legs: [],
     },
     loading: false,
@@ -69,12 +74,15 @@ jest.mock('../../src/components/RouteMinimapView', () => ({ RouteMinimapView: ()
 // NOTE: exhaustive by design — modal pulls in the full map stack.
 jest.mock('../../src/components/RouteFullMapModal', () => ({ RouteFullMapModal: () => null }));
 // NOTE: exhaustive by design — sheet pulls in the safe-return service chain.
-jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({ SafeReturnSetupSheet: () => null }));
+let mockTimerProps: { visible:boolean; planEndsAt:string|null; onCheckingChange:(checking:boolean)=>void; onClose:()=>void };
+jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
+  SafeReturnSetupSheet: (props:typeof mockTimerProps) => { mockTimerProps=props; return null; },
+}));
 // NOTE: exhaustive by design — network call unrelated to the acceptance boundary.
 jest.mock('../../src/services/compass', () => ({ postCompassAsk: async () => ({}) }));
 // NOTE: exhaustive by design — auth state is a precondition, not the subject.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: true, loading: false, configured: true }),
+  useSession: () => ({ userId: 'u1', isAuthed: true, loading: false, configured: true }),
 }));
 // NOTE: exhaustive by design — a real provider needs device geolocation.
 jest.mock('../../src/context/LocationContext', () => ({
@@ -109,6 +117,39 @@ import RouteScreen from '../route/[id].tsx';
 
 describe('Start Route must reach the server before the UI shows a started route', () => {
   beforeEach(() => { mockAcceptCalls = 0; mockAcceptShouldFail = false; });
+
+  it('requests the measured return fare for the selected stop pair only when enabled', async () => {
+    const unavailable = await render(<RouteScreen />);
+    expect(screen.queryByText('Request round-trip fare from Stop One')).toBeNull();
+    await unavailable.unmount();
+    mockQuoteEnabled = true;
+    try {
+      await render(<RouteScreen />);
+      await fireEvent.press(screen.getByText('Request round-trip fare from Stop One'));
+      expect(mockRequestFare).toHaveBeenCalledWith('plan-1','s1','s2');
+    } finally { mockQuoteEnabled = false; }
+  });
+
+  it('keeps the estimated return stable through the setup check and recalculates when reopened', async () => {
+    const now=Date.now();
+    const clock=jest.spyOn(Date,'now').mockReturnValue(now);
+    try {
+      await render(<RouteScreen />);
+      await fireEvent.press(screen.getByText('Start Route'));
+      await fireEvent.press(await screen.findByText('Safe Return'));
+      expect(mockTimerProps.visible).toBe(true);
+      const end=mockTimerProps.planEndsAt;
+      expect(end).toBe(new Date(now+15*60000).toISOString());
+      clock.mockReturnValue(now+1500);
+      await act(async()=>mockTimerProps.onCheckingChange(true));
+      expect(mockTimerProps.planEndsAt).toBe(end);
+      await act(async()=>mockTimerProps.onCheckingChange(false));
+      expect(mockTimerProps.planEndsAt).toBe(end);
+      await act(async()=>mockTimerProps.onClose());
+      await fireEvent.press(screen.getByText('Safe Return'));
+      expect(mockTimerProps.planEndsAt).toBe(new Date(now+15*60000+1500).toISOString());
+    } finally {clock.mockRestore();}
+  });
 
   it('calls the canonical acceptance endpoint when Start Route is pressed', async () => {
     await render(<RouteScreen />);

@@ -12,15 +12,18 @@
  * (used by surfaces driven entirely by an injected override so no network or
  * post-unmount setState leaks into the test).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TrustProjectionEnvelope } from './useTrustProjection.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import {
   getPassportContributions,
-  type ContributionProjection,
+  type ContributionProjection, type VerifiedServiceReviews,
 } from '../../services/passportContributions.ts';
 
 export interface UseContributionsResult {
   contributions: ContributionProjection | null;
+  serviceReviews: VerifiedServiceReviews | null;
+  restricted: boolean;
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -28,38 +31,39 @@ export interface UseContributionsResult {
 
 export function useContributions(
   userId?: string,
-  opts: { enabled?: boolean } = {},
+  opts: { enabled?: boolean; projection?: TrustProjectionEnvelope | null } = {},
 ): UseContributionsResult {
   const enabled = opts.enabled !== false;
   const session = useSession();
   const targetId = userId ?? session.userId ?? null;
 
-  const [contributions, setContributions] = useState<ContributionProjection | null>(null);
-  const [loading, setLoading] = useState(enabled && !!targetId);
-  const [error, setError] = useState<string | null>(null);
-
+  const projection = opts.projection;
+  const generation = useRef(0);
+  const scope = JSON.stringify([session.userId, targetId]);
+  const [state, setState] = useState<Omit<UseContributionsResult, 'reload'> & {
+    scope: string; projection: typeof projection;
+  }>();
   const load = useCallback(async () => {
-    if (!enabled || !targetId) {
-      setContributions(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    const res = await getPassportContributions(targetId);
-    if (res.ok) {
-      setContributions(res.data);
-    } else {
-      setContributions(null);
-      setError(res.message);
-    }
-    setLoading(false);
-  }, [enabled, targetId]);
+    const request = ++generation.current;
+    setState(undefined);
+    if (!enabled || !targetId) return;
+    const res = await getPassportContributions(targetId, projection?.viewerContext);
+    if (request !== generation.current) return;
+    setState({
+      scope, projection, loading: false,
+      contributions: res.ok ? res.data : null,
+      serviceReviews: res.ok ? res.serviceReviews ?? null : null,
+      restricted: !res.ok && res.restricted === true,
+      error: res.ok ? null : res.message,
+    });
+  }, [enabled, targetId, scope, projection]);
 
   useEffect(() => {
-    load();
+    void load();
+    return () => { generation.current++; };
   }, [load]);
 
-  return { contributions, loading, error, reload: load };
+  if (enabled && state?.scope === scope && state.projection === projection) return { ...state, reload: load };
+  return { contributions: null, serviceReviews: null, restricted: false,
+    loading: enabled && !!targetId, error: null, reload: load };
 }

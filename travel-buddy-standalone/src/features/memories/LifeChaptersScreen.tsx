@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
+import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
+import { currentSocialVersion, useSocialVersion } from '../../hooks/useSocialVersion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../context/SessionContext.tsx';
 import { onAuthChange } from '../../services/auth.ts';
 import { getLifeChapters, type LifeChaptersResult } from '../../services/memoryChapters.ts';
 import { color, radius, space, type as typography } from '../../theme/tokens.ts';
 
-type State = { ownerId: string; result: LifeChaptersResult } | null;
+type State = { ownerId: string; result: LifeChaptersResult; current: () => boolean } | null;
 
 export function LifeChaptersScreen() {
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
+  const social = useSocialVersion();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<State>(null);
   const [reload, setReload] = useState(0);
@@ -29,24 +32,28 @@ export function LifeChaptersScreen() {
     setReload((previous) => previous + 1);
   }), []);
 
-  useFocusEffect(useCallback(() => {
+  usePrivateFocusEffect(useCallback(() => {
     const requestGeneration = ++generation.current;
     const controller = new AbortController();
     activeRequest.current = controller;
     setState(null);
     setExpanded(null);
     if (ownerId) {
-      void getLifeChapters(controller.signal).then((result) => {
-        if (generation.current === requestGeneration && !controller.signal.aborted) setState({ ownerId, result });
+      const current = () => generation.current === requestGeneration && !controller.signal.aborted
+        && currentSocialVersion() === social;
+      void getLifeChapters(controller.signal, { viewerId:ownerId, signal:controller.signal, isCurrent:current }).then(result => {
+        if (current()) setState({ ownerId, result, current });
       });
     }
     return () => {
       generation.current++;
       controller.abort();
+      setState(null);
+      setExpanded(null);
     };
-  }, [ownerId, reload]));
+  }, [ownerId, reload, sessionRevision, social]));
 
-  const result = state?.ownerId === ownerId ? state.result : null;
+  const result = state?.ownerId === ownerId && state.current() ? state.result : null;
   return (
     <View style={[styles.screen, { paddingTop: insets.top + space.md }]} testID="life-chapters-screen">
       <View style={styles.heading}>
@@ -73,7 +80,7 @@ export function LifeChaptersScreen() {
                   <Text style={styles.note}>{item.memoryIds.length} memories · {new Date(item.startedAt).getUTCFullYear()}–{new Date(item.endedAt).getUTCFullYear()}</Text>
                   <Text style={styles.link}>{expanded === item.id ? 'Hide memories' : 'Explore memories'}</Text>
                 </Pressable>
-                {expanded === item.id ? item.memoryIds.map((memoryId, memoryIndex) => <Pressable key={memoryId} style={styles.memory} accessibilityRole="button" onPress={() => router.push(`/memory/${memoryId}` as never)}>
+                {expanded === item.id ? item.memoryIds.map((memoryId, memoryIndex) => <Pressable key={memoryId} style={styles.memory} accessibilityRole="button" onPress={() => { if (state?.current()) router.push(`/memory/${memoryId}` as never); }}>
                   <Text style={styles.link}>Open memory {memoryIndex + 1}</Text>
                 </Pressable>) : null}
               </View>}

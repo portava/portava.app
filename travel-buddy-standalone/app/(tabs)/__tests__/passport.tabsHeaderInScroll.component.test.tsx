@@ -33,6 +33,7 @@ let mockSearchParams: Record<string, string | undefined> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: {
+    setParams: jest.fn(),
     push:     jest.fn(),
     replace:  jest.fn(),
     back:     jest.fn(),

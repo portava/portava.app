@@ -147,3 +147,7 @@ describe("3763 trip_members_end_thread_membership — on the real kernel", { ski
     assert.deepEqual(g, { anon: false, auth: false });
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("messages");

@@ -41,7 +41,7 @@ import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
 interface Props {
   visible: boolean;
   onClose: () => void;
-  threadType: 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
+  threadType: undefined | 'event' | 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
   otherUserId?: string | null;
   otherUserName?: string | null;
   isMuted: boolean;
@@ -145,8 +145,8 @@ export function ThreadSafetySheet({
     );
   }
 
-  // For DM threads with a known user: report via unified ReportSheet
-  const canUseReportSheet = threadType === 'direct' && !!otherUserId;
+  // Two people (a DM, or the chat of a Buddy booking): report or block that person
+  const canUseReportSheet = (threadType === 'direct' || threadType === 'rent_buddy_booking') && !!otherUserId;
 
   return (
     <>
@@ -156,7 +156,7 @@ export function ThreadSafetySheet({
           <View style={sh.handle} />
           <View style={sh.headerRow}>
             <Text style={sh.title}>Chat settings</Text>
-            <Pressable onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close chat settings" onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
           </View>
 
           {onAddPeople && <Pressable accessibilityRole="button" style={sh.row} onPress={onAddPeople}><Text style={sh.rowLabel}>Start a group with more people</Text></Pressable>}
@@ -171,6 +171,7 @@ export function ThreadSafetySheet({
               </View>
             </View>
             <Switch
+              accessibilityLabel="Hide AI suggestions"
               value={hideAiSuggestions}
               onValueChange={onToggleHideAi}
               trackColor={{ false: color.haze, true: color.signal }}
@@ -193,6 +194,7 @@ export function ThreadSafetySheet({
               <ActivityIndicator size="small" color={color.signal} />
             ) : (
               <Switch
+                accessibilityLabel="Mute notifications"
                 value={isMuted}
                 onValueChange={handleToggleMute}
                 trackColor={{ false: color.haze, true: color.signal }}
@@ -234,8 +236,8 @@ export function ThreadSafetySheet({
             <Text style={sh.rowLabel}>Report conversation</Text>
           </Pressable>
 
-          {/* Block — DM only */}
-          {threadType === 'direct' && otherUserId && (
+          {/* Block — DM or Buddy booking */}
+          {canUseReportSheet && (
             <Pressable style={sh.row} onPress={handleBlock}>
               <UserX size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Block user</Text>

@@ -48,10 +48,10 @@ const KEY = betaPublishableKey();
 
 const HEALTHY: Routes = {
   "/api/healthz": { status: 200, body: { status: "ok" } },
-  "/api/auth/signup-status": { status: 200, body: { signupsEnabled: false, inviteOnly: true } },
+  "/api/auth/signup-status": { status: 200, body: { signupsEnabled: true, inviteOnly: false } },
   "/api/verification/status": { status: 401, body: { error: "unauthenticated" } },
   "/api/feature-flags": { status: 200, body: { flags: POLICY_FLAGS } },
-  [AUTH]: { status: 200, body: { disable_signup: true, external: { email: true, apple: false, google: false } } },
+  [AUTH]: { status: 200, body: { disable_signup: false, external: { email: true, apple: false, google: false } } },
   ...Object.fromEntries(PROFILES_NEVER_READ.map((c) => [`PROFILES:${c}`, DENIED])),
 };
 
@@ -77,11 +77,11 @@ describe("beta-smoke", () => {
     const results = await runBetaSmoke(`${BASE}/`, s.fetch);
     assert.deepEqual(results.map((r) => [r.name, r.ok]), [
       ["health", true],
-      ["sign-up closed (invite-only)", true],
+      ["self-service signup available", true],
       ["auth required", true],
       [RENT_A_BUDDY_CHECK, true],
       ["feature flags match the beta policy", true],
-      ["Supabase Auth sign-up closed", true],
+      ["Supabase Auth signup available", true],
       ["profiles personal columns closed to the anon key", true],
     ], JSON.stringify(results));
     assert.ok(s.calls.every((c) => c.method === "GET"));
@@ -101,7 +101,7 @@ describe("beta-smoke", () => {
 
   const STOPS = RENT_A_BUDDY_CHECK;
   const MATCH = "feature flags match the beta policy";
-  const AUTH_CLOSED = "Supabase Auth sign-up closed";
+  const AUTH_OPEN = "Supabase Auth signup available";
   const PROFILES_CLOSED = "profiles personal columns closed to the anon key";
   const flagsWith = (patch: Record<string, unknown>) => ({ status: 200, body: { flags: { ...POLICY_FLAGS, ...patch } } });
   const flagsWithout = (flag: string) => {
@@ -110,9 +110,9 @@ describe("beta-smoke", () => {
   };
   const broken: Array<[string[], string, { status: number; body: unknown }]> = [
     [["health"], "/api/healthz", { status: 503, body: { status: "down" } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: true, inviteOnly: true } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: false, inviteOnly: false } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 503, body: { signupsEnabled: false, inviteOnly: false } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: true, inviteOnly: true } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: false, inviteOnly: false } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 503, body: { signupsEnabled: false, inviteOnly: false } }],
     [["auth required"], "/api/verification/status", { status: 200, body: {} }],
     [["auth required"], "/api/verification/status", { status: 503, body: { error: "server_not_configured" } }],
     // a server-only booking stop PUBLISHED (the bundle before sec/public-surface), even engaged, fails check 4 and,
@@ -132,9 +132,10 @@ describe("beta-smoke", () => {
     [[MATCH], "/api/feature-flags", flagsWith({ invite_only_beta: true })],
     [[MATCH], "/api/feature-flags", flagsWith({ push_notifications_enabled: false })],
     // check 6 alone: Supabase Auth still accepts new users (the app's own path)
-    [[AUTH_CLOSED], AUTH, { status: 200, body: { disable_signup: false, external: { email: true } } }],
-    [[AUTH_CLOSED], AUTH, { status: 200, body: { external: { email: true } } }],
-    [[AUTH_CLOSED], AUTH, { status: 500, body: { message: "upstream" } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { disable_signup: true, external: { email: true } } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { disable_signup: false, external: { email: false } } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { external: { email: true } } }],
+    [[AUTH_OPEN], AUTH, { status: 500, body: { message: "upstream" } }],
     // check 7 alone: the TABLE-level grant a baseline replay inherits (3740 not applied) makes a personal column readable
     [[PROFILES_CLOSED], "PROFILES:date_of_birth", { status: 200, body: [] }],
     [[PROFILES_CLOSED], "PROFILES:expo_push_token", { status: 200, body: [] }],
@@ -167,7 +168,7 @@ describe("beta-smoke", () => {
 
   it("FAILS check 6 when eas.json's key is not the beta project's (GoTrue answers 401)", async () => {
     const results = await runBetaSmoke(BASE, stub(HEALTHY).fetch, { publishableKey: "sb_publishable_not_portava_beta" });
-    const r = results.find((x) => x.name === AUTH_CLOSED);
+    const r = results.find((x) => x.name === AUTH_OPEN);
     assert.ok(r && !r.ok && /not accepted by portava-beta/.test(r.detail), JSON.stringify(r));
   });
 

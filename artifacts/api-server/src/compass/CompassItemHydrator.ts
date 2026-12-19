@@ -457,11 +457,123 @@ export async function hydrateCompassItems(
   ];
 
   // Exclude blocked users
-  const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds]);
+  const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
   return allItems.filter(
     (item) => !item.authorId || !blockedSet.has(item.authorId),
   );
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceMark } from "../lib/postPlaceDisclosure.js";
+import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+
+/**
+ * An audience revision cannot tell us that an author just withdrew a post.
+ * Recheck only represented sources, once per table, before serving either
+ * cache. A mismatch, partial result or unreadable source requires a rebuild.
+ */
+export async function currentCompassSources(
+  db: SupabaseClient, viewer: string, page: unknown,
+  previews: ReadonlyArray<{type: string; data: unknown}> = [],
+  excluded: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
+  type Row = Record<string, any>;
+  type Check = (row: Row) => boolean;
+  const tables = {
+    posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
+    events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url"),
+    discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
+    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,name,city"),
+    rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,verified,city"),
+    buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
+    notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),
+  };
+  type Source = keyof typeof tables;
+  const checks = new Map<Source,Map<string,Check[]>>();
+  function add(table: Source, id: string, test: Check) {
+    if (typeof id !== "string" || !id) throw new Error("Missing Compass source");
+    const batch = checks.get(table) ?? new Map<string,Check[]>();
+    if (!batch.has(id)) batch.set(id,[]);
+    batch.get(id)!.push(test);
+    checks.set(table,batch);
+  }
+  const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
+  const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
+    Date.parse(row.starts_at) > Date.now();
+  function checkPage(value: Row) {
+    for (const section of value.sections) for (const {item} of section.items) {
+      const author = (id: unknown) => (id ?? null) === (item.authorId ?? null);
+      const data = item.data;
+      switch (item.type) {
+        case "post":
+          add("posts", item.id, r => published(r) && author(r.author_id) && (r.content ?? "") === item.contentBody &&
+            (!item.placeId || (r.canonical_place_id === item.placeId && !postPlaceWithheldFrom(r,viewer))));
+          break;
+        case "event":
+          add("events", item.id, r => upcoming(r) && author(r.host_id) && r.title === data.title &&
+            r.starts_at === data.startsAt && r.ends_at === data.endsAt && r.city === data.city &&
+            (r.location_name ?? null) === data.locationName && (r.cover_url ?? null) === data.headerImageUrl &&
+            (r.show_exact_location === false ? null : r.location_lat ?? null) === data.lat &&
+            (r.show_exact_location === false ? null : r.location_lng ?? null) === data.lng);
+          break;
+        case "buddy":
+          add("rent_buddy_profiles", item.id, r => r.status === "active" && author(r.user_id) && !!r.verified === item.isVerified);
+          break;
+        case "place":
+          add("discovery_places", data.id, r => r.status === "active" && author(r.submitted_by) && r.name === data.name &&
+            r.city === data.city && (r.lat ?? null) === data.lat && (r.lng ?? null) === data.lng &&
+            (r.blurb ?? null) === data.description && (r.header_image_url ?? r.image_url ?? null) === data.headerImageUrl);
+          break;
+        case "hidden_gem":
+          add("hidden_gems", data.id, r => r.status === "active" && r.sensitivity_level === "public" &&
+            author(r.submitted_by) && mayDiscloseGemIdentity(r as any,viewer) && r.name === data.name && r.city === data.city);
+          break;
+        default: throw new Error("Unknown Compass source");
+      }
+    }
+  }
+  try {
+    if (page) checkPage(page as Row);
+    for (const preview of previews) {
+      const rows = preview.data as Row[];
+      switch (preview.type) {
+        case "first_feed_page":
+          if (preview.data) checkPage(preview.data as Row);
+          break;
+        case "city_pulse_preview":
+          for (const p of rows) add("posts",p.id,r => published(r) && r.author_id === p.author_id && r.content === p.content);
+          break;
+        case "top_events":
+          for (const e of rows) add("events",e.id,r => upcoming(r) && !excluded.has(r.host_id) && r.title === e.title &&
+            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at);
+          break;
+        case "saved_places":
+          for (const p of rows) add("discovery_places",p.id,r => r.submitted_by === viewer &&
+            r.name === p.name && r.city === p.city && r.category === p.category);
+          break;
+        case "top_buddies":
+          for (const b of rows) add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+            r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
+          break;
+        case "notification_preview":
+          for (const n of (preview.data as Row).items) add("notifications",n.id,r => r.user_id === viewer &&
+            r.read_at === null && r.body === n.body && r.event_type === n.event_type);
+          break;
+        default: return false;
+      }
+    }
+    const valid = await Promise.all([...checks].map(async ([table, batch]) => {
+      if (batch.size > 100) return false;
+      const column = table === "buddy_profiles" || table === "rent_buddy_profiles" ? "user_id" : "id";
+      const {data,error} = await tables[table]().in(column,[...batch.keys()]).limit(batch.size);
+      if (error || !Array.isArray(data) || data.length !== batch.size) return false;
+      const seen = new Set<string>();
+      for (const row of data as unknown as Row[]) {
+        const id = row[column];
+        if (seen.has(id) || !batch.get(id)?.every(test => test(row))) return false;
+        seen.add(id);
+      }
+      return true;
+    }));
+    return valid.every(Boolean);
+  } catch { return false; }
+}

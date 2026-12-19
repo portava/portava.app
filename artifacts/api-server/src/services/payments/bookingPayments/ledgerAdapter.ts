@@ -130,13 +130,17 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
   const ensure = async (owner: PaymentAccountOwner, accountType: PaymentAccountType, currency: string): Promise<string | LedgerPostResult> => {
     const r = await ensurePaymentAccount(sc, { owner, accountType, currency });
     if (r.ok) return r.accountId;
-    return r.reason === "ledger_unavailable"
+    // As for a posting below: these say nothing about the account, and the same call is made again.
+    return r.reason === "ledger_unavailable" || r.reason === "db_error" || r.reason === "retryable_contention"
       ? { ok: false, reason: "ledger_unavailable", detail: r.detail }
       : { ok: false, reason: "rejected", detail: `payment_account_ensure: ${r.reason}` };
   };
 
   const accountFor = async (e: LedgerEntry, posting: LedgerPosting): Promise<string | LedgerPostResult> => {
     switch (e.account) {
+      case "user_receivable":
+        return posting.fare ? ensure({kind:"user",profileId:posting.fare.payer},"user_receivable",posting.currency)
+          : {ok:false,reason:"rejected",detail:"Missing fare payer"};
       case "processor_clearing":
         return ensure({ kind: "processor", label: posting.processor }, "processor_clearing", posting.currency);
       case "platform_revenue":
@@ -158,6 +162,24 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
   };
 
   return Object.freeze({
+    async booked(key: string): Promise<{ ok: true; value: boolean } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("id").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
+        if (error) return { ok: false };
+        // A booking somebody has reversed no longer stands, until that reversal is itself reversed. The journal takes one
+        // reversal of a transaction, so this is a chain.
+        let stands = data !== null;
+        for (let last = data?.id; last; stands = !stands) {
+          const next = await sc.from("payment_transactions").select("id").eq("reverses_transaction_id", last).maybeSingle();
+          if (next.error) return { ok: false };
+          last = next.data?.id;
+          if (!last) break;
+        }
+        return { ok: true, value: stands };
+      } catch {
+        return { ok: false };
+      }
+    },
     async post(posting: LedgerPosting): Promise<LedgerPostResult> {
       const entries: Array<{ accountId: string; amountMinor: number; entryReason: PaymentEntryReason }> = [];
       const netByAccount = new Map<string, number>();
@@ -174,19 +196,21 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
 
       const isPayout = posting.bookingId === null;
       const r = await postPaymentTransaction(sc, {
-        scope,
+        scope: posting.fare ? "trail_fare" : scope,
         idempotencyKey: posting.key,
         kind: KIND[posting.kind],
         currency: posting.currency,
         originalCurrency: posting.currency,
         originalAmountMinor: original,
-        attribution: isPayout
+        attribution: posting.fare
+          ? {causeKind:"booking",causeId:posting.subjectId,subjectKind:"trip",subjectId:posting.fare.trip,beneficiaryAccountId:beneficiary,attributionVersion:"trail_fare_v1"}
+          : isPayout
           ? { causeKind: "adjustment", causeId: `rab_payout:${posting.subjectId}`, subjectKind: "experience", subjectId: "rent_a_buddy", beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION }
           : { causeKind: "booking", causeId: posting.bookingId as string, subjectKind: "booking", subjectId: posting.bookingId as string, beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION },
         externalRef: posting.externalRef && EXTERNAL_REF.test(posting.externalRef) ? posting.externalRef : null,
         occurredAt: posting.occurredAt,
         entries,
-      });
+      }, posting.fare && posting.kind === "chargeback" ? "trail_post_fare_chargeback" : "payment_post_transaction");
       if (r.ok) return { ok: true, replayed: r.replayed };
       switch (r.reason) {
         case "ledger_unavailable":
@@ -194,6 +218,8 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
         case "db_error":
           // Not an answer about this posting: the provider re-delivers and the same key is posted again.
           return { ok: false, reason: "ledger_unavailable", detail: `${r.reason}: ${r.detail}` };
+        case "held":
+          return { ok: false, reason: "held", detail: r.detail };
         case "idempotency_conflict":
           return { ok: false, reason: "idempotency_conflict", detail: r.detail };
         case "transaction_unbalanced":

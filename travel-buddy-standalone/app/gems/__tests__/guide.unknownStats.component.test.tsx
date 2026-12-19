@@ -29,6 +29,7 @@
 
 import React from 'react';
 import { render, act, waitFor, cleanup, screen } from '@testing-library/react-native';
+import { invalidateDiscoveryCaches } from '../../../src/services/discoveryViewerScope.ts';
 import GuideProfileScreen from '../guide.tsx';
 import { normalizeGuideProfile } from '../../../src/services/hiddenGemsMappers.ts';
 import { getGuideProfile } from '../../../src/services/hiddenGems.ts';
@@ -135,4 +136,16 @@ describe('Local Guide profile — unreported stats', () => {
     expect(screen.getByText('0%')).toBeTruthy();
     expect(screen.queryByText('—')).toBeNull();
   });
+});
+
+it('withdraws a guide when the audience changes and refuses another guide on refresh', async () => {
+  mockGetGuideProfile.mockResolvedValueOnce(normalizeGuideProfile(guideRow({})))
+    .mockResolvedValueOnce(normalizeGuideProfile(guideRow({ user_id: 'another', bio: 'Wrong guide' })));
+  await render(<GuideProfileScreen />);
+  expect(await screen.findByText('Knows the good noodles.')).toBeTruthy();
+  await act(async () => invalidateDiscoveryCaches());
+  expect(screen.queryByText('Knows the good noodles.')).toBeNull();
+  expect(screen.queryByText('Wrong guide')).toBeNull();
+  expect(mockGetGuideProfile).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Guide not found')).toBeTruthy();
 });

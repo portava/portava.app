@@ -12,7 +12,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SharedContextScreen from '../SharedContextScreen.tsx';
-import { getSharedContext } from '../../../services/passportSharedContext.ts';
 import { getPassportProjection } from '../../../services/passportProjection.ts';
 import {
   setPassportTelemetrySink,
@@ -20,16 +19,21 @@ import {
   type PassportTelemetryEvent,
 } from '../passportTelemetry.ts';
 
-// NOTE: intentional stub — getSharedContext reaches Supabase auth + the API
-// server. It is the seam under test; _setTestAuthToken is a no-op.
-jest.mock('../../../services/passportSharedContext', () => ({
-  getSharedContext: jest.fn(),
-  _setTestAuthToken: jest.fn(),
-}));
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
 
-// NOTE: intentional stub — useSharedContext also reads the passport projection
-// for the server-owned can_make_plan capability. getPassportProjection is the
-// only member the hook touches; this exhaustive factory is complete.
+// NOTE: intentionally exhaustive — the §29 response carries both facts and permissions.
 jest.mock('../../../services/passportProjection', () => ({
   getPassportProjection: jest.fn(),
   _setTestAuthToken: jest.fn(),
@@ -37,6 +41,7 @@ jest.mock('../../../services/passportProjection', () => ({
 
 // NOTE: expo-router requires Expo native navigation modules unavailable here.
 jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
 }));
 
@@ -46,7 +51,6 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
 
-const mockGetSharedContext = getSharedContext as jest.Mock;
 const mockGetPassportProjection = getPassportProjection as jest.Mock;
 
 function overlapPayload() {
@@ -71,13 +75,18 @@ function overlapPayload() {
   };
 }
 
+function projectionWithMakePlan(canMakePlan: boolean, payload = overlapPayload()) {
+  const overlap = payload.sharedContext;
+  const userId = overlap.ownerId;
+  return { ok: true, overlap, data: { userId, identity: { userId, name: 'Mai' }, actions: { can_make_plan: canMakePlan } } };
+}
+
 let events: PassportTelemetryEvent[];
 beforeEach(() => {
   events = [];
   setPassportTelemetrySink((e) => events.push(e));
-  mockGetSharedContext.mockReset();
   mockGetPassportProjection.mockReset();
-  mockGetPassportProjection.mockResolvedValue({ ok: true, data: { actions: { can_make_plan: true } } });
+  mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(true));
 });
 afterEach(() => {
   resetPassportTelemetrySink();
@@ -85,7 +94,6 @@ afterEach(() => {
 
 describe('SharedContextScreen — §32 telemetry', () => {
   it('emits shared_context_viewed with ids/enum/count only — no fact text, no score', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
     await waitFor(() => expect(screen.getByText('Strong travel overlap')).toBeTruthy());
@@ -107,7 +115,6 @@ describe('SharedContextScreen — §32 telemetry', () => {
   });
 
   it('emits make_plan_started when the "See What You Could Do" CTA is pressed', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
     const cta = await waitFor(() => screen.getByText('See What You Could Do'));
@@ -118,8 +125,7 @@ describe('SharedContextScreen — §32 telemetry', () => {
   });
 
   it('does not fire make_plan_started when the server withholds can_make_plan', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
-    mockGetPassportProjection.mockResolvedValue({ ok: true, data: { actions: { can_make_plan: false } } });
+    mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(false));
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
     await waitFor(() => expect(screen.getByText('Strong travel overlap')).toBeTruthy());
@@ -139,7 +145,7 @@ describe('SharedContextScreen — §32 telemetry', () => {
     const uuid = '11111111-2222-3333-4444-555555555555';
     const payload = overlapPayload();
     payload.sharedContext.ownerId = uuid;
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: payload });
+    mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(true, payload));
 
     // Opened via an @handle route param, NOT a uuid.
     await render(<SharedContextScreen userId="@mai" otherName="Mai" />);

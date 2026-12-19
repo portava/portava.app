@@ -130,3 +130,7 @@ describe("3977: review before a Trail is visible", { skip: SKIP }, () => {
     made.push(ok.trail.id);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trails");

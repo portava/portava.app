@@ -178,6 +178,21 @@ afterEach(async () => {
 // ── Suite ──────────────────────────────────────────────────────────────────────
 
 describe('ActivityCenter — sharedHeader scroll-with-content', () => {
+  it('keeps the earlier notices and retries only the failed continuation from the footer', async () => {
+    const loadMore = jest.fn();
+    const reload = jest.fn();
+    mockUseNotifications.mockReturnValue(defaultNotifReturn({
+      notifications: [makeNotification('kept')], moreFailed: true,
+      error: 'Could not load notifications. Try again.', loadMore, reload,
+    }));
+    await render(<ActivityCenter />);
+    expect(await screen.findByText('Notification kept')).toBeTruthy();
+    const retry = await screen.findByRole('button', {name: 'Retry loading more'});
+    await fireEvent.press(retry);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('renders the header exactly once on the All tab', async () => {
     await render(<ActivityCenter />);
 

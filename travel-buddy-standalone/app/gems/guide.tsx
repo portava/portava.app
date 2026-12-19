@@ -4,9 +4,12 @@
  * Shows a guide's profile, stats, level, city expertise, and their contributed gems.
  * Route: /gems/guide/[userId]
  */
-import { useState, useCallback } from 'react';
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
+import { useState, useCallback, useEffect } from 'react';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
-  View, Text, StyleSheet, ScrollView,
+  View, Text, StyleSheet,
   TouchableOpacity, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,6 +58,12 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
 
 export default function GuideProfileScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
+  const scope = usePrivateSurfaceKey();
+  if (!userId || typeof userId !== 'string') return <Text>Guide not found</Text>;
+  return <GuideForViewer key={JSON.stringify([userId, scope])} userId={userId} />;
+}
+
+function GuideForViewer({ userId }: { userId: string }) {
   const router = useRouter();
   const navBarScrollHandler = useNavBarScrollHandler();
 
@@ -68,7 +77,7 @@ export default function GuideProfileScreen() {
     setError(null);
     try {
       const g = await getGuideProfile(userId);
-      setGuide(g);
+      setGuide(g?.userId === userId ? g : null);
     } catch (e: any) {
       setError(e.message ?? 'Failed to load guide profile');
     } finally {
@@ -76,11 +85,10 @@ export default function GuideProfileScreen() {
     }
   }, [userId]);
 
-  // Load on mount
-  useState(() => { load(); });
+  useEffect(() => { void load(); }, [load]);
 
   // Contributed gems (gems submitted by this user)
-  const { gems: contributedGems } = useGemList({ submittedBy: userId });
+  const { gems: contributedGems, refresh: refreshGems } = useGemList({ submittedBy: userId });
 
   if (loading) {
     return (
@@ -116,15 +124,15 @@ export default function GuideProfileScreen() {
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView
+      <EventMenuScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} />}
         onScroll={navBarScrollHandler}
         scrollEventThrottle={16}
       >
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerBack}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.headerBack}>
             <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Local Guide</Text>
@@ -161,8 +169,8 @@ export default function GuideProfileScreen() {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Gems by this guide</Text>
             {contributedGems.map((gem) => (
+              <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}>
               <TouchableOpacity
-                key={gem.id}
                 style={styles.gemRow}
                 onPress={() => router.push(`/gems/${gem.id}`)}
               >
@@ -172,11 +180,12 @@ export default function GuideProfileScreen() {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#8A9BB5" />
               </TouchableOpacity>
+              </VisibleRecommendation>
             ))}
           </View>
         )}
         <NavBarFiller />
-      </ScrollView>
+      </EventMenuScrollView>
     </SafeAreaView>
   );
 }

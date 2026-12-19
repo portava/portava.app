@@ -34,6 +34,7 @@ import type {
   RefundSnapshot,
   RefundState,
 } from "../PaymentProvider.js";
+import type { DisputeEvidence } from "./disputeEvidence.js";
 
 export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 export type Write = { readonly ok: true } | { readonly ok: false; readonly conflict: boolean; readonly detail: string };
@@ -48,10 +49,13 @@ export const PAYABLE_BOOKING_STATUSES: readonly string[] = ["confirmed", "schedu
 
 /** What this slice reads about a booking. */
 export interface BookingForPayment {
+  readonly settlementHold?: boolean;
+  readonly handoffVerified?: boolean;
   readonly bookingId: string;
   readonly status: string;
   /** rent_buddy_bookings.payment_status (rent_buddy_payment_status enum). */
   readonly paymentStatus: string;
+  readonly reviewedTipMinor?: number;
   readonly travelerId: string;
   readonly buddyProfileId: string;
   readonly buddyUserId: string | null;
@@ -64,8 +68,8 @@ export interface BookingForPayment {
   /** booking_date + start_time as an ISO instant, UTC; null when the start time is unknown. */
   readonly startsAt: string | null;
   /** How `startsAt` was derived: in the booking city's zone, or the earliest-possible instant (no zone known). */
-  readonly startBasis: "city_timezone" | "earliest_possible" | null;
-  readonly completedAt: string | null;
+  readonly startBasis: "appointment" | "city_timezone" | "earliest_possible" | null;
+  readonly completedAt: string | null; /** When it was cancelled, by the server's clock. */ readonly cancelledAt?: string | null;
   readonly disputeWindowExpiresAt: string | null;
   readonly isTestBooking: boolean; /** rent_buddy_bookings.payment_mode. Only 'full_in_app' is charged in the app (checkout.ts, foot). */ readonly paymentMode: string;
 }
@@ -127,6 +131,8 @@ export const BOOKING_PAYMENT_STATES: readonly BookingPaymentState[] = [
 export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed", "canceled"];
 
 export interface BookingPaymentRecord {
+  /** Immutable Finance decision linked to this original charge. */
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;
@@ -190,6 +196,15 @@ export interface RefundRecord {
   readonly requestedByPartyId: string | null;
   readonly lastSnapshot: RefundSnapshot | null;
   readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** What a refund compare-and-set compares: its state is one of these, and whatever else is given is as it was read. */
+export interface RefundCasKey {
+  readonly states: readonly RefundRecord["state"][];
+  /** Null: no provider reference is recorded. */
+  readonly refundRef?: null;
+  readonly updatedAt?: string;
 }
 
 export type MonthlyPayoutState =
@@ -205,6 +220,10 @@ export type MonthlyPayoutState =
   | "carried_forward";
 
 export interface MonthlyPayoutRecord {
+  readonly grossMinor?: number | null;
+  readonly adjustmentMinor?: number;
+  readonly minimumMinor?: number | null;
+  readonly resolution?: { outcome: "paid" | "failed"; reference: string; reason: string; actor: string; at: string } | null;
   readonly id: string;
   /** The buddy's payment party (3821). Never a profile id. */
   readonly recipientPartyId: string;
@@ -247,8 +266,13 @@ export interface WebhookEventReceipt {
 
 export interface BookingPaymentStore {
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
+  /**
+   * Is this booking's money held where only administrators can see it (rab_internal_holds, 4406)?
+   * Payouts ask. Nothing that a person of the booking can read, or be refused by, may ask.
+   */
+  internalHold(bookingId: string): Promise<Read<boolean>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
-  setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed"): Promise<Write>;
+  setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed", expectedStatus?: string): Promise<Write>;
 
   /** The payment party of a profile, or null when it has none yet. Never creates one. */
   partyForProfile(profileId: string): Promise<Read<string | null>>;
@@ -273,20 +297,45 @@ export interface BookingPaymentStore {
    * write landed first, so a stale delivery can never overwrite a newer one.
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
+  /**
+   * Let go of every payment that is still in this payout, in one statement. One that is already in another payout is
+   * not touched, and finding none is not a failure.
+   */
+  releasePayoutPayments(payoutId: string, updatedAt: string): Promise<Write>;
+  /**
+   * The dispute evidence held on one payment (4344). Read separately for dispute processing
+   * and for payout planning on disputed or reversed charges. A payment with no disputes holds `{}`; a missing row is a failed read.
+   */
+  readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
+  /**
+   * Write the evidence and the state it implies in ONE compare-and-set
+   * statement, on the same key as updatePaymentIfUnchanged: `conflict: true`
+   * when another write landed first.
+   */
+  recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
+  /** Every payment a payout has been given, as it stands now. */
+  listPaymentsForPayout(payoutId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
 
   insertRefund(rec: RefundRecord): Promise<Write>;
   findRefundByRef(provider: string, refundRef: string): Promise<Read<RefundRecord | null>>;
-  updateRefund(id: string, patch: Partial<RefundRecord>): Promise<Write>;
+  /** With `held`, only while the refund is as `held` says: `conflict: true` when it is not. A patch that names no `updatedAt` is stamped now. */
+  updateRefund(id: string, patch: Partial<RefundRecord>, held?: RefundCasKey): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
+  releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
+  payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByKey(idempotencyKey: string): Promise<Read<MonthlyPayoutRecord | null>>;
-  /** Compare-and-swap: updates only when the current state is one of `from`. `conflict: true` when it was not. */
-  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>): Promise<Write>;
+  /**
+   * Compare-and-swap: updates only when the current state is one of `from` and, with `expect`, the dispatch marker
+   * (`failureCode`), and `updatedAt` where it is given, are still the ones read. One statement, so a hold and a dispatch
+   * cannot both win. `conflict: true` when any no longer holds.
+   */
+  transitionPayout(id: string, from: readonly MonthlyPayoutState[], patch: Partial<MonthlyPayoutRecord>, expect?: { readonly failureCode: string | null; readonly updatedAt?: string }): Promise<Write>;
 
   /** Record that an event arrived. Idempotent per (provider, eventId). */
   recordWebhookEvent(provider: string, eventId: string, meta: { endpoint: string; type: string; occurredAt: string }): Promise<Read<WebhookEventReceipt>>;

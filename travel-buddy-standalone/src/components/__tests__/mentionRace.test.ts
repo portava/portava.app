@@ -45,3 +45,23 @@ test('out-of-order arrival: the older response for a moved trigger is ignored', 
   assert.equal(shouldApplyMentionResponse(older), false);
   assert.equal(shouldApplyMentionResponse(newer), true);
 });
+
+import { editedMentions, mentionEdit, postEntityMentions } from '../mentionPositions.ts';
+
+test('two equal titles keep their own IDs after a deletion, including an emoji prefix and trimming', () => {
+  const draft = '@Pier @Pier';
+  const tags = ['a','b'].map((id,i) => ({ type: 'place', id, displayText: '@Pier', startChar: i*6, endChar: i*6+5 }));
+  const next = '@Pier';
+  const survivor = editedMentions(tags, next, mentionEdit(draft, next, 0));
+  assert.deepEqual(postEntityMentions(survivor, next, '📍 Bay\n'), [{ type: 'place', id: 'b', startChar: 7, endChar: 12 }]);
+  const other = editedMentions(tags, next, mentionEdit(draft, next, draft.length));
+  assert.deepEqual(postEntityMentions(other, next, ''), [{ type: 'place', id: 'a', startChar: 0, endChar: 5 }]);
+  assert.deepEqual(postEntityMentions(tags, 'no match here', ''), []);
+});
+
+test('edits inside an occurrence retire it without moving the link onto a second occurrence', () => {
+  const draft = '@Pier @Pier';
+  const tags = [{ type: 'event', id: 'a', displayText: '@Pier', startChar: 0, endChar: 5 }];
+  const next = '@Pine @Pier';
+  assert.deepEqual(editedMentions(tags, next, mentionEdit(draft, next, 5)), []);
+});

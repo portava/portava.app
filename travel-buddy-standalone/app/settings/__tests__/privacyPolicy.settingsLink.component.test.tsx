@@ -61,6 +61,7 @@ describe('TV-7c — Settings privacy information entry', () => {
     // The full SessionContextValue the provider emits: isAuthed is Boolean(userId).
     const value: ReturnType<typeof useSession> = {
       ...session,
+      sessionRevision: 0,
       userId: session.isAuthed ? 'user-settings-link' : null,
       loading: false,
       signOut: jest.fn(async () => {}),

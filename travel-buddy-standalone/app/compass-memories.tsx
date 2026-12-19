@@ -9,122 +9,277 @@
  *
  * Accessible from: Compass Preferences → "Compass Remembers".
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Alert, Pressable, SafeAreaView } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, Alert, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, space, type as t } from '../src/theme/tokens';
 import {
-  fetchCompassMemories, teachCompassMemory, updateCompassMemory, forgetCompassMemory,
+  fetchCompassMemories, untilCompassTimeout, teachCompassMemory, updateCompassMemory, forgetCompassMemory,
   type CompassMemory, type CompassMemoryScope,
 } from '../src/services/compass';
+import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest';
 import { getMyCircles } from '../src/services/circles';
 import { CompassRemembers, type CompassCircleOption } from '../src/components/compass/CompassRemembers';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
 
 export default function CompassMemoriesScreen() {
+  const viewer = usePrivateSurfaceKey();
+  return <CompassMemories key={viewer} />;
+}
+
+function CompassMemories() {
+  const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<CompassMemory[]>([]);
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [teaching, setTeaching] = useState(false);
-  const [scope, setScope]       = useState<CompassMemoryScope | null>(null);
-  const [circles, setCircles]   = useState<CompassCircleOption[]>([]);
-  // Guards against a slow fetch for a previous scope overwriting the current one.
-  const loadSeq = useRef(0);
-  // Transient "Remembered for …" confirmation after a successful teach.
+  const [writing, setWriting] = useState<{ id: string; action: 'edit' | 'forget' } | null>(null);
+  const [scope, setScope] = useState<CompassMemoryScope | null>(null);
+  const [circles, setCircles] = useState<CompassCircleOption[]>([]);
+  const [circleError, setCircleError] = useState(false);
+  const [reviewRequired, setReviewRequired] = useState(false);
   const [teachConfirmation, setTeachConfirmation] = useState<string | null>(null);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
+  const loadSeq = useRef(0);
+  const circleSeq = useRef(0);
+  const activeScope = useRef(scope);
+  const reading = useRef(false);
+  const focus = useRef<{ isCurrent: () => boolean; signal: AbortSignal } | null>(null);
+  const pending = useRef<CompassMemoryScope | null>(null);
+  const review = useRef<CompassMemoryScope | null>(null);
+  const prompt = useRef(0);
 
   const load = useCallback(async (s: CompassMemoryScope | null) => {
+    const view = focus.current;
+    if (!view?.isCurrent()) return;
     const seq = ++loadSeq.current;
+    prompt.current++;
+    reading.current = true;
     setLoading(true);
-    const r = await fetchCompassMemories(s ?? undefined);
-    if (seq !== loadSeq.current) return;
-    // A failed read is said as one, not shown as "Nothing remembered", and the
-    // previous scope's rows do not stay up under the new scope's tab.
-    setMemories(r.ok ? (r.data ?? []) : []);
-    setLoadError(!r.ok);
+    const r = await fetchCompassMemories(s ?? undefined, view).catch(() => null);
+    if (!view.isCurrent() || seq !== loadSeq.current) return;
+    reading.current = false;
+    const valid = r?.ok && Array.isArray(r.data) && r.data.every(m => s === null || m.scope === s);
+    setMemories(valid ? r.data! : []);
+    setLoadError(!valid);
     setLoading(false);
+    // A read begun before an uncertain response or for an unrelated filter
+    // cannot release the retry lock. Never replay the write automatically.
+    if (valid && review.current && (s === null || review.current === s)) {
+      review.current = null;
+      setReviewRequired(false);
+    }
   }, []);
 
-  const loadCircles = useCallback(async () => {
-    const rows = await getMyCircles();
-    setCircles(rows.map((c) => ({ ownerId: c.ownerId, name: c.name })));
+  const readCircles = useCallback(async () => {
+    const view = focus.current;
+    if (!view?.isCurrent()) return null;
+    const seq = ++circleSeq.current;
+    const check = new AbortController();
+    const cancel = () => check.abort();
+    view.signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 10_000);
+    const rows = await untilCompassTimeout(
+      getMyCircles({ strict: true, signal: check.signal }), check.signal,
+    ).catch(() => null).finally(() => {
+      clearTimeout(timer);
+      view.signal.removeEventListener('abort', cancel);
+    });
+    if (!view.isCurrent() || seq !== circleSeq.current) return null;
+    setCircleError(rows === null);
+    const choices = rows?.map(c => ({ ownerId: c.ownerId, name: c.name })) ?? [];
+    setCircles(choices);
+    return choices;
   }, []);
 
-  useFocusEffect(useCallback(() => { load(scope); loadCircles(); }, [load, loadCircles, scope]));
+  usePrivateFocusEffect(useCallback(() => {
+    const owner = captureMessagingOwnerRequest();
+    const controller = new AbortController();
+    const view = { signal: controller.signal, isCurrent: () => !controller.signal.aborted && !!owner?.isCurrent() };
+    focus.current = view;
+    if (view.isCurrent()) {
+      void load(activeScope.current);
+      void readCircles();
+    } else {
+      setLoading(false);
+      setLoadError(true);
+    }
+    return () => {
+      controller.abort();
+      focus.current = null;
+      loadSeq.current++;
+      circleSeq.current++;
+      prompt.current++;
+      if (pending.current) {
+        review.current = pending.current;
+        setReviewRequired(true);
+      }
+      pending.current = null;
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+      setWriting(null);
+      setTeaching(false);
+      setTeachConfirmation(null);
+      setLoading(true);
+      setMemories([]);
+      setCircles([]);
+    };
+  }, [load, readCircles]));
 
   function handleScopeChange(next: CompassMemoryScope | null) {
-    if (next === scope) return;
+    if (next === activeScope.current) return;
+    activeScope.current = next;
     setScope(next);
-    load(next);
+    void load(next);
+  }
+
+  function beginWrite(target: CompassMemoryScope) {
+    const view = focus.current;
+    if (!view?.isCurrent() || pending.current || review.current) return null;
+    prompt.current++;
+    pending.current = target;
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    setTeachConfirmation(null);
+    return view;
+  }
+
+  function failed(action: string, target: CompassMemoryScope, error?: string) {
+    const refused = error === 'http_400' || error === 'http_403';
+    if (!refused) {
+      review.current = target;
+      setReviewRequired(true);
+      // Retire any list read that began before this write.
+      void load(activeScope.current);
+    }
+    Alert.alert(action, refused ? 'Check your changes and try again.'
+      : 'Compass could not confirm the result. Review your saved memories before trying again.');
+    return false;
   }
 
   async function handleTeach(statement: string, circleOwnerId?: string) {
+    const target = circleOwnerId ? 'circle' : 'long_term';
+    const view = beginWrite(target);
+    if (!view) return false;
     setTeaching(true);
-    const r = await teachCompassMemory(statement, circleOwnerId ? { circleOwnerId } : {});
-    setTeaching(false);
-    if (!r.ok || !r.data) {
-      Alert.alert('Could not save', 'Compass could not remember that right now — try again shortly.');
-      return;
+    try {
+      const circle = circleOwnerId
+        ? (await readCircles())?.find(c => c.ownerId === circleOwnerId) : undefined;
+      if (!view.isCurrent() || (circleOwnerId && !circle)) return false;
+      const r = await teachCompassMemory(statement, circleOwnerId ? { circleOwnerId } : {}, view);
+      if (!view.isCurrent()) return false;
+      const memory = r.data;
+      if (!r.ok || !memory?.id || memory.scope !== target || memory.circleOwnerId !== (circleOwnerId ?? null)) {
+        if (circleOwnerId && r.error === 'http_403') {
+          setCircles([]);
+          setCircleError(true);
+        }
+        return failed('Could not save', target, r.error);
+      }
+      const current = activeScope.current;
+      if (current === null || memory.scope === current) {
+        if (reading.current || loadError) void load(current);
+        else setMemories(prev => [memory, ...prev.filter(m => m.id !== memory.id)]);
+      }
+      setTeachConfirmation(circle ? `Remembered for ${circle.name}` : 'Remembered for you');
+      confirmTimer.current = setTimeout(() => { if (view.isCurrent()) setTeachConfirmation(null); }, 4000);
+      return true;
+    } catch {
+      return view.isCurrent() && failed('Could not save', target);
+    } finally {
+      if (view.isCurrent()) {
+        pending.current = null;
+        setTeaching(false);
+      }
     }
-    // Only show the new memory in the list if it matches the active scope filter.
-    if (scope === null || r.data.scope === scope) {
-      setMemories((prev) => [r.data!, ...prev.filter((m) => m.id !== r.data!.id)]);
-    }
-    // Confirm where the memory landed — circle name for group teaches.
-    const circleName = circleOwnerId
-      ? circles.find((c) => c.ownerId === circleOwnerId)?.name
-      : undefined;
-    setTeachConfirmation(
-      circleOwnerId ? `Remembered for ${circleName ?? 'your circle'}` : 'Remembered for you',
-    );
-    if (confirmTimer.current) clearTimeout(confirmTimer.current);
-    confirmTimer.current = setTimeout(() => setTeachConfirmation(null), 4000);
   }
 
-  async function handleEdit(memoryId: string, content: string) {
-    const r = await updateCompassMemory(memoryId, { content });
-    if (!r.ok || !r.data) {
-      Alert.alert('Could not update', 'That memory could not be updated — try again shortly.');
-      return;
+  async function changeMemory(row: CompassMemory, content?: string) {
+    const action = content === undefined ? 'forget' : 'edit';
+    const view = beginWrite(row.scope);
+    if (!view) return false;
+    const seq = loadSeq.current;
+    const context = { ...view, reviewedAt: row.updatedAt };
+    const errorTitle = action === 'edit' ? 'Could not update' : 'Could not forget';
+    setWriting({ id: row.id, action });
+    try {
+      if (content === undefined) {
+        const r = await forgetCompassMemory(row.id, context);
+        if (!view.isCurrent()) return false;
+        if (!r.ok) return failed(errorTitle, row.scope, r.error);
+        if (seq === loadSeq.current) setMemories(prev => prev.filter(m => m.id !== row.id));
+      } else {
+        const r = await updateCompassMemory(row.id, { content }, context);
+        if (!view.isCurrent()) return false;
+        const saved = r.data;
+        if (!r.ok || saved?.id !== row.id || saved.userId !== row.userId || saved.scope !== row.scope
+            || saved.circleOwnerId !== row.circleOwnerId || saved.tripId !== row.tripId
+            || saved.conversationId !== row.conversationId) return failed(errorTitle, row.scope, r.error);
+        if (seq === loadSeq.current) setMemories(prev => prev.map(m => m.id === row.id ? saved : m));
+      }
+      if (seq !== loadSeq.current && (!activeScope.current || activeScope.current === row.scope)) {
+        void load(activeScope.current);
+      }
+      return true;
+    } catch {
+      return view.isCurrent() && failed(errorTitle, row.scope);
+    } finally {
+      if (view.isCurrent()) {
+        pending.current = null;
+        setWriting(null);
+      }
     }
-    setMemories((prev) => prev.map((m) => (m.id === memoryId ? r.data! : m)));
+  }
+
+  function handleEdit(memoryId: string, content: string) {
+    const row = memories.find(m => m.id === memoryId);
+    if (row && !reading.current) return changeMemory(row, content);
+    return Promise.resolve(false);
   }
 
   function handleForget(memoryId: string) {
-    Alert.alert('Forget this memory?', 'Compass will stop using it immediately.', [
-      { text: 'Cancel', style: 'cancel' },
+    const view = focus.current;
+    const row = memories.find(m => m.id === memoryId);
+    if (!view?.isCurrent() || !row || pending.current || review.current || reading.current) return;
+    const ticket = ++prompt.current;
+    Alert.alert('Forget this memory?', 'Compass will stop using it once the removal is confirmed.', [
+      { text: 'Cancel', style: 'cancel', onPress: () => { if (ticket === prompt.current) prompt.current++; } },
       {
         text: 'Forget',
         style: 'destructive',
         onPress: async () => {
-          const r = await forgetCompassMemory(memoryId);
-          if (!r.ok) {
-            Alert.alert('Could not forget', 'Try again shortly.');
-            return;
-          }
-          setMemories((prev) => prev.filter((m) => m.id !== memoryId));
+          if (!view.isCurrent() || ticket !== prompt.current) return;
+          await changeMemory(row);
         },
       },
     ]);
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View testID="compass-memories-screen" style={[styles.safe, {
+      paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
+    }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Compass Remembers</Text>
-        <View style={{ width: 38 }} />
+        <View style={{ width: 48 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         <CompassRemembers
           memories={memories}
           loading={loading}
           teaching={teaching}
+          writing={writing}
+          circleError={circleError}
+          onRetryCircles={readCircles}
+          reviewRequired={reviewRequired}
+          onReview={() => {
+            if (review.current && activeScope.current !== review.current) handleScopeChange(review.current);
+            else void load(activeScope.current);
+          }}
           scope={scope}
           onScopeChange={handleScopeChange}
           circles={circles}
@@ -137,13 +292,13 @@ export default function CompassMemoriesScreen() {
         />
         <PlainBottomFiller />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe:    { flex: 1, backgroundColor: color.paper },
   header:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: 8 },
+  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   title:   { ...t.heading, color: color.ink },
 });

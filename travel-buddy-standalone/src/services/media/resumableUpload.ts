@@ -54,7 +54,7 @@ export type ResumableResult =
   | { ok: true; partCount: number; resumedFromBytes: number; /** census-telegraph T223: the assemble answer's body (a message upload's stored-media descriptor). */ assembled?: unknown }
   /** The server cannot run a session for this slot (route absent, or the slot was reserved without a usable size). */
   | { ok: false; unsupported: true; reason: string }
-  | { ok: false; unsupported?: false; retryable: boolean; reason: string; cancelled?: boolean };
+  | { ok: false; unsupported?: false; retryable: boolean; reason: string; cancelled?: boolean; fileMissing?: true };
 
 interface SessionPart {
   index: number;
@@ -63,6 +63,7 @@ interface SessionPart {
 }
 
 interface Session {
+  assembled: boolean;
   chunkBytes: number;
   totalBytes: number;
   receivedBytes: number;
@@ -98,7 +99,10 @@ function parseSession(body: unknown): Session | null {
     missing.push({ index, size, uploadUrl });
   }
   missing.sort((a, b) => a.index - b.index);
-  return { chunkBytes, totalBytes, receivedBytes: Number.isFinite(receivedBytes) ? receivedBytes : 0, missing };
+  // Only a verified slot object can be assembled. A full set of chunks is still provisional.
+  const assembled = b.assembled === true && b.complete === true && receivedBytes === totalBytes
+    && Array.isArray(b.missingParts) && missing.length === 0;
+  return { chunkBytes, totalBytes, receivedBytes: Number.isFinite(receivedBytes) ? receivedBytes : 0, missing, assembled };
 }
 
 /**
@@ -108,7 +112,7 @@ function parseSession(body: unknown): Session | null {
  */
 export async function uploadSlotResumable(
   slot: SlotRef,
-  file: FileLike,
+  file: FileLike | { size: number; loadForParts(): Promise<FileLike> },
   contentType: string,
   transport: ResumableTransport,
   env: ResumableEnv,
@@ -165,46 +169,64 @@ export async function uploadSlotResumable(
     // with the OS before the app can be suspended — not just the part in
     // flight. What that batch could not deliver (no answer, 408/425/429/5xx)
     // falls through to the one-at-a-time path below, with its own retries.
-    let needFreshUrls = false;
-    let pending: SessionPart[] = session.missing;
-    if (transport.putParts && pending.length > 1) {
-      const batch = await putAllAtOnce(transport.putParts, session, pending, file, contentType, sent, onProgress, slotOwnerKey(slot.postId, slot.mediaId));
-      if (batch.kind === 'fail') return { ok: false, retryable: false, reason: batch.reason };
-      sent = batch.sent;
-      onProgress?.(Math.min(1, sent / session.totalBytes));
-      needFreshUrls = batch.needFreshUrls;
-      pending = needFreshUrls ? [] : batch.stragglers;
-      if (pending.length > 0) {
-        await env.sleep(batch.retryAfterMs ?? backoffDelayMs(1, retry, retry.random));
-        if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
-      }
+    if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
+    if (!sessionOpts && session.assembled) {
+      return { ok: true, partCount: Math.ceil(session.totalBytes / session.chunkBytes), resumedFromBytes };
     }
-    for (const part of pending) {
-      const start = part.index * session.chunkBytes;
-      const body = file.slice(start, start + part.size);
-      const put = await withRetry<true>(async () => {
-        const r = await transport.putPart(part.uploadUrl, body, contentType, (bytes) =>
-          onProgress?.(Math.min(1, (sent + Math.min(bytes, part.size)) / session.totalBytes)), slotOwnerKey(slot.postId, slot.mediaId),
-        );
-        const c = classifyStatus(r.status, r.retryAfter);
-        if (c.kind === 'ok') return { kind: 'done', value: true };
-        if (c.kind === 'retry') return { kind: 'retry', reason: `part ${part.index} HTTP ${r.status}`, afterMs: c.afterMs };
-        return { kind: 'fail', reason: `part ${part.index} HTTP ${r.status}`, status: r.status };
-      }, retry);
-      if (!put.ok) {
-        if (put.cancelled) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
-        // A refused PUT to a SIGNED url is almost always an expired or consumed
-        // signature. The fix is a fresh session, not the same request again.
-        if (!put.retryable && (put.status === 400 || put.status === 401 || put.status === 403)) {
-          needFreshUrls = true;
-          break;
+    if (session.missing.length > 0) {
+      if ('loadForParts' in file) {
+        try {
+          file = await file.loadForParts();
+        } catch {
+          if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
+          return { ok: false, retryable: false, reason: 'The original file is no longer on this device.', fileMissing: true };
         }
-        return { ok: false, retryable: put.retryable, reason: put.reason };
+        if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
+        if (file.size !== session.totalBytes) {
+          return { ok: false, retryable: false, reason: 'The original file size has changed.' };
+        }
       }
-      sent += part.size;
-      onProgress?.(Math.min(1, sent / session.totalBytes));
+      let needFreshUrls = false;
+      let pending: SessionPart[] = session.missing;
+      if (transport.putParts && pending.length > 1) {
+        const batch = await putAllAtOnce(transport.putParts, session, pending, file, contentType, sent, onProgress, slotOwnerKey(slot.postId, slot.mediaId));
+        if (batch.kind === 'fail') return { ok: false, retryable: false, reason: batch.reason };
+        sent = batch.sent;
+        onProgress?.(Math.min(1, sent / session.totalBytes));
+        needFreshUrls = batch.needFreshUrls;
+        pending = needFreshUrls ? [] : batch.stragglers;
+        if (pending.length > 0) {
+          await env.sleep(batch.retryAfterMs ?? backoffDelayMs(1, retry, retry.random));
+          if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
+        }
+      }
+      for (const part of pending) {
+        const start = part.index * session.chunkBytes;
+        const body = file.slice(start, start + part.size);
+        const put = await withRetry<true>(async () => {
+          const r = await transport.putPart(part.uploadUrl, body, contentType, (bytes) =>
+            onProgress?.(Math.min(1, (sent + Math.min(bytes, part.size)) / session.totalBytes)), slotOwnerKey(slot.postId, slot.mediaId),
+          );
+          const c = classifyStatus(r.status, r.retryAfter);
+          if (c.kind === 'ok') return { kind: 'done', value: true };
+          if (c.kind === 'retry') return { kind: 'retry', reason: `part ${part.index} HTTP ${r.status}`, afterMs: c.afterMs };
+          return { kind: 'fail', reason: `part ${part.index} HTTP ${r.status}`, status: r.status };
+        }, retry);
+        if (!put.ok) {
+          if (put.cancelled) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
+          // A refused PUT to a SIGNED url is almost always an expired or consumed
+          // signature. The fix is a fresh session, not the same request again.
+          if (!put.retryable && (put.status === 400 || put.status === 401 || put.status === 403)) {
+            needFreshUrls = true;
+            break;
+          }
+          return { ok: false, retryable: put.retryable, reason: put.reason };
+        }
+        sent += part.size;
+        onProgress?.(Math.min(1, sent / session.totalBytes));
+      }
+      if (needFreshUrls) continue;
     }
-    if (needFreshUrls) continue;
 
     // ── 3. Assemble; an incomplete answer is another round, not a failure ──
     let assembledBody: unknown = undefined;

@@ -40,7 +40,7 @@ describe('Passport private Memory association on the canonical schema', { skip: 
   });
   it('public scrapbook visibility never exposes or grants writes to its private association', async () => {
     await set(owner,scrapbook,first,null);
-    await db.exec('BEGIN; SET LOCAL ROLE anon');
+    await db.exec('BEGIN; GRANT SELECT ON public.passport_memories TO anon; SET LOCAL ROLE anon'); // 4399 closed this read; undone below
     try {
       assert.equal((await db.query(`SELECT id FROM public.passport_memories WHERE id='${scrapbook}'`)).length,1);
       await assert.rejects(db.query('SELECT * FROM public.passport_memory_sources'), /permission denied/);

@@ -58,9 +58,10 @@ jest.mock('../../../src/platform/input-assistance/services/selectionRecorder.ts'
   recordSuggestionSelection: jest.fn(),
   recordExplicitSelection: jest.fn(),
 }));
+const mockDismissTo = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ dismissTo: mockDismissTo, back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
 }));
 // NOTE: intentionally exhaustive — requireActual pulls native-module internals
 // that are not safe under jest.
@@ -216,8 +217,8 @@ beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await cleanup();
   _resetDiscoveryViewerScopeForTests();
   disposeObservedOwnerSession();
   jest.restoreAllMocks();
@@ -225,16 +226,16 @@ afterEach(() => {
 
 /** Details → Photo → Privacy → Review → Submit, from the location step. */
 async function finishWizard() {
-  await act(async () => { fireEvent.press(screen.getByText('Next')); });
-  await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('What locals call it'), 'Lantern Steps'); });
-  await act(async () => { fireEvent.press(screen.getByText('Food')); });
-  await act(async () => { fireEvent.press(screen.getByText('Next')); }); // → Photo
-  await act(async () => { fireEvent.press(screen.getByText('Next')); }); // → Privacy
+  await fireEvent.press(screen.getByText('Next'));
+  await fireEvent.changeText(screen.getByPlaceholderText('What locals call it'), 'Lantern Steps');
+  await fireEvent.press(screen.getByText('Food'));
+  await fireEvent.press(screen.getByText('Next')); // → Photo
+  await fireEvent.press(screen.getByText('Next')); // → Privacy
 }
 
 async function submitFromPrivacy() {
-  await act(async () => { fireEvent.press(screen.getByText('Next')); }); // → Review
-  await act(async () => { fireEvent.press(screen.getByText('Submit Gem')); });
+  await fireEvent.press(screen.getByText('Next')); // → Review
+  await fireEvent.press(screen.getByText('Submit Gem'));
   await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
   return mockSubmit.mock.calls[0][0];
 }
@@ -263,7 +264,7 @@ function serveEmptyGem() {
 }
 
 async function openEmptySheet() {
-  await act(async () => { render(<SubmitGemScreen />); });
+  await render(<SubmitGemScreen />);
   await fireEvent.press(screen.getByTestId('gem-pick-place'));
   await waitFor(() => expect(screen.getByTestId('place-zero-pin')).toBeTruthy());
 }
@@ -290,6 +291,10 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. Tokyo'), 'Hoi An');
     await finishWizard();
     const payload = await submitFromPrivacy();
+    const success = jest.mocked(Alert.alert).mock.calls.find(([title]) => title === 'Gem Submitted!');
+    expect(success).toBeDefined();
+    await act(async () => { success![2]![0]!.onPress?.(); });
+    expect(mockDismissTo).toHaveBeenCalledWith('/gems');
     expect(payload).toMatchObject({ city: 'Hoi An', latitude: 15.8777, longitude: 108.3262 });
   });
 
@@ -311,11 +316,9 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
 
   it('CONTROL: a picker whose caller does not consume them never lists them', async () => {
     serveEmptyGem();
-    await act(async () => {
-      render(<GlobalPlacePicker visible onSelect={() => {}} onClose={() => {}} assistContext="hidden_gem_location" assistFieldId="gem.location" />);
-    });
+    await render(<GlobalPlacePicker visible onSelect={() => {}} onClose={() => {}} assistContext="hidden_gem_location" assistFieldId="gem.location" />);
     await waitFor(() => expect(mockRequest.mock.calls.some(([r]: any[]) => r.context === 'hidden_gem_location' && r.text === '')).toBe(true));
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.queryByTestId('place-zero-pin')).toBeNull();
     expect(screen.queryByTestId('place-zero-add')).toBeNull();
     expect(screen.queryByText('Drop a pin on the map')).toBeNull();
@@ -332,14 +335,14 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
       if (req.context === 'hidden_gem_location' && req.text === 'zzz') return served([typedPin]);
       return served([]);
     });
-    await act(async () => { render(<SubmitGemScreen />); });
+    await render(<SubmitGemScreen />);
     await fireEvent.press(screen.getByTestId('gem-pick-place'));
     const input = screen.getByPlaceholderText('City, area or venue…');
     await fireEvent.changeText(input, 'zzz');
     await waitFor(() => expect(mockRequest.mock.calls.some(([r]: any[]) => r.context === 'hidden_gem_location' && r.text === 'zzz')).toBe(true));
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     await fireEvent.changeText(input, '');
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.queryByTestId('place-zero-pin')).toBeNull();
   });
 });

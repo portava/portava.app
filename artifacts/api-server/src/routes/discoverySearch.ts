@@ -265,6 +265,7 @@ router.get("/discovery/search", async (req, res) => {
     if (type === "all") {
       const { results, hasMore, nextCursor, unreadableSources } =
         await protectSearchPage(sc, await searchAll(sc, effectiveQ, user.id, blockedSet, ageRestrictedSet, offset, limit, ctx));
+      await hydrateGemSaves(sc, user.id, results);
       const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (unreadableSources.length > 0) {
         // "partial" as long as ANY source answered, even when this page happens
@@ -296,6 +297,7 @@ router.get("/discovery/search", async (req, res) => {
       const hasMore = raw.length > limit;
       const results = await protectSearchResults(sc, raw.slice(0, limit));
       const nextCursor = hasMore ? encodeCursor(offset + limit) : null;
+      await hydrateGemSaves(sc, user.id, results);
       const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (degradedSources.length > 0) {
         // INTRA-TYPE PARTIAL. The `type=all` branch above has carried this since
@@ -332,7 +334,7 @@ router.get("/discovery/search", async (req, res) => {
       logSearchServe(results);
     }
   } catch (err) {
-    logger.warn({ err, q: effectiveQ, type }, "discovery/search failed");
+    logger.warn({ err, qLength: effectiveQ.length, type }, "discovery/search failed");
     // D11 / `11` §9. Same body as before plus the one key that tells the caller
     // this is a failure and not a search that found nothing.
     sendDiscoveryRefusal(
@@ -489,7 +491,7 @@ router.get("/discovery/suggest", async (req, res) => {
       Promise.all(plan.map((p, i) =>
         dispatchSearch(sc, q, user.id, blockedSet, ageRestrictedSet, p.type, 0, p.limit, ctx)
           .catch((err: unknown) => {
-            logger.warn({ err, type: p.type, q }, "discovery/suggest: type unreadable");
+            logger.warn({ err, type: p.type, qLength: q.length }, "discovery/suggest: type unreadable");
             unreadableAt[i] = p.type;
             return [] as SearchResult[];
           }),
@@ -549,7 +551,7 @@ router.get("/discovery/suggest", async (req, res) => {
       context: { groupCount: servedGroups.length },
     });
   } catch (err) {
-    logger.warn({ err, q }, "discovery/suggest failed");
+    logger.warn({ err, qLength: q.length }, "discovery/suggest failed");
     sendDiscoveryRefusal(
       res,
       { query: q, groups: [] },
@@ -676,3 +678,25 @@ import { withDiscoveryInvisibleGate } from "../lib/discoveryPeoplePrivacy.js";
 // by the same function the input gateway uses. Applied at the two edits above.
 // ─────────────────────────────────────────────────────────────────────────────
 import { stripEmoji } from "../lib/inputAssistance/queryNormalizer.js";
+
+/** After ranking and eligibility, look up only the visible page in the viewer's
+ * existing Gem bookmarks. An incomplete read must never mean "unsaved". */
+async function hydrateGemSaves(sc: NonNullable<ReturnType<typeof getServiceClient>>, viewer: string, results: SearchResult[]) {
+  const gems = results.filter(row => row.type === 'hidden_gems');
+  if (!gems.length) return;
+  const ids = [...new Set(gems.map(row => row.id))];
+  let saved: Set<string> | null = null;
+  try {
+    const { data, error, count } = await sc.from('hidden_gem_saves')
+      .select('user_id,gem_id', { count: 'exact' }).eq('user_id', viewer).in('gem_id', ids);
+    if (!error && Array.isArray(data) && count === data.length &&
+        data.every(row => row.user_id === viewer && ids.includes(row.gem_id))) {
+      saved = new Set(data.map(row => row.gem_id));
+    }
+  } catch {
+    // Keep the read-only search results and offer no unverified toggle.
+  }
+  for (const gem of gems) {
+    gem.actionState = saved ? { isSaved: saved.has(gem.id) } : { saveUnavailable: true };
+  }
+}

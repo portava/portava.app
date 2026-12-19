@@ -42,6 +42,7 @@ import { getCurrentGps } from '../location.ts';
 // NOTE: intentionally exhaustive — requireActual pulls native-module internals
 // that are not safe under jest.
 jest.mock('expo-location', () => ({
+  getForegroundPermissionsAsync:     jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   getCurrentPositionAsync:           jest.fn(),
   getLastKnownPositionAsync:         jest.fn(),
@@ -540,4 +541,56 @@ it('preserves Expo measurement time on both fresh and cached fixes; cached posit
   expect(cached.cached).toBe(true);
   expect(cached.observedAtMs).toBe(stale.timestamp);
   expect(cached.observedAtMs).toBeLessThan(Date.now() - 120_000);
+});
+
+describe('foreground location checks on a return from Settings', () => {
+  const check = jest.mocked(Location.getForegroundPermissionsAsync);
+  const ask = jest.mocked(Location.requestForegroundPermissionsAsync);
+  const fix = jest.mocked(Location.getCurrentPositionAsync);
+  const cached = jest.mocked(Location.getLastKnownPositionAsync);
+  const permission = (status: string) => ({ status } as Location.LocationPermissionResponse);
+  const position: Location.LocationObject = {
+    ...LIVE_POS,
+    coords: { ...LIVE_POS.coords, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+  };
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    check.mockResolvedValue(permission('granted'));
+    ask.mockResolvedValue(permission('granted'));
+    fix.mockResolvedValue(position);
+    cached.mockResolvedValue(null);
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each(['denied', 'undetermined'])('does not prompt or read a position on return with %s permission', async status => {
+    check.mockResolvedValue(permission(status));
+    expect(await getCurrentGps({ prompt: false })).toMatchObject({ granted: false, lat: null, lng: null });
+    expect(ask).not.toHaveBeenCalled();
+    expect(fix).not.toHaveBeenCalled();
+    expect(cached).not.toHaveBeenCalled();
+  });
+
+  it('rechecks permission without prompting and clears the timeout after a fix', async () => {
+    expect(await getCurrentGps({ prompt: false })).toMatchObject({ cached: false, lat: position.coords.latitude, lng: position.coords.longitude });
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(ask).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('still requests permission on an explicit first attempt', async () => {
+    expect(await getCurrentGps()).toMatchObject({ granted: true, cached: false });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('retains the age and accuracy limits and the original measurement time on timeout', async () => {
+    fix.mockImplementationOnce(() => new Promise(() => {}));
+    cached.mockResolvedValue(position);
+    const result = getCurrentGps({ prompt: false });
+    await jest.advanceTimersByTimeAsync(8001);
+    expect(await result).toMatchObject({ granted: true, cached: true, observedAtMs: position.timestamp });
+    expect(cached).toHaveBeenCalledWith({ maxAge: 300000, requiredAccuracy: 500 });
+    expect(ask).not.toHaveBeenCalled();
+  });
 });

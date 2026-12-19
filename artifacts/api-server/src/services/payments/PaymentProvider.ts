@@ -399,6 +399,8 @@ export interface PaymentProviderCapabilities {
   readonly partialRefund: boolean;
   /** Return the platform's fee (in proportion) when a charge is refunded. */
   readonly platformFeeRefund: boolean;
+  /** Return a STATED amount of the platform's fee, apart from any refund (`returnPlatformFee`). */
+  readonly exactPlatformFeeReturn: boolean;
   /** Onboard recipients as connected accounts. */
   readonly connectedAccounts: boolean;
   /** Move platform funds to a recipient's provider balance. */
@@ -419,6 +421,7 @@ export const NO_PAYMENT_CAPABILITIES: PaymentProviderCapabilities = Object.freez
   partialCapture: false,
   partialRefund: false,
   platformFeeRefund: false,
+  exactPlatformFeeReturn: false,
   connectedAccounts: false,
   transfers: false,
   payouts: false,
@@ -718,6 +721,9 @@ export type RefundReason =
   | "duplicate";
 
 export interface RefundPaymentRequest {
+  /** Immutable record creation time on retry of an uncertain booking refund.
+   * Local dispatch policy only. Never part of the provider request or key. */
+  readonly retryOfCreatedAt?: string;
   readonly idempotencyKey: string;
   readonly intent: IntentHandle;
   /** Minor units to refund in the intent's currency, or `full` for everything not yet refunded. */
@@ -740,12 +746,29 @@ export interface RefundPaymentRequest {
   readonly reverseTransfer: boolean;
 }
 
+/**
+ * Bring the platform's fee returned on one refunded charge up to a stated
+ * TOTAL. A provider returns a fee "in proportion to the refund", and that
+ * proportion counts a tip the fee was never taken on; a reviewed refund states
+ * the fee it gives back. A total, not a step: asked again after a lost reply,
+ * or after part of it went back with the refund, it returns only what is
+ * missing, and nothing once the total is reached. It never takes a fee again.
+ */
+export interface ReturnPlatformFeeRequest {
+  readonly idempotencyKey: string;
+  readonly intent: IntentHandle;
+  /** Everything returned on this charge once this is done, in the intent's currency. At most the fee collected. */
+  readonly totalReturnedMinor: number;
+}
+
 export type RefundState = "pending" | "succeeded" | "failed" | "canceled";
 
 export interface RefundSnapshot {
   readonly refundRef: string;
   readonly intentRef: string;
   readonly recipientRef: string | null;
+  /** The idempotency key this refund was asked for under, when the provider reports it: what names a refund whose reply was lost. */
+  readonly requestKey?: string | null;
   readonly state: RefundState;
   /** The refunded amount, in the ORIGINAL charge currency. */
   readonly amount: Money;
@@ -975,7 +998,19 @@ export interface PaymentWebhookEvent {
 // The contract
 // ─────────────────────────────────────────────────────────────────────────────
 
+export interface ConfirmedFareMovement {
+  kind: "capture" | "refund";
+  operation: string;
+  amount: Money;
+  occurredAt: string;
+}
+
 export interface PaymentProvider {
+  /** Authoritative settled operations for one native intent. Absence withholds posting. */
+  readFareMovements?(intent: IntentHandle): Promise<readonly ConfirmedFareMovement[] | null>;
+  /** Read the original intent behind a refund delivered without a companion intent event. */
+  readFareRefundRequest?(refund:RefundSnapshot):Promise<string|null>;
+  readRefundParent?(refund: RefundSnapshot): Promise<PaymentIntentSnapshot | null>;
   /** Recorded beside every provider reference the platform stores. */
   readonly id: string;
 
@@ -993,6 +1028,8 @@ export interface PaymentProvider {
 
   /** Full (`amountMinor: "full"`) or partial refund of a captured intent. */
   refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>>;
+  /** Answers with the intent as it stands: `platformFeeRefundedMinor` is the total returned. */
+  returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>>;
 
   /** Create the recipient's account. Normally answers `requires_action`: onboarding is the recipient's to complete. */
   createRecipient(req: CreateRecipientRequest): Promise<PaymentResult<RecipientSnapshot>>;
@@ -1018,7 +1055,7 @@ export interface PaymentProvider {
   verifyAndParseWebhook(delivery: WebhookDelivery): Promise<PaymentResult<PaymentWebhookEvent>>;
 }
 
-/** The thirteen operations that may reach a provider. `capabilities` and `marketSupport` never do. */
+/** The fourteen operations that may reach a provider. `capabilities` and `marketSupport` never do. */
 export const PAYMENT_PROVIDER_OPERATIONS = [
   "createPaymentIntent",
   "confirmPaymentIntent",
@@ -1026,6 +1063,7 @@ export const PAYMENT_PROVIDER_OPERATIONS = [
   "cancelPaymentIntent",
   "getPaymentIntent",
   "refundPayment",
+  "returnPlatformFee",
   "createRecipient",
   "createRecipientOnboardingLink",
   "validateRecipient",
@@ -1357,6 +1395,27 @@ export function validateRefundAgainstIntent(provider: string, intent: RefundBasi
   return offStep(provider, intent.amount.currency, [req.amountMinor], "the refunded amount");
 }
 
+/** Shape check for returning a stated fee. Returns the refusal, or null. */
+export function validateReturnPlatformFee(provider: string, req: ReturnPlatformFeeRequest): PaymentRefusal | null {
+  const invalid = (detail: string) => paymentFailed(provider, "invalid_request", detail);
+  if (!isObject(req)) return invalid("request is not an object");
+  if (!isIdempotencyKey(req.idempotencyKey)) return invalid("idempotencyKey must be a non-empty string of at most 255 characters");
+  if (!isIntentHandle(req.intent)) return invalid("intent must name the intent, its charge model and its recipient");
+  if (!isMinorUnits(req.totalReturnedMinor)) return paymentFailed(provider, "invalid_amount", "totalReturnedMinor must be a non-negative integer of minor units");
+  return null;
+}
+
+/** May this fee be returned, GIVEN the charge it was taken on? Only beside a refund, and never more than was collected. Pure. */
+export function validateFeeReturnAgainstIntent(
+  provider: string,
+  intent: Pick<PaymentIntentSnapshot, "amountRefundedMinor" | "platformFeeCollectedMinor">,
+  req: ReturnPlatformFeeRequest,
+): PaymentRefusal | null {
+  if (intent.amountRefundedMinor <= 0) return paymentFailed(provider, "illegal_state", "nothing has been refunded on this charge, so no fee goes back");
+  if (req.totalReturnedMinor > intent.platformFeeCollectedMinor) return paymentFailed(provider, "amount_exceeds_refundable", "cannot return more of the platform's fee than was collected");
+  return null;
+}
+
 /** Shape check for a payout request. Returns the refusal, or null. */
 export function validateRequestPayout(provider: string, req: RequestPayoutRequest): PaymentRefusal | null {
   const invalid = (detail: string) => paymentFailed(provider, "invalid_request", detail);
@@ -1525,6 +1584,7 @@ const VALUE_SHAPE: Record<PaymentProviderOperation, (v: unknown) => boolean> = {
   cancelPaymentIntent: isPaymentIntentSnapshot,
   getPaymentIntent: isPaymentIntentSnapshot,
   refundPayment: isRefundSnapshot,
+  returnPlatformFee: isPaymentIntentSnapshot,
   createRecipient: isRecipientSnapshot,
   createRecipientOnboardingLink: isOnboardingLink,
   validateRecipient: isRecipientSnapshot,
@@ -1581,6 +1641,7 @@ export function refusingPaymentProvider(id: string, reason: UnavailableReason, d
     cancelPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     getPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     refundPayment: () => refuse<RefundSnapshot>(),
+    returnPlatformFee: () => refuse<PaymentIntentSnapshot>(),
     createRecipient: () => refuse<RecipientSnapshot>(),
     createRecipientOnboardingLink: () => refuse<RecipientOnboardingLink>(),
     validateRecipient: () => refuse<RecipientSnapshot>(),
@@ -1705,8 +1766,12 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
         if (read.status !== "ok") {
           return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent to refund could not be read", true);
         }
-        const invalid = validateRefundAgainstIntent(id, read.value as PaymentIntentSnapshot, req);
-        if (invalid) return invalid;
+        const intent = read.value as PaymentIntentSnapshot;
+        const invalid = validateRefundAgainstIntent(id, intent, req);
+        // What is left may be short because THIS request already took effect and its reply was lost. Only the provider
+        // can tell that from a second refund, by the request's key; it answers with the first one, or refuses the amount.
+        const mayBeRepeat = invalid?.status === "failed" && invalid.reason === "amount_exceeds_refundable" && req.amountMinor <= intent.amountRefundedMinor;
+        if (invalid && !mayBeRepeat) return invalid;
       }
       return (await call("refundPayment", req)) as PaymentResult<RefundSnapshot>;
     } catch (err) {
@@ -1741,6 +1806,7 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     cancelPaymentIntent: run<CancelPaymentIntentRequest, PaymentIntentSnapshot>("cancelPaymentIntent", (r) => validateCancelPaymentIntent(id, r)),
     getPaymentIntent: run<IntentHandle, PaymentIntentSnapshot>("getPaymentIntent", (h) => (isIntentHandle(h) ? null : paymentFailed(id, "invalid_request", "intent must name the intent, its charge model and its recipient"))),
     refundPayment: refund,
+    returnPlatformFee: run<ReturnPlatformFeeRequest, PaymentIntentSnapshot>("returnPlatformFee", (r) => validateReturnPlatformFee(id, r)),
     createRecipient: run<CreateRecipientRequest, RecipientSnapshot>("createRecipient", (r) => validateCreateRecipient(id, r)),
     createRecipientOnboardingLink: run<RecipientOnboardingLinkRequest, RecipientOnboardingLink>("createRecipientOnboardingLink", (r) => validateRecipientOnboardingLink(id, r)),
     validateRecipient: run<string, RecipientSnapshot>("validateRecipient", (ref) => (nonEmpty(ref) ? null : paymentFailed(id, "invalid_request", "recipientRef is required"))),

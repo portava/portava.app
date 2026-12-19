@@ -28,9 +28,13 @@
  *   GET    /admin/push-retry-health                 — push_retry_queue snapshot (queued/failed counts + timestamps)
  */
 import { Router } from "express"; import { linkPushTokenToDevice } from "../lib/deviceRevocation.js"; import { recordPushDeviceCapabilities } from "../lib/pushDeviceCapability.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
+import { createHash } from "node:crypto";
 import { z } from "zod";
-import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; import { watchAccountRestriction } from "../lib/accountStateGate.js"; // same line: cited by line
+import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
+import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
+import { bearerToken } from "../lib/deviceRevocation.js";
 import { getServiceClient } from "../lib/supabase.js";
+import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
@@ -39,7 +43,7 @@ import { RealtimeActivityService } from "../services/notifications/RealtimeActiv
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationCategory } from "../services/notifications/NotificationTemplateService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { leaveOutOwnAlertNotices } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -81,25 +85,77 @@ function requireInternalSecret(req: any, res: any): boolean {
 // USER-FACING ROUTES
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// Preserve PostgreSQL's fractional seconds. A JS Date would collapse distinct
+// notices onto the same millisecond and break (created_at, id) ordering.
+const inboxPosition = z.tuple([
+  z.literal(1), z.string(), z.string().datetime({ offset: true }),
+  z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i),
+]);
+
+function readInboxPosition(value: unknown, scope: string) {
+  if (typeof value !== 'string' || value.length > 256 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  try {
+    const bytes = Buffer.from(value, 'base64url');
+    if (bytes.toString('base64url') !== value) return null;
+    const parsed = inboxPosition.safeParse(JSON.parse(bytes.toString('utf8')));
+    if (parsed.success && parsed.data[1] === scope) {
+      return { createdAt: parsed.data[2], id: parsed.data[3] };
+    }
+  } catch { /* A malformed continuation cannot start another walk. */ }
+  return null;
+}
+
+// The app signs out through Auth directly. Each worker must check current
+// access before serving private inbox data, opening a stream or changing a
+// delivery address, even when another request warmed this worker's cache.
 /** GET /me/notifications */
 router.get('/me/notifications', async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set('Cache-Control', 'private, no-store');
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
   const sc = getServiceClient() ?? client;
   const svc = new NotificationService(sc);
+  const { category, priority, since, unread, cursor } = req.query;
+  const size = Number(req.query.limit ?? 20);
+  const offset = Number(req.query.offset ?? 0);
+  if ((category !== undefined && typeof category !== 'string') ||
+      (priority !== undefined && typeof priority !== 'string') ||
+      (since !== undefined && typeof since !== 'string') ||
+      (unread !== undefined && typeof unread !== 'string') ||
+      !Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(offset) || offset < 0 ||
+      (cursor !== undefined && req.query.offset !== undefined)) {
+    sendError(res, 'invalid_payload', 'Invalid notification page');
+    return;
+  }
 
-  const limit    = Math.min(Number(req.query.limit  ?? 20), 100);
-  const offset   = Number(req.query.offset ?? 0);
-  const category = req.query.category as string | undefined;
-  const priority = req.query.priority as string | undefined;
-  const unreadOnly = req.query.unread === 'true';
-  const since    = req.query.since as string | undefined;
+  const limit = Math.min(size, 100);
+  const unreadOnly = unread === 'true';
+  // The fingerprint detects a changed inbox. Every read still uses the
+  // authenticated viewer and the current filters, never identity from a cursor.
+  const scope = createHash('sha256')
+    .update(JSON.stringify([user.id, category, priority, unreadOnly, since])).digest('base64url');
+  const before = readInboxPosition(cursor, scope);
+  if (cursor !== undefined && !before) {
+    sendError(res, 'invalid_payload', 'Invalid notification cursor');
+    return;
+  }
 
   try {
-    const result = await svc.list({ userId: user.id, category, priority, unreadOnly, limit, offset, since });
-    res.json(result);
+    const { notifications, total, hasMore } = await svc.list({
+      userId: user.id, category, priority, unreadOnly, limit, offset, since, before,
+    });
+    // A walk started on an older API can reach an all-retired offset page.
+    // Omit the cursor to keep offset paging alive. Null means end of inbox.
+    const emptyMiddle = offset > 0 && !notifications.length && offset + limit < total;
+    let nextCursor: string | null | undefined = emptyMiddle ? undefined : null;
+    if (hasMore) {
+      const last = notifications.at(-1);
+      const position = inboxPosition.parse([1, scope, last?.createdAt, last?.id]);
+      nextCursor = Buffer.from(JSON.stringify(position)).toString('base64url');
+    }
+    res.json({ notifications, total, nextCursor });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);
   }
@@ -107,7 +163,7 @@ router.get('/me/notifications', async (req, res) => {
 
 /** GET /me/notifications/unread-count */
 router.get('/me/notifications/unread-count', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -120,7 +176,7 @@ router.get('/me/notifications/unread-count', async (req, res) => {
 
 /** POST /me/notifications/read-all  (must come before /:id/read) */
 router.post('/me/notifications/read-all', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -130,13 +186,14 @@ router.post('/me/notifications/read-all', async (req, res) => {
 
   const category = req.body?.category as string | undefined;
   const count = await svc.markAllRead(user.id, category);
-  void realtimeSvc.emitUnreadUpdate(user.id);
+  if (count == null) { sendError(res, 'db_error', 'Could not mark notifications read'); return; }
+  void realtimeSvc.emitUnreadUpdate(user.id, { readAllChanged: count > 0 });
   res.json({ marked: count });
 });
 
 /** POST /me/notifications/:id/read */
 router.post('/me/notifications/:id/read', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -144,15 +201,16 @@ router.post('/me/notifications/:id/read', async (req, res) => {
   const svc = new NotificationService(sc);
   const realtimeSvc = new RealtimeActivityService(sc);
 
-  const ok = await svc.markRead(user.id, req.params.id);
-  if (!ok) { sendError(res, 'not_found', 'Notification not found'); return; }
-  realtimeSvc.emitRead(user.id, req.params.id);
+  const outcome = await svc.recordReceipt(user.id, req.params.id, "read");
+  if (outcome === "unavailable") return sendError(res, "degraded_unavailable", "We couldn't confirm this update. Please try again.");
+  if (outcome === "missing") return sendError(res, "not_found", "Notification not found");
+  if (outcome === "changed") realtimeSvc.emitRead(user.id, req.params.id);
   res.json({ ok: true });
 });
 
 /** POST /me/notifications/:id/dismiss */
 router.post('/me/notifications/:id/dismiss', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -160,18 +218,19 @@ router.post('/me/notifications/:id/dismiss', async (req, res) => {
   const svc = new NotificationService(sc);
   const realtimeSvc = new RealtimeActivityService(sc);
 
-  const ok = await svc.dismiss(user.id, req.params.id);
-  if (!ok) { sendError(res, 'not_found', 'Notification not found'); return; }
+  const outcome = await svc.recordReceipt(user.id, req.params.id, "dismiss");
+  if (outcome === "unavailable") return sendError(res, "degraded_unavailable", "We couldn't confirm this update. Please try again.");
+  if (outcome === "missing") return sendError(res, "not_found", "Notification not found");
   // `notification.dismissed` was a declared realtime event with no producer;
   // other open sessions kept showing a card the user had already dismissed
   // until the next poll.
-  realtimeSvc.emitDismissed(user.id, req.params.id);
+  if (outcome === "changed") realtimeSvc.emitDismissed(user.id, req.params.id);
   res.json({ ok: true });
 });
 
 /** GET /me/notification-preferences */
 router.get('/me/notification-preferences', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -179,10 +238,14 @@ router.get('/me/notification-preferences', async (req, res) => {
   const prefSvc = new NotificationPreferenceService(sc);
 
   const [prefs, catPrefs] = await Promise.all([
-    prefSvc.getPreferences(user.id),
-    prefSvc.getCategoryPreferences(user.id),
+    prefSvc.getPreferencesResult(user.id),
+    prefSvc.getCategoryPreferencesResult(user.id),
   ]);
-  res.json({ preferences: prefs, categoryPreferences: catPrefs });
+  if (prefs.readFailed || catPrefs.readFailed) {
+    sendError(res, 'db_error', 'Could not read notification settings');
+    return;
+  }
+  res.json({ preferences: prefs.prefs, categoryPreferences: catPrefs.categoryPrefs });
 });
 
 const UpdatePrefsSchema = z.object({
@@ -209,7 +272,7 @@ const UpdatePrefsSchema = z.object({
 
 /** PUT /me/notification-preferences */
 router.put('/me/notification-preferences', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -255,7 +318,7 @@ const RegisterDeviceSchema = z.object({
 
 /** POST /me/devices */
 router.post('/me/devices', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
@@ -282,22 +345,8 @@ router.post('/me/devices', async (req, res) => {
 
   if (error) { sendError(res, 'db_error', error.message); return; }
 
-  // Remove stale tokens: delete all OTHER rows for this user+platform.
-  // When the app is re-installed, a new push token is issued while the old
-  // row stays in the table. The old token triggers DeviceNotRegistered on
-  // the next push attempt, but proactively deleting it here keeps the table
-  // bounded without waiting for a failed delivery.
-  const { error: cleanupErr } = await sc
-    .from('notification_devices')
-    .delete()
-    .eq('user_id', user.id)
-    .eq('platform', parsed.data.platform)
-    .neq('push_token', parsed.data.pushToken);
-
-  if (cleanupErr) {
-    (req as any).log?.warn({ err: cleanupErr, userId: user.id }, 'devices: stale-token cleanup failed — old tokens may accumulate');
-  }
-
+  // Platform is not an installation identifier. Keep other phones registered
+  // until explicit revocation, transfer or a permanent provider rejection.
   // Claim this push token EXCLUSIVELY. An Expo/APNs token is tied to the device
   // + app install, not the account, so on a shared or re-logged-in device a
   // prior user's row for the SAME token survives — and a push aimed at that user
@@ -354,18 +403,40 @@ router.post('/me/devices', async (req, res) => {
 
 /** DELETE /me/devices/:id */
 router.delete('/me/devices/:id', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
   const sc = getServiceClient() ?? client;
-  const { error } = await sc
-    .from('notification_devices')
+  const unavailable = () => sendError(res, "degraded_unavailable", "We couldn't confirm device removal. Please try again.");
+  const ownedDevice = () => sc.from('notification_devices')
+    .select('push_token, last_used_at')
+    .eq('id', req.params.id)
+    .eq('user_id', user.id)
+    .maybeSingle();
+  const { data: device, error: lookupError } = await ownedDevice();
+  if (lookupError) return unavailable();
+  if (!device) { res.json({ ok: true }); return; }
+  // Clear both copies before deleting the device so a retry can still find its address.
+  const { error: legacyError } = await sc.from('profiles').update({ expo_push_token: null })
+    .eq('id', user.id).in('expo_push_token', [device.push_token]);
+  if (legacyError) return unavailable();
+  const { error: buddyError } = await sc.from('rent_buddy_profiles').update({ expo_push_token: null })
+    .eq('user_id', user.id).in('expo_push_token', [device.push_token]);
+  if (buddyError) return unavailable();
+  // A registration renewed during this request belongs to a later sign-in.
+  const { data: removed, error } = await sc.from('notification_devices')
     .delete()
     .eq('id', req.params.id)
-    .eq('user_id', user.id);
-
-  if (error) { sendError(res, 'db_error', error.message); return; }
+    .eq('user_id', user.id)
+    .eq('push_token', device.push_token)
+    .eq('last_used_at', device.last_used_at)
+    .select('id');
+  if (error) return unavailable();
+  if (!removed?.length) {
+    const { data: current, error: checkError } = await ownedDevice();
+    if (checkError || current) return unavailable();
+  }
   res.json({ ok: true });
 });
 
@@ -374,10 +445,12 @@ router.delete('/me/devices/:id', async (req, res) => {
  * Client should reconnect on connection drop (standard SSE behaviour).
  */
 router.get('/me/notifications/stream', async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, 'current');
   if (!auth) return;
   const { client, user } = auth;
 
+  const token = bearerToken(req.headers.authorization);
+  if (!token) return sendError(res, 'unauthenticated', 'Please sign in again.');
   const sc = getServiceClient() ?? client;
   const realtimeSvc = new RealtimeActivityService(sc);
 
@@ -392,13 +465,64 @@ router.get('/me/notifications/stream', async (req, res) => {
     try { res.write(': ping\n\n'); } catch {}
   }, 30_000);
 
-  const cleanup = realtimeSvc.registerSSEStream(user.id, (data) => {
-    res.write(data);
+  // A connection can outlive its session. Check each burst once and serialize
+  // delivery. Frames arriving during an outstanding read wait for a fresh one.
+  let pending = '';
+  let draining = false;
+  let closed = false;
+  const finished = () => closed || res.writableEnded || res.destroyed;
+  function revoke(end: {status: number; code: string; reason?: string; message: string}) {
+    if (finished()) return;
+    const payload = { type: "access.revoked", status: end.status, error: end.code, reason: end.reason ?? null, message: end.message };
+    res.end(`event: access.revoked\ndata: ${JSON.stringify(payload)}\n\n`);
+  }
+  const drain = async () => {
+    try {
+      while (pending && !finished()) {
+        const batch = pending;
+        pending = '';
+        const { data, error } = await getGatedUser(client, token, { freshness: "current", log: req.log });
+        if (finished()) return;
+        if (error || data.user?.id !== user.id) {
+          if (error && error.status !== 401 && error.status !== 403) res.end();
+          else revoke({ status: 401, code: "unauthenticated", message: "Please sign in again." });
+          return;
+        }
+        if (!res.write(batch)) {
+          // A slow socket can reconnect and read the authoritative inbox.
+          res.end();
+          return;
+        }
+      }
+    } catch (error) {
+      // Once headers are sent, a confirmed restriction gets a refusal frame.
+      // End transient failures without a denial so the client can reconnect.
+      if (isAccountGateRefusal(error) && error.status === 403) revoke(error);
+      else if (!finished()) res.end();
+    } finally {
+      draining = false;
+    }
+  };
+  const cleanup = realtimeSvc.registerSSEStream(user.id, data => {
+    if (finished()) return;
+    // Bound queued content to the mobile stream reader's frame limit.
+    if (pending.length + data.length > 65536) {
+      res.end();
+      return;
+    }
+    pending += data;
+    if (!draining) {
+      draining = true;
+      queueMicrotask(drain);
+    }
   });
-  const stopWatch = watchAccountRestriction(client, user.id, (end) => { try { res.write(`event: access.revoked\ndata: ${JSON.stringify({ type: "access.revoked", status: end.status, error: end.code, reason: end.reason ?? null, message: end.message })}\n\n`); } catch { /* socket gone */ } res.end(); }, { log: (req as any).log }); // requireUser admitted this stream at connect; a ban / suspension landing later ends it (lib/accountStateGate.ts)
-  req.on('close', () => {
+  const stopWatch = watchAccountRestriction(client, user.id, revoke, { log: req.log });
+  res.once('close', () => {
+    closed = true;
+    pending = '';
     clearInterval(heartbeat);
-    cleanup(); stopWatch();
+    cleanup();
+    stopWatch();
   });
 });
 
@@ -441,10 +565,10 @@ router.post('/internal/notifications', async (req, res) => {
   if (!sc) { res.status(503).json({ error: 'server_not_configured' }); return; }
 
   const svc = new NotificationService(sc);
-  const notification = await svc.create(parsed.data);
+  const { row: notification, refusal } = await svc.createDetailed(parsed.data);
 
-  if (!notification) {
-    res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped' });
+  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
+    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
     return;
   }
 
@@ -465,18 +589,21 @@ router.post('/internal/notifications/send', async (req, res) => {
   if (!sc) { res.status(503).json({ error: 'server_not_configured' }); return; }
 
   const svc = new NotificationService(sc);
-  const notifRouter = new NotifRouter(sc);
-  const realtimeSvc = new RealtimeActivityService(sc);
-
-  const notification = await svc.create(parsed.data);
-  if (!notification) {
-    res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped' });
+  const result = await svc.createDetailed(parsed.data, 'send');
+  const { row: notification, refusal } = result;
+  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
+    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
     return;
   }
 
   // Route asynchronously (push etc.) — don't block the HTTP response
-  void notifRouter.route(notification).catch(() => {});
-  realtimeSvc.emitCreated(notification);
+  if (result.row && result.dispatchQueued) {
+    void dispatchStoredNotice(sc, { ...notification }, parsed.data);
+  } else {
+    // Pre-migration compatibility only. No pending row exists on the old schema.
+    void new NotifRouter(sc).route(notification).catch(() => {});
+    new RealtimeActivityService(sc).emitCreated(notification);
+  }
 
   res.status(201).json({ ok: true, created: true, notification });
 });
@@ -625,7 +752,7 @@ router.post('/admin/notifications/account-notice', async (req, res) => {
  *   queued_count      — rows still awaiting retry (non-zero means retries are pending)
  *   failed_count      — rows that exhausted all attempts (non-zero signals delivery loss)
  *   oldest_queued_at  — created_at of the oldest queued row; null if the queue is empty
- *   last_succeeded_at — updated_at of the most recently sent row; null if none yet
+ *   last_succeeded_at — updated_at of the most recently sent row; null if none yet; accepted_unconfirmed_24h — push attempts of the last 24 hours the provider answered with success and no ticket (owner decision F; not counted as sent)
  *
  * A stale oldest_queued_at (e.g. > 2 minutes old with queued_count > 0) may indicate
  * the push retry worker has stalled.
@@ -639,14 +766,17 @@ router.get('/admin/push-retry-health', async (req, res) => {
     { count: failedCount, error: e2 },
     { data: oldestRows,   error: e3 },
     { data: lastSentRows, error: e4 },
+    { count: unconfirmedCount, error: e5 },
   ] = await Promise.all([
     admin.sc.from('push_retry_queue').select('*', { count: 'exact', head: true }).eq('status', 'queued') as any,
     admin.sc.from('push_retry_queue').select('*', { count: 'exact', head: true }).eq('status', 'failed') as any,
     admin.sc.from('push_retry_queue').select('created_at').eq('status', 'queued').order('created_at', { ascending: true }).limit(1) as any,
     admin.sc.from('push_retry_queue').select('updated_at').eq('status', 'sent').order('updated_at', { ascending: false }).limit(1) as any,
+    // Owner decision F: pushes the provider answered with success and no ticket, first dispatches and retries, in the last 24 hours.
+    admin.sc.from('notification_delivery_attempts').select('*', { count: 'exact', head: true }).eq('channel', 'push').eq('status', 'accepted_unconfirmed').gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString()) as any,
   ]);
 
-  const firstError = e1 ?? e2 ?? e3 ?? e4;
+  const firstError = e1 ?? e2 ?? e3 ?? e4 ?? e5;
   if (firstError) { sendError(res, 'db_error', firstError.message); return; }
 
   res.json({
@@ -654,6 +784,7 @@ router.get('/admin/push-retry-health', async (req, res) => {
     failed_count:      failedCount ?? 0,
     oldest_queued_at:  (oldestRows  as any[])?.[0]?.created_at  ?? null,
     last_succeeded_at: (lastSentRows as any[])?.[0]?.updated_at ?? null,
+    accepted_unconfirmed_24h: unconfirmedCount ?? 0,
   });
 });
 
@@ -679,9 +810,9 @@ router.get('/admin/notification-delivery-attempts', async (req, res) => {
     .range(offset, offset + limit - 1);
 
   if (status)  query = (query as any).eq('status', status);
-  if (channel) query = (query as any).eq('channel', channel);
+  if (channel) query = (query as any).eq('channel', channel); const visible = await leaveOutOwnAlertNotices(req, res, admin.sc, admin.userId, query); if (!visible) return;
 
-  const { data, error, count } = await (query as any);
+  const { data, error, count } = await (visible.query as any);
   if (error) { sendError(res, 'db_error', error.message); return; }
   res.json({ attempts: data ?? [], total: count ?? 0 });
 });

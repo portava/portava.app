@@ -35,6 +35,7 @@ import type { PlaceCurrentView } from '../../features/media/types/perspective.ts
 import type { MediaExperienceProjection } from '../../features/media/types/mediaExperience.ts';
 import type { HiddenGemLensProjection } from '../../features/media/types/hiddenGemMedia.ts'; import { gemLensReadState } from '../../features/media/state/gemLens.ts';
 import type { PeopleLensProjection } from '../../features/media/types/peopleLens.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../discoveryViewerScope.ts';
 import { getMediaCache, type MediaCacheScope } from './mediaCache.ts';
 
 export interface OfflineMeta {
@@ -90,51 +91,73 @@ export function collectImageRefs(value: unknown, limit = 24): string[] {
  * The one cache-through rule, shared by every scope. `readScopes` are tried in
  * order when the network is down (a place may be cached as recent AND saved).
  */
+const reading = new Set<{ group: string; obsolete: boolean }>();
+const changed = () => ({ ok: false, data: null, errorKind: 'auth', message: 'Reopen this view to refresh access.' } as const);
+
+/** Use the same read boundary for foreground requests and saved place warm-up. */
 async function cacheThrough<T>(
-  writeScope: MediaCacheScope | null,
+  writeScope: MediaCacheScope | ((data: T) => MediaCacheScope | null),
   readScopes: readonly MediaCacheScope[],
   key: string,
   online: () => Promise<ProjectionResult<T>>,
-  opts: { isEmpty?: (data: T) => boolean; toStore?: (data: T) => unknown; fromStore?: (stored: unknown) => T } = {},
+  opts: { isEmpty?: (data: T) => boolean; toStore?: (data: T) => unknown; fromStore?: (stored: unknown) => T; warm?: boolean } = {},
 ): Promise<OfflineResult<T>> {
-  // A cache that cannot load must not take the lens down with it: online only.
-  const cache = await getMediaCache().catch(() => null);
-  let result: ProjectionResult<T>;
+  const audience = currentDiscoveryScope();
+  const request = { group: JSON.stringify([audience.epoch, readScopes, key]), obsolete: false };
+  const current = () => !request.obsolete && isCurrentDiscoveryScope(audience);
+  reading.add(request);
   try {
-    result = await online();
-  } catch {
-    result = { ok: false, data: null, errorKind: 'network', message: 'Network error' };
-  }
-  if (result.ok) {
-    const empty = result.data == null || (opts.isEmpty ? opts.isEmpty(result.data) : false);
+    const cache = await getMediaCache().catch(() => null);
+    if (!current()) return changed();
+    let result: ProjectionResult<T>;
+    try {
+      result = await online();
+    } catch {
+      result = { ok: false, data: null, errorKind: 'network', message: 'Network error' };
+    }
+    if (!current()) return changed();
+    const removed = result.ok
+      ? result.data == null || !!opts.isEmpty?.(result.data)
+      : result.errorKind === 'not_found' || result.errorKind === 'empty' || result.accessDenied;
+    if (result.ok || removed) {
+      // Only invalidate earlier reads for this viewer and projection. A
+      // temporary outage cannot erase the last permitted answer.
+      for (const earlier of reading) {
+        if (earlier === request) break;
+        if (earlier.group === request.group) earlier.obsolete = true;
+      }
+    }
     if (!cache) return result;
-    if (empty) {
-      // The server answered "nothing for you here". Whatever was cached goes.
-      for (const s of readScopes) void cache.forget(s, key);
-    } else if (writeScope) {
-      const stored = opts.toStore ? opts.toStore(result.data) : result.data;
-      void cache.put(writeScope, key, stored, collectImageRefs(stored));
+    if (removed) {
+      await Promise.all(readScopes.map(scope => cache.forget(scope, key)));
+      return current() ? result : changed();
+    }
+    if (result.ok) {
+      const scope = typeof writeScope === 'function' ? writeScope(result.data) : writeScope;
+      if (scope) {
+        const stored = opts.toStore ? opts.toStore(result.data) : result.data;
+        const save = cache.put(scope, key, stored, collectImageRefs(stored));
+        if (opts.warm) await save;
+      }
+      return current() ? result : changed();
+    }
+    if (opts.warm || !OUTAGE.has(result.errorKind)) return result;
+    for (const scope of readScopes) {
+      const hit = await cache.get<unknown>(scope, key);
+      if (!current()) return changed();
+      if (hit) {
+        const data = opts.fromStore ? opts.fromStore(hit.payload) : (hit.payload as T);
+        return {
+          ok: true,
+          data,
+          offline: { cachedAt: hit.cachedAt, ageMinutes: hit.ageMinutes, label: offlineLabel(hit.ageMinutes) },
+        };
+      }
     }
     return result;
+  } finally {
+    reading.delete(request);
   }
-  if (!cache) return result;
-  if (result.errorKind === 'not_found' || result.errorKind === 'empty') {
-    for (const s of readScopes) void cache.forget(s, key);
-    return result;
-  }
-  if (!OUTAGE.has(result.errorKind)) return result;
-  for (const s of readScopes) {
-    const hit = await cache.get<unknown>(s, key);
-    if (hit) {
-      const data = opts.fromStore ? opts.fromStore(hit.payload) : (hit.payload as T);
-      return {
-        ok: true,
-        data,
-        offline: { cachedAt: hit.cachedAt, ageMinutes: hit.ageMinutes, label: offlineLabel(hit.ageMinutes) },
-      };
-    }
-  }
-  return result;
 }
 
 // ── The seven scopes ──────────────────────────────────────────────────────────
@@ -168,22 +191,10 @@ export async function experienceOffline(
   experienceId: string,
   opts?: { signal?: AbortSignal },
 ): Promise<OfflineResult<MediaExperienceProjection | null>> {
-  let scope: MediaCacheScope | null = null;
-  const r = await cacheThrough<MediaExperienceProjection | null>(
-    null,
-    ['trip_media', 'event_checkpoints'],
-    experienceId,
-    async () => {
-      const res = await fetchExperience(experienceId, opts);
-      if (res.ok) scope = experienceScope(res.data);
-      return res;
-    },
+  return cacheThrough<MediaExperienceProjection | null>(
+    experienceScope, ['trip_media', 'event_checkpoints'], experienceId,
+    () => fetchExperience(experienceId, opts),
   );
-  if (r.ok && !r.offline && r.data && scope) {
-    const cache = await getMediaCache().catch(() => null);
-    if (cache) void cache.put(scope, experienceId, r.data, collectImageRefs(r.data));
-  }
-  return r;
 }
 
 /** A list of experiences, each through `experienceOffline`, in the input order. */
@@ -193,7 +204,9 @@ export async function experiencesOffline(
 ): Promise<OfflineResult<MediaExperienceProjection[]>> {
   const unique = [...new Set(ids.filter((id) => typeof id === 'string' && id.length > 0))];
   if (unique.length === 0) return { ok: true, data: [] };
+  const audience = currentDiscoveryScope();
   const results = await Promise.all(unique.map((id) => experienceOffline(id, opts)));
+  if (!isCurrentDiscoveryScope(audience)) return changed();
   const data: MediaExperienceProjection[] = [];
   let oldest: OfflineMeta | undefined;
   let firstErr: ProjectionErrorKind | null = null;
@@ -267,22 +280,23 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * be resolved by the media place endpoint and is skipped, not guessed at.
  */
 export async function prepareOfflineMedia(ctx: OfflineContext): Promise<{ stored: number; skipped: number }> {
+  const audience = currentDiscoveryScope();
   const cache = await getMediaCache().catch(() => null);
   if (!cache) return { stored: 0, skipped: 0 };
   let stored = 0;
   let skipped = 0;
   for (const id of ctx.savedPlaceIds ?? []) {
+    if (!isCurrentDiscoveryScope(audience)) return { stored, skipped };
     if (!UUID_RE.test(id)) {
       skipped++;
       continue;
     }
-    const r = await fetchPlaceView(id);
-    if (r.ok && r.data) {
-      await cache.put('saved_places', id, r.data, collectImageRefs(r.data));
-      stored++;
-    }
+    const r = await cacheThrough('saved_places', ['place_perspectives', 'saved_places'], id,
+      () => fetchPlaceView(id), { warm: true });
+    if (r.ok && r.data) stored++;
   }
   for (const id of [...(ctx.tripIds ?? []), ...(ctx.eventIds ?? [])]) {
+    if (!isCurrentDiscoveryScope(audience)) return { stored, skipped };
     if (!UUID_RE.test(id)) {
       skipped++;
       continue;
@@ -290,7 +304,7 @@ export async function prepareOfflineMedia(ctx: OfflineContext): Promise<{ stored
     const r = await experienceOffline(id);
     if (r.ok && r.data && !r.offline) stored++;
   }
-  if (ctx.gemsCity !== undefined) {
+  if (isCurrentDiscoveryScope(audience) && ctx.gemsCity !== undefined) {
     const r = await gemsOffline({ city: ctx.gemsCity });
     if (r.ok && !r.offline) stored++;
   }

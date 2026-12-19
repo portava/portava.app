@@ -6,6 +6,7 @@
  * Run: node --import tsx/esm --test src/features/trips/offline/__tests__/tripOffline.test.ts
  */
 import { describe, it, before, beforeEach, after } from 'node:test';
+import {noteDiscoveryViewer} from '../../../../services/discoveryViewerScope.ts';
 import assert from 'node:assert/strict';
 
 process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
@@ -21,6 +22,8 @@ globalThis.fetch = ((url: string, init?: RequestInit) => { calls.push({ url: Str
 after(() => { globalThis.fetch = realFetch; });
 
 const TRIP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const traveler='fixture-traveler';
+const token=(id:string)=>'x.'+Buffer.from(JSON.stringify({sub:id})).toString('base64url')+'.x';
 const NOW = Date.parse('2026-09-13T12:00:00Z');
 const signed = (over: Record<string, unknown> = {}) => ({
   bundle: {
@@ -40,8 +43,8 @@ const signed = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('the bundle: kept as issued, judged by the server\'s rule', () => {
-  before(async () => { mod = await import('../tripOffline.ts'); const { _setTestToken } = await import('../../shared/auth.ts'); _setTestToken(async () => 'tok'); });
-  beforeEach(() => { calls = []; mod._setStore(mod.memoryStore()); });
+  before(async () => { mod = await import('../tripOffline.ts'); const { _setTestToken } = await import('../../shared/auth.ts'); _setTestToken(async () => token(traveler)); });
+  beforeEach(() => { noteDiscoveryViewer('u:'+traveler); calls = []; mod._setStore(mod.memoryStore()); });
 
   it('fetches the signed bundle and stores it byte-for-byte, signature included', async () => {
     respond = () => new Response(JSON.stringify(signed()), { status: 200 });
@@ -77,8 +80,8 @@ describe('the bundle: kept as issued, judged by the server\'s rule', () => {
 });
 
 describe('the queue: §18.3\'s contract, the server\'s decisions applied', () => {
-  before(async () => { mod = await import('../tripOffline.ts'); const { _setTestToken } = await import('../../shared/auth.ts'); _setTestToken(async () => 'tok'); });
-  beforeEach(() => { calls = []; mod._setStore(mod.memoryStore()); });
+  before(async () => { mod = await import('../tripOffline.ts'); const { _setTestToken } = await import('../../shared/auth.ts'); _setTestToken(async () => token(traveler)); });
+  beforeEach(() => { noteDiscoveryViewer('u:'+traveler); calls = []; mod._setStore(mod.memoryStore()); });
 
   it('an operation is queued with its own idempotency key, the stored bundle\'s version as expectedTripVersion, and a bounded queue', async () => {
     await mod.storeBundle(TRIP, signed() as any, NOW);
@@ -93,6 +96,37 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     const full = await mod.enqueueOperation(TRIP, { type: 'SET_PRESENCE', now: NOW });
     assert.equal(full.ok, false); if (!full.ok) assert.equal(full.reason, 'QUEUE_FULL');
   });
+  it('retains a conflicted draft across reload, isolates accounts and never replays it until reviewed',async()=>{
+    const disk=mod.memoryStore();
+    mod._setStore(disk);
+    const draft=await mod.enqueueOperation(TRIP,{type:'COMPLETE_ACTIVITY',payload:{item_id:'p1',patch:{status:'done'}},expectedTripVersion:7});
+    assert.ok(draft.ok);
+    const op=draft.entry.op;
+    respond=()=>new Response(JSON.stringify({currentVersion:9,results:[{operationId:op.operationId,
+      type:op.type,decision:'replay',ok:false,reasonCode:'TRIP_VERSION_CONFLICT'}]}));
+    assert.equal((await mod.replayQueue(TRIP)).state,'replayed');
+    mod._setStore(disk);
+    assert.equal((await mod.loadQueue(TRIP))[0]?.conflictVersion,9);
+    assert.equal((await mod.replayQueue(TRIP,{onlyPending:false})).state,'nothing_queued');
+    assert.equal(calls.length,1);
+    noteDiscoveryViewer('u:other');
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,'discard'),false);
+    noteDiscoveryViewer('u:'+traveler);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,8),false);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,9),true);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,9),false);
+    const [next]=await mod.loadQueue(TRIP);
+    assert.equal(next?.state,'pending');
+    assert.equal(next?.op.expectedTripVersion,9);
+    assert.deepEqual(next?.op.payload,op.payload);
+    assert.notEqual(next?.op.idempotencyKey,op.idempotencyKey);
+    assert.notEqual(next?.op.operationId,op.operationId);
+    respond=()=>new Response(JSON.stringify({currentVersion:10,results:[{operationId:next!.op.operationId,
+      type:op.type,decision:'replay',ok:false,reasonCode:'TRIP_VERSION_CONFLICT'}]}));
+    await mod.replayQueue(TRIP);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,next!.op.operationId,'discard'),true);
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+  });
   it('applyReplayResults: replayed and duplicate leave as done, rejected leaves with the reason, a conflict is settled as a conflict (never overwritten), revalidate stays marked, a kernel-off refusal stays held, an unanswered one stays pending', () => {
     const op = (id: string, type = 'JOIN_PLAN') => ({ op: { operationId: id, tripId: TRIP, expectedTripVersion: 7, type, payload: {}, clientOccurredAt: new Date(NOW).toISOString(), idempotencyKey: `k-${id}` }, state: 'pending' as const, note: null });
     const queue = [op('a'), op('b'), op('c'), op('d'), op('e'), op('f'), op('g')];
@@ -105,8 +139,9 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
       { operationId: 'f', type: 'JOIN_PLAN', decision: 'replay', ok: false, reasonCode: 'TRIP_KERNEL_UNAVAILABLE', detail: 'kernel off' },
     ]);
     assert.deepEqual(settled.map((s) => [s.op.operationId, s.outcome]), [['a', 'replayed'], ['b', 'duplicate'], ['c', 'rejected'], ['d', 'conflict']]);
-    assert.deepEqual(remaining.map((r) => [r.op.operationId, r.state]), [['e', 'revalidate'], ['f', 'held'], ['g', 'pending']]);
-    assert.equal(remaining[0]!.note, 'confirm against version 9');
+    assert.deepEqual(remaining.map((r) => [r.op.operationId, r.state]), [['d', 'conflict'], ['e', 'revalidate'], ['f', 'held'], ['g', 'pending']]);
+    assert.equal(remaining[0]!.note, 'the trip moved on');
+    assert.equal(remaining[1]!.note, 'confirm against version 9');
   });
   it('replayQueue posts the queue with the stored bundle, keeps what the server said to keep, and a confirmed operation goes back to pending at the current version', async () => {
     await mod.storeBundle(TRIP, signed() as any, NOW);
@@ -127,6 +162,9 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     assert.equal(calls[0]!.url, `http://api.test/api/trips/${TRIP}/operations`);
     assert.equal(sent.operations.length, 2); assert.equal(sent.bundle.signature, 'a'.repeat(64)); assert.equal(sent.bundle.bundle.sourceTripVersion, 7);
     assert.equal(r.currentVersion, 9);
+    const reopened = await mod.loadStoredBundle(TRIP);
+    assert.equal(reopened?.replayVersion,9);
+    assert.deepEqual(reopened?.signed,signed(),'the replay watermark does not rewrite a signed itinerary');
     assert.deepEqual(r.settled.map((s) => s.outcome), ['replayed']);
     assert.deepEqual(r.remaining.map((e) => [e.op.type, e.state]), [['CANCEL_PLAN', 'revalidate']]);
     assert.deepEqual((await mod.loadQueue(TRIP)).map((e) => e.state), ['revalidate'], 'the queue on disk is what the server left');
@@ -135,6 +173,51 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     assert.equal(await mod.revalidateOperation(TRIP, '22222222-2222-4222-8222-222222222222', 9), true);
     const q = await mod.loadQueue(TRIP);
     assert.deepEqual([q[0]!.state, q[0]!.op.expectedTripVersion], ['pending', 9]);
+  });
+  it('isolates two travelers across restart and refuses an unowned legacy queue',async()=>{
+    const disk=mod.memoryStore();
+    mod._setStore(disk);
+    await disk.setItem('trips:offline:queue:v1:'+TRIP,JSON.stringify([{op:{tripId:TRIP,type:'CANCEL_PLAN'}}]));
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+    await mod.storeBundle(TRIP,signed() as any,NOW);
+    await Promise.all(['mine-1','mine-2'].map(operationId=>mod.enqueueOperation(TRIP,{operationId,type:'JOIN_PLAN'})));
+    noteDiscoveryViewer('u:other');
+    assert.equal(await mod.loadStoredBundle(TRIP),null);
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+    await mod.enqueueOperation(TRIP,{type:'JOIN_PLAN',operationId:'theirs'});
+    assert.equal((await mod.replayQueue(TRIP)).state,'off');
+    assert.equal(calls.length,0);
+    noteDiscoveryViewer('anon');
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+    noteDiscoveryViewer('u:'+traveler);
+    mod._setStore(disk);
+    assert.deepEqual((await mod.loadQueue(TRIP)).map(row=>row.op.operationId),['mine-1','mine-2']);
+    assert.equal((await mod.loadStoredBundle(TRIP))?.signed.signature,signed().signature);
+  });
+  it('discards a late bundle and keeps earlier traveler operations on an interrupted replay',async()=>{
+    respond=()=>new Response(JSON.stringify(signed()));
+    const r=await mod.fetchOfflineBundle(TRIP);
+    assert.ok(r.state==='ok');
+    noteDiscoveryViewer('u:other');
+    await assert.rejects(mod.storeBundle(TRIP,r.signed,NOW),/account changed/);
+    assert.equal(await mod.loadStoredBundle(TRIP),null);
+    noteDiscoveryViewer('u:'+traveler);
+    await mod.enqueueOperation(TRIP,{type:'JOIN_PLAN',operationId:'old'});
+    respond=()=>{noteDiscoveryViewer('u:other');return Response.json({results:[{operationId:'old',decision:'replay',ok:true}]});};
+    assert.equal((await mod.replayQueue(TRIP)).state,'unavailable');
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+    noteDiscoveryViewer('u:'+traveler);
+    assert.equal((await mod.loadQueue(TRIP)).length,1);
+    await mod.storeBundle(TRIP,signed() as any,NOW);
+    respond=()=>Response.json(signed({viewerId:'other'}));
+    assert.equal((await mod.fetchOfflineBundle(TRIP)).state,'unavailable');
+    respond=()=>Response.json(signed({viewerId:traveler}));
+    const superseded=await mod.fetchOfflineBundle(TRIP);
+    assert.ok(superseded.state==='ok');
+    respond=()=>Response.json({reason:'TRIP_AUTH_NOT_CREW'},{status:403});
+    assert.equal((await mod.fetchOfflineBundle(TRIP)).state,'revoked');
+    await assert.rejects(mod.storeBundle(TRIP,superseded.signed,NOW),/superseded/);
+    assert.equal(await mod.loadStoredBundle(TRIP),null);
   });
   it('a failed replay drops nothing; off keeps the queue', async () => {
     await mod.enqueueOperation(TRIP, { type: 'JOIN_PLAN', now: NOW });

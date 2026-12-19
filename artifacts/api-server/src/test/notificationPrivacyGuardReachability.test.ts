@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
+import { randomUUID } from "node:crypto";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import notificationsRouter from "../routes/notifications.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -74,6 +75,8 @@ function makeClient() {
       feature_flags: [{ flag: "push_notifications_enabled", enabled: false }],
     },
     inserted,
+    // 0062 generates this ID in PostgreSQL. Keep the raw request available for the privacy assertions.
+    insertDefaults: { notifications: () => ({ id: randomUUID() }) },
     users: { [USER_TOK]: USER_ID, [ADMIN_TOK]: ADMIN_ID },
   });
 }
@@ -325,14 +328,16 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe("privacy guard reachability — producers that bypass the service", () => {
+  // No direct table writes in routes. Only the existing three producers can
+  // use the storage-only writer without the service's full privacy pipeline.
+  const directInsert = /\.from\(\s*["'`]notifications["'`]\s*\)\s*\.(?:insert|upsert)\(/;
+  const storageOnly = /\binsertInAppNotice\s*\(|\.rpc\(\s*["'`]notification_insert_unless_duplicate["'`]/;
   const SRC = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
   it("no NEW file inserts into `notifications` outside NotificationService", () => {
     const files = walk(SRC);
     assert.ok(files.length > 100, `only ${files.length} source files scanned — the walk is broken`);
 
-    // `.from("notifications")` … `.insert(` within the same statement.
-    const PATTERN = /\.from\(\s*["'`]notifications["'`]\s*\)\s*(?:\r?\n\s*)*\.insert\(/g;
     const offenders: string[] = [];
     let scanned = 0;
     for (const abs of files) {
@@ -340,33 +345,23 @@ describe("privacy guard reachability — producers that bypass the service", () 
       if (rel.startsWith("src/services/notifications/")) continue;
       scanned += 1;
       const src = readFileSync(abs, "utf8");
-      PATTERN.lastIndex = 0;
-      if (PATTERN.test(src)) offenders.push(rel);
+      if (directInsert.test(src) || (storageOnly.test(src) && !KNOWN_DIRECT_INSERT_FILES.has(rel))) offenders.push(rel);
     }
     assert.ok(scanned > 100, `only ${scanned} files were actually examined`);
 
-    const unexpected = offenders.filter((f) => !KNOWN_DIRECT_INSERT_FILES.has(f));
     assert.deepEqual(
-      unexpected, [],
+      offenders, [],
       "these files write the notifications table directly, skipping the privacy guard, " +
       "the dedupe ledger and the delivery-attempt trail. Route them through " +
-      "NotificationService.create, or add them to KNOWN_DIRECT_INSERT_FILES with a reason.",
+      "NotificationService.create.",
     );
   });
 
-  it("the detector actually finds the known bypasses — otherwise the case above is vacuous", () => {
-    const PATTERN = /\.from\(\s*["'`]notifications["'`]\s*\)\s*(?:\r?\n\s*)*\.insert\(/;
-    let found = 0;
-    for (const rel of KNOWN_DIRECT_INSERT_FILES) {
-      const abs = join(SRC, "..", rel);
-      let src: string;
-      try { src = readFileSync(abs, "utf8"); } catch { continue; }
-      if (PATTERN.test(src)) found += 1;
-    }
-    assert.ok(
-      found >= 1,
-      "the regex matched none of the ledgered bypass files; a detector that finds " +
-      "nothing would report an empty offender list forever",
-    );
+  it("detects both direct writes and calls to the storage-only helper", () => {
+    assert.ok(directInsert.test('db.from("notifications").insert({})'));
+    assert.ok(directInsert.test("db.from('notifications')\n  .insert({})"));
+    assert.ok(!directInsert.test('db.from("notifications").select("*")'));
+    assert.ok(storageOnly.test("await insertInAppNotice(sc, row)"));
+    assert.ok(storageOnly.test('db.rpc("notification_insert_unless_duplicate", args)'));
   });
 });

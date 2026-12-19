@@ -53,6 +53,8 @@ function makeSc(data: Dataset) {
   const resolveRows = (table: string, filters: any[]): any[] => {
     let rows = (data[table] ?? []).map((r) => table === "places"
       ? { moderation_status: "visible", merged_into_place_id: null, ...r } : { ...r });
+    if (table === "hidden_gems")
+      rows = rows.map(row => ({ ...row, roam_gem_place_key: row.canonical_place_id }));
     for (const f of filters) {
       if (f.op === "eq") rows = rows.filter((r) => String(r[f.col]) === String(f.val));
       else if (f.op === "in")
@@ -89,7 +91,15 @@ function makeSc(data: Dataset) {
     return b;
   };
 
-  return { from(table: string) { return builder(table); } } as any;
+  return {
+    from(table: string) { return builder(table); },
+    rpc(name: string, args: any) {
+      assert.equal(name, "roam_gem_ids");
+      const keys = (data.hidden_gems ?? []).filter(g => args.wanted.includes(g.id) &&
+        g.status === "active" && (g.submitted_by === args.actor || g.sensitivity_level === "public"));
+      return Promise.resolve({ data: keys.map(g => g.id), error: null });
+    },
+  } as any;
 }
 
 const VIEWER = "11111111-1111-1111-1111-111111111111";
@@ -213,6 +223,7 @@ interface PostOverrides {
   placeId?: string | null;
   category?: string | null;
   createdAt?: string;
+  observedAt?: string;
   ready?: boolean;
   withCoords?: boolean;
   mediaType?: "image" | "video";
@@ -275,6 +286,9 @@ function makePost(o: PostOverrides = {}): any {
       is_private: o.authorIsPrivate ?? false,
     },
   };
+  if (o.observedAt) {
+    row.canonical_media = [{ ...row.post_media[0], captured_at: o.observedAt }];
+  }
   // The posts table carries precise coordinates. The projection layer must
   // NEVER read them. We deliberately put them on the fixture rows so the
   // no-precise-location assertions are meaningful.
@@ -347,7 +361,8 @@ describe("toMediaProjection — coarse, mutation-proof", () => {
     // Coarse labels survive.
     assert.equal(projection!.placeId, PLACE_1);
     assert.equal(projection!.city, "Da Nang");
-    assert.equal(projection!.freshness, "fresh"); // 10 min old
+    assert.equal(projection!.observedAt, null);
+    assert.equal(projection!.freshness, "historical"); // a new upload has no verified capture time
   });
 
   it("returns null when there is no renderable media", () => {
@@ -616,9 +631,9 @@ describe("GET /media/timeline projection", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 1000) }), // now
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 1000) }), // now
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
         ],
         user_follows: [{ follower_id: VIEWER, following_id: AUTHOR_A }],
       }),
@@ -771,9 +786,11 @@ describe("MD349 — MediaSearchService: text recall", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "night", category: "nightlife", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "food", category: "food", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "old-night", category: "nightlife", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "night", category: "nightlife", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "food", category: "food", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "recent-upload-only", category: "nightlife", createdAt: isoAgo(1000) }),
+          makePost({ id: "future-observation", category: "nightlife", observedAt: new Date(Date.now() + 60000).toISOString() }),
+          makePost({ id: "old-night", category: "nightlife", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
         ],
       }),
     );
@@ -1593,7 +1610,7 @@ function canonicalData(): Dataset {
       { id: TRIP_MINE, title: "Vietnam beach week", owner_id: AUTHOR_A, visibility: "members", start_date: null, end_date: null },
       { id: TRIP_THEIRS, title: "Secret beach retreat", owner_id: AUTHOR_B, visibility: "members", start_date: null, end_date: null },
     ],
-    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member" }],
+    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member", status:"accepted" }],
   });
 }
 
@@ -1703,6 +1720,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("'Show festival media from my Vietnam Trip' returns ONLY that trip's matching media", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-fest", content: "festival lanterns", tripId: TRIP_VN }),
           makePost({ id: "vn-beach", content: "beach day", tripId: TRIP_VN }),
@@ -1719,6 +1737,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("a trip scope does not open a gate: a private account's post in that trip still never appears", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-open", content: "festival", tripId: TRIP_VN }),
           makePost({ id: "vn-private", author_id: AUTHOR_B, content: "festival", tripId: TRIP_VN, authorIsPrivate: true }),
@@ -1734,9 +1753,9 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "now", locationName: "An Thuong Bar", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "last-night", locationName: "An Thuong Bar", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
-          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "now", locationName: "An Thuong Bar", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "last-night", locationName: "An Thuong Bar", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
         ],
       }),
     );
@@ -2253,9 +2272,9 @@ const stageOff = async () => false;
 
 describe("MD289 — 'Nightlife that looks social tonight': the criterion is applied or refused BY NAME, never dropped", () => {
   const nightlife = () => [
-    makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(82), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(83), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(82), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(83), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
   ];
 
   it("no visual criterion → exactly searchMedia, `visual: null`", async () => {
@@ -2417,7 +2436,7 @@ describe("MD289 · MD293 — over HTTP: GET /media/search refuses a visual crite
   });
 
   it("with the seeded flag off, looksSocial answers stage_off and an empty list (control: without it, the nightlife is there)", async () => {
-    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(60_000) })] }));
+    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(60_000), createdAt: isoAgo(60_000) })] }));
     try {
       const control = await get("/api/media/search?category=nightlife&freshOnly=true");
       assert.equal(control.status, 200);

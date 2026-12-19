@@ -1,3 +1,5 @@
+import { publishTrailLayout, readLayout, searchLayoutStops, selectWholeTrail } from '../lib/masterRanking/wholeTrail.js';
+import { observeNativeDetail } from '../lib/masterRanking/nativeDetail.js';
 /**
  * Intelligence Gathering — Trail read models (spec §19 Read models).
  *
@@ -213,6 +215,11 @@ router.post("/v1/discovery/trails", asyncHandler(async (req: Request, res: Respo
   res.status(201).json({ trail: toPublicTrail(r.trail) });
 }));
 
+router.get("/v1/discovery/trails/:id/itinerary",readLayout);
+router.get("/v1/discovery/trails/:id/itinerary/stops",searchLayoutStops);
+router.post("/v1/discovery/trails/:id/itinerary",publishTrailLayout);
+router.get("/v1/discovery/trails/:id/whole-selection",selectWholeTrail);
+router.post("/v1/discovery/trails/:id/whole-selection",selectWholeTrail);
 router.get("/v1/discovery/trails/:id", asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -222,6 +229,7 @@ router.get("/v1/discovery/trails/:id", asyncHandler(async (req: Request, res: Re
   const r = await getTrail(getServiceClient(), id.data, Date.now(), { viewerId: auth.user.id }); // §64: memberCount and status count only what this viewer is served
   if (r.refusal) return sendTrailRefusal(res, r.refusal);
   if (!r.trail) return sendError(res, "not_found", "trail not found");
+  observeNativeDetail(req, res, auth.user.id, {kind:'trail', item:id.data, version:r.trail.updated_at});
   res.json({
     trail: toPublicTrail(r.trail),
     // §12's word. `healthScale` and the nine metrics stay on the server.

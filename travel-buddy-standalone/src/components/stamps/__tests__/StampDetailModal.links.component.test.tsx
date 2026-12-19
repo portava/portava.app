@@ -82,3 +82,15 @@ it('owner: View Journey opens own journeys focused on the trip; My World is offe
   fireEvent.press(screen.getByTestId('stamp-open-my-world'));
   await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith('/passport/my-world'));
 });
+
+it('offers the Passport display switch only to the owner of a current stamp and keeps Close separate', async () => {
+  const close = jest.fn();
+  const ui = await render(<StampDetailModal visible stamp={stamp()} isOwner onClose={close} />);
+  expect(screen.getByRole('switch', {name:'Show on Passport'}).props.value).toBe(true);
+  await fireEvent.press(screen.getByRole('button',{name:'Close stamp details'}));
+  expect(close).toHaveBeenCalledTimes(1);
+  await ui.rerender(<StampDetailModal visible stamp={stamp()} isOwner={false} onClose={close} />);
+  expect(screen.queryByRole('switch')).toBeNull();
+  await ui.rerender(<StampDetailModal visible stamp={stamp({isRevoked:true})} isOwner onClose={close} />);
+  expect(screen.queryByRole('switch')).toBeNull();
+});

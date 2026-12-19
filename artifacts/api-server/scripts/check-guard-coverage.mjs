@@ -1059,6 +1059,99 @@ const EXEMPT = [
   },
 
   {
+    file: 'src/test/trailPlanningFundingContract.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the read-only planner funding view (planningFundingView). It builds the REAL ' +
+      '@supabase/supabase-js client so each read RPC is asserted as production sends it, but it CANNOT DIAL ' +
+      'SUPABASE: createClient is given an injected fetch that asserts the request and answers it in-process, ' +
+      'and that fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+
+  {
+    file: 'src/test/trailExtendedDeparture.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the extended Trail departure check. It builds the REAL @supabase/supabase-js ' +
+      'client so the RPC request shape is asserted as production sends it, but it CANNOT DIAL SUPABASE: each ' +
+      'createClient is given an injected fetch that asserts the request and answers it in-process, and that ' +
+      'fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+  {
+    file: 'src/test/notificationWorkerOnly.test.ts',
+    pinnedTestEnv: true,
+    reason: 'Each child gets an explicit environment with a dummy key and an HTTP server this test starts on ' +
+      '127.0.0.1, the closed port 9 of 127.0.0.1, or empty settings, the last two for the startup refusals. ' +
+      'No inherited database credentials. ' +
+      'This exemption depends on that explicit environment and the fixed loopback host.',
+  },
+  {
+    file: 'src/test/db/notificationCutoverWorker.ts',
+    reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
+      'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +
+      'origin against its local PostgREST gateway and refuses redirects on both the gateway and push sink. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: void if those constraints or the injected fetch change.',
+  },
+  {
+    file: 'src/test/db/discoveryAudience.postgrest.local.ts',
+    reason:
+      'Standalone Discovery replay outside the package test scripts and workflows. It requires the local ' +
+      'AUDIENCE_LAB_POSTGREST executable and a disposable discovery_audience_ clone. The lab constructs ' +
+      'its client on the spawned loopback port with a per-run key and checks the database and gateway hosts. ' +
+      'This exemption leaves it unguarded by the CI project allowlist. Reassess before any CI registration.',
+  },
+  {
+    file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered refusal test for the guarded chargeback recovery shell, src/scripts/recoverTrailChargebacks.ts. ' +
+      'It names Supabase credential variables only to hand SYNTHETIC targets (refs "cifixture", "prodfixture", ' +
+      '"otherfixture" and the loopback URL the test script pins) to child processes running that shell; this ' +
+      'process constructs no client and reads none of those variables for itself. Every case is a refusal (the ' +
+      'shell\'s first import, src/lib/ciSupabaseGuard.mjs, or its --target check), no case is allowed to ' +
+      'proceed, and each child also gets a fetch that throws, so a regressed gate fails the test instead of ' +
+      'sending a request. Importing the guard here would refuse the loopback target the test script pins. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if a case is ever added that lets the shell proceed, or the ' +
+      'throwing fetch is removed, the exemption is void.',
+  },
+  {
+    file: 'src/test/db/tripContinuity.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for Trips continuity over the installed routes. It builds the REAL ' +
+      '@supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), bound ' +
+      'to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL (from src/test/db/localDb.ts, asserted to be a ' +
+      'throwaway v2_* database over a unix-socket PGHOST) with a JWT secret it generates per run. The URL is ' +
+      'that loopback origin, built in the file and never read from the environment, and the service token is ' +
+      'minted from the per-run secret, so no Supabase credential variable is named or used. It skips unless ' +
+      'both the PostgREST binary and a local database are present. EXEMPTION MEANS UNGUARDED, NOT SAFE — if ' +
+      'the origin or token ever comes from the environment, the exemption is void and this file must import ' +
+      'the guard.',
+  },
+  {
+    file: 'src/test/db/tripInviteAccess.http.db.test.ts',
+    reason:
+      'Registered database test for trip invite links over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'scripts/local-db/run-tests.sh does run it, by file pattern; no script names it, so this check cannot ' +
+      'see that. Add pinnedTestEnv if it joins REQUIRED_DB_SUITES. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+
+  {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1367,6 +1460,16 @@ const EXEMPT = [
       'sends a request, the exemption is void.',
   },
   {
+    file: 'src/test/mediaFileOwnership.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for lib/mediaPathOwnership.ts. Its client is helpers/ownedFilesWorld.ts, whose injected ' +
+      'fetch answers in memory. It sets SUPABASE_URL to a made-up origin to build stored addresses, and hands the ' +
+      'one child it starts (scripts/backfill-media-assets.ts) a loopback URL of its own in-memory server and the key ' +
+      '"dummy", after spreading process.env, so the child cannot inherit a real target. EXEMPTION MEANS UNGUARDED, ' +
+      'NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
+  },
+  {
     file: 'src/test/deploymentEnvironmentGuard.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1462,6 +1565,7 @@ const EXEMPT = [
     ['src/test/compassTripSavedIdeasConsumer.test.ts', 'compassTripSavedIdeasConsumer.test.ts:56 — createClient("http://127.0.0.1:9", "dummy"), injected fetch records any non-loopback or non-GET request as unexpected and answers in memory'],
     ['src/test/helpers/tripCompassDayCountFixture.ts', 'tripCompassDayCountFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/helpers/tripCompassRangeFixture.ts', 'tripCompassRangeFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET and the loopback origin and answers in memory'],
+    ['src/test/helpers/ownedFilesWorld.ts', 'ownedFilesWorld.ts, a helper (imported by mediaFileOwnership.test.ts, named by no script): createClient("http://owned-files.invalid", "not-a-key"), a name reserved never to resolve; the injected fetch answers from in-memory tables and never forwards'],
     ['src/test/layoverMetricsWindowReads.test.ts', 'layoverMetricsWindowReads.test.ts:234 — createClient("https://fixture.invalid", "fixture-key"), a name reserved never to resolve; injected fetch records and answers in memory'],
     ['src/test/mediaDerivativeWorker.test.ts', 'mediaDerivativeWorker.test.ts:222 — createClient("https://synthetic.invalid", "synthetic-key"); injected fetch only captures the abort signal and returns a test-controlled promise'],
     ['src/test/mediaRetainedCaptionTranslationCleanup.test.ts', 'mediaRetainedCaptionTranslationCleanup.test.ts:164 and :179 — createClient("http://127.0.0.1:9", "synthetic-only"); each injected fetch fabricates the Storage upload Response (or throws a synthetic transport error) in memory'],
@@ -1494,6 +1598,7 @@ const EXEMPT = [
     ['src/test/mediaImageVariantsRuntime.test.ts', 'mediaImageVariantsRuntime.test.ts:61-63 SETS process.env.SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" and restores it after; every runtime is built with { fetch: fixture.fetch } (:13, :41, :67 …) over the fixture\'s fake sc'],
     ['src/test/mediaJobRegistry.test.ts', 'mediaJobRegistry.test.ts:25 passes SUPABASE_URL "https://synthetic-project.supabase.co" to configuredMediaJobHandler over makeFeedDb\'s in-memory client and asserts construction touches no table (:29); no request is issued'],
     ['src/test/mediaSqlRunner.test.ts', 'mediaSqlRunner.test.ts:232-234 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-media-sql-tests.mjs (:154), whose generated fixture tests assert the runner re-pinned SUPABASE_URL to http://127.0.0.1:9 and the keys to dummy (:248-249)'],
+    ['src/test/helpers/acceptRecoveryWorld.ts', 'acceptRecoveryWorld.ts forks an isolated worker with the URL of its own loopback gateway and a synthetic api-N worker name'],
     ['src/test/memoryNativeCi.test.ts', 'memoryNativeCi.test.ts:116 puts SUPABASE_URL "https://must-not-reach.invalid" and a fake key into a temp-dir control script\'s environment to prove they do not leak (leakNames, :54); :241 and :342 only match source text'],
     ['src/test/memoryNativeRunner.test.ts', 'memoryNativeRunner.test.ts:176-177 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-memory-native-tests.mjs (:79), whose generated fixture tests assert the runner re-pinned them to http://127.0.0.1:9 / dummy (:168-170)'],
     ['src/test/memoryRenditionEnqueue.test.ts', 'memoryRenditionEnqueue.test.ts:53 sets SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" (helpers/imageVariantsFixture.ts:23) in a local env object handed to enqueueMemoryItemRenditions; :232 and :261 SET process.env.SUPABASE_URL to the same synthetic origin "https://image-synthetic.supabase.co" (:150) for the route cases and restore the previous value after (withEnv). Clients are the fixture\'s in-memory fake and an in-file array-backed fake; the queue RPC is captured, nothing is fetched'],
@@ -1507,12 +1612,34 @@ const EXEMPT = [
       'must import the guard.',
   })),
 
+  {
+    file: 'src/test/helpers/acceptRecoveryWorker.ts',
+    reason: 'The test child checks NODE_ENV, parent IPC, a loopback-only fixture URL and a synthetic api-N key ' +
+      'before loading the server. Its parent builds a fresh environment. This exemption is limited to that fixture.',
+  },
+  {
+    file: 'src/test/helpers/accountDeletionInterruption.ts',
+    reason: 'createClient("http://deletion-worker.invalid", "synthetic") with an injected fetch that hands every ' +
+      'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
+      'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
+  },
+  {
+    file: 'src/test/helpers/erasureWorker.ts',
+    reason: 'createClient("http://erasure-worker.invalid", "synthetic") with an injected fetch that answers from a ' +
+      'loopback PostgreSQL clone and the synthetic providers, and throws for any other host. Its parent starts it ' +
+      'without credentials. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch or the loopback check goes.',
+  },
+
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —
   // pinnedTestEnv because CI invokes them through the test script. Importing
   // the guard would refuse the loopback pin and take the unit suite red.
   ...[
+    ['src/test/notificationProducerRace.test.ts', 'notificationProducerRace.test.ts uses the fixed supabase.test origin and an injected in-memory ledger that resolves the two competing writes'],
+    ['src/test/notifications.test.ts', 'notifications.test.ts uses the fixed fixture.invalid origin and an injected fetch that constructs the two inbox pages and count responses in memory'],
     ['src/test/blockGuardReadHonesty.test.ts', 'blockGuardReadHonesty.test.ts:26 — createClient("http://block.fixture.invalid", "dummy-only"), injected fetch asserts that origin and the /rest/v1/blocks path and answers in memory'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
+    ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
+    ['src/test/trailFundingSnapshot.test.ts', 'trailFundingSnapshot.test.ts uses loopback fixtures with injected fetch implementations for the funding RPCs'],
     ['src/test/tripPlanVisibilityRuling.test.ts', 'tripPlanVisibilityRuling.test.ts:307 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and GET and answers in memory'],
     ['src/test/tripPrivateAnchorLifecycle.test.ts', 'tripPrivateAnchorLifecycle.test.ts:255 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers per table in memory'],
   ].map(([file, where]) => ({

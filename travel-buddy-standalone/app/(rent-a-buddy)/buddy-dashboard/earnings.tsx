@@ -14,13 +14,14 @@ import { color, space, radius, type as t, shadow } from '../../../src/theme/toke
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function EarningBanner() {
   return (
     <View style={banner.wrap}>
       <AlertCircle size={16} color={color.warn} />
       <Text style={banner.text}>
-        Payouts are not yet connected — all figures are estimates only.
+        Bookings paid in app count what was credited to you; all others are estimates.
         Cash balance is tracked but not processed.
       </Text>
     </View>
@@ -67,7 +68,12 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
 
 const FILTER_OPTIONS = ['All time', 'This month', 'Last 3 months', 'This year'];
 
-export default function BuddyEarnings() {
+/** One person's money: another account on this phone starts from an empty screen. */
+export default function BuddyEarningsScreen() {
+  return <EarningsView key={usePrivateSurfaceKey()} />;
+}
+
+function EarningsView() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +93,7 @@ export default function BuddyEarnings() {
     if (earningsRes.ok) setEarnings(earningsRes.data);
     else setError(earningsRes.error);
     if (bookingsRes.ok) setBookings(bookingsRes.data.bookings);
+    else setError(bookingsRes.error); // an unread list is not an empty one
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -148,19 +155,19 @@ export default function BuddyEarnings() {
       <View style={s.grid}>
         <StatBlock
           label="Est. this week"
-          value={`$${estimatedWeek.toFixed(0)}`}
+          value={signedUsd(estimatedWeek)}
           sub="Estimate only"
           accent={color.success}
         />
         <StatBlock
           label="Est. this month"
-          value={`$${(earnings?.thisMonthUsd ?? 0).toFixed(0)}`}
+          value={signedUsd(earnings?.thisMonthUsd ?? 0)}
           sub="Estimate only"
           accent={color.success}
         />
         <StatBlock
           label="All-time est."
-          value={`$${(earnings?.totalUsd ?? 0).toFixed(0)}`}
+          value={signedUsd(earnings?.totalUsd ?? 0)}
           sub="Estimate only"
         />
         <StatBlock
@@ -220,14 +227,14 @@ export default function BuddyEarnings() {
         <TravelEmptyState title="No completed bookings" sub="Your completed booking history will appear here." />
       ) : (
         <View style={s.cardList}>
-          {completed.map((b) => (
+          {completed.map((b) => { const net = earnings?.bookings?.find((e) => e.bookingId === b.id)?.netUsd; return (
             <TravelCard key={b.id} style={{ padding: space.md }}>
               <BookingRow booking={b} />
               <View style={bk.breakdown}>
                 {[
                   { label: 'Gross', value: `$${b.totalUsd.toFixed(2)}` },
-                  { label: 'Platform fee (est.)', value: `-$${(b.totalUsd * 0.1).toFixed(2)}` },
-                  { label: 'You keep (est.)', value: `$${(b.totalUsd * 0.9).toFixed(2)}`, bold: true },
+                  { label: 'Commission, refunds and disputes', value: net === undefined ? '—' : signedUsd(net - b.totalUsd) },
+                  { label: 'You keep (est.)', value: net === undefined ? '—' : signedUsd(net), bold: true },
                 ].map(({ label, value, bold }) => (
                   <View key={label} style={bk.breakRow}>
                     <Text style={[bk.breakLabel, bold && { fontWeight: '600' }]}>{label}</Text>
@@ -236,7 +243,7 @@ export default function BuddyEarnings() {
                 ))}
               </View>
             </TravelCard>
-          ))}
+          ); })}
         </View>
       )}
 
@@ -258,7 +265,7 @@ export default function BuddyEarnings() {
                         text: 'Send',
                         onPress: async () => {
                           const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
-                          if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking and follow up.');
+                          if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
                           else Alert.alert('Could not send', bookingErrorCopy(res.error, 'Please try again.'));
                         },
                       },

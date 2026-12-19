@@ -27,6 +27,7 @@ const mockGetTripChat = jest.fn();
 const mockGetThreadMessages = jest.fn();
 const mockEditThreadMessage = jest.fn();
 const mockEditMessage = jest.fn();
+const mockSendMessage = jest.fn();
 
 // NOTE: intentionally exhaustive — the real module touches Supabase/network;
 // the hook only calls the functions stubbed here.
@@ -34,7 +35,7 @@ jest.mock('../../services/messaging.ts', () => ({
   getTripChat: (...a: unknown[]) => mockGetTripChat(...a),
   getCircleChat: jest.fn(),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
-  sendMessage: jest.fn(),
+  sendMessage: (...a: unknown[]) => mockSendMessage(...a),
   editMessage: (...a: unknown[]) => mockEditMessage(...a),
   editThreadMessage: (...a: unknown[]) => mockEditThreadMessage(...a),
   deleteMessage: jest.fn(),
@@ -147,6 +148,30 @@ describe('useGroupChat — catch-up on reconnect (TEL-F10)', () => {
     await act(async () => { emitApp('background'); });
     await act(async () => { emitApp('active'); });
     await waitFor(() => expect(result.current.state).toBe('no_access'));
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.thread).toBeNull();
+  });
+
+  it('a denied page retires the conversation and a late acknowledgement cannot refill it', async () => {
+    const {result}=await openChat();
+    let finish!: (reply:unknown) => void;
+    mockSendMessage.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const stale=result.current;
+    let pending!:Promise<{ok:boolean}>;
+    await act(async()=>{pending=stale.send('before withdrawal');});
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    mockGetThreadMessages.mockResolvedValueOnce({ok:false,errorKind:'forbidden'});
+    await act(async()=>{await result.current.loadMore();});
+    expect(result.current.state).toBe('no_access');
+    await act(async()=>{
+      finish({ok:true,data:MSG('old','2026-08-02T10:00:00Z')});
+      await pending;
+      expect((await stale.send('after withdrawal')).ok).toBe(false);
+    });
+    expect(result.current.sending).toBe(false);
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.thread).toBeNull();
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('a failed first message page is the error state, not an empty chat (DV-83)', async () => {
@@ -195,6 +220,43 @@ describe('useGroupChat — catch-up on reconnect (TEL-F10)', () => {
     await act(async () => { release({ok:true,data:{messages:[MSG('m-1','2026-08-01T10:00:00Z')]}}); });
     expect(result.current.messages[0]).toMatchObject({body:'corrected',displayBody:'corrected',originalBody:'corrected',editedAt:'2026-08-01T10:05:00Z'});
   });
+  it.each(['unauthenticated', 'not_found', 'forbidden'])('retires old history on member departure and %s', async errorKind => {
+    const { result } = await openChat();
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: false, errorKind });
+    await act(async () => { for (const event of mockEvents) event({ type: 'member.left', threadId: 't-1' }); });
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.state).toBe('no_access');
+  });
+
+  it('drops old pages and a delayed older read when the active interval changes', async () => {
+    const { result } = await openChat();
+    let release!: (response: unknown) => void;
+    mockGetThreadMessages.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    await act(async () => { void result.current.loadMore(); });
+    const fresh = MSG('new', '2026-08-10T10:00:00Z');
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { historyRevision: 'new', messages: [fresh] } });
+    await act(async () => { for (const event of mockEvents) event({ type: 'message.updated', threadId: 't-1' }); });
+    await act(async () => { release({ ok: true, data: { messages: [MSG('earlier','2026-07-10T10:00:00Z')] } }); });
+    expect(result.current.messages).toEqual([fresh]);
+  });
+
+  it('drops prior shared cards and translations when the new visible history is empty', async () => {
+    const { result } = await openChat();
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { threadId: 't-1', messages: [] } });
+    await act(async () => { for (const event of mockEvents) event({ type: 'message.updated', threadId: 't-1' }); });
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('applies withdrawn cards and changed translation confidence without a body edit', async () => {
+    const { result } = await openChat();
+    const initial = result.current.messages[0];
+    const correction = { ...initial, translationConfidence: 'low', showOriginalAlongside: true,
+      card: { kind: 'post_card', state: 'withheld', reason: 'no_source' } };
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { messages: [correction] } });
+    await act(async () => { for (const event of mockEvents) event({ type: 'message.updated', threadId: 't-1' }); });
+    expect(result.current.messages[0]).toEqual(correction);
+  });
+
   it('translation updates after an edit replace the pending original display', async () => {
     const { result } = await openChat();
     mockGetThreadMessages.mockResolvedValueOnce({ok:true,data:{messages:[{...MSG('m-1','2026-08-01T10:00:00Z'),displayBody:'translated correction',translationStatus:'completed'}]}});

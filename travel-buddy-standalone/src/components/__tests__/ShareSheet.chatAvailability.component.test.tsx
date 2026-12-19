@@ -25,7 +25,8 @@ jest.mock('../PostSaveDestinationPanel.tsx', () => ({ PostSaveDestinationPanel: 
 // NOTE: This suite exercises the mounted recipient picker at its messaging transport boundary.
 jest.mock('../../services/messaging.ts', () => ({ getMyThreads: (...args: unknown[]) => mockThreads(...args), sendMessage: (...args: unknown[]) => mockSend(...args), openDirectThread: jest.fn() }));
 // NOTE: Preview fetching is independent of the recipient list being verified.
-jest.mock('../../services/posts.ts', () => ({ getPostById: jest.fn(async () => ({ ok: false })) }));
+jest.mock('../../services/posts.ts', () => ({ getPostById: jest.fn(async () => ({ ok: false })), capturePostShare: () => ({check:mockPermission, isCurrent:() => true}) }));
+const mockPermission = jest.fn(async () => true);
 // NOTE: Search transport is not used to load existing chats in these tests.
 jest.mock('../../services/follows.ts', () => ({ searchUsers: async () => ({ ok: true, data: [] }) }));
 // NOTE: The native safe-area provider is unavailable in the test renderer.
@@ -160,4 +161,16 @@ it.each([false, true])('sends a canonical video as a typed reference or encrypte
   await fireEvent.press(ui.getByText('Send'));
   if (encrypted) {expect(mockTyped).not.toHaveBeenCalled();expect(mockSend).toHaveBeenCalledWith('thread-0',url,{isE2ee:true});}
   else {expect(mockTyped).toHaveBeenCalledWith('thread-0','MEDIA',id,null);expect(mockSend).not.toHaveBeenCalled();}
+});
+
+it('does not send a withdrawn post into an already selected thread', async () => {
+  mockPermission.mockResolvedValueOnce(false);
+  mockThreads.mockResolvedValue(chats(1));
+  const shared = jest.fn();
+  const ui = await render(<ShareSheet visible postId="post" onClose={jest.fn()} onShareSuccess={shared} />);
+  await fireEvent.press(ui.getByText('Send in a chat'));
+  await fireEvent.press(ui.getByLabelText('Select Travel group 0'));
+  await fireEvent.press(ui.getByText('Send'));
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(shared).not.toHaveBeenCalled();
 });

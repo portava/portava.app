@@ -1,0 +1,4 @@
+order A,order B,kind,object,grants in A,grants in B
+pr827-first,shared-ci,column-order,public.rent_buddy_bookings,,
+pr827-first,release-first,column-order,public.rent_buddy_bookings,,
+pr827-first,release-first,column-order,public.rent_buddy_monthly_payouts,,

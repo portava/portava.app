@@ -1,12 +1,11 @@
 /**
  * Admin — Content reports queue.
- * Read-only list of all user-submitted content reports.
+ * Lists and resolves reports from the legacy content queue.
  * Requires admin role (enforced by useRequireAdmin hook + server-side).
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -16,8 +15,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { fetchAdminReports, resolveReport, dismissReport, type ContentReport } from '../../src/services/reportsAdmin';
-import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 
 const ACTIONABLE_STATUSES = new Set(['open', 'in_review']);
@@ -43,90 +41,13 @@ const TYPE_EMOJI: Record<string, string> = {
 };
 
 export default function ContentReportsScreen() {
-  useRequireAdmin();
-  const { isAuthed, loading: sessionLoading } = useSession();
+  return <ReportQueueGate queue={ContentQueue} />;
+}
 
-  const [reports, setReports]         = useState<ContentReport[]>([]);
-  const [total, setTotal]             = useState(0);
-  const [page, setPage]               = useState(1);
-  const [loading, setLoading]         = useState(true);
-  const [refreshing, setRefreshing]   = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
-  const [actioningId, setActioningId] = useState<string | null>(null);
-  const [resolvePrompt, setResolvePrompt] = useState<ContentReport | null>(null);
-  const [dismissPrompt, setDismissPrompt] = useState<ContentReport | null>(null);
-
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!isAuthed) return;
-    try {
-      setError(null);
-      const data = await fetchAdminReports({
-        page:   p,
-        limit:  30,
-        status: statusFilter,
-      });
-      setReports((prev) => (append ? [...prev, ...data.reports] : data.reports));
-      setTotal(data.total);
-      setPage(p);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load reports');
-    }
-  }, [isAuthed, statusFilter]);
-
-  useEffect(() => {
-    if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load(1).finally(() => setLoading(false));
-  }, [load, isAuthed, sessionLoading]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load(1);
-    setRefreshing(false);
-  };
-
-  const onLoadMore = () => {
-    const totalPages = Math.ceil(total / 30);
-    if (page < totalPages && !loading) load(page + 1, true);
-  };
-
-  const applyLocalStatus = (id: string, status: string) => {
-    setReports((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-  };
-
-  const onSubmitResolve = async (value: string) => {
-    const report = resolvePrompt;
-    setResolvePrompt(null);
-    if (!report) return;
-    setActioningId(report.id);
-    try {
-      await resolveReport(report.id, value, value);
-      applyLocalStatus(report.id, 'resolved');
-    } catch (e: any) {
-      // Surface the real server error — a report whose target isn't a user
-      // (post/place/trip/event/message/thread) can 500 on a known FK
-      // constraint in the audit write; never mask that as a silent success.
-      Alert.alert('Could not resolve report', e?.message ?? 'Unknown error');
-    } finally {
-      setActioningId(null);
-    }
-  };
-
-  const onSubmitDismiss = async (value: string) => {
-    const report = dismissPrompt;
-    setDismissPrompt(null);
-    if (!report) return;
-    setActioningId(report.id);
-    try {
-      await dismissReport(report.id, value || null);
-      applyLocalStatus(report.id, 'dismissed');
-    } catch (e: any) {
-      Alert.alert('Could not dismiss report', e?.message ?? 'Unknown error');
-    } finally {
-      setActioningId(null);
-    }
-  };
+function ContentQueue({ operator }: ReportQueueProps) {
+  const { reports, total, loading, refreshing, error, statusFilter, actioningId, prompt, ask, cancelPrompt,
+    decide, setStatusFilter, load, onRefresh, onLoadMore } =
+    useReportQueue<ContentReport, StatusFilter, 'resolve' | 'dismiss'>(operator, fetchAdminReports, 'open');
 
   return (
     <View style={s.container}>
@@ -175,7 +96,7 @@ export default function ContentReportsScreen() {
           accessibilityLiveRegion="assertive"
         >
           <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => { setLoading(true); load(1).finally(() => setLoading(false)); }}>
+          <Pressable style={s.retryBtn} onPress={() => { void load(); }}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -204,21 +125,21 @@ export default function ContentReportsScreen() {
                     </Text>
                   </View>
                 </View>
-                <Text style={s.target}>{r.target_type} · {r.target_id.slice(0, 8)}…</Text>
+                <Text style={s.target}>{r.target_type} · {r.target_id?.slice(0, 8) ?? 'unknown'}…</Text>
                 {r.reason_detail ? (
                   <Text style={s.detail} numberOfLines={2}>{r.reason_detail}</Text>
                 ) : null}
-                <Text style={s.meta}>{new Date(r.created_at).toLocaleDateString()} · {r.status} · reporter: {r.reporter_id.slice(0, 8)}…</Text>
+                <Text style={s.meta}>{new Date(r.created_at).toLocaleDateString()} · {r.status} · reporter: {r.reporter_id?.slice(0, 8) ?? 'unknown'}…</Text>
                 {ACTIONABLE_STATUSES.has(r.status) && (
                   <View style={s.rowActions}>
                     {actioningId === r.id ? (
                       <ActivityIndicator size="small" color="#3B82F6" />
                     ) : (
                       <>
-                        <Pressable style={s.resolveBtn} onPress={() => setResolvePrompt(r)} testID={`resolve-report-${r.id}`}>
+                        <Pressable style={s.resolveBtn} onPress={() => ask(r, 'resolve')} testID={`resolve-report-${r.id}`}>
                           <Text style={s.resolveBtnText}>Resolve</Text>
                         </Pressable>
-                        <Pressable style={s.dismissBtn} onPress={() => setDismissPrompt(r)} testID={`dismiss-report-${r.id}`}>
+                        <Pressable style={s.dismissBtn} onPress={() => ask(r, 'dismiss')} testID={`dismiss-report-${r.id}`}>
                           <Text style={s.dismissBtnText}>Dismiss</Text>
                         </Pressable>
                       </>
@@ -231,25 +152,20 @@ export default function ContentReportsScreen() {
         />
       )}
 
-      <ReasonPromptModal
-        visible={resolvePrompt != null}
-        title="Resolve report"
-        message="What action was taken? (e.g. content removed, user warned, no violation found)"
-        placeholder="Action taken…"
-        confirmLabel="Resolve"
-        onCancel={() => setResolvePrompt(null)}
-        onSubmit={onSubmitResolve}
-      />
-      <ReasonPromptModal
-        visible={dismissPrompt != null}
-        title="Dismiss report"
-        message="Optional note for the audit trail."
-        placeholder="Reason (optional)…"
-        confirmLabel="Dismiss"
-        requireValue={false}
-        onCancel={() => setDismissPrompt(null)}
-        onSubmit={onSubmitDismiss}
-      />
+      {prompt?.decision === 'resolve' ? (
+        <ReasonPromptModal visible title="Resolve report"
+          message="What action was taken? (e.g. content removed, user warned, no violation found)"
+          placeholder="Action taken…" confirmLabel="Resolve"
+          onCancel={cancelPrompt}
+          onSubmit={value => { void decide(prompt.report, context => resolveReport(prompt.report.id, value, value, context), prompt); }}
+        />
+      ) : prompt?.decision === 'dismiss' ? (
+        <ReasonPromptModal visible title="Dismiss report"
+          message="Optional note for the audit trail." placeholder="Reason (optional)…"
+          confirmLabel="Dismiss" requireValue={false} onCancel={cancelPrompt}
+          onSubmit={value => { void decide(prompt.report, context => dismissReport(prompt.report.id, value || null, context), prompt); }}
+        />
+      ) : null}
     </View>
   );
 }

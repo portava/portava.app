@@ -30,6 +30,7 @@
  * Runtime: node:test + node:assert/strict. No network / no real DB.
  * Run: node --import tsx/esm --test src/test/tripReservationReimport.test.ts
  */
+import {reservationImportFixture} from './helpers/reservationImportFixture.js';
 import { describe, it, beforeEach, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -108,7 +109,7 @@ function makeFakeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
   }
 
   return {
-    from,
+    from,rpc:reservationImportFixture(from),
     auth: {
       getUser: async (token: string) =>
         token === "owner-token"
@@ -270,6 +271,38 @@ describe("§15.2 a re-import is a new VERSION of a booking (TR290)", () => {
     assert.equal(r.body.updatedCount, 0);
     assert.equal(tables.trip_reservations[0].version, 4, "neither original was touched");
     assert.equal(tables.trip_reservations[1].version, 4);
+  });
+
+  it("keeps travelers with the same booking reference independent", async () => {
+    const tables = baseTables([flight({ user_id: RES2_ID })]);
+    _setTestClient(makeFakeClient(tables) as any, true);
+    _setTestOpenAI(openAI(extractionOf([RESCHEDULED])));
+    const r = await importText();
+    assert.equal(r.status, 201);
+    assert.equal(r.body.createdCount, 1);
+    assert.equal(tables.trip_reservations[0].version, 4);
+  });
+
+  it("requires review for two incoming legs sharing a reference and no occurrence identifier", async () => {
+    const tables = baseTables([flight()]);
+    _setTestClient(makeFakeClient(tables) as any, true);
+    _setTestOpenAI(openAI(extractionOf([RESCHEDULED, { ...RESCHEDULED, title: "return leg" }])));
+    const r = await importText();
+    assert.equal(r.body.ambiguousReferences, 2);
+    assert.equal(r.body.updatedCount, 0);
+    assert.equal(tables.trip_reservations[0].version, 4);
+  });
+
+  it("updates just the named occurrence and preserves personal notes", async () => {
+    const tables = baseTables([flight({ extraction: { occurrenceRef: "A" } }),
+      flight({ id: RES2_ID, extraction: { occurrenceRef: "B" }, notes: "my meeting" })]);
+    _setTestClient(makeFakeClient(tables) as any, true);
+    _setTestOpenAI(openAI(extractionOf([{ ...RESCHEDULED, occurrenceRef: "B" }])));
+    const r = await importText("Booking PNR123, segment B");
+    assert.equal(r.body.updatedCount, 1);
+    assert.equal(tables.trip_reservations[0].version, 4);
+    assert.equal(tables.trip_reservations[1].version, 5);
+    assert.equal(tables.trip_reservations[1].notes, "my meeting");
   });
 
   it("a CANCELLED booking with the same reference does not capture the re-import", async () => {

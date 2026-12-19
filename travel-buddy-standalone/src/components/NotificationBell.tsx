@@ -11,16 +11,20 @@ import { Bell } from 'lucide-react-native';
 import { color, space } from '../theme/tokens.ts';
 import { useUnreadNotificationCount } from '../hooks/useNotifications.ts';
 import { markAllNotificationsRead } from '../services/notifications.ts';
+import { notifyInboxChange } from '../services/notificationEvents.ts';
 
 export function NotificationBell({ style }: { style?: StyleProp<ViewStyle> }) {
-  const { count, refresh: refreshCount } = useUnreadNotificationCount();
+  const { count, scope } = useUnreadNotificationCount();
 
   const handlePress = useCallback(() => {
+    if (!scope.isCurrent()) return;
     router.push('/notifications' as any);
     if (count > 0) {
-      markAllNotificationsRead().then(refreshCount);
+      void markAllNotificationsRead(undefined, () => scope.isCurrent()).then(() => {
+        if (scope.isCurrent()) notifyInboxChange({ kind: 'refresh' });
+      });
     }
-  }, [count, refreshCount]);
+  }, [count, scope]);
 
   return (
     <Pressable

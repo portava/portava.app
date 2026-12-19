@@ -1,7 +1,7 @@
 /**
  * beta-smoke.ts — READ-ONLY smoke check of a running BETA API.
  *
- *   pnpm -C scripts beta:smoke --base https://portava-beta.replit.app
+ *   pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com
  *
  * Every request is a GET without a user token (check 6 sends only the beta
  * PUBLISHABLE key, which is public by design). Nothing is written: the check
@@ -10,9 +10,9 @@
  *
  * CHECKS (each PASS or FAIL; any FAIL exits 1)
  *   1. health            GET /api/healthz → 200 {status:"ok"}
- *   2. sign-up closed    GET /api/auth/signup-status → 200 exactly
- *                        {signupsEnabled:false, inviteOnly:true}
- *                        (disable_signups engaged + invite_only_beta on, read
+ *   2. public signup     GET /api/auth/signup-status → 200 exactly
+ *                        {signupsEnabled:true, inviteOnly:false}
+ *                        (disable_signups and invite_only_beta both off, read
  *                        through the live database — so this also proves the
  *                        API reaches a database holding the beta flag policy)
  *   3. auth required     GET /api/verification/status with no token → 401
@@ -39,7 +39,7 @@
  *   6. Auth sign-up      GET https://emfpckykpzfturllshly.supabase.co/auth/v1/settings with
  *      closed            the beta PUBLISHABLE key from travel-buddy-standalone/eas.json (public
  *                        by design; the endpoint is public GoTrue settings) → 200 with
- *                        disable_signup === true. This is what closes the APP's own sign-up
+ *                        disable_signup === false. This enables the app's sign-up
  *                        path (supabase.auth.signUp, Apple/Google), which checks 2 and 5 cannot
  *                        see. A 401 means eas.json's key is not portava-beta's.
  *   7. profiles' personal for each column 3740 forbids a client to read (date_of_birth, full_name,
@@ -92,7 +92,7 @@ export interface SmokeResult {
 const PRODUCTION_ORIGIN_HOST = "portava.replit.app";
 
 export function smokeBaseRefusal(base: string | null): string | null {
-  if (!base) return "--base <url> is required, e.g. --base https://portava-beta.replit.app";
+  if (!base) return "--base <url> is required, e.g. --base https://rumazi-staging.onrender.com";
   let url: URL;
   try {
     url = new URL(base);
@@ -244,10 +244,10 @@ export async function runBetaSmoke(base: string, fetchImpl: SmokeFetch, opts: Sm
   }
   await check("health", "/api/healthz", (r) =>
     r.status === 200 && same(r.body, { status: "ok" }) ? null : `expected 200 {"status":"ok"}, got ${r.status} ${snippet(r.raw)}`);
-  await check("sign-up closed (invite-only)", "/api/auth/signup-status", (r) =>
-    r.status === 200 && same(r.body, { signupsEnabled: false, inviteOnly: true })
+  await check("self-service signup available", "/api/auth/signup-status", (r) =>
+    r.status === 200 && same(r.body, { signupsEnabled: true, inviteOnly: false })
       ? null
-      : `expected 200 {"signupsEnabled":false,"inviteOnly":true}, got ${r.status} ${snippet(r.raw)}`);
+      : `expected 200 {"signupsEnabled":true,"inviteOnly":false}, got ${r.status} ${snippet(r.raw)}`);
   await check("auth required", "/api/verification/status", (r) =>
     r.status === 401 ? null
       : r.status === 503 ? `got 503 — the service-role key is missing on the beta deployment (${snippet(r.raw)})`
@@ -270,15 +270,16 @@ export async function runBetaSmoke(base: string, fetchImpl: SmokeFetch, opts: Sm
   try {
     key = opts.publishableKey ?? (opts.readPublishableKey ?? betaPublishableKey)();
   } catch (err) {
-    results.push({ name: "Supabase Auth sign-up closed", ok: false, detail: (err as Error).message });
+    results.push({ name: "Supabase Auth signup available", ok: false, detail: (err as Error).message });
     return results;
   }
-  await check("Supabase Auth sign-up closed", "/auth/v1/settings (portava-beta)", (r) => {
+  await check("Supabase Auth signup available", "/auth/v1/settings (portava-beta)", (r) => {
     if (r.status === 401) return "401 — the publishable key in travel-buddy-standalone/eas.json (beta) is not accepted by portava-beta";
     const body = typeof r.body === "object" && r.body !== null ? (r.body as { disable_signup?: unknown; external?: Record<string, unknown> }) : null;
-    if (r.status !== 200 || !body) return `expected 200 {disable_signup:true,…}, got ${r.status} ${snippet(r.raw)}`;
-    if (body.disable_signup !== true) {
-      return `disable_signup=${JSON.stringify(body.disable_signup)} — Supabase Auth still accepts new users (the app's own sign-up path); dispatch beta-config.yml`;
+    if (r.status !== 200 || !body) return `expected 200 {disable_signup:false,…}, got ${r.status} ${snippet(r.raw)}`;
+    if (body.external?.email !== true) return "Email authentication is unavailable on beta.";
+    if (body.disable_signup !== false) {
+      return `disable_signup=${JSON.stringify(body.disable_signup)} — Supabase Auth has not confirmed public signup; dispatch beta-config.yml`;
     }
     return null;
   }, BETA_AUTH_SETTINGS_URL, { apikey: key });

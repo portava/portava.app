@@ -22,6 +22,9 @@
  * and every step re-runs; steps 4–5 are idempotent, so a re-run converges. The
  * ledger is booked BEFORE the state changes: a booking never reads as paid on
  * money the books do not hold (`09` §2: the ledger is the source of truth).
+ * Disputes (4344) and payouts go the other way round: the provider's fact is
+ * recorded first, because the books may have to refuse it, and the posting it
+ * owes is asserted again on every later delivery until they take it.
  *
  * ── WHAT EACH ANSWER MEANS TO THE PROVIDER ──────────────────────────────────
  *   200  processed (applied / duplicate / stale / ignored) — do not retry
@@ -43,15 +46,15 @@ import {
 import { applyPaymentEvent, emptyPaymentEventState } from "../paymentEventFold.js";
 import { outcome, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { stateFromIntent } from "./checkout.js";
+import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
 import {
   planChargebackPosting,
   planPaymentPostings,
-  planPayoutPaidPosting,
   planProviderFeePosting,
-  planPayoutReturnedPosting,
   type LedgerPosting,
 } from "./ledgerPostings.js";
 import type { BookingPaymentRecord, MonthlyPayoutState, WebhookEventOutcome } from "./model.js";
+import { payoutEnded, settlePayout } from "./payoutSettlement.js";
 
 const RETRY = (why: string): SliceOutcome => outcome(503, { error: "retry_later", detail: why });
 
@@ -186,6 +189,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   const w = await deps.store.updatePaymentIfUnchanged(payment.id, payment, {
     intentState: snap.state,
     state,
+    ...(snap.state === "canceled" || next.capturedMinor > 0 ? { providerCancelOwed: false } : {}),
     amountCapturedMinor: next.capturedMinor,
     amountRefundedMinor: next.refundedMinor,
     platformFeeCollectedMinor: next.feeCollectedMinor,
@@ -202,11 +206,37 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   return "applied";
 }
 
-async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promise<WebhookEventOutcome | string> {
+/**
+ * A refund whose reply never reached us is still `requested` here, with no reference. The provider reports the key it
+ * was asked under, and that names the request exactly. Null when the refund is not one of ours.
+ */
+async function bindLostRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promise<WebhookEventOutcome | string | null> {
+  if (!snap.requestKey) return null;
+  const payment = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
+  if (!payment.ok) return "store unreadable";
+  if (!payment.value) return null;
+  const rows = await deps.store.listRefundsForPayment(payment.value.id);
+  if (!rows.ok) return "store unreadable";
+  const asked = rows.value.find((r) => r.idempotencyKey === snap.requestKey && r.refundRef === null);
+  if (!asked) return null;
+  const w = await deps.store.updateRefund(asked.id, { refundRef: snap.refundRef, state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
+  return w.ok ? "applied" : "refund write failed";
+}
+
+async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId:string): Promise<WebhookEventOutcome | string> {
   // The MONEY of a refund is booked from the intent's refunded counter (applyIntent); this records the refund's own state.
   const found = await deps.store.findRefundByRef(deps.provider.id, snap.refundRef);
   if (!found.ok) return "store unreadable";
-  if (!found.value) return "ignored";
+  if (!found.value) {
+    const bound = await bindLostRefund(deps, snap);
+    if (bound !== null) return bound;
+    const parent = await deps.provider.readRefundParent?.(snap);
+    if (parent?.reference.kind !== "trail_fare") return "ignored";
+    const { recoverTrailFareIntent, reconcileFareCredit } = await import("../trailFareAuthority.js");
+    const result = await recoverTrailFareIntent(deps.provider, parent, deps.ledger);
+    if(result==='linked' && !await reconcileFareCredit(deps.provider,parent,snap,eventId)) return 'fare refund identity unresolved';
+    return result === "linked" ? "applied" : "fare refund reconciliation pending";
+  }
   if (!isNewer(refundBody(found.value.lastSnapshot), { kind: "refund", refund: snap }, bodyTime)) return "stale";
   const w = await deps.store.updateRefund(found.value.id, { state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
   return w.ok ? "applied" : "refund write failed";
@@ -236,11 +266,11 @@ const PAYOUT_STATE: Record<PayoutSnapshot["state"], MonthlyPayoutState> = {
   failed: "failed", returned: "returned", canceled: "canceled", reversed: "canceled",
 };
 
+/** A payout report, in any order: record it when it is the newest, then settle what the recorded payout owes. */
 async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
   if (snap.reference?.kind !== "rab_monthly_payout" || typeof snap.reference.id !== "string" || snap.reference.id.length === 0) return "ignored";
   if (event.provider !== deps.provider.id || event.endpoint !== "connect" || event.accountRef !== snap.recipientRef ||
     snap.kind !== "payout" || snap.livemode !== event.livemode) return "payout event binding mismatch";
-  const occurredAt = event.occurredAt;
   const found = await deps.store.findPayoutByRef(deps.provider.id, snap.payoutRef);
   if (!found.ok) return "store unreadable";
   const referenced = found.value ? found : await deps.store.getPayout(snap.reference.id);
@@ -253,54 +283,80 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   if (payout.payoutRef === null) {
     if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return "payout cannot recover an unrecorded reference in this state";
     const bound = await deps.store.transitionPayout(payout.id, [payout.state], {
-      state: "requested", payoutRef: snap.payoutRef, updatedAt: deps.now().toISOString(),
+      state: "requested", payoutRef: snap.payoutRef, failureCode: null, updatedAt: deps.now().toISOString(),
     });
     if (!bound.ok) return bound.conflict ? "payout changed concurrently" : "payout reference write failed";
     payout = { ...payout, state: "requested", payoutRef: snap.payoutRef };
   }
-  if (!isNewer(payoutBody(payout.lastSnapshot), { kind: "payout", payout: snap }, bodyTime)) return "stale";
-  const wasPaid = payout.lastSnapshot?.state === "paid";
-  if (snap.state === "paid" && !wasPaid) {
-    const f = await postAll(deps, [planPayoutPaidPosting(payout, occurredAt)]);
-    if (f) return f;
+  const newer = isNewer(payoutBody(payout.lastSnapshot), { kind: "payout", payout: snap }, bodyTime);
+  if (newer) {
+    const state = PAYOUT_STATE[snap.state];
+    if (payout.resolution && (state === "pending" || state === "in_transit" || state === payout.state))
+      return (await settlePayout(deps, payout.id))?.detail ?? "stale";
+    if (payout.resolution && state !== payout.state && !(payout.state === "paid" && state === "returned"))
+      return "provider report conflicts with manual payout resolution";
+    // Its charges were let go and may be in another payout by now: money reported to have left after all is for Finance
+    // to reconcile, not for this row to take back. The unprocessed event keeps the provider's word.
+    if (payoutEnded(payout.state) && !payoutEnded(state)) return `payout reported ${snap.state} after it was recorded ${payout.state}`;
+    const w = await deps.store.transitionPayout(payout.id, [payout.state], {
+      state,
+      failureCode: snap.failureCode,
+      lastSnapshot: snap,
+      updatedAt: deps.now().toISOString(),
+    });
+    if (!w.ok) return w.conflict ? "payout changed concurrently" : "payout write failed";
   }
-  if (snap.state === "returned") {
-    // A return only reverses money that was booked as paid. Book "paid" first if this is the first we hear of it.
-    const f = await postAll(deps, [planPayoutPaidPosting(payout, occurredAt), planPayoutReturnedPosting(payout, occurredAt)]);
-    if (f) return f;
-  }
-  const w = await deps.store.transitionPayout(payout.id, [payout.state], {
-    state: PAYOUT_STATE[snap.state],
-    failureCode: snap.failureCode,
-    lastSnapshot: snap,
-    updatedAt: deps.now().toISOString(),
-  });
-  if (!w.ok) return w.conflict ? "payout changed concurrently" : "payout write failed";
-  // A failed or returned payout releases its payments for the next run: nothing was paid out after all.
-  if (snap.state === "failed" || snap.state === "returned" || snap.state === "canceled" || snap.state === "reversed") {
-    for (const id of payout.bookingPaymentIds) {
-      const u = await deps.store.updatePayment(id, { payoutId: null, updatedAt: deps.now().toISOString() });
-      if (!u.ok) return "payment release write failed";
-    }
-  }
-  return "applied";
+  return (await settlePayout(deps, payout.id))?.detail ?? (newer ? "applied" : "stale");
 }
 
-async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+/**
+ * A dispute event, in any order (4344). Each dispute's accepted facts are held
+ * on the payment row and ordered on their own (disputeEvidence.ts), so an older
+ * opening, even under a new event id, can no longer overwrite a closed dispute.
+ * Order: record the evidence and its state (compare-and-set), THEN post what an
+ * accepted loss owes, THEN the processor marks the receipt. Every delivery of a
+ * dispute re-asserts its loss's chargeback (an idempotent replay), so a posting
+ * that failed after the loss was recorded is completed by whichever delivery
+ * of that dispute comes next.
+ */
+async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string> {
+  for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+    const r = await applyDisputeOnce(deps, snap);
+    if (r !== CAS_MISS) return r;
+  }
+  return "payment changed concurrently on every attempt";
+}
+
+async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment: BookingPaymentRecord | null = found.value;
-  if (!payment) return "ignored";
-  if (snap.state === "lost") {
-    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, snap.amount.amountMinor, occurredAt)]);
+  if (!payment) {
+    // Not a Buddy payment: a trail fare charge records its own disputes and,
+    // once one is lost, posts its chargeback.
+    const { recordFareDispute } = await import("../trailFareAuthority.js");
+    const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
+    // A held loss is stored and withholds the fare's credit; a retry would not settle it, so it is acknowledged.
+    return fare === "recorded" || fare === "held" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
+  }
+  const held = await deps.store.readDisputeEvidence(payment.id);
+  if (!held.ok) return "dispute evidence unreadable";
+  const decision = decideDispute(held.value, snap, payment);
+  const evidence = decision.kind === "stale" ? held.value : decision.evidence;
+  if (decision.kind !== "stale") {
+    const state = stateWithDisputes(payment, evidence);
+    const nowIso = deps.now().toISOString();
+    const updatedAt = Date.parse(nowIso) > Date.parse(payment.updatedAt) ? nowIso : new Date(Date.parse(payment.updatedAt) + 1).toISOString();
+    const w = await deps.store.recordDisputeEvidence(payment.id, payment, { state, disputes: evidence, updatedAt });
+    if (!w.ok) return w.conflict ? CAS_MISS : "dispute evidence write failed";
+  }
+  const accepted = heldDispute(evidence, snap.disputeRef)?.accepted;
+  if (accepted?.state === "lost" && accepted.amountMinor > 0) {
+    // Keyed by the dispute and timed by the provider's own report of the loss, so every delivery posts the SAME content.
+    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, accepted.amountMinor, accepted.updatedAt)]);
     if (f) return f;
   }
-  const state =
-    snap.state === "lost" ? "reversed"
-    : snap.state === "won" ? (payment.amountRefundedMinor > 0 ? "partially_refunded" : "succeeded")
-    : "disputed";
-  const w = await deps.store.updatePayment(payment.id, { state, updatedAt: deps.now().toISOString() });
-  return w.ok ? "applied" : "payment write failed";
+  return decision.kind === "stale" ? "stale" : "applied";
 }
 
 /** Process one delivery end to end. Never throws. */
@@ -323,11 +379,18 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
 
     let result: WebhookEventOutcome | string;
     switch (event.body.kind) {
-      case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt); break;
-      case "refund": result = await applyRefund(deps, event.body.refund); break;
+      case "payment_intent":
+        if(event.body.intent.reference.kind==="trail_fare") {
+          const { recoverTrailFareIntent } = await import("../trailFareAuthority.js");
+          const recovered=await recoverTrailFareIntent(deps.provider,event.body.intent,deps.ledger);
+          result = recovered==="linked" ? "applied" : recovered==="posting_pending"
+            ? "fare accounting reconciliation pending" : "fare intent reconciliation pending";
+        } else result = await applyIntent(deps, event.body.intent, event.occurredAt);
+        break;
+      case "refund": result = await applyRefund(deps, event.body.refund,event.providerEventId); break;
       case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
-      case "dispute": result = await applyDispute(deps, event.body.dispute, event.occurredAt); break;
+      case "dispute": result = await applyDispute(deps, event.body.dispute); break;
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);

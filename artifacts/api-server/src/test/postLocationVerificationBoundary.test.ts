@@ -148,11 +148,11 @@ describe("posts verification/authority boundary", { skip: !CREDS_AVAILABLE }, ()
     await adminClient().from(TABLE).delete().eq("id", otherId);
   });
 
-  it("anon can read the public feed but cannot write", async () => {
+  it("anon neither reads the feed here nor writes (4399)", async () => {
     const { error: rErr } = await anonClient().from(TABLE).select("id").eq("status", "active").eq("visibility", "public").limit(1);
-    assert.ifError(rErr);
+    assert.equal(rErr?.code, "42501", rErr?.message);
     const { error: wErr } = await anonClient().from(TABLE).update({ geotag_verified: true }).eq("id", postId);
-    assert.ok(wErr, "anon must not be able to write");
+    assert.equal(wErr?.code, "42501", wErr?.message);
   });
 
   it("the service role — the real API path — still creates, verifies and publishes", async () => {

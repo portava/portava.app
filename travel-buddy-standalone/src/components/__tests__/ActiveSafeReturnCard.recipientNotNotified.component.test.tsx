@@ -43,13 +43,19 @@ import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-libra
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { getSessionContacts, startLiveShare } from '../../services/safeReturn.ts';
 
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+
 jest.mock('expo-router', () => ({
+  useFocusEffect: (fn:()=>void) => require('react').useEffect(fn,[fn]),
   ...jest.requireActual('expo-router'),
   useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
 }));
 
 jest.mock('../../services/safeReturn', () => ({
   ...jest.requireActual('../../services/safeReturn'),
+  getSenderShares: jest.fn(async () => ({ shares:[], next:null })),
   getSessionContacts: jest.fn(),
   startLiveShare: jest.fn(),
   confirmSafe: jest.fn(),
@@ -74,12 +80,16 @@ function activeSession() {
 
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
+  setDiscoveryViewerFromSession('owner');
+  seedObservedOwnerSession('owner','session');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockGetSessionContacts.mockResolvedValue([
     { id: 'c1', contactUserId: null, contactName: 'Ana', canReceiveLiveLocation: true },
   ]);
 });
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
   alertSpy.mockRestore();
   cleanup();
   jest.clearAllMocks();

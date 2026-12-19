@@ -39,6 +39,7 @@ export interface StatePlan {
   participantIds: string[];
   /** ALL_CREW | OPTIONAL | SUBGROUP | SOLO (2770 plan_scope). */
   planScope: string | null;
+  crewVisible?: boolean;
   /** True when the plan is confirmed (§9.4 "changes a confirmed plan"). */
   confirmed: boolean;
 }
@@ -79,7 +80,10 @@ export interface BookingAtRisk {
   why: string;
 }
 
+type CurrencyCost = { currency: string; minor: string };
+
 export interface BookingSideEffects {
+  costsByCurrency: CurrencyCost[];
   bookingsAtRisk: BookingAtRisk[];
   /** The soonest deadline among the bookings at risk. */
   cancellationDeadline: string | null;
@@ -100,13 +104,30 @@ export interface ImpactPreview {
   affectedTransport: StateTransport[];
   affectedParticipants: string[];
   commitmentConflicts: TemporalConflict[];
-  cancellationCosts: { knownMinor: number; unknownCount: number; currency: string | null };
+  cancellationCosts: { costsByCurrency: CurrencyCost[]; knownMinor: number | null; unknownCount: number; currency: string | null };
   safetyImplications: string[];
   /** §15.3, always present; empty when no booking is at risk. */
   bookingSideEffects: BookingSideEffects;
   /** §9.3: shared mutations need governance. */
   governance: { sharedMutation: boolean; affectsOthers: boolean; suggestedDecisionRule: "anyone" | "host" | "majority" | "unanimous" };
   summary: string;
+}
+
+function summarizeCosts(rows: ReadonlyArray<{ costMinor: number | null; currency: string | null }>) {
+  const totals = new Map<string, bigint>();
+  let unknownCount = 0;
+  for (const { costMinor, currency } of rows) {
+    if (costMinor === null || !Number.isSafeInteger(costMinor) || !currency || !/^[A-Z]{3}$/.test(currency)) {
+      unknownCount++;
+      continue;
+    }
+    totals.set(currency, (totals.get(currency) ?? 0n) + BigInt(costMinor));
+  }
+  const costsByCurrency = [...totals].sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, minor]) => ({ currency, minor: minor.toString() }));
+  const amount = costsByCurrency.length === 0 ? 0 : Number(costsByCurrency[0]!.minor);
+  return { costsByCurrency, unknownCount, currency: costsByCurrency.length === 1 ? costsByCurrency[0]!.currency : null,
+    knownMinor: costsByCurrency.length <= 1 && Number.isSafeInteger(amount) ? amount : null };
 }
 
 const ms = (iso: string | null | undefined) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? t : null; };
@@ -156,23 +177,22 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
       why: change.kind === "move_plan" ? "the plan it is booked for would move" : "the plan it is booked for would be cancelled",
     };
   }) : [];
-  const unknownCost = bookingsAtRisk.filter((b) => b.potentialCostMinor === null).length;
-  // §15.3's potential cost is the BOOKINGS at risk; §9.4's cancellation cost adds the transport that served the plan.
-  const bookingsMinor = bookingsAtRisk.reduce((acc, b) => acc + (b.potentialCostMinor ?? 0), 0);
-  const knownMinor = bookingsMinor + affectedTransport.filter(() => invalidating).reduce((acc, t) => acc + (t.costMinor ?? 0), 0);
-  const currency = bookingsAtRisk.find((b) => b.currency)?.currency ?? affectedTransport.find((t) => t.currency)?.currency ?? null;
+  const bookingRows = bookingsAtRisk.map(b => ({ costMinor:b.potentialCostMinor, currency:b.currency }));
+  const bookings = summarizeCosts(bookingRows);
+  const cancellationCosts = summarizeCosts([...bookingRows, ...(invalidating ? affectedTransport : [])]);
   const deadlines = bookingsAtRisk.map((b) => b.cancellationDeadlineAt).filter((d): d is string => !!d).sort();
   const sideEffects: BookingSideEffects = {
     bookingsAtRisk,
     cancellationDeadline: deadlines[0] ?? null,
-    potentialCostMinor: bookingsAtRisk.length === 0 ? 0 : unknownCost > 0 ? null : bookingsMinor,
-    currency,
+    potentialCostMinor: bookings.unknownCount ? null : bookings.knownMinor,
+    costsByCurrency: bookings.costsByCurrency, currency: bookings.currency,
     affectedParticipants,
     requiresUserConfirmation: bookingsAtRisk.length > 0,
     explanation: bookingsAtRisk.length === 0 ? ["no booking is at risk"] : [
       `${bookingsAtRisk.length} booking(s) at risk`,
       deadlines[0] ? `soonest cancellation deadline ${deadlines[0]}${ms(deadlines[0])! <= now ? " (passed)" : ""}` : "no cancellation deadline is recorded",
-      unknownCost > 0 ? `${unknownCost} booking(s) carry no price; the potential cost is unknown, not zero` : `potential cost ${bookingsMinor} ${currency ?? ""}`.trim(),
+      bookings.unknownCount > 0 ? `${bookings.unknownCount} booking(s) carry an incomplete price; the potential cost is unknown, not zero`
+        : "potential cost in minor units: " + bookings.costsByCurrency.map(c => c.minor + " " + c.currency).join(", "),
       "a purchase is not cancelled without the user's confirmation (§15.3)",
     ],
   };
@@ -198,6 +218,6 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
 
   return {
     change, changesConfirmedPlan, affectedReservations, affectedTransport, affectedParticipants, commitmentConflicts: conflicts,
-    cancellationCosts: { knownMinor, unknownCount: unknownCost, currency }, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary,
+    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary,
   };
 }

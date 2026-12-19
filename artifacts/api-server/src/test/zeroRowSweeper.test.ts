@@ -139,7 +139,7 @@ function makeClient(tables: Record<string, Row[]>): { db: Db; client: any } {
     db,
     client: {
       from,
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
       auth: { getUser: async () => ({ data: { user: null }, error: null }) },
     },
   };
@@ -241,11 +241,12 @@ describe("runBuddyRequestSweep — request expiry", () => {
 // ── Phase 2: auto-completing bookings past the dispute window ───────────────
 
 describe("runBuddyRequestSweep — auto-completion", () => {
-  it("counts and notifies ONLY the bookings the update really completed", async () => {
+  it("counts and records ONLY the bookings the update really completed", async () => {
     // Both are past their dispute window and both come back from the SELECT.
     // c2 is then DISPUTED before the write lands. Auto-completing a booking
-    // out of an open dispute is what the write-side guard prevents; telling
-    // both of its parties that it completed is what this pins.
+    // out of an open dispute is what the write-side guard prevents; saying in
+    // its log that it completed is what this pins. Nobody is told by the sweep
+    // itself: that waits 15 minutes (lib/rentBuddyEndingNotices.ts).
     const { db, client } = makeClient({
       feature_flags: [],
       rent_buddy_bookings: [
@@ -254,6 +255,7 @@ describe("runBuddyRequestSweep — auto-completion", () => {
       ],
       rent_buddy_profiles: [{ id: "bp1", user_id: "u-buddy" }],
       notifications: [],
+      buddy_booking_events: [],
     });
     // Phase 1 SELECTs this table first (and matches nothing here), so the hook
     // re-arms itself once and fires on PHASE 2's select — after it has returned
@@ -272,10 +274,11 @@ describe("runBuddyRequestSweep — auto-completion", () => {
 
     assert.equal(r.autoCompleted, 1, "the read set was 2; only c1 was actually completed");
     assert.deepEqual(
-      [...new Set(notifiedFor(db, "rent_buddy.booking_completed"))],
-      ["c1"],
-      "c2 is in dispute — neither party may be told it completed",
+      (db.tables.buddy_booking_events ?? []).map((e) => [e.booking_id, e.event]),
+      [["c1", "auto_completed"]],
+      "c2 is in dispute — its log may not say that it completed",
     );
+    assert.deepEqual(notifiedFor(db, "rent_buddy.booking_completed"), []);
     assert.equal(db.tables.rent_buddy_bookings.find((b) => b.id === "c2")!.status, "disputed");
   });
 });

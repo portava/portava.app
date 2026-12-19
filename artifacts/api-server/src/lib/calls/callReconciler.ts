@@ -12,7 +12,7 @@
  * is unit-testable without a database.
  */
 import { transition, ringExpired, maxDurationReached, type CallEvent } from './callStateMachine';
-import { CALL_CONFIG, type CallSession } from './callTypes';
+import { CALL_CONFIG, type CallSession, type CallParticipant } from './callTypes';
 
 export interface CallStore {
   getSessionByRoom(roomName: string): Promise<(CallSession & { roomName: string }) | null>;
@@ -21,9 +21,10 @@ export interface CallStore {
    *  status so concurrent reconciliation can't double-apply. Returns false
    *  when the session was no longer in `fromStatus` (treat as already done). */
   applyTransition(callId: string, fromStatus: CallSession['status'], toStatus: CallSession['status'],
-    patch: { connectedAt?: string; endedAt?: string }): Promise<boolean>;
+    patch: { connectedAt?: string; endedAt?: string }, onlyIfEmpty?: boolean): Promise<boolean>;
   markParticipantJoined(callId: string, userId: string, atIso: string): Promise<void>;
-  markParticipantLeft(callId: string, userId: string, atIso: string): Promise<void>;
+  markParticipantLeft(callId: string, userId: string, atIso: string, joinId?: string | null): Promise<void>;
+  getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Sessions currently ringing or active (for sweeps). */
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
@@ -32,6 +33,7 @@ export interface CallStore {
 
 export interface RoomAdminPort {
   endRoom(roomName: string): Promise<void>;
+  removeParticipant?(roomName: string, userId: string): Promise<void>;
   /**
    * Ghost healing probe: does the LiveKit room still exist? Optional — when
    * absent (or when it throws) the sweep skips ghost healing rather than
@@ -63,11 +65,11 @@ export interface RoomAdminPort {
 export async function applyEvent(
   store: CallStore, admin: RoomAdminPort,
   session: CallSession & { roomName: string },
-  event: CallEvent, nowIso: string,
+  event: CallEvent, nowIso: string, onlyIfEmpty = false,
 ): Promise<boolean> {
   const result = transition(session, event, nowIso);
   if (!result.ok) return false; // illegal for current state → duplicate/no-op
-  const applied = await store.applyTransition(session.id, session.status, result.status, result.patch);
+  const applied = await store.applyTransition(session.id, session.status, result.status, result.patch, onlyIfEmpty);
   if (!applied) return false;   // lost the CAS race → someone else already did it
   if (result.terminateRoom) {
     await admin.endRoom(session.roomName).catch(() => { /* teardown retried by sweep */ });
@@ -82,7 +84,7 @@ export async function applyEvent(
 
 export async function reconcileWebhookEvent(
   store: CallStore, admin: RoomAdminPort,
-  evt: { event: string; room?: { name?: string }; participant?: { identity?: string } },
+  evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string> } },
   nowIso: string,
 ): Promise<void> {
   const roomName = evt.room?.name;
@@ -93,13 +95,24 @@ export async function reconcileWebhookEvent(
   switch (evt.event) {
     case 'participant_joined': {
       const userId = evt.participant?.identity;
+      // Group admission belongs to the authorized HTTP request. Media signals
+      // can be duplicated or delayed well beyond a voluntary leave or a kick.
+      if (session.callType === 'group_voice') {
+        if (!userId) return;
+        const row = await store.getParticipant?.(session.id, userId);
+        if (row?.status === 'removed') {
+          if (!admin.removeParticipant) throw new Error('Room removal unavailable');
+          await admin.removeParticipant(roomName, userId);
+        }
+        return;
+      }
       if (userId) await store.markParticipantJoined(session.id, userId, nowIso);
       // A direct call only becomes `active` when someone OTHER than the caller
       // joins. The caller's client joins the room immediately after starting
       // the call, and that self-join must not consume the `ringing` state —
       // otherwise ring-timeout sweeps (which only sweep `ringing`) can never
       // mark the call missed, and the callee's DECLINE (invalid from `active`)
-      // is stranded. Group rooms activate on any join by design.
+      // is stranded.
       const isDirect = session.callType === 'voice' || session.callType === 'video';
       if (isDirect && (!userId || userId === session.startedBy)) return;
       await applyEvent(store, admin, session, { type: 'CONNECTED' }, nowIso);
@@ -107,7 +120,10 @@ export async function reconcileWebhookEvent(
     }
     case 'participant_left': {
       const userId = evt.participant?.identity;
-      if (userId) await store.markParticipantLeft(session.id, userId, nowIso);
+      if (userId) {
+        const joinId = evt.participant?.attributes?.portavaJoin ?? null;
+        await store.markParticipantLeft(session.id, userId, nowIso, session.callType === 'group_voice' ? joinId : undefined);
+      }
       return; // room emptiness is handled by room_finished / the sweep
     }
     case 'room_finished': {

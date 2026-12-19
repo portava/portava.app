@@ -7,7 +7,7 @@
  *   - Waitlist  — waitlist order
  *   - Controls  — event state controls, post pinned update (cancel / complete through their own routes)
  *   Attendance (check-ins, confirm / no-show) and Co-hosts: src/components/events/ (PLAT-F26, PLAT-F28). */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView,
   ActivityIndicator, Alert, TextInput,
@@ -36,12 +36,39 @@ interface Props {
 
 type Tab = 'requests' | 'attendees' | 'attendance' | 'cohosts' | 'waitlist' | 'invite' | 'controls';
 
-export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Props) {
+function travelerLabel(person: {displayName: string | null; handle: string | null} | null, index: number) {
+  return person?.displayName?.trim() || person?.handle?.trim() || `Traveler ${index + 1}`;
+}
+
+export function HostDashboardPanel(props: Props) {
+  // The event route keys by viewer. A host can become a co-host without
+  // leaving this route, so retire its queues and open confirmations too.
+  const { event } = props;
+  return <HostDashboard key={JSON.stringify([event.id, event.hostId, event.isHost, event.myRole])} {...props} />;
+}
+
+function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   const [tab, setTab] = useState<Tab>('requests');
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
-  const [waitlistLoading, setWaitlistLoading] = useState(false);
+  const [waitlistLoading, setWaitlistLoading] = useState(true);
+  const [requestsFailed, setRequestsFailed] = useState(false);
+  const [waitlistFailed, setWaitlistFailed] = useState(false);
+  const waitlistRead = useRef(0);
+  const requestRead = useRef(0);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const decisionLock = useRef(false);
+  const mounted = useRef(false);
+  const canAssign = event.myRole === 'host' || (event.myRole == null && event.isHost);
+  const roster = useRef({ tab, attendees: event.goingAttendees, waitlist });
+  useLayoutEffect(() => {
+    roster.current = { tab, attendees: event.goingAttendees, waitlist };
+  }, [tab, event.goingAttendees, waitlist]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [updateBody, setUpdateBody] = useState('');
   const [posting, setPosting] = useState(false);
   // Invite tab
@@ -60,48 +87,100 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
   }, [event.id]);
 
   useEffect(() => {
-    if (tab === 'waitlist') loadWaitlist();
+    if (tab !== 'waitlist') return;
+    void loadWaitlist();
+    return () => { waitlistRead.current++; };
   }, [tab, event.id]);
 
   async function loadWaitlist() {
+    const ticket = ++waitlistRead.current;
     setWaitlistLoading(true);
-    const res = await getEventWaitlist(event.id);
-    if (res.ok) setWaitlist(res.data?.waitlist ?? []);
+    setWaitlist([]);
+    const res = await getEventWaitlist(event.id).catch(() => null);
+    if (!mounted.current || ticket !== waitlistRead.current) return;
+    const rows = res?.ok ? res.data?.waitlist : null;
+    setWaitlistFailed(!Array.isArray(rows));
+    setWaitlist(Array.isArray(rows) ? rows : []);
     setWaitlistLoading(false);
   }
 
   async function loadRequests() {
+    const ticket = ++requestRead.current;
     setRequestsLoading(true);
-    const res = await getJoinRequests(event.id);
-    if (res.ok) setRequests(res.data?.requests ?? []);
+    const res = await getJoinRequests(event.id).catch(() => null);
+    if (!mounted.current || ticket !== requestRead.current) return;
+    const rows = res?.ok ? res.data?.requests : null;
+    setRequestsFailed(!Array.isArray(rows));
+    setRequests(Array.isArray(rows) ? rows : []);
     setRequestsLoading(false);
   }
 
-  async function handleReview(userId: string, action: 'approve' | 'deny') {
-    const res = await reviewJoinRequest(event.id, userId, action);
-    if (!res.ok) { Alert.alert('Error', res.message ?? 'Failed'); return; }
-    setRequests((prev) => prev.filter((r) => r.userId !== userId));
-    if (action === 'approve') onRefresh();
+  // Lock before awaiting. A double tap in one render must not send two
+  // conflicting decisions. A lost acknowledgement never retries a write.
+  async function decide(userId: string, failure: string, send: () => Promise<void>) {
+    if (decisionLock.current || !mounted.current) return;
+    decisionLock.current = true;
+    setDeciding(userId);
+    try {
+      await send();
+    } catch {
+      if (mounted.current) Alert.alert(failure, 'Reopen the dashboard to check the result.');
+    } finally {
+      decisionLock.current = false;
+      if (mounted.current) setDeciding(null);
+    }
   }
 
-  async function handleBan(userId: string) {
-    Alert.alert('Ban user?', 'This will remove them from the event and prevent them from rejoining.', [
+  function handleReview(userId: string, action: 'approve' | 'deny') {
+    return decide(userId, 'Decision not confirmed', async () => {
+      const res = await reviewJoinRequest(event.id, userId, action);
+      if (!mounted.current) return;
+      if (!res.ok || res.data?.ok !== true || res.data.action !== action) {
+        Alert.alert('Decision not confirmed', res.message ?? 'Reopen the dashboard to check the request.');
+        return;
+      }
+      setRequests((prev) => prev.filter((r) => r.userId !== userId));
+      if (action === 'approve') onRefresh();
+    });
+  }
+
+  function changeRole(userId: string, role: 'co_host' | 'moderator' | 'banned') {
+    const current = roster.current;
+    const stillListed = current.tab === 'attendees'
+      ? current.attendees.some(a => a.id === userId)
+      : current.tab === 'waitlist' && role === 'banned' && current.waitlist.some(w => w.userId === userId);
+    if (!canAssign || userId === event.hostId || !stillListed) return;
+    return decide(userId, 'Role change not confirmed', async () => {
+      const res = await assignEventRole(event.id, userId, role);
+      if (!mounted.current) return;
+      if (!res.ok || res.data?.ok !== true || res.data.userId !== userId || res.data.role !== role) {
+        Alert.alert('Role change not confirmed', res.message ?? 'Reopen the dashboard to check this person’s role.');
+        return;
+      }
+      if (role === 'banned') {
+        setWaitlist(previous => previous.filter(w => w.userId !== userId));
+      } else {
+        Alert.alert('Done', `User promoted to ${role.replace('_', ' ')}`);
+      }
+      onRefresh();
+    });
+  }
+
+  function handleBan(userId: string) {
+    const current = roster.current;
+    const index = current.tab === 'waitlist'
+      ? current.waitlist.findIndex(w => w.userId === userId)
+      : current.attendees.findIndex(a => a.id === userId);
+    if (index < 0 || !mounted.current || decisionLock.current) return;
+    const person = current.tab === 'waitlist' ? current.waitlist[index].user : current.attendees[index];
+    Alert.alert(`Ban ${travelerLabel(person, index)}?`, 'This will remove them from the event and prevent them from rejoining.', [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Ban', style: 'destructive',
-        onPress: async () => {
-          const res = await assignEventRole(event.id, userId, 'banned');
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
-          else onRefresh();
-        },
-      },
+      { text: 'Ban', style: 'destructive', onPress: () => { void changeRole(userId, 'banned'); } },
     ]);
   }
 
-  async function handlePromote(userId: string, role: 'co_host' | 'moderator') {
-    const res = await assignEventRole(event.id, userId, role);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
-    else { Alert.alert('Done', `User promoted to ${role.replace('_', ' ')}`); onRefresh(); }
+  function handlePromote(userId: string, role: 'co_host' | 'moderator') {
+    return changeRole(userId, role);
   }
 
   async function handleRemoveRole(userId: string) {
@@ -207,7 +286,7 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
           {/* Header */}
           <View style={s.head}>
             <Text style={s.headTitle}>Host Dashboard</Text>
-            <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close host dashboard" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           {/* Tabs */}
@@ -215,8 +294,13 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
             {TABS.map((tb) => (
               <Pressable
                 key={tb.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === tb.key }}
                 style={[s.tab, tab === tb.key && s.tabActive]}
-                onPress={() => setTab(tb.key)}
+                onPress={() => {
+                  if (tb.key === 'waitlist' && tab !== 'waitlist') setWaitlistLoading(true);
+                  setTab(tb.key);
+                }}
               >
                 <Text style={[s.tabText, tab === tb.key && s.tabTextActive]}>{tb.label}</Text>
               </Pressable>
@@ -229,23 +313,34 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
             {tab === 'requests' && (
               requestsLoading ? (
                 <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
+              ) : requestsFailed ? (
+                <View style={s.empty}>
+                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
+                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>Retry join requests</Text></Pressable>
+                </View>
               ) : requests.length === 0 ? (
                 <View style={s.empty}>
                   <Text style={s.emptyText}>No pending requests</Text>
                 </View>
               ) : (
-                requests.map((r) => (
+                requests.map((r, index) => (
                   <View key={r.id} style={s.requestRow}>
                     <Avatar uri={r.user?.avatarUrl ?? ''} size={40} />
                     <View style={{ flex: 1 }}>
-                      <Text style={s.requestName}>{r.user?.displayName ?? r.user?.handle ?? r.userId.slice(0, 8)}</Text>
+                      <Text style={s.requestName}>{travelerLabel(r.user, index)}</Text>
                       {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
                     </View>
                     <View style={s.requestActions}>
-                      <Pressable style={s.approveBtn} onPress={() => handleReview(r.userId, 'approve')}>
+                      <Pressable style={s.approveBtn}
+                        accessibilityRole="button" accessibilityLabel={`Approve request from ${travelerLabel(r.user, index)}`}
+                        disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
+                        onPress={() => handleReview(r.userId, 'approve')}>
                         <Check size={16} color='#16A34A' />
                       </Pressable>
-                      <Pressable style={s.denyBtn} onPress={() => handleReview(r.userId, 'deny')}>
+                      <Pressable style={s.denyBtn}
+                        accessibilityRole="button" accessibilityLabel={`Deny request from ${travelerLabel(r.user, index)}`}
+                        disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
+                        onPress={() => handleReview(r.userId, 'deny')}>
                         <XIcon size={16} color='#DC2626' />
                       </Pressable>
                     </View>
@@ -260,29 +355,38 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
                 {event.goingAttendees.length === 0 ? (
                   <View style={s.empty}><Text style={s.emptyText}>No attendees yet</Text></View>
                 ) : (
-                  event.goingAttendees.map((a) => (
+                  event.goingAttendees.map((a, index) => (
                     <View key={a.id} style={s.attendeeRow}>
                       <Avatar uri={a.avatarUrl ?? ''} size={36} />
                       <Text style={s.attendeeName} numberOfLines={1}>
-                        {a.displayName ?? a.handle ?? a.id.slice(0, 8)}
+                        {travelerLabel(a, index)}
                       </Text>
-                      <View style={s.attendeeActions}>
-                        <Pressable style={s.iconBtn} onPress={() => handlePromote(a.id, 'co_host')} hitSlop={6}>
+                      {canAssign && a.id !== event.hostId && <View style={s.attendeeActions}>
+                        <Pressable style={s.iconBtn}
+                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a co-host`}
+                          disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
+                          onPress={() => handlePromote(a.id, 'co_host')} hitSlop={6}>
                           <Crown size={15} color='#D97706' />
                         </Pressable>
-                        <Pressable style={s.iconBtn} onPress={() => handlePromote(a.id, 'moderator')} hitSlop={6}>
+                        <Pressable style={s.iconBtn}
+                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a moderator`}
+                          disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
+                          onPress={() => handlePromote(a.id, 'moderator')} hitSlop={6}>
                           <Shield size={15} color='#7C3AED' />
                         </Pressable>
-                        <Pressable style={s.iconBtn} onPress={() => handleBan(a.id)} hitSlop={6}>
+                        <Pressable style={s.iconBtn}
+                          accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(a, index)} from this event`}
+                          disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
+                          onPress={() => handleBan(a.id)} hitSlop={6}>
                           <UserX size={15} color='#DC2626' />
                         </Pressable>
-                      </View>
+                      </View>}
                     </View>
                   ))
                 )}
-                <Text style={s.sectionNote}>
+                {canAssign && <Text style={s.sectionNote}>
                   Crown = co-host · Shield = moderator · ✕ = ban
-                </Text>
+                </Text>}
               </>
             )}
 
@@ -290,6 +394,11 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
             {tab === 'waitlist' && (
               waitlistLoading ? (
                 <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
+              ) : waitlistFailed ? (
+                <View style={s.empty}>
+                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
+                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>Retry waitlist</Text></Pressable>
+                </View>
               ) : waitlist.length === 0 ? (
                 <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>
               ) : (
@@ -300,7 +409,7 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
                       When a spot opens, the next person is automatically offered 24 h to accept.
                     </Text>
                   </View>
-                  {waitlist.map((entry) => (
+                  {waitlist.map((entry, index) => (
                     <View key={entry.userId} style={s.waitlistRow}>
                       <View style={s.waitlistPos}>
                         <Text style={s.waitlistPosText}>#{entry.position}</Text>
@@ -308,7 +417,7 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
                       <Avatar uri={entry.user?.avatarUrl ?? ''} size={36} />
                       <View style={{ flex: 1 }}>
                         <Text style={s.waitlistName} numberOfLines={1}>
-                          {entry.user?.displayName ?? entry.user?.handle ?? entry.userId.slice(0, 8)}
+                          {travelerLabel(entry.user, index)}
                         </Text>
                         {entry.offerExpiresAt ? (
                           <Text style={s.waitlistOfferText}>
@@ -316,9 +425,12 @@ export function HostDashboardPanel({ event, onDismiss, onRefresh, onEdit }: Prop
                           </Text>
                         ) : null}
                       </View>
-                      <Pressable style={s.iconBtn} onPress={() => handleBan(entry.userId)} hitSlop={6}>
+                      {canAssign && entry.userId !== event.hostId && <Pressable style={s.iconBtn}
+                        accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(entry.user, index)} from this event`}
+                        disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === entry.userId }}
+                        onPress={() => handleBan(entry.userId)} hitSlop={6}>
                         <UserX size={15} color='#DC2626' />
-                      </Pressable>
+                      </Pressable>}
                     </View>
                   ))}
                 </>

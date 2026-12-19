@@ -2,8 +2,8 @@
  * Compass component machine-layer tests
  *
  * Tests the service-level behavior that backs CompassTripBrief and
- * CompassPassportSuggestions without rendering React components (RNTL is
- * incompatible with React 19 in this workspace).
+ * CompassPassportSuggestions without rendering React components. The mounted
+ * cases live in CompassPassportSuggestions.owner.component.test.tsx.
  *
  * Covers:
  *   1. fetchCompassTripBrief — returns empty array → component hides (verified
@@ -14,9 +14,8 @@
  *      isOwner=false (verified via fetch call count)
  *   4. postCompassCreateSuggestions — 200 / empty / network error shapes
  *
- * Run:
- *   cd travel-buddy-standalone
- *   node --import tsx --test src/test/compassComponents.test.ts
+ * Standalone Node runs need the observedAuthStub.ts SDK fixture in place of
+ * lib/supabase.ts so they do not load the native storage bridge.
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,11 +101,8 @@ describe('fetchCompassTripBrief — empty response (CompassTripBrief hides)', ()
 
 // ── Suite 2: isOwner guard — fetch NOT called when isOwner=false ──────────────
 //
-// CompassPassportSuggestions returns null and never calls the service when
-// isOwner=false. We verify this by simulating the component's useEffect guard:
-//   if (!isOwner) { setLoading(false); setDone(true); return; }
-// The test acts as a machine-layer contract: if this pattern were broken, the
-// service would receive a call for non-owners.
+// These simulations cover the service call shape. The mounted suite verifies
+// the actual owner, session and audience checks through the component.
 
 describe('CompassPassportSuggestions — isOwner guard (service not called)', () => {
   let _savedFetch: typeof fetch;
@@ -126,7 +122,7 @@ describe('CompassPassportSuggestions — isOwner guard (service not called)', ()
     const counter = { calls: 0 };
     globalThis.fetch = countingFetch(counter, mockFetch(200, { recommendations: [] }));
 
-    // This is the exact guard logic in CompassPassportSuggestions.useEffect
+    // Model a caller that has already excluded a non-owner.
     const isOwner = false;
     if (isOwner) {
       await fetchCompassRecommendations({ surface: 'passport', limit: 8 });

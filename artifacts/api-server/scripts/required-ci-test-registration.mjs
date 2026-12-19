@@ -173,14 +173,115 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "c0bd371f7c662c8ce081268470a4d1728d6607ee521d9e91db28eaf34c5482d3") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "aab02dd1aedcd7f1cc976b9e7ab5e5bf0659fb1444885eaa16abfedc5ab19de5") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
 }
 import { createHash } from "node:crypto";
 
+/** The suites are split over the job matrix, so the matrix must list every share
+ * 1..n exactly once and the runner must be told the same n. Independent of the
+ * pins: re-pinning a job that dropped a share still fails here. */
+export function requireEveryShard(workflow) {
+  const job = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).find(part => part.startsWith("  api-server-local-db:\n")) ?? "";
+  const shares = /^    strategy: \{ fail-fast: false, matrix: \{ shard: \[([0-9, ]+)\] \} \}/m.exec(job)?.[1].split(",").map(Number) ?? [];
+  const total = Number(/^          LOCAL_DB_SHARD: \$\{\{ matrix\.shard \}\}\/([0-9]+)$/m.exec(job)?.[1]);
+  if (!shares.length || shares.length !== total || shares.some((share, i) => share !== i + 1)) {
+    throw new Error("Required SQL shards must cover 1.." + (total || "n") + " exactly once");
+  }
+}
+
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "d21d26132c8b3cadf6226b8c112219cc770800e69fca8a43134fa84eb8c0904b") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "fa8496e2c6d92b591a2a4050e2cf62d3be5b9836e72afdf3015db4d4babd3611") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
+}
+
+// Single-test files can't run in the ordinary job without a database. Only
+// credit their mandatory, serial PostgreSQL runners, which reject any skips.
+export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunner) {
+  const database = [
+    "src/test/db/rabAppointmentBridge.db.test.ts",
+    "src/test/db/discoveryVisibleServe.db.test.ts",
+    "src/test/db/tripContinuity.db.test.ts",
+    "src/test/db/tripContinuity.http.db.test.ts",
+    "src/test/db/tripInviteResponse.db.test.ts",
+    "src/test/db/tripReusableOuting.db.test.ts",
+    "src/test/db/layoverStoredCohortRoundTrip.db.test.ts",
+    "src/test/db/rabReviewReleaseEffects.db.test.ts",
+    "src/test/db/stampNonRepeatableOnce.db.test.ts",
+    "src/test/db/rabPassportServiceReviewsParity.db.test.ts",
+    // The payment and paid-change suites: several worker processes on one disposable database, so
+    // they can only run here. Listed so the job fails if one of them goes missing.
+    "src/test/db/buddyReviewedRefund.db.test.ts",
+    "src/test/db/moneyPathBoundaries.db.test.ts",
+    "src/test/db/paidDayRecovery.db.test.ts",
+    "src/test/db/paidDayViews.db.test.ts",
+    "src/test/db/rabRefundPayoutClaims.db.test.ts",
+    "src/test/db/trailCompetingFunds.db.test.ts",
+    "src/test/db/trailFareRollbackReceipt.db.test.ts",
+    "src/test/db/trailFreshFundingEvidence.db.test.ts",
+    "src/test/db/trailPaidChangeTerms.db.test.ts",
+    "src/test/db/trailPaidInterruptions.db.test.ts",
+    "src/test/db/trailPaidReconciliation.db.test.ts",
+    "src/test/db/trailPaidReplacement.db.test.ts",
+    "src/test/db/trailPartyFundingMix.db.test.ts",
+    "src/test/db/trailWithdrawalFence.db.test.ts",
+    "src/test/db/trailMixedNative.db.test.ts",
+    "src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts",
+    "src/test/db/trailRetiredReplacement.db.test.ts",
+    // Recovery suites must remain present even if automatic discovery loses a file.
+    "src/test/db/accountDeletionInterruption.db.test.ts",
+    "src/test/db/accountDeletionTargetCheck.db.test.ts",
+    "src/test/db/bookingOwnerBuddy.db.test.ts",
+    "src/test/db/bookingOwnerLegacyGrants.db.test.ts",
+    "src/test/db/bookingOwnerRelease.db.test.ts",
+    "src/test/db/bookingOwnerRoam.db.test.ts",
+    "src/test/db/roamRefusedReview.db.test.ts",
+    "src/test/db/roamWithdrawalHold.db.test.ts",
+    "src/test/db/roamWithdrawalRollback.db.test.ts",
+    "src/test/db/notificationCutover.db.test.ts",
+    "src/test/db/rabLostDisputeReconciliation.db.test.ts",
+    "src/test/db/rabPayoutReceipts.db.test.ts",
+    "src/test/db/rentBuddySafetyReportDelivery.db.test.ts",
+    "src/test/db/rentBuddySafetyExitParity.db.test.ts",
+    "src/test/db/rentBuddySafetyAlertQueue.db.test.ts",
+    "src/test/db/rentBuddyBookingChat.db.test.ts",
+    "src/test/db/rabCancelledBookingStop.db.test.ts",
+    "src/test/db/rabRefundRequests.db.test.ts",
+  ];
+  const races = [
+    "src/test/trailPartyFundingRace.test.ts",
+    "src/test/rabUnsubmittedRace.test.ts",
+    "src/test/trailFareReleaseRace.test.ts",
+  ];
+  if (!dbRunner.split("\n").includes('REQUIRED_DB_SUITES="' + database.join(" ") + '"')) {
+    throw new Error("Database runner must retain every required file");
+  }
+  const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m)
+    .filter(job => job.startsWith("  api-server-local-db:\n"));
+  if (jobs.length !== 1 || /^    (?:["']?(?:if|continue-on-error)["']?):/m.test(jobs[0])) {
+    throw new Error("The disposable database job must be mandatory");
+  }
+  const steps = jobs[0].replace(/^ *#.*$/gm, "").split(/(?=^      - )/m);
+  for (const [script, command, runner, invocation] of [
+    ["test:db-local", "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh", dbRunner,
+      'FILES=$(ls src/test/db/*.db.test.ts | grep -vxF "$FIRST" | tr \'\\n\' \' \')'],
+    ["test:race-db", "bash scripts/local-db/run-race-tests.sh", raceRunner,
+      'FILES="' + races.join(" ") + '"'],
+  ]) {
+    const call = "          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server " + script;
+    const matches = steps.filter(step => step.trimEnd().endsWith("\n" + call));
+    if (scripts[script] !== command || matches.length !== 1 ||
+        /^(?:        |      - )["']?(?:if|continue-on-error)["']?:/m.test(matches[0]) ||
+        !matches[0].includes("\n          set -euo pipefail\n") ||
+        !runner.split("\n").includes(invocation) ||
+        !runner.split("\n").includes('SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test --test-concurrency=1 --test-reporter=tap $FILES | tee "$OUT"') ||
+        !/^\[ "\${skip:-[x1]}" = "0" \] \|\| .*exit 1; \}$/m.test(runner) ||
+        !runner.includes('\n[ "$rc" = "0" ] || exit "$rc"\n')) {
+      throw new Error("Required PostgreSQL test execution changed for " + script);
+    }
+  }
+  return new Set([...database, ...races]);
 }

@@ -342,8 +342,19 @@ test.each(['account', 'relogin', 'unmount', 'reopen'])('a deferred form confirma
     if (change === 'account') { mockOwner = 'owner-b'; setDiscoveryViewerFromSession(mockOwner); }
     else { setDiscoveryViewerFromSession(null); setDiscoveryViewerFromSession(mockOwner); }
   });
+  const changedViewer = change === 'account' || change === 'relogin';
+  if (changedViewer) {
+    // The fresh viewer must not inherit a typed value or the previous editor's timer.
+    await act(async () => { jest.advanceTimersByTime(2600); });
+    expect(writes()).toHaveLength(0);
+    const field = await screen.findByPlaceholderText('e.g. Cebu City');
+    expect(field.props.value).toBe('');
+    await fireEvent.changeText(field, 'New session city');
+  }
   await act(async () => { confirm(); });
-  if (change !== 'unmount') expect(screen.getByPlaceholderText('e.g. Cebu City').props.value).toBe('Typed city');
+  if (change !== 'unmount') {
+    expect(screen.getByPlaceholderText('e.g. Cebu City').props.value).toBe(changedViewer ? 'New session city' : 'Typed city');
+  }
   expect(writes()).toHaveLength(0);
 });
 

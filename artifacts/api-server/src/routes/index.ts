@@ -39,6 +39,7 @@ import requestsRouter from "./requests";
 import planRouter from "./plan";
 import groupChatRouter from "./groupChat";
 import availabilityRouter from "./availability";
+import roamOutingsRouter from "./roamOutings.js";
 import meetupsRouter from "./meetups";
 import preferencesRouter from "./preferences";
 import dailyBriefRouter from "./dailyBrief";
@@ -80,9 +81,9 @@ import tagsRouter from "./tags";
 import hashtagsRouter from "./hashtags";
 import circleAgeSettingsRouter from "./circleAgeSettings";
 import rentABuddyRouter from "./rentABuddy";
-import rentABuddyMarketplaceRouter from "./rentABuddyMarketplace"; import creatorEconomyRouter from "./creatorEconomy"; import adminCreatorLedgerRouter from "./adminCreatorLedger"; import adminTrailsRouter from "./adminTrails"; import paymentsRouter from "./payments"; import rentABuddyPaymentsRouter from "./rentABuddyPayments.js"; // census-discovery §52 (DC-23, DV-59/DV-74): appended to this line so every line-number citation below stays true | census-discovery §86 (DV-74) | lane B 2026-10-05: the Rent-a-Buddy payment slice (rentABuddyPaymentsRouter), test mode only
+import rentABuddyMarketplaceRouter from "./rentABuddyMarketplace"; import creatorEconomyRouter from "./creatorEconomy"; import adminCreatorLedgerRouter from "./adminCreatorLedger"; import adminTrailsRouter from "./adminTrails"; import adminTrailPaymentsRouter from "./adminTrailPayments.js"; import paymentsRouter from "./payments"; import rentABuddyPaymentsRouter from "./rentABuddyPayments.js"; import rentABuddyRefundRequestsRouter from "./rentABuddyRefundRequests.js"; // census-discovery §52 (DC-23, DV-59/DV-74): appended to this line so every line-number citation below stays true | census-discovery §86 (DV-74) | lane B 2026-10-05: the Rent-a-Buddy payment slice (rentABuddyPaymentsRouter), test mode only
 import rentABuddyRolloutRouter from "./rentABuddyRollout";
-import rentABuddySpecRouter from "./rentABuddySpec";
+import rentABuddySpecRouter from "./rentABuddySpec"; import rentABuddySafetyAlertsRouter from "./rentABuddySafetyAlerts";
 import compassRouter from "./compass";
 import compassHomeRouter from "./compassHome";
 import compassSenseRouter from "./compassSense";
@@ -218,6 +219,7 @@ router.use(planRouter);
 router.use(groupChatRouter);
 router.use(availabilityRouter);
 router.use(meetupsRouter);
+router.use(roamOutingsRouter);
 router.use(preferencesRouter);
 router.use(dailyBriefRouter);
 router.use(discoveryRouter);
@@ -247,8 +249,8 @@ router.use(tagsRouter);
 router.use(hashtagsRouter);
 router.use(circleAgeSettingsRouter);
 router.use(rentABuddyRouter);
-router.use(rentABuddySpecRouter);
-router.use(rentABuddyMarketplaceRouter); router.use(creatorEconomyRouter); router.use(adminCreatorLedgerRouter); router.use(adminTrailsRouter); router.use(paymentsRouter); router.use(rentABuddyPaymentsRouter); // census-discovery §52; §86 (adminTrailsRouter); lane B 2026-10-05 (rentABuddyPaymentsRouter: quote/checkout/confirm/refund/onboarding/payouts)
+router.use(rentABuddySpecRouter); router.use(rentABuddySafetyAlertsRouter);
+router.use(rentABuddyMarketplaceRouter); router.use(creatorEconomyRouter); router.use(adminCreatorLedgerRouter); router.use(adminTrailsRouter); router.use(adminTrailPaymentsRouter); router.use(paymentsRouter); router.use(rentABuddyPaymentsRouter); router.use(rentABuddyRefundRequestsRouter); // census-discovery §52; §86 (adminTrailsRouter); lane B 2026-10-05 (rentABuddyPaymentsRouter: quote/checkout/confirm/refund/onboarding/payouts)
 router.use(rentABuddyRolloutRouter);
 router.use(compassRouter);
 router.use(compassHomeRouter);
@@ -452,3 +454,6 @@ router.use(postDestinationsRouter);
 
 import recordingCaptureStampsRouter from "./recordingCaptureStamps.js";
 router.use(recordingCaptureStampsRouter);
+
+import adminDeletionReconciliationRouter from "./adminDeletionReconciliation.js";
+router.use(adminDeletionReconciliationRouter);

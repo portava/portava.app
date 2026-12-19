@@ -217,6 +217,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <Switch
+              accessibilityLabel="Ghost Mode"
               value={ghostMode}
               onValueChange={toggleGhostMode}
               trackColor={{ true: color.signal }}
@@ -251,7 +252,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
             {totalCount} crew member{totalCount !== 1 ? 's' : ''}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={refresh} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={refresh} hitSlop={8}>
             <RefreshCw size={15} color={color.mute} />
           </Pressable>
         </View>

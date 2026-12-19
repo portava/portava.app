@@ -18,6 +18,7 @@ import { canMessage as canMessageVerdict } from "../messagingPermissions";
 import { getRestrictionState } from "../../services/trust/TrustRestrictionService"; import { decideRestrictedSendInThread } from "../../domain/telegraph/policies/restrictionSendPolicy"; // lead ruling D-24: a call is refused where a send is
 import { requireTripMember } from "../http";
 import { checkEventEligibility } from "../../routes/events";
+import { readEventViewAccess } from "../eventViewAccess";
 import { isTerminal } from "./callStateMachine";
 import type { CallStatus } from "./callTypes";
 import { CALL_CONFIG } from "./callTypes"; import { readPairExclusion, isExcluded } from "../exclusionSet"; // census-telegraph T220
@@ -200,8 +201,11 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
 
     async eventRoomIneligibility(eventId, userId) {
       try {
-        const { data: ev } = await sc.from("events").select("*").eq("id", eventId).maybeSingle();
-        if (!ev) return "not_event_eligible";
+        const { data: ev, error } = await sc.from("events")
+          .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max")
+          .eq("id", eventId).maybeSingle();
+        if (error || !ev?.host_id || ev.id !== eventId) return "not_event_eligible";
+        if (await readEventViewAccess(sc, ev, userId) !== "allowed") return "not_event_eligible";
 
         // Delegate to the canonical event participation gates (block/ban/
         // verified/trust/age). Map the failure onto the engine's stable reasons.
@@ -216,21 +220,25 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         // Attendance: host and staff always eligible; everyone else must have
         // an RSVP (going/maybe) on the event.
         if (userId === (ev as any).host_id) return null;
-        const { data: staff } = await sc
+        const { data: staff, error: staffError } = await sc
           .from("event_roles")
           .select("role")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .in("role", ["co_host", "moderator"])
           .maybeSingle();
-        if (staff) return null;
-        const { data: rsvp } = await sc
+        if (staffError) return "not_event_eligible";
+        // Staff bypass audience gates but never a block with the host.
+        if (staff) return isExcluded(await readPairExclusion(sc, userId, ev.host_id), ev.host_id)
+          ? "not_event_eligible" : null;
+        const { data: rsvp, error: rsvpError } = await sc
           .from("event_rsvps")
           .select("status")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .maybeSingle();
-        const s = (rsvp as any)?.status;
+        if (rsvpError) return "not_event_eligible";
+        const s = rsvp?.status;
         return s === "going" || s === "maybe" ? null : "not_event_eligible";
       } catch (err) {
         // Fail closed: a DB outage must never silently grant event room access.

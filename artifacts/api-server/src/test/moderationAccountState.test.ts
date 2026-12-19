@@ -886,6 +886,8 @@ describe("admin writers — ban / suspend / unban write user_account_states, nev
     const r2 = await call(adminRouter, "POST", `/api/admin/users/${USER.id}/restore`, { body: {} });
     assert.equal(r2.status, 502, JSON.stringify(r2.body));
     assert.equal(r2.body.error, "upstream_error");
+    assert.equal(r2.body.reason, "restriction_lifted_unlock_failed");
+    assert.doesNotMatch(JSON.stringify(r2.body), /auth down/);
   });
 
   it("PATCH moderation-action permanent_ban → the row and audit, no profiles write; a write error is a 500, not a 200", async () => {

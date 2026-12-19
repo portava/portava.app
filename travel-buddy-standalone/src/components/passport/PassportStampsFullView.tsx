@@ -4,14 +4,15 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, SafeAreaView, ScrollView,
+  View, Text, Pressable, StyleSheet, Modal,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { StampsTab } from '../StampsTab.tsx';
 import { PassportSecurityPattern } from './PassportSecurityPattern.tsx';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import type { PassportStamp } from '../../types/models.ts';
-
+import { PassportScrollView } from './PassportScrollView.tsx';
 interface Props {
   visible: boolean;
   onClose: () => void;
@@ -20,11 +21,15 @@ interface Props {
   totalCount?: number;
   viewingUsername?: string;
   viewingUserId?: string;
+  page?: Pick<React.ComponentProps<typeof StampsTab>,
+    'data' | 'dataTotal' | 'dataLoading' | 'dataLoadingMore' | 'dataError' | 'onLoadMore' | 'onStampUpdated' | 'onRetry'>;
 }
 
 export function PassportStampsFullView({
-  visible, onClose, stamps, isOwner, totalCount, viewingUsername, viewingUserId,
+  visible, onClose, stamps, isOwner, totalCount, viewingUsername, viewingUserId, page,
 }: Props) {
+  const loadMoreRef = React.useRef<(() => void) | null>(null);
+  const shared = isOwner && !viewingUsername ? page : undefined;
   return (
     <Modal
       visible={visible}
@@ -38,7 +43,7 @@ export function PassportStampsFullView({
 
         {/* Header */}
         <View style={s.header}>
-          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityLabel="Close stamps">
+          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close stamps">
             <ArrowLeft size={20} color={PP.ink} />
             <Text style={s.backText}>Back</Text>
           </Pressable>
@@ -54,17 +59,30 @@ export function PassportStampsFullView({
         {/* Top rule */}
         <View style={s.topRule} />
 
-        {/* Stamp grid — existing StampsTab handles its own fetching + category filter.
-            ScrollView here is required: StampGrid has scrollEnabled={false} and
-            defers scrolling to its parent container. */}
-        <ScrollView style={s.content} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-          <StampsTab
-            stamps={stamps}
-            isOwner={isOwner}
-            viewingUsername={viewingUsername}
-            viewingUserId={viewingUserId}
-          />
-        </ScrollView>
+        {/* The sheet owns its scroll position. The tab and sheet share one stamp list. */}
+        {visible && (
+          <PassportScrollView
+            testID="passport-full-stamps-scroll"
+            style={s.content}
+            contentContainerStyle={{ flexGrow: 1 }}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+              if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 400) {
+                loadMoreRef.current?.();
+              }
+            }}
+          >
+            <StampsTab
+              stamps={stamps}
+              isOwner={isOwner}
+              viewingUsername={viewingUsername}
+              viewingUserId={viewingUserId}
+              loadMoreRef={loadMoreRef}
+              {...shared}
+            />
+          </PassportScrollView>
+        )}
 
         {/* Bottom collectible tagline */}
         <View style={s.footer}>

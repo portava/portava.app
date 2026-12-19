@@ -79,9 +79,16 @@ function findExpoImages(root: TestRenderer.ReactTestInstance) {
   try { return root.findAllByProps({ testID: 'mock-expo-image' }); } catch { return []; }
 }
 
+const mounted = new Set<TestRenderer.ReactTestRenderer>();
+afterEach(() => {
+  act(() => { for (const view of mounted) view.unmount(); });
+  mounted.clear();
+});
+
 function create(el: React.ReactElement) {
   let tr!: TestRenderer.ReactTestRenderer;
   act(() => { tr = TestRenderer.create(el); });
+  mounted.add(tr);
   return tr;
 }
 

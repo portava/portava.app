@@ -23,7 +23,15 @@ export function RecordingStampBadge({ targetType, targetId, onInspectChange }: B
 function CurrentBadge({ targetType, targetId, onInspectChange }: BadgeProps) {
   const [stamp, setStamp] = useState<Stamp | null>(null);
   const [checking, setChecking] = useState(false);
-  const activity = useMediaSurfaceActivity(() => { setStamp(null); setChecking(false); });
+  // A verification can outlive the badge (or its focus). Its alert and hold
+  // both belong to the inspection that started it.
+  const inspection = React.useRef<(() => void) | null>(null);
+  const activity = useMediaSurfaceActivity(() => {
+    inspection.current?.();
+    setStamp(null);
+    setChecking(false);
+  });
+  React.useLayoutEffect(() => () => { inspection.current?.(); }, []);
   useEffect(() => {
     const owner = activity.active ? captureMessagingOwnerRequest() : null;
     if (!owner) return;
@@ -33,20 +41,32 @@ function CurrentBadge({ targetType, targetId, onInspectChange }: BadgeProps) {
     return () => owner.invalidate();
   }, [targetType, targetId, activity.active, activity.isCurrent]);
   async function verify() {
-    if (checking) return;
+    if (checking || inspection.current || !activity.isCurrent()) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner) return;
+    const done = () => {
+      if (inspection.current !== done) return;
+      inspection.current = null;
+      owner.invalidate();
+      onInspectChange?.(false);
+    };
+    inspection.current = done;
     setChecking(true); onInspectChange?.(true);
     try {
       const result = await readRecordingStamp(owner, targetType, targetId);
-      if (!owner.isCurrent() || !activity.isCurrent()) return;
+      if (inspection.current !== done || !owner.isCurrent() || !activity.isCurrent()) { done(); return; }
+      setChecking(false);
       setStamp(result);
-      const done = () => onInspectChange?.(false);
       if (result) Alert.alert('Portava recording stamp', `${result.code}\nPortava issued this code for the recording uploaded to this ${targetType}.\nIssued ${new Date(result.issuedAt).toLocaleDateString()}.`,
         [{ text: 'Done', onPress: done }], { cancelable: true, onDismiss: done });
       else { done(); Alert.alert('Recording stamp unavailable'); }
-    } catch { if (owner.isCurrent() && activity.isCurrent()) { onInspectChange?.(false); Alert.alert('Couldn’t verify this stamp', 'Please try again.'); } }
-    finally { if (owner.isCurrent() && activity.isCurrent()) setChecking(false); owner.invalidate(); }
+    } catch {
+      if (inspection.current === done && owner.isCurrent() && activity.isCurrent()) {
+        setChecking(false);
+        Alert.alert('Couldn’t verify this stamp', 'Please try again.');
+      }
+      done();
+    }
   }
   if (!stamp || !activity.active) return null;
   return <View style={s.badgeWrap}><Pressable accessibilityRole="button" accessibilityLabel={`Verify Portava recording stamp ${stamp.code}`}

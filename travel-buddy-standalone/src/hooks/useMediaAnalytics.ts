@@ -9,6 +9,8 @@
  * • Best-effort only: failures are silently swallowed; analytics must never
  *   affect the user experience.
  * • Dedup: identical events within the dedup window are dropped.
+ * • One account per batch: the server stamps the bearer as the viewer, so events
+ *   recorded while one person was signed in are dropped, not sent, as another.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { AppState } from 'react-native';
@@ -16,6 +18,7 @@ import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { mediaAnalyticsPayload } from '../services/mediaAnalyticsPayload.ts';
+import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -156,13 +159,19 @@ export function useMediaAnalytics(sessionId?: string) {
     const subscription = AppState.addEventListener('change', state => {
       if (state !== 'active') void flush();
     });
+    // Observe sign-out or an account change immediately: a queued batch is
+    // dropped then, not only when its debounce expires.
+    const unsubscribe = onDiscoveryScopeChange(() => {
+      if (owner.current && !owner.current.isCurrent()) discard();
+    });
     return () => {
       mounted.current = false;
       subscription.remove();
+      unsubscribe();
       clearTimer();
       void flush();
     };
-  }, [clearTimer, flush]);
+  }, [clearTimer, discard, flush]);
 
   const record = useCallback(
     (type: MediaEventType, payload: MediaEventPayload = {}) => {

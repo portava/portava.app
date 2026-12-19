@@ -36,6 +36,8 @@ interface FakeState {
   verificationRows?: any[];
   profileVerificationLevel?: string;
   insertError?: any;
+  concurrentSession?: boolean;
+  onInsert?: () => void;
   /** Injects an error on UPDATE (optionally scoped to updateErrorTable). */
   updateError?: any;
   updateErrorTable?: string;
@@ -77,6 +79,8 @@ function makeClient(state: FakeState = {}) {
       then(resolve: Function, reject?: Function) {
         return Promise.resolve().then(() => {
           if (insertData) {
+            state.onInsert?.();
+            if (state.concurrentSession) db[table] = [{ ...insertData, provider_session_id: SESSION_ID }];
             if (insertError) return resolve({ data: null, error: insertError });
             const saved = { ...insertData, id: "row-id-001" };
             db[table] = [...(db[table] ?? []), saved];
@@ -238,9 +242,10 @@ describe("Verification routes", () => {
       assert.ok(status === 201 || status === 200, `expected 2xx, got ${status}`);
     });
 
-    it("handles unique-index conflict (23505) by returning existing session", async () => {
+    it("refuses an active verification before inserting a second one", async () => {
+      let inserts = 0;
       _setTestClient(makeClient({
-        insertError: { code: "23505", message: "duplicate key value violates unique constraint" },
+        onInsert: () => { inserts++; },
         verificationRows: [{
           id:                  "existing-row",
           user_id:             ALICE_ID,
@@ -251,11 +256,23 @@ describe("Verification routes", () => {
           updated_at:          new Date().toISOString(),
         }],
       }) as any, true);
-      const { status } = await req(server, "POST", "/api/verification/session", { level: "id" }, {
+      const { status, body } = await req(server, "POST", "/api/verification/session", { level: "id" }, {
         authorization: "Bearer test-token",
       });
-      // Either 200 (existing returned) or 201 (new) — both are acceptable
-      assert.ok(status === 200 || status === 201, `expected 2xx, got ${status}`);
+      assert.equal(inserts, 0);
+      assert.equal(status, 409);
+      assert.equal(body.redirectUrl, undefined);
+    });
+
+    it("never returns the losing redirect with a concurrent session's id", async () => {
+      _setTestClient(makeClient({ concurrentSession: true, insertError: { code: "23505" } }) as any, true);
+      const { status, body } = await req(server, "POST", "/api/verification/session", { level: "id" }, {
+        authorization: "Bearer test-token",
+      });
+      assert.equal(status, 409);
+      assert.equal(body.error, "verification_in_progress");
+      assert.equal(body.redirectUrl, undefined);
+      assert.equal(body.providerSessionId, undefined);
     });
   });
 

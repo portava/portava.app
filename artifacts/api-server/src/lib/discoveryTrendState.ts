@@ -422,9 +422,9 @@ export function trendDriverCode(driver: TrendDriver | null | undefined): TrendDr
 // subject; the newest is in force. A Trail's `suppressed` already reached
 // GET …/trending (§86). A PLACE's did not reach the classifier. It does now:
 // every reading that could publish something — a claim (any state but
-// `unknown`), or a v2 reading the rediscovery retest could pick — asks
-// services/trails/TrailService.readTrendReviewVerdict(sc, "place", id), where
-// `id` is the trend store's own place key (rank_events.item_id =
+// `unknown`), or a v2 reading the rediscovery retest could pick — is answered by
+// services/trails/TrailService.readTrendReviewVerdicts(sc, "place", ids) in bounded batches, where
+// each id is the trend store's own place key (rank_events.item_id =
 // place_momentum.place_id, e.g. `db/<uuid>`, `node/<n>`), verbatim (D-W11X1-5).
 //
 //   suppressed  the reading is kept, as NO CLAIM: `unknown`, lifecycle
@@ -444,11 +444,6 @@ export function trendDriverCode(driver: TrendDriver | null | undefined): TrendDr
 export type PlaceTrendReviewVerdict = "suppressed" | "none" | "unread";
 export type PlaceTrendReviewReader = (sc: any, subjectKind: "place", subjectId: string) => Promise<PlaceTrendReviewVerdict>;
 
-async function defaultPlaceReviewReader(): Promise<PlaceTrendReviewReader> {
-  const m = await import("../services/trails/TrailService.js");
-  return m.readTrendReviewVerdict;
-}
-
 /** The newest review's effect for each id; any throw from the reader reads `unread`. */
 export async function readPlaceTrendReviews(
   sc: any, placeIds: readonly string[], read?: PlaceTrendReviewReader,
@@ -456,11 +451,10 @@ export async function readPlaceTrendReviews(
   const out = new Map<string, PlaceTrendReviewVerdict>();
   const ids = [...new Set(placeIds)];
   if (ids.length === 0) return out;
-  let reader: PlaceTrendReviewReader;
-  try { reader = read ?? (await defaultPlaceReviewReader()); } catch { for (const id of ids) out.set(id, "unread"); return out; }
+  if (!read) return readPlaceTrendReviewsBatched(sc, ids, out);
   await Promise.all(ids.map(async (id) => {
     let v: PlaceTrendReviewVerdict;
-    try { v = sc ? await reader(sc, "place", id) : "unread"; } catch { v = "unread"; }
+    try { v = sc ? await read(sc, "place", id) : "unread"; } catch { v = "unread"; }
     out.set(id, v === "suppressed" || v === "none" ? v : "unread");
   }));
   return out;
@@ -520,3 +514,19 @@ const TREND_STATE_VERSIONS_V2_POST: DerivedStoreVersions = {
   modelVersion:   TREND_STATE_MODEL_VERSION_V2,
   featureVersion: TREND_FEATURE_VERSION_V2_POST,
 };
+
+// Injected readers above keep their single-ID contract. The production
+// path shares the Trail owner's bounded batches and newest-verdict rule.
+async function readPlaceTrendReviewsBatched(
+  sc: any, ids: readonly string[], out: Map<string, PlaceTrendReviewVerdict>,
+): Promise<Map<string, PlaceTrendReviewVerdict>> {
+  if (!sc) { for (const id of ids) out.set(id, "unread"); return out; }
+  try {
+    const m = await import("../services/trails/TrailService.js");
+    const verdicts = await m.readTrendReviewVerdicts(sc, "place", ids);
+    for (const id of ids) { const v = verdicts.get(id); out.set(id, v === "suppressed" || v === "none" ? v : "unread"); }
+  } catch {
+    for (const id of ids) out.set(id, "unread");
+  }
+  return out;
+}

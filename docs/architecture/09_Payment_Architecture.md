@@ -5,7 +5,7 @@
 > **§11's first bullet is false at `f71cfb85f`.** It says of §§3–10: *"No migration, no table, no
 > route, no flag."* All four nouns exist. **Nine** migrations implement §§4–10's shapes — 2901, 2920,
 > 2921, 2922, 2930, 3385, 3386, 3387, 3510 — creating **five** tables plus a view; **two** mounted
-> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:251#router.use(rentABuddyMarketplaceRouter);`);
+> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:253#router.use(rentABuddyMarketplaceRouter);`);
 > and `creator_attribution_enabled` is a flag, seeded FALSE
 > (`artifacts/api-server/src/migrations/2922_creator_attribution_flag.sql:60#false,`). The body below
 > is unedited and describes 2026-09-07; these corrections take precedence. The full inventory, with
@@ -127,7 +127,7 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    aggregates over the same table were not, so for a while the ledger row said 0 while every
    dashboard built from `rent_buddy_bookings` still said a deposit had been taken. All five now
    answer through one producer,
-   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:71#export function collectedInAppUsd(`:
+   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:75#export function collectedInAppUsd(`:
    - the writer — `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:247#    in_app_amount_collected: fromMinor(0),`,
      derived from entries `2901` CHECK-constrains to record no settlement;
    - `GET /rent-a-buddy/me/earnings/summary` — `completed.depositCollected` and
@@ -568,7 +568,7 @@ transaction as the entries; if it cannot be written, the money does not move.
 ledger resolved it easily: non-cash, so no tax obligation, so erase with the contributions that
 earned it (`2204:30-32`). **Real money cannot take that route.** Meanwhile the current money tables
 — `rent_buddy_bookings`, `rent_buddy_earnings_ledger`, `rent_buddy_payouts`, `rent_buddy_tips` —
-are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:622-639`, which that file is
+are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:623-640`, which that file is
 explicit is **"NOT a decision"**: the data survives account deletion and nobody has said whether it
 should (`lib/deletionDispositions.ts:20-27`). The design's position is that financial records are
 `RETAINED_WITH_REASON` with a stated statutory period and the **personal** columns pseudonymised at
@@ -589,7 +589,7 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
 - **Refund eligibility.** 501 (`routes/rentABuddy.ts:3219-3224`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:6310`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8737`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a

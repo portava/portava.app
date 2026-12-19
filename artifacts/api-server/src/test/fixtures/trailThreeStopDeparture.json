@@ -1,0 +1,308 @@
+{
+  "now": 1797084064,
+  "job": {
+    "legs": [
+      {
+        "fare": 0,
+        "mode": "transit",
+        "party": 2,
+        "until": 1797084589,
+        "access": {},
+        "receipt": "measured-0",
+        "seconds": 120,
+        "to_stop": "90000000-0000-4000-8000-000000000711",
+        "walking": 0,
+        "currency": "USD",
+        "observed": 1797083984,
+        "provider": "fixture-transit",
+        "from_stop": "90000000-0000-4000-8000-000000000710",
+        "depart_from": 1797084079,
+        "depart_until": 1797084440
+      },
+      {
+        "fare": 0,
+        "mode": "transit",
+        "party": 2,
+        "until": 1797084589,
+        "access": {},
+        "receipt": "measured-1",
+        "seconds": 120,
+        "to_stop": "90000000-0000-4000-8000-000000000712",
+        "walking": 0,
+        "currency": "USD",
+        "observed": 1797083984,
+        "provider": "fixture-transit",
+        "from_stop": "90000000-0000-4000-8000-000000000711",
+        "depart_from": 1797084739,
+        "depart_until": 1797085040
+      },
+      {
+        "fare": 0,
+        "mode": "transit",
+        "party": 2,
+        "until": 1797084589,
+        "access": {},
+        "receipt": "to-library",
+        "seconds": 120,
+        "to_stop": "90000000-0000-4000-8000-000000000985",
+        "walking": 0,
+        "currency": "USD",
+        "observed": 1797083984,
+        "provider": "fixture-transit",
+        "from_stop": "90000000-0000-4000-8000-000000000712",
+        "depart_from": 1797085339,
+        "depart_until": 1797085590
+      },
+      {
+        "fare": 0,
+        "mode": "transit",
+        "party": 2,
+        "until": 1797084589,
+        "access": {},
+        "receipt": "from-library",
+        "seconds": 120,
+        "to_stop": "90000000-0000-4000-8000-000000000713",
+        "walking": 0,
+        "currency": "USD",
+        "observed": 1797083984,
+        "provider": "fixture-transit",
+        "from_stop": "90000000-0000-4000-8000-000000000985",
+        "depart_from": 1797085709,
+        "depart_until": 1797086190
+      }
+    ],
+    "trip": "c3333333-3333-4333-8333-333333333305",
+    "quote": "90000000-0000-4000-8000-000000000704",
+    "people": [
+      {
+        "id": "a1111111-1111-4111-8111-111111111101",
+        "facts": {
+          "goals": {
+            "food": {
+              "target": 1,
+              "weight": 1
+            }
+          },
+          "modes": [
+            "transit"
+          ],
+          "deadline": 1797086189,
+          "ready_at": 1797084079,
+          "walk_limit": 1000,
+          "commitments": [],
+          "budget_minor": 1100,
+          "requirements": [],
+          "endpoint_prep": 0,
+          "reserve_minor": 100,
+          "stop_coverage": [
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            }
+          ],
+          "endpoint_access": {},
+          "use_group_route": true,
+          "origin_confirmed": true,
+          "calendar_complete": true,
+          "recurrence_complete": true
+        },
+        "calendar": {
+          "complete": true,
+          "commitments": [],
+          "recurrence_complete": true,
+          "unassigned_commitment": false
+        }
+      },
+      {
+        "id": "a1111111-1111-4111-8111-111111111104",
+        "facts": {
+          "goals": {
+            "food": {
+              "target": 1,
+              "weight": 1
+            }
+          },
+          "modes": [
+            "transit"
+          ],
+          "deadline": 1797086189,
+          "ready_at": 1797084079,
+          "walk_limit": 1000,
+          "commitments": [],
+          "budget_minor": 1100,
+          "requirements": [],
+          "endpoint_prep": 0,
+          "reserve_minor": 100,
+          "stop_coverage": [
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            }
+          ],
+          "endpoint_access": {},
+          "use_group_route": true,
+          "origin_confirmed": true,
+          "calendar_complete": true,
+          "recurrence_complete": true
+        },
+        "calendar": {
+          "complete": true,
+          "commitments": [],
+          "recurrence_complete": true,
+          "unassigned_commitment": false
+        }
+      },
+      {
+        "id": "a1111111-1111-4111-8111-1111111111ad",
+        "facts": {
+          "goals": {
+            "food": {
+              "target": 1,
+              "weight": 1
+            }
+          },
+          "modes": [
+            "transit"
+          ],
+          "deadline": 1797086189,
+          "ready_at": 1797084079,
+          "walk_limit": 1000,
+          "commitments": [],
+          "budget_minor": 1100,
+          "requirements": [],
+          "endpoint_prep": 0,
+          "reserve_minor": 100,
+          "stop_coverage": [
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            },
+            {
+              "food": 1
+            }
+          ],
+          "endpoint_access": {},
+          "use_group_route": true,
+          "origin_confirmed": true,
+          "calendar_complete": true,
+          "recurrence_complete": true
+        },
+        "calendar": {
+          "complete": true,
+          "commitments": [],
+          "recurrence_complete": true,
+          "unassigned_commitment": false
+        }
+      }
+    ],
+    "binding": {
+      "plan": "90000000-0000-4000-8000-000000000701",
+      "party": 2,
+      "ready": 1797084079,
+      "stops": [
+        {
+          "name": "Museum",
+          "stop": "90000000-0000-4000-8000-000000000711",
+          "place": "90000000-0000-4000-8000-000000000002",
+          "price": 0,
+          "start": 1797084439,
+          "until": 1797084589,
+          "access": [],
+          "window": [
+            1797084389,
+            1797085489
+          ],
+          "capacity": 4,
+          "duration": 300,
+          "stop_version": "2026-12-12T13:56:29+00:00",
+          "place_version": "2026-12-12T13:56:29+00:00",
+          "source_receipt": "reviewed-visit",
+          "source_revision": 1
+        },
+        {
+          "name": "Second stop",
+          "stop": "90000000-0000-4000-8000-000000000712",
+          "place": "90000000-0000-4000-8000-000000000700",
+          "price": 0,
+          "start": 1797085039,
+          "until": 1797084589,
+          "access": [],
+          "window": [
+            1797084389,
+            1797085489
+          ],
+          "capacity": 4,
+          "duration": 300,
+          "stop_version": "2026-12-12T13:56:29+00:00",
+          "place_version": "2026-12-12T13:56:29+00:00",
+          "source_receipt": "second reviewed place",
+          "source_revision": 1
+        },
+        {
+          "name": "Library",
+          "stop": "90000000-0000-4000-8000-000000000985",
+          "place": "90000000-0000-4000-8000-000000000986",
+          "price": 0,
+          "start": 1797085589,
+          "until": 1797084589,
+          "access": [],
+          "window": [
+            1797085589,
+            1797085709
+          ],
+          "capacity": 4,
+          "duration": 120,
+          "stop_version": "2026-12-12T13:56:29+00:00",
+          "place_version": "2026-12-12T13:56:29+00:00",
+          "source_receipt": "fixture-library",
+          "source_revision": 1
+        }
+      ],
+      "trail": "90000000-0000-4000-8000-000000000303",
+      "until": 1797084889,
+      "layout": "90000000-0000-4000-8000-000000000702",
+      "origin": "90000000-0000-4000-8000-000000000001",
+      "context": "90000000-0000-4000-8000-000000000050",
+      "surface": "pulse",
+      "currency": "USD",
+      "deadline": 1797086189,
+      "origin_stop": "90000000-0000-4000-8000-000000000710",
+      "return_stop": "90000000-0000-4000-8000-000000000713",
+      "budget_minor": 1000,
+      "plan_version": "2026-12-12T13:56:29+00:00",
+      "requirements": [],
+      "trip_version": 0,
+      "trail_version": "2026-12-12T13:56:29+00:00",
+      "origin_version": "2026-12-12T13:56:29+00:00",
+      "return_version": "2026-12-12T13:56:29+00:00"
+    },
+    "request": "90000000-0000-4000-8000-000000000703",
+    "version": "90000000-0000-4000-8000-000000000705",
+    "attendees": [
+      "a1111111-1111-4111-8111-111111111101",
+      "a1111111-1111-4111-8111-111111111104"
+    ],
+    "generation": 3,
+    "allocations": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  }
+}

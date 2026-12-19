@@ -272,8 +272,8 @@ export function normalizeSumsubReview(
     providerSessionId: id,
     // Sumsub's deletion primitive takes the APPLICANT id, so the applicant id
     // is the handle `providerErasure.ts` needs. Set for EVERY state, because a
-    // rejected applicant uploaded the same government ID as an approved one and
-    // a null ref is reported as "nothing to redact".
+    // rejected applicant uploaded the same government ID as an approved one. With
+    // a null ref, `providerErasure.ts` asks by the session id.
     providerVerificationRef: id,
     status,
   };
@@ -384,7 +384,7 @@ export function normalizeSumsubWebhook(
 function appToken(env: NodeJS.ProcessEnv = process.env): string {
   const token = env["SUMSUB_APP_TOKEN"];
   if (typeof token !== "string" || token.trim().length === 0) {
-    throw new Error("Sumsub is selected (IDENTITY_PROVIDER=sumsub) but SUMSUB_APP_TOKEN is not set.");
+    throw Object.assign(new Error("Sumsub is selected (IDENTITY_PROVIDER=sumsub) but SUMSUB_APP_TOKEN is not set."), { notSent: true });
   }
   // live/unknown-prefix refused BEFORE any fetch
   assertProviderKeyAllowed("sumsub", token, env);
@@ -394,7 +394,7 @@ function appToken(env: NodeJS.ProcessEnv = process.env): string {
 function secretKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env["SUMSUB_SECRET_KEY"];
   if (typeof key !== "string" || key.trim().length === 0) {
-    throw new Error("Sumsub is selected (IDENTITY_PROVIDER=sumsub) but SUMSUB_SECRET_KEY is not set.");
+    throw Object.assign(new Error("Sumsub is selected (IDENTITY_PROVIDER=sumsub) but SUMSUB_SECRET_KEY is not set."), { notSent: true });
   }
   return key;
 }
@@ -463,7 +463,7 @@ async function sumsubCall(
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`Sumsub API ${res.status}${code ? ` (${code})` : ""} on ${method} ${pathForLogs(pathWithQuery)}`);
+    throw Object.assign(new Error(`Sumsub API ${res.status}${code ? ` (${code})` : ""} on ${method} ${pathForLogs(pathWithQuery)}`), { httpStatus: res.status });
   }
   try {
     return JSON.parse(text);

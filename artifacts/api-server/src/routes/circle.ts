@@ -37,8 +37,8 @@ import {
   revokeEveryCirclePresence,
   type CircleProfileSnippet,
 } from "../lib/circleResponseShaper.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
+import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
 
@@ -1734,13 +1734,13 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // Alert the context host only (fire-and-forget).
   // Members other than the host are intentionally excluded — this is a
   // host-action alert, not a broadcast. Do NOT include GPS, needs_help bool,
-  // or any emergency detail in notification params.
-  void (async () => {
+  // or any emergency detail in notification params. Only the PUSH is detached: the host's notice is stored (three tries) before the response, which says so.
+  let hostAlert: NeedHelpHostAlert = "nobody"; {
     try {
-      const [actorName, contextTitle] = await Promise.all([
+      const stepEnds = needHelpDeadline(NEED_HELP_CONFIRM.stepLimitMs); const [actorName, contextTitle] = await needHelpWithin(stepEnds, Promise.all([
         resolveActorName(sc, user.id),
         resolveContextTitle(sc, type as ContextType, id),
-      ]);
+      ]));
 
       // Resolve the host for this context using canonical owner columns.
       // trips: owner_id  — events: host_id  (consistent with trips.ts / admin.ts)
@@ -1759,39 +1759,39 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // what this file's own logCircleFanoutFailure exists for.
       let hostId: string | null = null;
       if (type === "trip") {
-        const { data: trip, error: tripErr } = await sc
+        const { data: trip, error: tripErr } = await needHelpWithin(stepEnds, sc
           .from("trips")
           .select("owner_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (tripErr) throw new Error(`need-help host lookup failed (trips): ${tripErr.message ?? tripErr.code ?? "unknown"}`);
         hostId = (trip as any)?.owner_id ?? null;
       } else {
-        const { data: ev, error: evErr } = await sc
+        const { data: ev, error: evErr } = await needHelpWithin(stepEnds, sc
           .from("events")
           .select("host_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (evErr) throw new Error(`need-help host lookup failed (events): ${evErr.message ?? evErr.code ?? "unknown"}`);
         hostId = (ev as any)?.host_id ?? null;
       }
 
       // Only notify if there is a host and they are not the caller themselves.
       if (hostId && hostId !== user.id) {
-        await sendCircleNotifications(sc, [hostId], "circle.need_help_host_alert", {
-          actor: actorName, contextTitle, contextType: type, contextId: id,
-        });
-      } else if (!hostId) {
+        const push = (row: any) => void new NotifRouter(sc).route(row).catch((err: unknown) => req.log?.error?.({ err, contextType: type, contextId: id }, "need-help: routing the stored host notice failed"));
+        await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id, push, Math.min(NEED_HELP_CONFIRM.limitMs, needHelpLeft(stepEnds)));
+        hostAlert = await needHelpWithin(stepEnds, needHelpReach(sc, hostId)).catch(() => "uncertain" as const); // the notice is stored; "stored" only when a push can reach the host at all
+      } else if (!hostId) { hostAlert = "no_host";
         req.log?.warn?.(
           { contextType: type, contextId: id, userId: user.id },
           "need-help: no host on record for this context — no host alert was sent",
         );
-      }
-    } catch (err) {
+      } else hostAlert = "self";
+    } catch (err) { hostAlert = needHelpFailure(err);
       // Was a bare `catch {}` whose comment claimed the alert "must never
       // silently break the response". It did not break the response; it broke
-      // silently. The response is already sent by the time this runs, so the log
-      // is the only place this can go -- which is the whole point.
+      // silently. It now goes to the log here and to the honest message in the
+      // response below, which is sent after this block.
       //
       // Logged at ERROR here rather than through logCircleFanoutFailure, which
       // logs at WARN. That level is right for the eleven other fan-outs in this
@@ -1800,15 +1800,15 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // than re-levelled, because raising it would re-level all eleven.
       req.log?.error?.(
         { err, contextType: type, contextId: id, userId: user.id },
-        "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller was told their host is being alerted",
+        (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : (err as { stillTrying?: boolean } | null)?.stillTrying ? NEED_HELP_LIMIT_LOG : "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
       );
     }
-  })();
+  }
 
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
-    acknowledged: true,
-    message:      "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.", // TM-create: the block above alerts the HOST only
+    acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
+    message: NEED_HELP_MESSAGE[hostAlert], // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -2310,3 +2310,104 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+
+/** What the asker is told when no host alert could be stored. Wording is provisional: the owner has not seen it. */
+const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
+const NEED_HELP_STORE_TRIES = 3;
+const NEED_HELP_STORE_WAIT_MS = 150;
+/** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
+export const NEED_HELP_CONFIRM = { waitMs: 1_000, limitMs: 5_000, /** The whole host step: lookups, store and the reach check. */ stepLimitMs: 8_000 };
+const NEED_HELP_LIMIT_LOG = "need-help host alert was not confirmed within its time limit — the store step is still trying, and the caller is told the host was not alerted; the late result is logged when it arrives";
+const NEED_HELP_UNCONFIRMED_LOG = "need-help host alert could not be confirmed — the host's notice may be stored without a push, and the caller is told the host was not alerted";
+/** The longest the asker waits for the store step. A notice stored later is still pushed. */
+export const NEED_HELP_STORE_LIMIT_MS = NEED_HELP_CONFIRM.limitMs;
+
+/**
+ * Stores the host's need-help notice and hands it to `onStored` (the push). Throws when it could
+ * not be stored, or not within `limitMs`: sendCircleNotifications treats "no row" as nothing to
+ * do, which for this alert lost it without a notice, a push, a retry or a log line. The asker is
+ * stored as the actor, so a late push retry can see a block against them.
+ *
+ * Every try writes the SAME notice id. This event has no dedupe window, so a write that was
+ * stored while its reply was lost would otherwise be stored again by the next try. After a try
+ * with no usable answer the notice is read by that id, and a notice found there is the answer.
+ * That holds for a "duplicate" answer too: it counts as stored only when the notice is there.
+ * When a read-back failed and no try gave a row, the notice is read once more after a short
+ * wait: found, it is pushed; still unreadable, the error says the store could not be confirmed
+ * (`unconfirmed`), because the host may hold a notice that was never pushed.
+ * The limit covers this store step only, not the host lookup before it. A store that finishes
+ * after the limit still reaches `onStored`; the asker was told by then that the host could not
+ * be alerted, which a second press repeats harmlessly.
+ */
+export async function storeNeedHelpHostAlert(
+  sc: any, hostId: string, params: Record<string, string>, actorId: string,
+  onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_CONFIRM.limitMs,
+): Promise<void> {
+  const svc = new NotificationService(sc);
+  const noticeId = globalThis.crypto.randomUUID();
+  const readBack = async (): Promise<NonNullable<Awaited<ReturnType<NotificationService["create"]>>> | null | "unreadable"> => {
+    try {
+      const { data, error } = await sc.from("notifications").select("*").eq("id", noticeId).maybeSingle();
+      if (error) return "unreadable";
+      return data && (data as any).id === noticeId && (data as any).user_id === hostId ? rowToDto(data) : null;
+    } catch { return "unreadable"; }
+  };
+  const store = async (): Promise<void> => {
+    let refusal = "unknown";
+    let unreadable = false;
+    for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
+      try {
+        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId });
+        if (made.row) return onStored(made.row);
+        refusal = made.refusal;
+      } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
+      const found = await readBack();
+      if (found === "unreadable") unreadable = true;
+      else if (found) return onStored(found);
+      if (attempt < NEED_HELP_STORE_TRIES) await new Promise((resolve) => setTimeout(resolve, NEED_HELP_STORE_WAIT_MS * attempt));
+    }
+    if (unreadable) {
+      await new Promise((resolve) => setTimeout(resolve, NEED_HELP_CONFIRM.waitMs));
+      const found = await readBack();
+      if (found === "unreadable") throw Object.assign(new Error(`need-help host notice could not be confirmed after ${NEED_HELP_STORE_TRIES} tries (${refusal}); it may be stored`), { unconfirmed: true });
+      if (found) return onStored(found);
+    }
+    throw new Error(`need-help host notice could not be stored after ${NEED_HELP_STORE_TRIES} tries (${refusal})`);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stored = store().then(() => "stored" as const);
+  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), limitMs); });
+  try {
+    if (await Promise.race([stored, late]) === "stored") return;
+  } finally { clearTimeout(timer); }
+  // The store step goes on. Its result is logged when it arrives: the route has answered by then.
+  stored.then(
+    () => logger.warn({ hostId, noticeId, actorId }, "need-help host alert: the notice was stored after the time limit and handed to the push; the caller had been told the host was not alerted"),
+    (err) => logger.error({ err, hostId, noticeId, actorId }, (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : "need-help host alert FAILED after its time limit — the emergency alert reached NOBODY"),
+  );
+  throw Object.assign(new Error(`need-help host notice was not stored within ${limitMs} ms`), { stillTrying: true });
+}
+
+/**
+ * Owner decision K (2026-12-18): why a Need Help alert did not reach the host, for the app to
+ * word. `null` when it was stored. The app shows "Try Again" for `not_sent` only: there a
+ * second press can succeed. `delivery_uncertain` must never be worded as "not sent".
+ */
+type NeedHelpHostAlert = "stored" | "self" | "nobody" | "no_host" | "uncertain" | "unreachable";
+export const NEED_HELP_REASON: Readonly<Record<NeedHelpHostAlert, string | null>> = {
+  stored: null, self: "requester_is_host", no_host: "no_host", nobody: "not_sent", uncertain: "delivery_uncertain", unreachable: "host_unreachable",
+};
+function needHelpFailure(err: unknown): NeedHelpHostAlert {
+  const e = err as { unconfirmed?: boolean; stillTrying?: boolean } | null;
+  // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
+  return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
+}
+/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`. */
+const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
+  stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
+  self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  nobody: NEED_HELP_NOBODY_ALERTED,
+  uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
+  unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
+};

@@ -11,6 +11,7 @@
  * app/_layout.tsx only installs this while MEDIA_WORLD_SHELL_ENABLED is on, so
  * no request and no byte of storage is spent for a surface nobody can open.
  */
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../discoveryViewerScope.ts';
 import { prepareOfflineMedia } from './mediaOffline.ts';
 
 export const WARMUP_INTERVAL_MS = 30 * 60 * 1000;
@@ -61,8 +62,10 @@ async function deviceSources(): Promise<WarmupSources> {
 
 /** One warm-up pass. Never throws; a source that fails contributes nothing. */
 export async function warmOfflineMedia(sources: WarmupSources): Promise<{ stored: number; skipped: number }> {
+  const audience = currentDiscoveryScope();
   const saved = await sources.savedPlaceIds().catch(() => [] as string[]);
   const trips = await sources.trips().catch(() => [] as WarmupTrip[]);
+  if (!isCurrentDiscoveryScope(audience)) return { stored: 0, skipped: 0 };
   return sources
     .prepare({ savedPlaceIds: saved.slice(0, MAX_SAVED_PLACES), tripIds: tripsWorthCaching(trips, sources.now()) })
     .catch(() => ({ stored: 0, skipped: 0 }));

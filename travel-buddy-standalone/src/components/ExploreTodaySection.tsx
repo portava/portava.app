@@ -1,3 +1,4 @@
+import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 /**
  * ExploreTodaySection
  *
@@ -24,13 +25,14 @@
  *     CTA is shown as the absolute last resort.
  */
 import React, { useState, useMemo } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarDays, Radio } from 'lucide-react-native';
 import type { CityEvent } from '../types/models.ts';
 import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { FitsCard } from './PulseFits.tsx';
 import { sortEventsByStartTime } from '../hooks/cityPulseUtils.ts';
+import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
 import { eventHref } from '../lib/feedAttribution.ts';
 
 // ── Types & constants ─────────────────────────────────────────────────────────
@@ -78,10 +80,11 @@ function fmtTime(iso: string): string {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
+  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   return (
-    <Pressable
+    <Pressable ref={visibleRef} collapsable={false}
       style={s.nowChip}
-      onPress={() => router.push(eventHref(ev.id, sessionId) as any)}
+      onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
       <View style={s.liveDotSm} />
       <View style={s.nowChipBody}>
@@ -95,10 +98,11 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
 }
 
 function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
+  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   return (
-    <Pressable
+    <Pressable ref={visibleRef} collapsable={false}
       style={s.chronRow}
-      onPress={() => router.push(eventHref(ev.id, sessionId) as any)}
+      onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
       <Text style={s.chronTime}>{fmtTime(ev.startAt)}</Text>
       <View style={s.chronDivider} />
@@ -187,13 +191,13 @@ export function ExploreTodaySection({
             <View style={s.liveDot} />
             <Text style={s.nowLabel}>Happening Now</Text>
           </View>
-          <ScrollView
+          <EventMenuScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.nowStrip}
           >
             {happeningNow.map((ev) => <NowChip key={ev.id} ev={ev} sessionId={sessionId} />)}
-          </ScrollView>
+          </EventMenuScrollView>
         </View>
       )}
 
@@ -203,7 +207,7 @@ export function ExploreTodaySection({
       <View style={s.bandSection}>
         <Text style={s.bandSectionTitle}>Today Around You</Text>
 
-        <ScrollView
+        <EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.bandRow}
@@ -225,18 +229,18 @@ export function ExploreTodaySection({
               </Pressable>
             );
           })}
-        </ScrollView>
+        </EventMenuScrollView>
 
         {/* Cards for the selected band — reuse the same FitsCard used in the
             availability section so layout and interactions are consistent.  */}
         {bandEvents.length > 0 ? (
-          <ScrollView
+          <EventMenuScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.bandCards}
           >
-            {bandEvents.map((ev) => <FitsCard key={ev.id} ev={ev} />)}
-          </ScrollView>
+            {bandEvents.map((ev) => <FitsCard key={ev.id} ev={ev} sessionId={sessionId} />)}
+          </EventMenuScrollView>
         ) : (
           <View style={s.bandEmpty}>
             <Text style={s.bandEmptyText}>

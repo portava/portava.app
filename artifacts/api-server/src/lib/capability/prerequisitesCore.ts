@@ -73,6 +73,8 @@ export interface ProductionSnapshot {
   capturedAt: string;
   tables: Map<string, Set<string>>;
   functions: Set<string>;
+  /** Relation-qualified scalar row functions captured in newer snapshots. */
+  computedFields?: Set<string>;
   enums: Set<string>;
   /** flag → enabled. A flag with no entry has NO ROW in production. */
   flags: Map<string, boolean>;
@@ -89,6 +91,7 @@ export function loadProductionSnapshot(path: string): ProductionSnapshot {
     capturedAt: String(raw.capturedAt ?? ""),
     tables,
     functions: new Set<string>(raw.functions ?? []),
+    computedFields: new Set<string>(raw.computedFields ?? []),
     enums: new Set<string>(raw.enums ?? []),
     flags: new Map<string, boolean>(Object.entries(raw.flags ?? {}).map(([k, v]) => [k, v === true])),
   };
@@ -107,6 +110,8 @@ export type SchemaRefKind = "table" | "column" | "function";
 
 export interface SchemaRef {
   kind: SchemaRefKind;
+  /** Writes require a physical column even if another site reads the same name. */
+  writesColumn?: boolean;
   /** `table`, `table.column`, or `fn()` */
   key: string;
   table: string | null;
@@ -121,7 +126,7 @@ export function isAbsentInProduction(snap: ProductionSnapshot, ref: SchemaRef): 
   const cols = snap.tables.get(ref.table ?? ref.name);
   if (!cols) return true;
   if (ref.kind === "table") return false;
-  return !cols.has(ref.name);
+  return !cols.has(ref.name) && (ref.writesColumn === true || !snap.computedFields?.has(ref.key));
 }
 
 // ── Flag reads ───────────────────────────────────────────────────────────────
@@ -254,11 +259,15 @@ function literalKeys(obj: ts.ObjectLiteralExpression): { keys: string[]; unresol
       if (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) keys.push(p.name.text);
       else unresolved = true;
     } else if (ts.isSpreadAssignment(p)) {
-      if (ts.isObjectLiteralExpression(p.expression)) {
-        const inner = literalKeys(p.expression);
+      let spread = p.expression;
+      while (ts.isParenthesizedExpression(spread)) spread = spread.expression;
+      const arms = ts.isConditionalExpression(spread) ? [spread.whenTrue, spread.whenFalse] : [spread];
+      for (const arm of arms) {
+        if (!ts.isObjectLiteralExpression(arm)) { unresolved = true; continue; }
+        const inner = literalKeys(arm);
         keys.push(...inner.keys);
-        unresolved = unresolved || inner.unresolved;
-      } else unresolved = true;
+        unresolved ||= inner.unresolved;
+      }
     } else unresolved = true;
   }
   return { keys, unresolved };
@@ -412,9 +421,10 @@ function resolveFlagIn(arg: ts.Expression | undefined, f: ParsedFile, cache: Fil
 interface ClosureNode { node: ts.Node; file: ParsedFile }
 
 /** Flags a callable reads DIRECTLY (literal or const-resolved); markers for the unresolvable. */
-function directFlagReads(node: ts.Node, f: ParsedFile, cache: FileCache): string[] {
+function directFlagReads(node: ts.Node, f: ParsedFile, cache: FileCache, immediate = false): string[] {
   const out = new Set<string>();
   const visit = (c: ts.Node) => {
+    if (immediate && c !== node && deferredCallback(c)) return;
     if (ts.isCallExpression(c)) {
       const name = calleeName(c);
       if (name && CAPABILITY_READERS.has(name)) {
@@ -476,6 +486,43 @@ function uncutClosure(root: ts.Node, file: ParsedFile, cache: FileCache, maxHops
 }
 
 const helperFlagsMemo = new Map<ts.Node, string[] | null>();
+// Startup procedures and delivery receipts often *use* a flag internally. A
+// caller that merely schedules one or logs its receipt has no gate on its work.
+function resultCanGateCaller(call: ts.CallExpression): boolean {
+  let result: ts.Node = call;
+  while (ts.isAwaitExpression(result.parent) || ts.isParenthesizedExpression(result.parent)) result = result.parent;
+  const parent = result.parent;
+  if (!ts.isVariableDeclaration(parent) || !ts.isIdentifier(parent.name)) return true;
+  const name = parent.name.text;
+  const scope = enclosingFunction(call) ?? call.getSourceFile();
+  let onlyLogged = true, logged = false;
+  const inspect = (node: ts.Node) => {
+    if (!onlyLogged) return;
+    if (ts.isIdentifier(node) && node.text === name && node !== parent.name) {
+      let use = node.parent;
+      while (ts.isPropertyAccessExpression(use) || ts.isPropertyAssignment(use) || ts.isObjectLiteralExpression(use)) use = use.parent;
+      if (ts.isCallExpression(use) && ts.isPropertyAccessExpression(use.expression) &&
+          ts.isIdentifier(use.expression.expression) && use.expression.expression.text === "logger") logged = true;
+      else onlyLogged = false;
+    }
+    ts.forEachChild(node, inspect);
+  };
+  inspect(scope);
+  return !(logged && onlyLogged);
+}
+
+// A callback returned as data, or registered with a timer, does not run
+// while its enclosing helper is answering. Its own flag reads still have roots.
+function deferredCallback(node: ts.Node): boolean {
+  if (!isFunctionLike(node)) return false;
+  let parent = node.parent;
+  if (ts.isCallExpression(parent) && parent.arguments[0] === node && ts.isIdentifier(parent.expression) &&
+      ["setTimeout", "setInterval"].includes(parent.expression.text)) return true;
+  while (ts.isPropertyAssignment(parent) || ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent))
+    parent = parent.parent;
+  return ts.isReturnStatement(parent);
+}
+
 function pureGateHelperFlags(node: ts.Node, f: ParsedFile, cache: FileCache, hops = 0): string[] | null {
   if (helperFlagsMemo.has(node)) return helperFlagsMemo.get(node)!;
   helperFlagsMemo.set(node, null); // cycle guard
@@ -483,13 +530,17 @@ function pureGateHelperFlags(node: ts.Node, f: ParsedFile, cache: FileCache, hop
   // to stages that do; it is a pipeline, not a gate.
   const reach = collectRefs(uncutClosure(node, f, cache)).refs;
   if (reach.length > 0) return null;
-  const flags = new Set<string>(directFlagReads(node, f, cache));
+  const flags = new Set<string>(directFlagReads(node, f, cache, true));
   const visit = (c: ts.Node) => {
+    if (c !== node && deferredCallback(c)) return;
     if (ts.isCallExpression(c)) {
       const r = resolveCallee(c, f, cache);
       if (r && r.node !== node) {
         const hop = r.file === f ? hops : hops + 1;
-        if (hop <= 3) for (const fl of pureGateHelperFlags(r.node, r.file, cache, hop) ?? []) flags.add(fl);
+        if (hop <= 3) {
+          const nested = pureGateHelperFlags(r.node, r.file, cache, hop);
+          if (nested && resultCanGateCaller(c)) for (const flag of nested) flags.add(flag);
+        }
       }
     }
     ts.forEachChild(c, visit);
@@ -508,13 +559,13 @@ function pureGateHelperFlags(node: ts.Node, f: ParsedFile, cache: FileCache, hop
 const boundaryMemo = new Map<ts.Node, boolean>();
 function isGateBoundary(node: ts.Node, f: ParsedFile, cache: FileCache): boolean {
   if (boundaryMemo.has(node)) return boundaryMemo.get(node)!;
-  let v = directFlagReads(node, f, cache).length > 0;
+  let v = directFlagReads(node, f, cache, true).length > 0;
   if (!v) {
     const visit = (c: ts.Node) => {
-      if (v) return;
+      if (v || (c !== node && deferredCallback(c))) return;
       if (ts.isCallExpression(c)) {
         const r = resolveCallee(c, f, cache);
-        if (r && r.node !== node && pureGateHelperFlags(r.node, r.file, cache) !== null) { v = true; return; }
+        if (r && r.node !== node && pureGateHelperFlags(r.node, r.file, cache) !== null && resultCanGateCaller(c)) { v = true; return; }
       }
       ts.forEachChild(c, visit);
     };
@@ -525,6 +576,83 @@ function isGateBoundary(node: ts.Node, f: ParsedFile, cache: FileCache): boolean
 }
 
 
+// A dark sibling flag cannot introduce a dependency into an enabled surface.
+// Only follow an unambiguous const binding and the actual fail-closed flag reader.
+// Unknown expressions keep both paths; the flag being measured is always unknown.
+const bindingsByFile = new WeakMap<ts.SourceFile, Map<string, ts.Node | null>>();
+function uniqueBinding(id: ts.Identifier): ts.Node | null {
+  const sf = id.getSourceFile();
+  let names = bindingsByFile.get(sf);
+  if (!names) {
+    names = new Map();
+    const collect = (node: ts.Node) => {
+      const name = (node as ts.NamedDeclaration).name;
+      if (name && ts.isIdentifier(name) && (ts.isVariableDeclaration(node) || ts.isBindingElement(node) ||
+          ts.isParameter(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) ||
+          ts.isImportSpecifier(node) || ts.isImportClause(node) || ts.isNamespaceImport(node))) {
+        names!.set(name.text, names!.has(name.text) ? null : node);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(sf);
+    bindingsByFile.set(sf, names);
+  }
+  return names.get(id.text) ?? null;
+}
+
+type WalkChildren = (node: ts.Node, visit: (child: ts.Node) => void) => void;
+function snapshotBranches(flags: ReadonlyMap<string, boolean>, owner: string, srcRoot: string): WalkChildren {
+  const values = new WeakMap<ts.Node, boolean | undefined>();
+  function truth(expr: ts.Expression): boolean | undefined {
+    if (values.has(expr)) return values.get(expr);
+    values.set(expr, undefined);
+    let value: boolean | undefined;
+    if (ts.isParenthesizedExpression(expr)) value = truth(expr.expression);
+    else if (expr.kind === ts.SyntaxKind.NullKeyword || expr.kind === ts.SyntaxKind.FalseKeyword) value = false;
+    else if (ts.isAwaitExpression(expr) && ts.isCallExpression(expr.expression)) {
+      const call = expr.expression;
+      const binding = ts.isIdentifier(call.expression) && uniqueBinding(call.expression);
+      if (binding && ts.isImportSpecifier(binding) && (binding.propertyName ?? binding.name).text === "isFlagEnabled") {
+        const source = binding.parent.parent.parent.moduleSpecifier;
+        const flag = call.arguments[1];
+        if (ts.isStringLiteral(source) && join(binding.getSourceFile().fileName, "..", source.text) === join(srcRoot, "lib/featureFlags.js") &&
+            flag && ts.isStringLiteral(flag) && flag.text !== owner && !flags.get(flag.text)) value = false;
+      }
+    } else if (ts.isIdentifier(expr)) {
+      const decl = uniqueBinding(expr);
+      if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isVariableDeclarationList(decl.parent) &&
+          (decl.parent.flags & ts.NodeFlags.Const) && decl.end <= expr.pos) {
+        const block = decl.parent.parent.parent;
+        if ((ts.isBlock(block) || ts.isSourceFile(block)) && block.pos <= expr.pos && expr.end <= block.end)
+          value = truth(decl.initializer);
+      }
+    } else if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken) {
+      const v = truth(expr.operand);
+      if (v !== undefined) value = !v;
+    } else if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      if (truth(expr.left) === false || truth(expr.right) === false) value = false;
+    } else if (ts.isConditionalExpression(expr)) {
+      const v = truth(expr.condition);
+      if (v !== undefined) value = truth(v ? expr.whenTrue : expr.whenFalse);
+    }
+    values.set(expr, value);
+    return value;
+  }
+  return (node, visit) => {
+    if (ts.isIfStatement(node) || ts.isConditionalExpression(node)) {
+      const condition = ts.isIfStatement(node) ? node.expression : node.condition;
+      const yes = ts.isIfStatement(node) ? node.thenStatement : node.whenTrue;
+      const no = ts.isIfStatement(node) ? node.elseStatement : node.whenFalse;
+      visit(condition);
+      const v = truth(condition);
+      if (v !== false) visit(yes);
+      if (v !== true && no) visit(no);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+        truth(node.left) === false) visit(node.left);
+    else ts.forEachChild(node, visit);
+  };
+}
+
 /**
  * The closure: `root` plus every callable it reaches by name — same-file
  * functions and, following relative `import { f } from "./x.js"` up to
@@ -532,7 +660,7 @@ function isGateBoundary(node: ts.Node, f: ParsedFile, cache: FileCache): boolean
  * module. `obj.f(...)` is never followed: it is the driver's or another
  * object's method, not a module function.
  */
-function closureOf(root: ts.Node, file: ParsedFile, cache: FileCache, maxHops = 3): ClosureNode[] {
+function closureOf(root: ts.Node, file: ParsedFile, cache: FileCache, children: WalkChildren, maxHops = 3): ClosureNode[] {
   const seen = new Set<ts.Node>([root]);
   const queue: Array<{ node: ts.Node; file: ParsedFile; hops: number }> = [{ node: root, file, hops: 0 }];
   const out: ClosureNode[] = [];
@@ -548,22 +676,23 @@ function closureOf(root: ts.Node, file: ParsedFile, cache: FileCache, maxHops = 
           if (hop <= maxHops && !isGateBoundary(r.node, r.file, cache)) queue.push({ node: r.node, file: r.file, hops: hop });
         }
       }
-      ts.forEachChild(c, visit);
+      children(c, visit);
     };
     visit(node);
   }
   return out;
 }
 
-function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: number } {
+function collectRefs(nodes: ClosureNode[], children: WalkChildren = ts.forEachChild): { refs: SchemaRef[]; unresolved: number } {
   const refs = new Map<string, SchemaRef>();
   let unresolved = 0;
   for (const { node, file } of nodes) {
     const { sf, rel } = file;
-    const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node) => {
+    const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node, writesColumn = false) => {
       const key = kind === "function" ? `${name}()` : kind === "table" ? name : `${table}.${name}`;
-      if (refs.has(key)) return;
-      refs.set(key, { kind, key, table, name, file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
+      const existing = refs.get(key);
+      if (existing && (!writesColumn || existing.writesColumn)) return;
+      refs.set(key, { kind, key, table, name, ...(writesColumn && { writesColumn }), file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
     };
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
@@ -588,7 +717,7 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
               const payload = ts.isArrayLiteralExpression(a0) ? a0.elements[0] : a0;
               if (payload && ts.isObjectLiteralExpression(payload)) {
                 const k = literalKeys(payload);
-                for (const c of k.keys) add("column", table, c, a0);
+                for (const c of k.keys) add("column", table, c, a0, true);
                 if (k.unresolved) unresolved++;
               } else unresolved++;
             } else if (FILTER_METHODS.has(method) && a0 && ts.isStringLiteralLike(a0)) {
@@ -597,7 +726,7 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
           }
         }
       }
-      ts.forEachChild(n, visit);
+      children(n, visit);
     };
     visit(node);
   }
@@ -609,7 +738,7 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
  * `excludeDirs` are top-level directory names under `srcRoot` to skip
  * (tests are always skipped; `scripts` and `migrations` are the usual extra).
  */
-export function scanFlagReads(srcRoot: string, excludeDirs: string[] = ["scripts", "migrations"]): ScanResult {
+export function scanFlagReads(srcRoot: string, excludeDirs: string[] = ["scripts", "migrations"], flags?: ReadonlyMap<string, boolean>): ScanResult {
   const reads: FlagRead[] = [];
   const unresolvedReads: ScanResult["unresolvedReads"] = [];
   const skip = new Set(excludeDirs);
@@ -627,7 +756,8 @@ export function scanFlagReads(srcRoot: string, excludeDirs: string[] = ["scripts
     const record = (flag: string, reader: string, at: ts.Node) => {
       const fn = enclosingFunction(at);
       const root = fn ?? sf;
-      const { refs, unresolved } = collectRefs(closureOf(root, file, cache));
+      const children = flags ? snapshotBranches(flags, flag, srcRoot) : ts.forEachChild;
+      const { refs, unresolved } = collectRefs(closureOf(root, file, cache, children), children);
       reads.push({ flag, file: rel, line: lineOf(at), reader, scope: fn ? "function" : "module", refs, unresolved });
     };
 
@@ -655,7 +785,7 @@ export function scanFlagReads(srcRoot: string, excludeDirs: string[] = ["scripts
           const r = resolveCallee(n, file, cache);
           if (r && r.node !== enclosingFunction(n)) {
             const helperFlags = pureGateHelperFlags(r.node, r.file, cache);
-            if (helperFlags) for (const fl of helperFlags) if (!fl.startsWith("<")) record(fl, `via ${name}()`, n);
+            if (helperFlags && resultCanGateCaller(n)) for (const fl of helperFlags) if (!fl.startsWith("<")) record(fl, `via ${name}()`, n);
           }
         } else if (ts.isPropertyAccessExpression(n.expression) && (name === "eq" || name === "in")) {
           const table = tableOfChain(n.expression.expression);
@@ -715,7 +845,10 @@ export function evaluateFlags(
     let unresolved = 0;
     for (const r of reads) {
       unresolved += r.unresolved;
-      for (const ref of r.refs) if (!refs.has(ref.key)) refs.set(ref.key, ref);
+      for (const ref of r.refs) {
+        const existing = refs.get(ref.key);
+        if (!existing || (ref.writesColumn && !existing.writesColumn)) refs.set(ref.key, ref);
+      }
     }
     const missing = [...refs.values()].filter((ref) => isAbsentInProduction(snap, ref));
     const production = productionFlagState(snap, flag);

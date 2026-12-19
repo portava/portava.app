@@ -105,7 +105,9 @@ let failNextPostsInsert: { code: string; message: string } | null = null;
 // missing stamp_overlay column → PGRST204). Consumed by builder.then().
 let failNextMediaUpdate: { code: string; message: string } | null = null;
 
+const shellReceipts = new Map<string, { fingerprint: string; id: string }>();
 function resetDb() {
+  shellReceipts.clear();
   posts = {
     [POST_ID]: {
       id: POST_ID, author_id: OWNER_ID, status: 'active', visibility: 'public',
@@ -273,6 +275,18 @@ function buildFakeClient(tokenToId: Record<string, string>) {
   return {
     async rpc(name: string, args: any) {
       if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
+      if (name === 'create_postcard_once') {
+        const { p_key, p_fingerprint, p_post } = args;
+        assert.match(p_fingerprint, /^[0-9a-f]{64}$/);
+        const slot = JSON.stringify([p_post.author_id, p_key]);
+        const prior = shellReceipts.get(slot);
+        if (prior && (prior.fingerprint !== p_fingerprint || !posts[prior.id])) return { data: null, error: { code: 'P4338' } };
+        if (prior) return { data: { id: prior.id, replayed: true }, error: null };
+        const id = globalThis.crypto.randomUUID();
+        posts[id] = { ...p_post, id };
+        shellReceipts.set(slot, { id, fingerprint: p_fingerprint });
+        return { data: { id, replayed: false }, error: null };
+      }
       if (name !== 'withdraw_postcard_media') return { data: null, error: { message: 'unhandled RPC' } };
       const row = allPostMedia.find(r => r.id === args.p_media && r.post_id === args.p_post);
       if (!row || row.moderation_status !== args.p_expected_moderation) return { data: false, error: null };
@@ -406,6 +420,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  __flagRows = [];
   resetDb();
   __videoTotalBytes = 500_000;
   __videoHeadBytes = __testMp4Head();
@@ -416,6 +431,38 @@ beforeEach(() => {
 });
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
+
+describe('postcard shell receipt', () => {
+  const path = '/postcards/drafts/pu_same_12345';
+  const input = { visibility: 'private', caption: 'First post', placeId: 'place-1' };
+  it('replays the same original id after losing the first reply, isolated by author', async () => {
+    const first = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(first.status, 201);
+    const retry = await apiReq('POST', path, { placeId: 'place-1', ...{ caption: 'First post', visibility: 'private' }, addToPassport: true }, TOKEN_OWNER);
+    assert.equal(retry.status, 201);
+    assert.deepEqual(retry.body, first.body);
+    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 1);
+    const other = await apiReq('POST', path, input, TOKEN_OTHER);
+    assert.equal(other.status, 201);
+    assert.notEqual(first.body.id, other.body.id);
+    assert.equal(posts[other.body.id].author_id, OTHER_ID);
+  });
+  it('refuses changed audience, event, location, caption and a removed original', async () => {
+    const first = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(first.status, 201);
+    for (const change of [{visibility: 'public'}, { eventId: '57c07db8-66ab-4c28-a036-bad304bfa624' }, {placeId:'other'}, {caption:'changed'}]) {
+      assert.equal((await apiReq('POST', path, {...input,...change}, TOKEN_OWNER)).status, 409);
+    }
+    delete posts[first.body.id];
+    assert.equal((await apiReq('POST', path, input, TOKEN_OWNER)).status, 409);
+    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 0);
+  });
+  it('rejects untrusted keys and unsigned requests before a write', async () => {
+    assert.equal((await apiReq('POST', '/postcards/drafts/bad', input, TOKEN_OWNER)).status, 400);
+    assert.equal((await apiReq('POST', path, input)).status, 401);
+    assert.equal(shellReceipts.size, 0);
+  });
+});
 
 describe('POST /api/postcards', () => {
   it('creates a post and returns its id', async () => {
@@ -794,6 +841,27 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
     assert.equal(status, 200);
     assert.equal(allPostcards.length, 0, 'no postcard when add_to_passport=false');
   });
+
+  for (const held of [false, true]) {
+    it(`replaying a lost completion preserves media, counts, passport and moderation (held=${held})`, async () => {
+      if (held) __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+      seedPendingImage();
+      const path = `/postcards/${POST_ID}/media/${MEDIA_ID}/complete`;
+      const payload = { mimeType: 'image/jpeg', fileSizeBytes: 500_000 };
+      const first = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(first.status, 200);
+      assert.equal(allPostMedia[0].moderation_status, held ? 'flagged' : 'approved');
+      assert.equal(posts[POST_ID].media_count, held ? 0 : 1);
+      assert.equal(allPostcards.length, held ? 0 : 1);
+      const state = () => JSON.stringify([posts, allPostMedia, allPostcards, __storageUploads.length]);
+      const previous = state();
+      assert.equal((await apiReq('POST', path, payload, TOKEN_OTHER)).status, 403);
+      const replay = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(replay.status, 200);
+      assert.equal(replay.body.ok, true);
+      assert.equal(state(), previous);
+    });
+  }
 
   it('is idempotent — calling complete on an already-ready item returns 200', async () => {
     allPostMedia.push({
@@ -1980,6 +2048,35 @@ describe('census-media §37.10 — the owner delete moves the cover, an uncounta
       return proxy;
     };
     return { client, release, reached: reachedP };
+  }
+
+  for (const change of ['held', 'deleted', 'failed'] as const) {
+    it('a late completion cannot overwrite a concurrent ' + change + ' slot', async () => {
+      seedFile(A_ID, 0, 'pending', 'pending');
+      const path = `/postcards/${POST_ID}/media/${A_ID}/complete`;
+      const finish = () => apiReq('POST', path, { mimeType: 'image/jpeg', fileSizeBytes: 500_000 }, TOKEN_OWNER);
+      const g = gatedClient((table, verb, row) => table === 'post_media' && verb === 'update' && row.processing_status === 'ready');
+      _setTestClient(g.client, true);
+      const late = finish();
+      await g.reached;
+      try {
+        if (change === 'held') {
+          __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+          const winner = await finish();
+          assert.equal(winner.status, 200);
+          assert.equal(status(A_ID), 'flagged');
+        } else if (change === 'deleted') {
+          assert.equal((await ownerDelete(A_ID)).status, 200);
+        } else allPostMedia[0].processing_status = 'failed';
+      } finally { g.release(); }
+      const result = await late;
+      assert.equal(result.status, change === 'held' ? 200 : 409);
+      if (change === 'held') assert.equal(status(A_ID), 'flagged');
+      if (change === 'failed') assert.equal(allPostMedia[0].processing_status, 'failed');
+      if (change === 'deleted') { assert.equal(allPostMedia.length, 1); assert.ok(allPostMedia[0].deleted_at); } // withdrawal retains the row (4039)
+      assert.equal(posts[POST_ID].media_count,0);
+      assert.equal(allPostcards.length,0);
+    });
   }
 
   // ── Item 1 ──

@@ -14,6 +14,8 @@ import { MapPin, FileText, Calendar, Route as RouteIcon, Flag } from 'lucide-rea
 
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
+import { TrailLayoutEditor } from './TrailLayoutEditor.tsx';
+import { WholeTrailSelection } from './WholeTrailSelection.tsx';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
 import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.ts';
 import {
@@ -69,6 +71,7 @@ function TrailDetailContent({
   const [moreCursor, setMoreCursor] = useState<string | null | undefined>(undefined);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [layoutRead, setLayoutRead] = useState(0);
   useDiscoveryTrailOpen(trailId, detail?.state === 'ok', visible);
 
   const run = useCallback(async () => {
@@ -83,12 +86,12 @@ function TrailDetailContent({
     };
     // A slow related/follow read must not hold the Trail and its places off screen.
     await Promise.all([
-      read(() => loadTrail(trailId), setDetail),
+      read(() => loadTrail(trailId, visible), setDetail),
       read(() => loadModules(trailId), setModules),
       read(() => loadRelated(trailId), setRelated),
       read(() => loadFollow(trailId), (f) => setFollowing(f.state === 'ok' ? f.data : 'unknown')),
     ]);
-  }, [trailId, loadTrail, loadModules, loadRelated, loadFollow]);
+  }, [trailId, visible, loadTrail, loadModules, loadRelated, loadFollow]);
 
   useEffect(() => { void run(); return () => { generation.current++; }; }, [run]);
 
@@ -174,6 +177,10 @@ function TrailDetailContent({
         {underReview ? (
           <Text style={trail.review?.state === 'rejected' ? ds.warn : ds.detail} testID={`trail-review-${trail.review?.state ?? 'unknown'}`}>{reviewNote(trail.review)}</Text>
         ) : null}
+        {visible && !underReview ? <>
+          <TrailLayoutEditor trailId={trailId} onPublished={() => setLayoutRead(n => n + 1)}/>
+          <WholeTrailSelection key={trailId + '/' + layoutRead} trailId={trailId} />
+        </> : null}
         {underReview ? null : <View style={[ds.chips, { paddingHorizontal: 0 }]}>
           {following === undefined ? (
             <ActivityIndicator size="small" color={color.signal} />

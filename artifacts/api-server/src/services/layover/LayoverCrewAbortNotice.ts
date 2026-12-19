@@ -217,7 +217,7 @@ export async function crewAbortNoticeCapability(
     if (own.others.length === 0) return { available: false, reason: "no_crewmate_to_tell" };
     return { available: true, reason: null };
   } catch (err) {
-    logger.warn({ err, sessionId }, "crew abort notice: capability read threw — not offered");
+    logger.warn("crew abort notice: capability read threw — not offered");
     return { available: false, reason: "crew_unreadable" };
   }
 }
@@ -229,13 +229,13 @@ async function senderLabel(db: SupabaseClient, userId: string): Promise<string> 
     if (!allowed.has(userId)) return CREW_ABORT_NOTICE_FALLBACK_NAME;
     const { data, error } = await db.from("profiles").select("id, name").eq("id", userId).maybeSingle();
     if (error) {
-      logger.warn({ err: error, userId }, "crew abort notice: name unreadable — the fallback is used");
+      logger.warn("crew abort notice: name unreadable — the fallback is used");
       return CREW_ABORT_NOTICE_FALLBACK_NAME;
     }
     const name = typeof (data as { name?: unknown } | null)?.name === "string" ? String((data as { name: string }).name).trim() : "";
     return name.length > 0 ? name : CREW_ABORT_NOTICE_FALLBACK_NAME;
   } catch (err) {
-    logger.warn({ err, userId }, "crew abort notice: name read threw — the fallback is used");
+    logger.warn("crew abort notice: name read threw — the fallback is used");
     return CREW_ABORT_NOTICE_FALLBACK_NAME;
   }
 }
@@ -331,13 +331,13 @@ export async function tellCrewOfAbort(
         });
         if (row) {
           void new NotificationRouter(db).route(row).catch((err) => {
-            logger.warn({ err, crewId: own.crewId }, "crew abort notice: routing failed (the row exists)");
+            logger.warn("crew abort notice: routing failed (the row exists)");
           });
           return true;
         }
         return refusal === "duplicate" && prior !== null && prior.has(m.userId);
       } catch (err) {
-        logger.warn({ err, crewId: own.crewId }, "crew abort notice: create threw");
+        logger.warn("crew abort notice: create threw");
         return false;
       }
     }));
@@ -345,7 +345,7 @@ export async function tellCrewOfAbort(
     if (told === results.length) return { notifiedCount: told, reason: null };
     return { notifiedCount: told, reason: told === 0 ? "notify_failed" : "notify_partially_failed" };
   } catch (err) {
-    logger.warn({ err, sessionId }, "crew abort notice threw — nobody is reported told");
+    logger.warn("crew abort notice threw — nobody is reported told");
     return untold("notify_failed");
   }
 }
@@ -371,12 +371,12 @@ export async function tellCrewOfAbortWithin(
   const bound = new Promise<CrewAbortNoticeOutcome>((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
-      logger.warn({ sessionId: input.sessionId, deadlineMs }, "crew abort notice missed its bound — the abort answers without it");
+      logger.warn({ deadlineMs }, "crew abort notice missed its bound — the abort answers without it");
       resolve(untold("notify_timed_out"));
     }, deadlineMs);
   });
   try {
-    return await Promise.race([tellCrewOfAbortAuthorized(db, { ...input, cancelled: () => timedOut }).catch((err: unknown): CrewAbortNoticeOutcome => { logger.warn({ err, sessionId: input.sessionId }, "crew abort notice threw — nobody is reported told"); return untold("notify_failed"); }), bound]);
+    return await Promise.race([tellCrewOfAbortAuthorized(db, { ...input, cancelled: () => timedOut }).catch((err: unknown): CrewAbortNoticeOutcome => { logger.warn("crew abort notice threw — nobody is reported told"); return untold("notify_failed"); }), bound]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -459,7 +459,7 @@ async function liveCrewShareOf(
     .eq("user_id", input.userId)
     .limit(1);
   if (error) {
-    logger.warn({ err: error.message, crewId: input.crew.id }, "crew abort notice: crew location share unreadable — no standing authorization assumed");
+    logger.warn("crew abort notice: crew location share unreadable — no standing authorization assumed");
     return false;
   }
   const g = ((data ?? []) as Array<Record<string, any>>)[0];
@@ -484,7 +484,7 @@ async function activeSafeReturnContactsAmong(db: SupabaseClient, userId: string,
     .eq("status", "active")
     .limit(5);
   if (error) {
-    logger.warn({ err: error.message }, "crew abort notice: Safe Return sessions unreadable — no emergency basis assumed");
+    logger.warn("crew abort notice: Safe Return sessions unreadable — no emergency basis assumed");
     return none;
   }
   const ids = ((sessions ?? []) as Array<{ id?: unknown }>).map((s) => String(s.id));
@@ -495,7 +495,7 @@ async function activeSafeReturnContactsAmong(db: SupabaseClient, userId: string,
     .in("session_id", ids)
     .in("contact_user_id", candidateIds);
   if (cErr) {
-    logger.warn({ err: cErr.message }, "crew abort notice: Safe Return contacts unreadable — no emergency basis assumed");
+    logger.warn("crew abort notice: Safe Return contacts unreadable — no emergency basis assumed");
     return none;
   }
   return new Set(((contacts ?? []) as Array<{ contact_user_id?: unknown }>).map((c) => String(c.contact_user_id)));
@@ -584,9 +584,9 @@ export async function tellCrewOfAbortAuthorized(
       actionUrl: `/layover/${m.sessionId}`,
       sourceType: CREW_ABORT_NOTICE_SOURCE_TYPE,
       sourceId,
-    }).catch((err: unknown) => { logger.warn({ err, crewId }, "crew abort notice: create threw"); return { row: null, refusal: "threw" as const }; });
+    }).catch((err: unknown) => { logger.warn("crew abort notice: create threw"); return { row: null, refusal: "threw" as const }; });
     if (row) {
-      void new NotificationRouter(db).route(row).catch((err) => { logger.warn({ err, crewId }, "crew abort notice: routing failed (the row exists)"); });
+      void new NotificationRouter(db).route(row).catch((err) => { logger.warn("crew abort notice: routing failed (the row exists)"); });
       return basis;
     }
     return refusal === "duplicate" && prior !== null && prior.has(m.userId) ? basis : null;

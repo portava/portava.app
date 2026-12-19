@@ -348,7 +348,7 @@ describe("3740 — the premise of Part 1: no client tree reaches the nine tables
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(p.slice(REPO_ROOT.length + 1))) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;
@@ -445,18 +445,24 @@ describe("rule 4 — the bypasses the verifier planted (F3 a–d) now fail", () 
 describe("rule 5 — no client-readable view without security_invoker (verifier F2)", () => {
   const f = (name: string, sql: string): MigrationText => ({ name, sql });
   const baseline = readFileSync(BASELINE_PATH, "utf8");
+  /** 4399 takes every client right on these views, so without it one can still see what 3741 and 3820 do. */
+  const CLOSES_ALL = "4399_client_database_access.sql";
 
   it("the real chain passes, and WITHOUT 3741 it names exactly trip_presence_current", () => {
     assert.deepEqual(findClientDefinerViews(chain(), baseline), []);
-    const without = findClientDefinerViews(chain(["3741_trip_presence_current_security_invoker.sql"]), baseline);
+    const without = findClientDefinerViews(chain(["3741_trip_presence_current_security_invoker.sql", CLOSES_ALL]), baseline);
     assert.deepEqual(without.map((v) => [v.view, v.definedIn, v.roles.join(",")]), [
       ["trip_presence_current", "2776_trip_presence_freshness_and_ordering.sql", "authenticated"],
     ]);
   });
 
   it("3820's catalog loop over its literal list of nine compatibility views is what makes them invoker on a chain-built database", () => {
-    const without = findClientDefinerViews(chain(["3820_rent_buddy_bookings_write_boundary.sql"]), baseline).map((v) => v.view);
-    for (const v of ["buddy_bookings", "buddy_profiles", "buddy_reviews"]) assert.ok(without.includes(v), v);
+    const without = findClientDefinerViews(chain(["3820_rent_buddy_bookings_write_boundary.sql", CLOSES_ALL]), baseline).map((v) => v.view);
+    for (const v of ["buddy_bookings", "buddy_profiles"]) assert.ok(without.includes(v), v);
+    // The later review-disclosure migration independently sets this view to invoker.
+    assert.ok(!without.includes("buddy_reviews"));
+    const withoutEither = findClientDefinerViews(chain(["3820_rent_buddy_bookings_write_boundary.sql","4210_rab_review_rights.sql", CLOSES_ALL]), baseline);
+    assert.ok(withoutEither.some(v=>v.view==="buddy_reviews"));
   });
 
   it("planted: a new definer view takes the default ACL; a REVOKE or security_invoker clears it; OR REPLACE drops the option", () => {

@@ -29,6 +29,7 @@
  * outside one of its opening windows. src/test/tripExperienceCompiler.test.ts
  * checks it over generated inputs.
  */
+import type { ReviewedVenueHours } from "./ReviewedVenueHours.js";
 import type { FreedomWindow } from "../invariants/TripFreedomEngine.js";
 import type { PulseInterpretation } from "./TripSignals.js";
 
@@ -141,8 +142,12 @@ export interface ExperienceCandidate {
   primitive?: ActivityPrimitive;
   /** Partial: what the candidate knows better than PRIMITIVE_DEFAULTS. */
   properties?: Partial<CandidateProperties>;
+  /** Current reviewed place facts. Never reflected into an explanation or portfolio. */
+  reviewedAccess?: { verified: string[]; party: number; starts_s: number; ends_s: number } | null;
   /** null = hours unknown (UNCERTAIN unless the primitive is always-open); [] = never open. */
   openingWindows?: OpeningWindow[] | null;
+  /** Outside a finite review, missing intervals do not prove closure. `hoursUnread`: a review may exist and could not be read — never "no hours", even open-air. */
+  reviewedHours?: ReviewedVenueHours; hoursUnread?: boolean;
   liveConditions?: LiveConditions | null;
   /** Where it came from: a saved idea, a plan, a pulse fallback. */
   source: string;
@@ -151,6 +156,7 @@ export interface ExperienceCandidate {
 export interface CompileParticipant {
   userId: string;
   accessibilityNeeds?: string[];
+  reviewedRequirements?: Array<{ starts_s: number; ends_s: number; requirements: string[] }>;
 }
 
 export interface CompileGoal { id: string; type: string; scope: string; status: string; priority?: string | null; weight?: number | null }
@@ -249,6 +255,9 @@ export interface ExecutableTripExperience {
   stayMinutes: number | null;
   travel: { toMinutes: number | null; backMinutes: number | null; mode: string | null };
   participants: string[];
+  /** The candidate's opening hours (null = unknown, which only an open-air EXECUTABLE can have), so a
+   *  consumer that re-times the experience can recheck them instead of trusting the compiled time. */
+  openingWindows: OpeningWindow[] | null;
   servesGoalIds: string[];
   /** 0..1, deterministic; EXECUTABLE only. NOT_EXECUTABLE and UNCERTAIN are 0. */
   score: number;
@@ -296,14 +305,16 @@ export function candidateProperties(c: ExperienceCandidate): CandidateProperties
   return { ...base, ...(c.properties ?? {}), accessibilityConstraints: [...(c.properties?.accessibilityConstraints ?? base.accessibilityConstraints)], failureRecoveryRoutes: [...(c.properties?.failureRecoveryRoutes ?? base.failureRecoveryRoutes)] };
 }
 
-function openingCovers(windows: OpeningWindow[], arriveMs: number, leaveMs: number): { arrivalOpen: boolean; staysOpen: boolean } {
-  let arrivalOpen = false; let staysOpen = false;
-  for (const w of windows) {
-    const o = Date.parse(w.opensAt); const cl = Date.parse(w.closesAt);
-    if (!Number.isFinite(o) || !Number.isFinite(cl)) continue;
-    if (o <= arriveMs && arriveMs < cl) { arrivalOpen = true; if (leaveMs <= cl) staysOpen = true; }
+export function openMinutesAfterArrival(windows: OpeningWindow[], arrival: number): number {
+  const intervals = windows.map(w => [Date.parse(w.opensAt), Date.parse(w.closesAt)])
+    .filter(([open, close]) => Number.isFinite(open) && Number.isFinite(close) && close > open)
+    .sort(([a], [b]) => a - b);
+  let until = arrival;
+  for (const [open, close] of intervals) {
+    if (open > until) break;
+    until = Math.max(until, close);
   }
-  return { arrivalOpen, staysOpen };
+  return (until - arrival) / 60_000;
 }
 
 /**
@@ -392,18 +403,26 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     } else if (availableMinutes < props.minimumMinutes + queueP90) {
       fail("EXPERIENCE_QUEUE_EXCEEDS_WINDOW", `a ${queueP90} min queue leaves ${availableMinutes - queueP90} min, under the ${props.minimumMinutes} min minimum`);
     }
-    const stayMinutes = v.verdict === "NOT_EXECUTABLE" ? null : Math.min(props.idealMinutes, Math.max(props.minimumMinutes, availableMinutes - queueP90));
-    if (stayMinutes !== null && stayMinutes < props.idealMinutes) { reasons.push("EXPERIENCE_COMPRESSED"); explanation.push(`${stayMinutes} min of an ideal ${props.idealMinutes}`); }
+    let stayMinutes = v.verdict === "NOT_EXECUTABLE" ? null : Math.min(props.idealMinutes, Math.max(props.minimumMinutes, availableMinutes - queueP90));
 
     // opening hours (§22.4) and live closure
-    if (c.openingWindows === undefined || c.openingWindows === null) {
-      if (!OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours are not known`);
+    const hours = c.reviewedHours;
+    const covered = hours && Date.parse(hours.from) <= arriveMs && arriveMs < Date.parse(hours.until);
+    const windows = c.hoursUnread ? null : hours ? (covered ? hours.windows : null) : c.openingWindows;
+    if (hours && !covered) {
+      unsure("EXPERIENCE_HOURS_UNKNOWN", "The venue hours review does not cover arrival");
+    } else if (windows === undefined || windows === null) {
+      if (c.hoursUnread || !OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours ${c.hoursUnread ? "could not be read" : "are not known"}`);
     } else {
-      const stayEnd = arriveMs + queueP90 * 60_000 + (stayMinutes ?? props.minimumMinutes) * 60_000;
-      const cov = openingCovers(c.openingWindows, arriveMs, Math.min(stayEnd, arriveMs + props.minimumMinutes * 60_000));
-      if (!cov.arrivalOpen) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);
-      else if (!cov.staysOpen) fail("EXPERIENCE_CLOSES_DURING_STAY", `${c.name} closes before the ${props.minimumMinutes} min minimum stay`);
+      const openMinutes = openMinutesAfterArrival(windows, arriveMs);
+      if (openMinutes <= 0) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);
+      else if (hours && openMinutes < queueP90 + props.minimumMinutes &&
+               arriveMs + Math.round(openMinutes * 60_000) === Date.parse(hours.until))
+        unsure("EXPERIENCE_HOURS_UNKNOWN", "The reviewed hours end before the full visit can be verified");
+      else if (openMinutes < queueP90 + props.minimumMinutes) fail("EXPERIENCE_CLOSES_DURING_STAY", `${c.name} closes before the queue and minimum visit fit`);
+      else if (stayMinutes !== null) stayMinutes = Math.min(stayMinutes, Math.floor(openMinutes - queueP90));
     }
+    if (stayMinutes !== null && stayMinutes < props.idealMinutes) { reasons.push("EXPERIENCE_COMPRESSED"); explanation.push(`${stayMinutes} min of an ideal ${props.idealMinutes}`); }
     if (c.liveConditions?.closure && CLOSED_STATES.has(c.liveConditions.closure)) fail("EXPERIENCE_CLOSED_LIVE", `a live claim says ${c.liveConditions.closure}`);
     if (c.liveConditions?.crowdLevel === "unsafe_density") fail("EXPERIENCE_UNSAFE_DENSITY", "a live claim says unsafe density");
     if (props.reservationRequired === true) fail("EXPERIENCE_RESERVATION_REQUIRED", `${c.name} requires a reservation and none is held`);
@@ -412,6 +431,21 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     const needs = new Set(inputs.participants.flatMap((p) => p.accessibilityNeeds ?? []));
     const unmet = props.accessibilityConstraints.filter((k) => needs.has(k) || [...needs].some((n) => k.includes(n) || n.includes(k)));
     if (unmet.length > 0) fail("EXPERIENCE_ACCESSIBILITY_UNMET", `constraint ${unmet.join(", ")} conflicts with a participant's need`);
+
+    const through = arriveMs + (queueP90 + (stayMinutes ?? props.minimumMinutes)) * 60_000;
+    const required = new Set(inputs.participants.flatMap(p => (p.reviewedRequirements ?? [])
+      .filter(g => g.starts_s * 1000 < through && arriveMs < g.ends_s * 1000).flatMap(g => g.requirements)));
+    if (required.size) {
+      const access = c.reviewedAccess;
+      if (!access || access.party !== inputs.participants.length || !(access.starts_s * 1000 <= arriveMs && access.ends_s * 1000 >= through)) {
+        unsure("EXPERIENCE_ACCESSIBILITY_UNMET", "Access is unverified for this group and visit time");
+      } else if ((access.verified.includes("stairs_only") && (required.has("step_free") || required.has("wheelchair"))) ||
+                 (access.verified.includes("no_wheelchair") && required.has("wheelchair"))) {
+        fail("EXPERIENCE_ACCESSIBILITY_UNMET", "The reviewed entrance does not meet the group’s requirements");
+      } else if ([...required].some(key => !access.verified.includes(key))) {
+        unsure("EXPERIENCE_ACCESSIBILITY_UNMET", "The venue has not verified every group requirement");
+      }
+    }
 
     // live conditions from the pulse
     if (invalidatedIds.has(c.id) || (rainToday && OPEN_AIR_PRIMITIVES.includes(primitive) && primitive !== "TRANSIT" && primitive !== "MEET")) {
@@ -442,7 +476,7 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
       reasonCodes: [...new Set(reasons)],
       arriveAt: v.verdict === "NOT_EXECUTABLE" ? null : new Date(arriveMs).toISOString(),
       leaveBy: v.verdict === "NOT_EXECUTABLE" ? null : new Date(Math.min(leaveMs, arriveMs + ((stayMinutes ?? 0) + queueP90) * 60_000)).toISOString(),
-      stayMinutes, travel: { toMinutes, backMinutes, mode }, participants: [...w.participants], servesGoalIds, score: Math.round(score * 1000) / 1000,
+      stayMinutes, travel: { toMinutes, backMinutes, mode }, participants: [...w.participants], openingWindows: windows ? windows.map(o => ({ ...o })) : null, servesGoalIds, score: Math.round(score * 1000) / 1000,
       properties: props, explanation, source: c.source,
     });
   }

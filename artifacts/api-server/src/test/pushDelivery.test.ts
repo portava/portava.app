@@ -29,11 +29,14 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 
-import { sendPushNotification, _setTestFetch } from "../lib/push.js";
+import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS, RETRY_AFTER_UNREADABLE_MS } from "../lib/push.js";
+import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
+import { PAGE_AGAIN_AFTER_MS, PAGER_RETRY_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import notificationsRouter from "../routes/notifications.js";
+
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -122,6 +125,7 @@ function makeFakeClient(state: FakeState = {}) {
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
     let pendingDelete        = false;
+    let claimTurned          = false;
     const filters: Array<(r: any) => boolean> = [];
     let countMode = false;
 
@@ -132,13 +136,17 @@ function makeFakeClient(state: FakeState = {}) {
       },
       insert(row: any) {
         pendingInsert = row;
-        if (!inserted[table]) inserted[table] = [];
-        if (Array.isArray(row)) inserted[table].push(...row);
-        else inserted[table].push(row);
+        // A first dispatch's started claim (status processing) is not a queued retry: it is kept apart.
+        const key = table === "push_retry_queue" && row?.status === "processing" ? "push_retry_queue:started" : table;
+        if (!inserted[key]) inserted[key] = [];
+        if (Array.isArray(row)) inserted[key].push(...row);
+        else inserted[key].push(row);
         return b;
       },
       update(patch: any) {
         pendingUpdate = patch;
+        // The started claim turned into the retry, in one write: that is the queued retry.
+        if (table === "push_retry_queue" && patch?.status === "queued") { (inserted[table] ??= []).push(patch); claimTurned = true; }
         if (!updatePatches[table]) updatePatches[table] = [];
         updatePatches[table].push(patch);
         return b;
@@ -182,9 +190,10 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: { id: `${table}-new`, ...row }, error: null, count: null };
       }
       if (pendingUpdate) {
-        return { data: getFiltered(), error: null, count: null };
+        return { data: claimTurned ? [{ id: "push_retry_queue-new" }] : getFiltered(), error: null, count: null };
       }
       if (pendingDelete) {
+        if (table === "push_retry_queue") (deleted["push_retry_queue:started"] ??= []).push({});
         const matched = getFiltered();
         if (!deleted[table]) deleted[table] = [];
         deleted[table].push(...matched);
@@ -394,6 +403,102 @@ describe("sendPushNotification — HTTP error handling", () => {
 
     assert.equal(result.sent, 0);
     assert.deepEqual(result.errors, []);
+  });
+});
+
+// Owner decision J (2026-12-18): a failure of the provider as a whole is paged; one bad address is not.
+describe("sendPushNotification — a systemic provider failure is paged, once per cause", () => {
+  const pages: PushProviderPage[] = [];
+  let clock = 0;
+  const send = () => sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+  const answer = (status: number) => _setTestFetch(async () => new Response("x", { status }));
+  const ticket = (error: string) => _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "error", message: "m", details: { error } }] }), { status: 200 }));
+  const fresh = () => { pages.length = 0; clock = 1_000_000; _resetPushProviderAlarm(() => clock); setPushProviderPager((p) => { pages.push(p); }); };
+  after(() => _resetPushProviderAlarm());
+
+  it("401 and 403 page at once; 404 on the endpoint pages; 400, 429 and 503 do not", async () => {
+    fresh();
+    for (const status of [401, 403, 404, 400, 429, 503]) { answer(status); await send(); }
+    assert.deepEqual(pages.map((p) => p.key), ["credentials_refused:401", "credentials_refused:403", "endpoint_missing:404"]);
+  });
+
+  it("an address the provider no longer knows concerns that address alone: nobody is paged", async () => {
+    fresh();
+    ticket("DeviceNotRegistered");
+    const r = await send();
+    assert.deepEqual([r.errors.map((e) => e.error), pages.length], [["DeviceNotRegistered"], 0]);
+  });
+
+  it("wrong project credentials reported for an address are paged", async () => {
+    fresh();
+    ticket("InvalidCredentials"); await send();
+    ticket("MismatchSenderId"); await send();
+    assert.deepEqual(pages.map((p) => p.key), ["project_credentials:InvalidCredentials", "project_credentials:MismatchSenderId"]);
+  });
+
+  it("the same cause is paged once per window; the next page says how many were held back", async () => {
+    fresh();
+    answer(401);
+    for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 1);
+    clock += PAGE_AGAIN_AFTER_MS - 1; await send();
+    assert.equal(pages.length, 1);
+    clock += 1; await send();
+    assert.deepEqual([pages.length, pages[1]!.suppressedSince], [2, 5]);
+  });
+
+  // Review of 352c344f1 (low).
+  it("a page the pager did not take does not start the silence: it is tried again after a minute", async () => {
+    fresh();
+    let calls = 0;
+    setPushProviderPager(() => { calls++; throw new Error("pager down"); });
+    answer(401);
+    for (let i = 0; i < 50; i++) await send();
+    assert.equal(calls, 1, "inside the first minute: one try");
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 2);
+    setPushProviderPager(async () => { calls++; throw new Error("pager down"); });
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    await new Promise((r) => setImmediate(r));
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 4, "a pager that rejects is tried again too");
+  });
+
+  it("whole requests refused as wrong (400, 407, 410) three times in a row are paged; an accepted request between ends the row", async () => {
+    fresh();
+    answer(400); await send(); await send();
+    assert.equal(pages.length, 0);
+    await send();
+    assert.deepEqual(pages.map((p) => p.key), ["requests_refused:400"]);
+    fresh();
+    answer(410); await send(); await send();
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "t" }] }), { status: 200 }));
+    await send();
+    answer(410); await send(); await send();
+    assert.equal(pages.length, 0, "two, an accepted request, two");
+    answer(429); for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 0, "a 429 is a wait, not a wrong request");
+  });
+
+  it("a 200 with a request-level error and no tickets is paged by its code", async () => {
+    fresh();
+    _setTestFetch(async () => new Response(JSON.stringify({ errors: [{ code: "UNAUTHORIZED", message: "secret text that must not travel" }] }), { status: 200 }));
+    await send();
+    assert.deepEqual(pages.map((p) => [p.key, JSON.stringify(p).includes("secret text")]), [["request_errors:UNAUTHORIZED", false]]);
+  });
+
+  it("with no pager plugged in, or one that throws or rejects, the send still answers as before", async () => {
+    fresh();
+    answer(401);
+    setPushProviderPager(null);
+    assert.deepEqual([(await send()).refusedStatus, reportPushProviderProblem({ kind: "endpoint_missing", status: 404 })], [401, true]);
+    setPushProviderPager(() => { throw new Error("pager down"); });
+    answer(403);
+    assert.equal((await send()).refusedStatus, 403);
+    clock += PAGE_AGAIN_AFTER_MS;
+    setPushProviderPager(async () => { throw new Error("pager down"); });
+    assert.equal((await send()).refusedStatus, 403);
+    await new Promise((r) => setImmediate(r));
   });
 });
 
@@ -734,10 +839,11 @@ describe("NotificationRouter — stale token cleanup on DeviceNotRegistered", ()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 16. NotificationRouter — InvalidCredentials deletes the token (same as DeviceNotRegistered)
+// 16. NotificationRouter — InvalidCredentials keeps the token (unlike DeviceNotRegistered)
 // ─────────────────────────────────────────────────────────────────────────────
-describe("NotificationRouter — stale token cleanup on InvalidCredentials", () => {
-  it("deletes the token from notification_devices on InvalidCredentials", async () => {
+describe("NotificationRouter — no stale token cleanup on InvalidCredentials", () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials deletes the address.
+  it("keeps the token in notification_devices on InvalidCredentials (owner decision J)", async () => {
     const INVALID_TOKEN = "ExponentPushToken[invalidCreds]";
     const GOOD_TOKEN    = "ExponentPushToken[goodDevice2]";
 
@@ -756,7 +862,8 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     });
 
     const state: FakeState = {
-      profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+      // The address is also the legacy one, so a wrong clearing of profiles would show.
+      profiles: [{ id: USER_ID, role: "user", expo_push_token: INVALID_TOKEN }],
       notificationDevices: [
         { id: "dev-good2",   user_id: USER_ID, push_token: GOOD_TOKEN,    platform: "expo" },
         { id: "dev-invalid", user_id: USER_ID, push_token: INVALID_TOKEN, platform: "expo" },
@@ -773,9 +880,20 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     await router.route(makeNotification() as any);
 
     const deletedDevices = client.__deleted["notification_devices"] ?? [];
-    assert.ok(
+    assert.equal(
       deletedDevices.some((d: any) => d.push_token === INVALID_TOKEN),
-      "the InvalidCredentials token must be removed from notification_devices",
+      false,
+      "the InvalidCredentials token must NOT be removed from notification_devices",
+    );
+    assert.equal(
+      (client.__updatePatches["profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
+    );
+    assert.equal(
+      (client.__updatePatches["rent_buddy_profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "rent_buddy_profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
     );
     assert.equal(
       deletedDevices.some((d: any) => d.push_token === GOOD_TOKEN),
@@ -833,13 +951,8 @@ describe("NotificationRouter — token preserved on MessageRateExceeded", () => 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 18. POST /api/me/devices — stale token cleanup on re-registration
-//
-//   When a user reinstalls the app a new Expo push token is issued.  The old
-//   token row must be removed immediately at registration time so the table
-//   stays bounded.  Tokens for a different platform must not be affected.
-// ─────────────────────────────────────────────────────────────────────────────
-describe("POST /api/me/devices — stale token cleanup on re-registration", () => {
+// A platform can have multiple active installations on one account.
+describe("POST /api/me/devices — independent installations", () => {
   let cleanupSrv: http.Server;
   let cleanupBase: string;
   let cleanupClient: ReturnType<typeof makeFakeClient>;
@@ -918,7 +1031,7 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     });
   }
 
-  it("deletes all existing expo tokens for the user when a new expo token is registered", async () => {
+  it("keeps other installations when a new Expo token is registered", async () => {
     const r = await reqTo("POST", "/api/me/devices", { pushToken: NEW_EXPO, platform: "expo" });
     assert.equal(r.status, 201, `Expected 201, got ${r.status}: ${JSON.stringify(r.body)}`);
     assert.ok(r.body.deviceId, "should return a deviceId");
@@ -926,8 +1039,8 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     const deleted      = cleanupClient.__deleted["notification_devices"] ?? [];
     const deletedTokens: string[] = deleted.map((d: any) => d.push_token);
 
-    assert.ok(deletedTokens.includes(OLD_TOKEN_A), "first stale token must be deleted");
-    assert.ok(deletedTokens.includes(OLD_TOKEN_B), "second stale token must be deleted");
+    assert.ok(!deletedTokens.includes(OLD_TOKEN_A), "first phone stays registered");
+    assert.ok(!deletedTokens.includes(OLD_TOKEN_B), "second phone stays registered");
     assert.ok(!deletedTokens.includes(NEW_EXPO),   "the newly registered token must not be deleted");
   });
 
@@ -959,7 +1072,7 @@ describe("POST /api/me/devices — stale token cleanup on re-registration", () =
     const deleted      = crossClient.__deleted["notification_devices"] ?? [];
     const deletedTokens: string[] = deleted.map((d: any) => d.push_token);
 
-    assert.ok(deletedTokens.includes(EXISTING_FCM),  "old FCM token on same platform must be deleted");
+    assert.ok(!deletedTokens.includes(EXISTING_FCM), "other FCM installation stays registered");
     assert.ok(!deletedTokens.includes(EXISTING_EXPO), "expo token on a different platform must NOT be deleted");
     assert.ok(!deletedTokens.includes(NEW_FCM),       "the newly registered FCM token must not be deleted");
   });
@@ -1063,5 +1176,464 @@ describe("NotificationRouter — call.incoming push priority", () => {
       "high",
       "non-call notifications must not consume FCM high-priority quota",
     );
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A request the provider refused outright
+//
+// Expo answering the whole request with a non-2xx status accepted none of its
+// messages. 429 declines the request for now, so it is retried through the
+// queue; any other 4xx would be refused again, so it is recorded as failed.
+// Neither may ever be recorded as sent.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("sendPushNotification — a request the provider refused", () => {
+  for (const [status, retryable] of [[429, true], [400, false], [413, false], [503, true]] as const) {
+    it(`HTTP ${status} reports nothing sent, refusedStatus ${status}, retryable ${retryable}`, async () => {
+      _setTestFetch(async () => new Response("refused", { status }));
+      const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+      assert.deepEqual(result, { sent: 0, errors: [], retryable, refusedStatus: status });
+    });
+  }
+
+  for (const [value, wait] of [
+    ["90", 90000], ["Fri, 18 Dec 2026 10:02:00 GMT", 120000],
+    ["Fri, 18 Dec 2026 09:59:00 GMT", undefined], ["-1", undefined],
+    ["", undefined],
+    // A wait that was sent and cannot be read as a time, or is too large to be one, is longer
+    // than every limit (the push expires): it used to count as no wait, and the retry went out
+    // after five seconds, earlier than the provider may have said.
+    ["1.5", RETRY_AFTER_UNREADABLE_MS], ["899.5", RETRY_AFTER_UNREADABLE_MS], ["600, 600", RETRY_AFTER_UNREADABLE_MS],
+    ["999999999999999999", RETRY_AFTER_UNREADABLE_MS], ["1000000000000000", RETRY_AFTER_UNREADABLE_MS],
+    ["1000000000000000000000000000000", RETRY_AFTER_UNREADABLE_MS], ["Friday, 18-Dec-26 10:02:00 GMT", RETRY_AFTER_UNREADABLE_MS],
+  ] as const) {
+    it(`parses Retry-After ${value} on a transient refusal`, async () => {
+      _setTestFetch(async () => new Response("", { status: 503, headers: {
+        "Retry-After": value, Date: "Fri, 18 Dec 2026 10:00:00 GMT",
+      } }));
+      const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+      assert.equal(result.retryAfterMs, wait);
+      assert.equal(result.retryable, true);
+    });
+  }
+
+  it("an accepted request carries no refusedStatus", async () => {
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 1, errors: [], ticketIds: ["r"] });
+  });
+});
+
+describe("NotificationRouter — a push that reached nobody is never recorded as sent", () => {
+  function refusedState(): FakeState {
+    return {
+      profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+      notificationDevices: [{ id: "dev-a", user_id: USER_ID, push_token: "ExponentPushToken[devA]", platform: "expo" }],
+      notificationPreferences: basePrefs(),
+      notificationCategoryPreferences: [],
+      notificationDeliveryAttempts: [],
+      locationPreferences: [],
+      featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+    };
+  }
+  const pushAttempts = (client: ReturnType<typeof makeFakeClient>) =>
+    ((client.__inserted["notification_delivery_attempts"] ?? []) as any[]).filter((a) => a.channel === "push");
+
+  it("HTTP 429 leaves a pending attempt and one retry row", async () => {
+    _setTestFetch(async () => new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "75" } }));
+    const before = Date.now();
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    assert.deepEqual(pushAttempts(client).map((a) => a.status), ["pending"]);
+    const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+    assert.equal(retries.length, 1, "the rate-limited push must be handed to the existing retry queue");
+    assert.deepEqual(retries[0].tokens, ["ExponentPushToken[devA]"]);
+    assert.ok(Date.parse(retries[0].next_retry_at) >= before + 75000);
+  });
+
+  it("HTTP 400 is recorded as failed, with the status, and is not retried", async () => {
+    _setTestFetch(async () => new Response("Bad Request", { status: 400 }));
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    const attempts = pushAttempts(client);
+    assert.deepEqual(attempts.map((a) => a.status), ["failed"]);
+    assert.equal(attempts[0].error_message, "push provider refused the request (HTTP 400)");
+    assert.equal((client.__inserted["push_retry_queue"] ?? []).length, 0, "a request that would be refused again is not queued");
+  });
+
+  it("a request in which every address was rejected is recorded as failed, in words the token sweeper does not match", async () => {
+    _setTestFetch(async (_url, init) => {
+      const messages = JSON.parse((init?.body as string) ?? "[]") as unknown[];
+      return new Response(JSON.stringify({
+        data: messages.map(() => ({ status: "error", message: "Not registered", details: { error: "DeviceNotRegistered" } })),
+      }), { status: 200 });
+    });
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+
+    const attempts = pushAttempts(client);
+    assert.deepEqual(attempts.map((a) => a.status), ["failed"]);
+    // ZombieTokenSweeper removes every device of a user with repeated failed
+    // attempts that name DeviceNotRegistered. This row must not feed it.
+    assert.doesNotMatch(String(attempts[0].error_message), /DeviceNotRegistered/i);
+  });
+
+  it("a request with one address accepted is still recorded as sent", async () => {
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const client = makeFakeClient(refusedState());
+    await new NotificationRouter(client).route(makeNotification() as any);
+    assert.deepEqual(pushAttempts(client).map((a) => a.status), ["sent"]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A provider that does not answer in time
+//
+// The retry worker reclaims a claim after two minutes. A request allowed to
+// run longer than that is answered into a claim that no longer exists, so the
+// push client gives up first and reports an ordinary retryable failure.
+// ─────────────────────────────────────────────────────────────────────────────
+describe("sendPushNotification — a provider that does not answer in time", () => {
+  afterEach(() => { _setTestPushTimeoutMs(null); });
+
+  it("the limit is far below the retry worker's two-minute stale-claim threshold", () => {
+    assert.ok(PUSH_REQUEST_TIMEOUT_MS >= 15_000 && PUSH_REQUEST_TIMEOUT_MS <= 30_000);
+  });
+
+  it("gives up on a request that never answers, aborts it, and asks for a retry", async () => {
+    _setTestPushTimeoutMs(25);
+    let signal: AbortSignal | undefined;
+    _setTestFetch((_url, init) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); });
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 0, errors: [], retryable: true, outcomeUnknown: true });
+    assert.equal(signal?.aborted, true, "the request itself is cancelled, not only abandoned");
+  });
+
+  it("a reply inside the limit is unaffected", async () => {
+    _setTestPushTimeoutMs(500);
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "r" }] }), { status: 200 }));
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.equal(result.sent, 1);
+  });
+
+  it("an accepted request whose body never arrives is reported as unconfirmed, like an unreadable body", async () => {
+    _setTestPushTimeoutMs(25);
+    _setTestFetch(async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }) as unknown as Response);
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    assert.deepEqual(result, { sent: 1, errors: [], unconfirmed: true });
+  });
+});
+
+describe("sendPushNotification — the provider's limit of 100 messages a request", () => {
+  const tokens = (n: number) => Array.from({ length: n }, (_, i) => `ExponentPushToken[batch-${i}]`);
+  const ok = (n: number) => ({ ok: true, status: 200, json: async () => ({ data: Array.from({ length: n }, (_, i) => ({ status: "ok", id: `t-${i}` })) }) });
+  afterEach(() => { _setTestFetch(null); });
+
+  it("100 addresses go in one request; 101 go in two, none larger than 100", async () => {
+    const sizes: number[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => { const n = JSON.parse(init.body).length; sizes.push(n); return ok(n); }) as never);
+    assert.equal((await sendPushNotification(tokens(100), { title: "t", body: "b" })).sent, 100);
+    assert.deepEqual(sizes, [100]);
+    sizes.length = 0;
+    const result = await sendPushNotification(tokens(101), { title: "t", body: "b" });
+    assert.deepEqual(sizes, [100, 1]);
+    assert.deepEqual([result.sent, result.errors.length, result.retryable, result.ticketIds?.length], [101, 0, undefined, 101]);
+  });
+
+  it("when one request of several is refused for now, only its addresses are named for retry", async () => {
+    let call = 0;
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return ++call === 2 ? { ok: false, status: 429, headers: new Headers({ "retry-after": "30" }) } : ok(n);
+    }) as never);
+    const all = tokens(250);
+    const result = await sendPushNotification(all, { title: "t", body: "b" });
+    assert.equal(result.sent, 150);
+    assert.equal(result.retryable, true);
+    assert.deepEqual(result.retryTokens, all.slice(100, 200));
+    assert.equal(result.retryAfterMs, 30_000);
+    assert.equal(result.refusedStatus, undefined, "the send as a whole was not refused");
+  });
+});
+
+describe("sendPushNotification — a 2xx reply without a ticket for every message", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const reply = (body: unknown) => { _setTestFetch((async () => ({ ok: true, status: 200, json: async () => body })) as never); };
+  const TWO = ["ExponentPushToken[a]", "ExponentPushToken[b]"];
+
+  for (const [name, body, missing] of [
+    ["no data field", {}, 2], ["an empty list", { data: [] }, 2], ["one ticket for two messages", { data: [{ status: "ok", id: "t1" }] }, 1],
+  ] as const) {
+    it(`${name}: unconfirmed, not accepted and not retried`, async () => {
+      reply(body);
+      const result = await sendPushNotification(TWO, { title: "t", body: "b" });
+      assert.deepEqual([result.unconfirmed, result.ticketsMissing, result.retryable, result.ticketIds], [true, missing, undefined, undefined]);
+      assert.deepEqual(pushEvidence(result), {}, "no acceptance is claimed");
+    });
+  }
+
+  it("a ticket for every message is unaffected", async () => {
+    reply({ data: [{ status: "ok", id: "t1" }, { status: "ok", id: "t2" }] });
+    const result = await sendPushNotification(TWO, { title: "t", body: "b" });
+    assert.deepEqual([result.sent, result.unconfirmed, pushEvidence(result).pushTicketAccepted], [2, undefined, true]);
+  });
+});
+
+describe("sendPushNotification — one limit for the whole provider exchange, and rate-limited messages", () => {
+  afterEach(() => { _setTestFetch(null); _setTestPushTimeoutMs(null); _setTestRetryRateLimited(null); });
+
+  it("headers that arrive late leave the body only the rest of the one limit, and the request is aborted", async () => {
+    _setTestPushTimeoutMs(60);
+    let aborted = false;
+    const started = Date.now();
+    _setTestFetch((async (_url: unknown, init: { signal: AbortSignal }) => {
+      init.signal.addEventListener("abort", () => { aborted = true; });
+      await new Promise((r) => setTimeout(r, 40));
+      return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    }) as never);
+    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    const took = Date.now() - started;
+    assert.deepEqual(result, { sent: 1, errors: [], unconfirmed: true }, "the request was accepted; only the tickets are missing");
+    assert.ok(took < 110, `ended after ${took} ms: one limit of 60 ms, not one for the headers and another for the body`);
+    assert.equal(aborted, true, "the connection is not left open");
+  });
+
+  const limited = async () => new Response(JSON.stringify({ data: [
+    { status: "ok", id: "t-1" },
+    { status: "error", message: "rate", details: { error: "MessageRateExceeded" } },
+  ] }), { status: 200 });
+  const TOKENS = ["ExponentPushToken[one]", "ExponentPushToken[two]"];
+
+  it("with the setting off, a rate-limited safety push is not retried (the behaviour before owner decision H)", async () => {
+    assert.equal(RETRY_RATE_LIMITED_SAFETY_PUSH, true, "owner decision H, 2026-12-18: on as shipped");
+    _setTestFetch(limited);
+    _setTestRetryRateLimited(false);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "safe_return", priority: "urgent" } });
+    assert.equal(result.retryable, undefined);
+  });
+
+  it("with the setting on, a safety push the provider rate-limited asks for a retry of that address only", async () => {
+    _setTestFetch(limited);
+    _setTestRetryRateLimited(true);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "safe_return", priority: "urgent" } });
+    assert.equal(result.sent, 1);
+    assert.equal(result.retryable, true);
+    assert.deepEqual(result.retryTokens, [TOKENS[1]]);
+    assert.equal(result.outcomeUnknown, undefined, "a definite refusal: sending again cannot duplicate");
+  });
+
+  it("with the setting on, an ordinary push the provider rate-limited is still not retried", async () => {
+    _setTestFetch(limited);
+    _setTestRetryRateLimited(true);
+    const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "trips", priority: "normal" } });
+    assert.equal(result.retryable, undefined);
+    assert.equal(result.retryTokens, undefined);
+  });
+});
+
+// ── Review of ca083d7d5 ──────────────────────────────────────────────────────
+describe("sendPushNotification — which failures may have been accepted", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const failing = (code: string) => (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) }); }) as never;
+  const send = () => sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+
+  it("a connection that was never made is a definite refusal: retryable, and not 'outcome unknown'", async () => {
+    for (const code of ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]) {
+      _setTestFetch(failing(code));
+      assert.deepEqual(await send(), { sent: 0, errors: [], retryable: true }, code);
+    }
+  });
+
+  it("a connection that broke after the request left is still 'outcome unknown'", async () => {
+    for (const code of ["ECONNRESET", "UND_ERR_SOCKET", "EPIPE"]) {
+      _setTestFetch(failing(code));
+      assert.deepEqual(await send(), { sent: 0, errors: [], retryable: true, outcomeUnknown: true }, code);
+    }
+  });
+
+  it("500, 502 and 504 are marked as possibly accepted; 429 and 503 are plain refusals", async () => {
+    for (const [status, possible] of [[500, true], [502, true], [504, true], [503, undefined], [429, undefined]] as const) {
+      _setTestFetch(async () => new Response("no", { status }));
+      const result = await send();
+      assert.deepEqual([result.retryable, result.refusedStatus, result.acceptancePossible, result.outcomeUnknown], [true, status, possible, undefined], String(status));
+    }
+  });
+});
+
+describe("NotificationRouter — after queueing a retry", () => {
+  afterEach(() => { _setTestFetch(null); });
+  const devices = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `dev-${i}`, user_id: USER_ID, push_token: `ExponentPushToken[many-${i}]`, platform: "expo" }));
+  const state = (n: number): FakeState => ({
+    profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+    notificationDevices: devices(n),
+    notificationPreferences: basePrefs(),
+    notificationCategoryPreferences: [],
+    notificationDeliveryAttempts: [],
+    locationPreferences: [],
+    featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+  });
+
+  // The dead address was InvalidCredentials before owner decision J (2026-12-18); only DeviceNotRegistered is dead now.
+  it("dead addresses named by the answered request are cleared although another request is queued for retry", async () => {
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return n === 100
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        : new Response("busy", { status: 503 });
+    }) as never);
+    const client = makeFakeClient(state(101));
+    await new NotificationRouter(client).route(makeNotification() as any);
+    const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+    assert.deepEqual(retries.map((r) => r.tokens), [["ExponentPushToken[many-100]"]], "only the refused request's address is queued");
+    assert.deepEqual((client.__deleted["notification_devices"] ?? []).map((d: any) => d.push_token), ["ExponentPushToken[many-7]"]);
+  });
+
+  it("a 502 on the first dispatch is queued with the mark that it may have been accepted; a 503 is not", async () => {
+    for (const [status, mark] of [[502, true], [503, undefined]] as const) {
+      _setTestFetch(async () => new Response("no", { status }));
+      const client = makeFakeClient(state(1));
+      await new NotificationRouter(client).route(makeNotification() as any);
+      const retries = (client.__inserted["push_retry_queue"] ?? []) as any[];
+      assert.deepEqual([retries.length, retries[0]?.payload.outcomeUnknown, retries[0]?.payload.lostReplies], [1, mark, undefined], String(status));
+    }
+  });
+});
+
+// ── Review of 77eb62e79: one failed read on the first dispatch ───────────────
+describe("NotificationRouter — a safety push is not lost to one failed read on its first dispatch", () => {
+  let fetched = 0;
+  let alarms: string[] = [];
+  const DOWN = { message: "db down" };
+  const SAFETY = { category: "safe_return", eventType: "safe_return.trusted_circle_alert", priority: "urgent" };
+  const baseState = (tokens: string[] = ["ExponentPushToken[devA]"]): FakeState => ({
+    profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+    notificationDevices: tokens.map((push_token, i) => ({ id: `dev-${i}`, user_id: USER_ID, push_token, platform: "expo" })),
+    notificationPreferences: basePrefs(),
+    notificationCategoryPreferences: [],
+    notificationDeliveryAttempts: [],
+    locationPreferences: [],
+    featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
+  });
+  /** The fake client with chosen reads or inserts failing, as a database that answers an error would. */
+  function client(fail: { reads?: string[]; inserts?: string[] }, state = baseState()) {
+    const c = makeFakeClient(state);
+    const from = c.from;
+    c.from = (table: string) => {
+      const b = from(table);
+      let kind: "read" | "insert" | "other" = "read";
+      for (const op of ["insert", "update", "upsert", "delete"] as const) {
+        const real = b[op];
+        b[op] = (...a: unknown[]) => { kind = op === "insert" ? "insert" : "other"; return real(...a); };
+      }
+      const failed = () => (kind === "read" ? fail.reads : kind === "insert" ? fail.inserts : undefined)?.includes(table);
+      for (const end of ["maybeSingle", "single"] as const) {
+        const real = b[end];
+        b[end] = () => (failed() ? Promise.resolve({ data: null, error: DOWN }) : real());
+      }
+      const then = b.then;
+      b.then = (onF: unknown, onR: unknown) => (failed() ? Promise.resolve({ data: null, error: DOWN, count: null }).then(onF as never, onR as never) : then(onF, onR));
+      return b;
+    };
+    return c;
+  }
+  const attempts = (c: ReturnType<typeof makeFakeClient>) =>
+    ((c.__inserted["notification_delivery_attempts"] ?? []) as any[]).filter((a) => a.channel === "push").map((a) => [a.status, a.error_message]);
+  const retries = (c: ReturnType<typeof makeFakeClient>) => (c.__inserted["push_retry_queue"] ?? []) as any[];
+
+  before(async () => {
+    const { _setTestRouterAlarm } = await import("../services/notifications/NotificationRouter.js");
+    _setTestRouterAlarm((_fields, message) => { alarms.push(message); });
+  });
+  after(async () => {
+    const { _setTestRouterAlarm } = await import("../services/notifications/NotificationRouter.js");
+    _setTestRouterAlarm(null);
+  });
+  afterEach(() => { _setTestFetch(null); fetched = 0; alarms = []; });
+  const countingFetch = (status = 200) => _setTestFetch((async (_u: unknown, init: { body: string }) => {
+    fetched++;
+    return status === 200
+      ? new Response(JSON.stringify({ data: JSON.parse(init.body).map((_m: unknown, i: number) => ({ status: "ok", id: `t-${i}` })) }), { status: 200 })
+      : new Response("no", { status });
+  }) as never);
+
+  it("push switch unreadable: a safety push is queued for the retry worker and is not recorded as switched off", async () => {
+    countingFetch();
+    const c = client({ reads: ["feature_flags"] });
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0, "nothing is sent while the switch cannot be read");
+    assert.deepEqual(attempts(c), [["suppressed", "push switch unreadable; queued for retry"]]);
+    assert.equal(retries(c).length, 1, "the retry worker reads the switch again and sends");
+    assert.deepEqual([retries(c)[0].notification_id, retries(c)[0].payload.data.category, retries(c)[0].last_error], [NOTIF_ID, "safe_return", "push switch unreadable"]);
+  });
+
+  it("push switch unreadable: an ordinary push is not queued, and its record names the outage, not the switch position", async () => {
+    countingFetch();
+    const c = client({ reads: ["feature_flags"] });
+    await new NotificationRouter(c).route(makeNotification() as any);
+    assert.deepEqual([fetched, retries(c).length], [0, 0]);
+    assert.deepEqual(attempts(c), [["suppressed", "push switch unreadable"]]);
+  });
+
+  it("a switch that really is off still suppresses a safety push, with nothing queued", async () => {
+    countingFetch();
+    const state = baseState();
+    state.featureFlags = { notifications_enabled: true, push_notifications_enabled: false };
+    const c = client({}, state);
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.deepEqual([fetched, retries(c).length], [0, 0]);
+    assert.deepEqual(attempts(c), [["suppressed", "push_notifications_enabled=false"]]);
+  });
+
+  it("device table unreadable: a safety push is queued; an ordinary one ends failed as before", async () => {
+    countingFetch();
+    const safety = client({ reads: ["notification_devices"] });
+    await new NotificationRouter(safety).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0);
+    assert.deepEqual(attempts(safety), [["failed", "push_tokens_unreadable"]], "the record of this dispatch is unchanged");
+    assert.equal(retries(safety).length, 1, "and the retry worker, which reads the registry itself, is given the push");
+    assert.deepEqual(retries(safety)[0].tokens, []);
+
+    const ordinary = client({ reads: ["notification_devices"] });
+    await new NotificationRouter(ordinary).route(makeNotification() as any);
+    assert.deepEqual(attempts(ordinary), [["failed", "push_tokens_unreadable"]]);
+    assert.equal(retries(ordinary).length, 0);
+  });
+
+  it("the queue insert fails after a 503: one ALARM for a safety push, none for an ordinary one", async () => {
+    countingFetch(503);
+    await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification(SAFETY) as any));
+    assert.equal(alarms.length, 1);
+    // The insert may have been stored with its reply lost, so the line does not claim that nothing will send it.
+    assert.match(alarms[0]!, /ALARM — a safety push may not be queued for retry/);
+    assert.doesNotMatch(alarms[0]!, /nothing will send it/);
+    alarms = [];
+    await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification() as any));
+    assert.deepEqual(alarms, []);
+  });
+
+  it("no address the provider client would send to is 'no push tokens', not a push recorded as sent", async () => {
+    countingFetch();
+    const c = client({}, baseState(["fcm:not-an-expo-address"]));
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    assert.equal(fetched, 0);
+    assert.deepEqual(attempts(c), [["suppressed", "no push tokens"]]);
+  });
+
+  it("the addresses the provider took on the first dispatch are stored with the queued retry", async () => {
+    _setTestFetch((async (_u: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return n === 100
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        : new Response("busy", { status: 503 });
+    }) as never);
+    const many = Array.from({ length: 101 }, (_, i) => `ExponentPushToken[many-${i}]`);
+    const c = client({}, baseState(many));
+    await new NotificationRouter(c).route(makeNotification(SAFETY) as any);
+    const row = retries(c)[0];
+    assert.deepEqual(row.tokens, [many[100]]);
+    assert.equal(row.payload.accepted.length, 99, "100 answered, one of them dead");
+    assert.ok(!row.payload.accepted.includes(many[7]) && !row.payload.accepted.includes(many[100]));
   });
 });

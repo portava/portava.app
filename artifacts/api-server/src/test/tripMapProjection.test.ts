@@ -587,6 +587,7 @@ describe("§14.1 safety / logistics points — Safe Return at the plan it guards
         session(), session({ id: "sr2", user_id: OTHER_ID, plan_item_id: "p1" }), session({ id: "sr3", user_id: OTHER_ID, plan_item_id: "p1", notify_trip_crew_enabled: true }),
         session({ id: "sr4", plan_item_id: "p2" }), session({ id: "sr5", status: "safe" }),
       ],
+      trip_members: [...crew, { trip_id: TRIP_ID, user_id: OTHER_ID, status: "accepted", role: "member" }],
       feature_flags: [],
     });
     const r = await get();
@@ -599,6 +600,19 @@ describe("§14.1 safety / logistics points — Safe Return at the plan it guards
     assert.equal(r.body.safetyPoints.items.find((p: any) => p.id === "sr3").meta.own, false);
     assert.match(r.body.safetyLogisticsReading, /transport endpoints not read: trip_operational_projections_enabled is off/);
     assert.ok(!r.body.safetyPoints.items.some((p: any) => p.privateAnchor), "§14.4");
+  });
+  it("a crewmate's point needs them on the trip now and no block; an unreadable roster or block list is unread, not empty", async () => {
+    const tables = (status: string, blocks: Row[] = []) => ({
+      trip_plan_items: [planItem({ id: "p1" })], feature_flags: [], blocks,
+      safe_return_sessions: [session(), session({ id: "sr3", user_id: OTHER_ID, notify_trip_crew_enabled: true })],
+      trip_members: [...crew, { trip_id: TRIP_ID, user_id: OTHER_ID, status, role: "member" }],
+    });
+    const ids = async () => (await get()).body.safetyPoints.items.map((p: any) => p.id).sort();
+    install(tables("accepted")); assert.deepEqual(await ids(), ["sr1", "sr3"], "CONTROL");
+    for (const gone of ["left", "removed"]) { install(tables(gone)); assert.deepEqual(await ids(), ["sr1"], gone); }
+    install(tables("accepted", [{ blocker_id: OTHER_ID, blocked_id: OWNER_ID }])); assert.deepEqual(await ids(), ["sr1"], "blocked");
+    install(tables("accepted"), ["blocks"]);
+    assert.equal((await get()).body.safetyPoints.status, "unread");
   });
   it("with the gate on, 2782's segments contribute their endpoints through places; a cancelled segment does not", async () => {
     install({

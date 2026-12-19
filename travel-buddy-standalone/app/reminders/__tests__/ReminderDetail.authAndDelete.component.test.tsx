@@ -10,11 +10,11 @@
  *
  * Run with: pnpm test:component
  */
+import '../../../__mocks__/reminderSessionFixture.ts';
 import React from 'react';
-import { render, act, screen, fireEvent, cleanup } from '@testing-library/react-native';
+import { render, act, screen, fireEvent } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
-afterEach(cleanup);
 
 let mockSessionValue: { isAuthed: boolean; configured: boolean; userId: string | null } = {
   isAuthed: true,
@@ -42,20 +42,20 @@ const mockReminder = {
   updatedAt: new Date(NOW).toISOString(),
 };
 
-const mockGetReminder = jest.fn(async () => ({ ...mockReminder }));
-const mockDeleteReminder = jest.fn(async () => undefined);
-const mockEditReminder = jest.fn(async () => ({ ...mockReminder }));
-const mockSnoozeReminder = jest.fn(async () => ({ ...mockReminder }));
-const mockCompleteReminder = jest.fn(async () => ({ ...mockReminder, status: 'completed' }));
-const mockReopenReminder = jest.fn(async () => ({ ...mockReminder }));
+const mockGetReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').getReminder>) => ({ ...mockReminder }));
+const mockDeleteReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').deleteReminder>) => undefined);
+const mockEditReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').editReminder>) => ({ ...mockReminder }));
+const mockSnoozeReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').snoozeReminder>) => ({ ...mockReminder }));
+const mockCompleteReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').completeReminder>) => ({ ...mockReminder, status: 'completed' }));
+const mockReopenReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').reopenReminder>) => ({ ...mockReminder }));
 jest.mock('../../../src/services/reminders.ts', () => ({
   ...jest.requireActual('../../../src/services/reminders.ts'),
-  getReminder: (...args: unknown[]) => mockGetReminder(...args),
-  deleteReminder: (...args: unknown[]) => mockDeleteReminder(...args),
-  editReminder: (...args: unknown[]) => mockEditReminder(...args),
-  snoozeReminder: (...args: unknown[]) => mockSnoozeReminder(...args),
-  completeReminder: (...args: unknown[]) => mockCompleteReminder(...args),
-  reopenReminder: (...args: unknown[]) => mockReopenReminder(...args),
+  getReminder: (...args: Parameters<typeof mockGetReminder>) => mockGetReminder(...args),
+  deleteReminder: (...args: Parameters<typeof mockDeleteReminder>) => mockDeleteReminder(...args),
+  editReminder: (...args: Parameters<typeof mockEditReminder>) => mockEditReminder(...args),
+  snoozeReminder: (...args: Parameters<typeof mockSnoozeReminder>) => mockSnoozeReminder(...args),
+  completeReminder: (...args: Parameters<typeof mockCompleteReminder>) => mockCompleteReminder(...args),
+  reopenReminder: (...args: Parameters<typeof mockReopenReminder>) => mockReopenReminder(...args),
 }));
 
 jest.mock('expo-router', () => ({
@@ -159,4 +159,23 @@ describe('ReminderDetailScreen — delete confirmation ordering', () => {
 
     alertSpy.mockRestore();
   });
+});
+
+it('retires a retained delete confirmation and private details after a viewer change', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockDeleteReminder.mockClear();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const view = await render(<ReminderDetailScreen />);
+    await fireEvent.press(screen.getByTestId('icon-Trash2').parent!);
+    const confirm = alert.mock.calls[0][2]?.find(button => button.style === 'destructive');
+    expect(confirm?.onPress).toBeDefined();
+    mockSessionValue = { ...mockSessionValue, userId: 'user-2' };
+    await view.rerender(<ReminderDetailScreen />);
+    await act(async () => { await confirm!.onPress!(); });
+    expect(mockDeleteReminder).not.toHaveBeenCalled();
+    expect(screen.queryByText('Pack bags')).toBeNull();
+  } finally {
+    alert.mockRestore();
+  }
 });

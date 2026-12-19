@@ -6,10 +6,9 @@
  * from GET /api/admin/feature-flags/:flag/history.
  * Requires admin role (enforced server-side by requireAdmin middleware).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -25,10 +24,12 @@ import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import {
-  applyOptimisticToggle,
+  resolveAdminGate,
   applyToggleResult,
   applyLoadResult,
   applyHistoryLoadResult,
@@ -77,49 +78,49 @@ function HistoryEntry({ entry }: { entry: FlagHistoryEntry }) {
 }
 
 function FlagHistorySheet({
-  flagName,
-  visible,
-  onClose,
+  flagName, operator, onDenied, onClose,
 }: {
-  flagName: string | null;
-  visible: boolean;
+  flagName: string;
+  operator: MessagingOwnerRequest;
+  onDenied: () => void;
   onClose: () => void;
 }) {
+  const revision = useRef(0);
+  React.useLayoutEffect(() => () => { revision.current++; }, []);
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [entries, setEntries] = useState<FlagHistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (flag: string) => {
+  const load = useCallback(async () => {
+    const ticket = ++revision.current;
+    const isCurrent = () => revision.current === ticket && operator.isCurrent();
     setLoading(true);
     setError(null);
     const res = await adminGet<{ flag: string; history: FlagHistoryEntry[] }>(
-      `/api/admin/feature-flags/${encodeURIComponent(flag)}/history`,
+      `/api/admin/feature-flags/${encodeURIComponent(flagName)}/history`,
+      { session: { owner: operator, isCurrent }, treat403AsForbidden: true },
     );
-    const { entries: loaded, error: loadError } = applyHistoryLoadResult(res);
-    setEntries(loaded);
-    setError(loadError);
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
+    const verified = res.ok && res.data?.flag === flagName && Array.isArray(res.data.history)
+      && res.data.history.every(row => row?.flag === flagName);
+    const result = applyHistoryLoadResult(verified ? res : { ok:false, error:'Could not verify flag history.' });
+    setEntries(result.entries);
+    setError(result.error);
     setLoading(false);
-  }, []);
+  }, [operator, flagName, onDenied]);
 
-  useEffect(() => {
-    if (visible && flagName) {
-      load(flagName);
-    } else if (!visible) {
-      setEntries([]);
-      setError(null);
-    }
-  }, [visible, flagName, load]);
+  useEffect(() => { void load(); }, [load]);
 
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible
       transparent
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={sh.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={sh.backdrop} onPress={onClose} />
       <View style={[sh.sheet, { paddingBottom: insets.bottom + space.md }]}>
         {/* Header */}
         <View style={sh.header}>
@@ -129,7 +130,7 @@ function FlagHistorySheet({
               <Text style={sh.subtitle} numberOfLines={1}>{flagName}</Text>
             )}
           </View>
-          <Pressable onPress={onClose} hitSlop={10} style={sh.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close flag history" onPress={onClose} hitSlop={10} style={sh.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -148,7 +149,7 @@ function FlagHistorySheet({
           >
             <Text style={sh.errorText}>{error}</Text>
             {!!flagName && (
-              <Pressable style={sh.retryBtn} onPress={() => load(flagName)}>
+              <Pressable accessibilityRole="button" style={sh.retryBtn} onPress={() => void load()}>
                 <Text style={sh.retryText}>Retry</Text>
               </Pressable>
             )}
@@ -178,22 +179,24 @@ function FlagRow({
   item,
   onToggle,
   toggling,
+  disabled,
   onViewHistory,
 }: {
   item: FeatureFlag;
   onToggle: (flag: string, enabled: boolean) => void;
   toggling: boolean;
+  disabled: boolean;
   onViewHistory: (flag: string) => void;
 }) {
   const lc = item.last_change;
   return (
-    <Pressable
-      style={({ pressed }) => [s.row, pressed && { opacity: 0.85 }]}
-      onPress={() => onViewHistory(item.flag)}
-      accessibilityLabel={`View history for ${item.flag}`}
-      accessibilityRole="button"
-    >
-      <View style={s.rowText}>
+    <View style={s.row}>
+      <Pressable
+        style={({ pressed }) => [s.rowText, pressed && { opacity: 0.85 }]}
+        onPress={() => onViewHistory(item.flag)}
+        accessibilityLabel={`View history for ${item.flag}`}
+        accessibilityRole="button"
+      >
         <Text style={s.flagName} numberOfLines={1}>{item.flag}</Text>
         {!!item.description && (
           <Text style={s.flagDesc} numberOfLines={2}>{item.description}</Text>
@@ -208,18 +211,20 @@ function FlagRow({
             Updated {new Date(item.updated_at).toLocaleDateString()}
           </Text>
         )}
-      </View>
+      </Pressable>
       <View style={s.rowRight}>
         <Switch
+          accessibilityLabel={item.flag}
+          accessibilityState={{ checked: item.enabled, disabled, busy: toggling }}
           value={item.enabled}
           onValueChange={(v) => onToggle(item.flag, v)}
-          disabled={toggling}
+          disabled={disabled}
           trackColor={{ false: color.haze, true: color.signal }}
           thumbColor="#fff"
         />
         <ChevronRight size={16} color={color.faint} />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -242,14 +247,24 @@ function KillSwitchBanner({ activeFlags }: { activeFlags: string[] }) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function FeatureFlagsScreen() {
+  const { isAuthed, role, userId } = useSession();
+  const adminLoading = useRequireAdmin();
+  const scope = usePrivateSurfaceKey();
+  const gate = resolveAdminGate({ adminLoading, isAuthed, role });
+  if (gate === 'pending') return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (gate !== 'allow') return null;
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || owner.ownerId !== userId) return <Text accessibilityRole="alert">Reopen feature flags to verify your sign-in.</Text>;
+  return <FlagList key={scope} initialOwner={owner} />;
+}
+
+function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
+  const [operator] = useState(initialOwner);
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) { router.replace('/(auth)/sign-in' as any); }
-  }, [isAuthed, sessionLoading]);
-
+  const revision = useRef(0);
+  const active = useRef(false);
+  const writing = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [flags, setFlags]           = useState<FeatureFlag[]>([]);
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -262,48 +277,86 @@ export default function FeatureFlagsScreen() {
   // Search / filter state
   const [query, setQuery] = useState('');
 
+  const clearList = useCallback((message: string | null) => {
+    revision.current++;
+    writing.current = false;
+    setTogglingFlag(null);
+    setHistoryFlag(null);
+    setFlags([]);
+    setQuery('');
+    setError(message);
+    setLoading(!message);
+    setRefreshing(false);
+    setNotice(null);
+  }, []);
+
+  const onDenied = useCallback(() => clearList('Admin access could not be verified.'), [clearList]);
+
   const load = useCallback(async (silent = false) => {
+    if (!active.current || !operator.isCurrent()) return;
+    const ticket = ++revision.current;
+    const isCurrent = () => active.current && operator.isCurrent() && revision.current === ticket;
     if (!silent) setLoading(true);
     setError(null);
-    const res = await adminGet<{ flags: FeatureFlag[] }>('/api/admin/feature-flags');
+    const res = await adminGet<{ flags: FeatureFlag[] }>('/api/admin/feature-flags', {
+      session: {owner:operator, isCurrent}, treat403AsForbidden:true,
+    });
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
     const { flags: loaded, error: loadError } = applyLoadResult(res);
-    if (loaded !== null) {
-      setFlags(loaded);
-    } else {
-      setError(loadError);
+    const names = new Set<string>();
+    if (!Array.isArray(loaded) || !loaded.every(row => {
+      if (typeof row?.flag !== 'string' || !row.flag.trim() || row.flag === '.' || row.flag === '..'
+        || typeof row.enabled !== 'boolean' || names.has(row.flag)) return false;
+      names.add(row.flag);
+      return true;
+    })) {
+      clearList(loadError || 'Could not verify feature flags.');
+      return;
     }
+    setFlags(loaded);
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [operator, clearList, onDenied]);
 
-  useEffect(() => {
-    if (!sessionLoading && isAuthed) load();
-  }, [load, isAuthed, sessionLoading]);
+  usePrivateFocusEffect(useCallback(() => {
+    active.current = true;
+    void load();
+    return () => { active.current = false; clearList(null); };
+  }, [load, clearList]));
 
   const handleToggle = useCallback(async (flag: string, enabled: boolean) => {
+    if (writing.current || !active.current || !operator.isCurrent() || refreshing ||
+        !flags.some(row => row.flag === flag && row.enabled !== enabled)) return;
+    writing.current = true;
+    const ticket = ++revision.current;
+    const isCurrent = () => active.current && operator.isCurrent() && revision.current === ticket;
     setTogglingFlag(flag);
-    setFlags((prev) => applyOptimisticToggle(prev, flag, enabled));
-
+    setNotice(null);
     const res = await adminPatch<{ flag: FeatureFlag }>(
       `/api/admin/feature-flags/${encodeURIComponent(flag)}`,
-      { enabled },
+      { enabled }, {session:{owner:operator, isCurrent}, treat403AsForbidden:true},
     );
-
-    setFlags((prev) => {
-      const { flags: next, error: toggleError } = applyToggleResult(prev, flag, enabled, res);
-      if (toggleError) {
-        Alert.alert('Toggle failed', toggleError);
-      }
-      return next;
-    });
-
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
+    writing.current = false;
     setTogglingFlag(null);
-  }, []);
+    if (res.ok && res.data?.flag?.flag === flag && res.data.flag.enabled === enabled) {
+      setFlags(prev => applyToggleResult(prev, flag, enabled, res).flags);
+      return;
+    }
+    // A lost response may still have committed. Never send a second write
+    // automatically or invert an old row as a substitute for reading it.
+    setNotice('Change not confirmed. Check the refreshed settings before trying again.');
+    await load();
+  }, [flags, operator, refreshing, onDenied, load]);
 
   const onRefresh = useCallback(() => {
+    if (writing.current || refreshing) return;
     setRefreshing(true);
-    load(true);
-  }, [load]);
+    setNotice(null);
+    void load(true);
+  }, [load, refreshing]);
 
   const handleViewHistory = useCallback((flag: string) => {
     setHistoryFlag(flag);
@@ -334,7 +387,9 @@ export default function FeatureFlagsScreen() {
       {/* Header */}
       <View style={s.header}>
         <Pressable
-          onPress={() => router.back()}
+          accessibilityLabel="Go back"
+          accessibilityRole="button"
+          onPress={() => router.canGoBack() ? router.back() : router.replace('/' as any)}
           style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
           hitSlop={8}
         >
@@ -363,12 +418,13 @@ export default function FeatureFlagsScreen() {
           accessibilityLabel="Search feature flags"
         />
         {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+          <Pressable accessibilityRole="button" onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
             <X size={16} color={color.faint} />
           </Pressable>
         )}
       </View>
 
+      {notice && !loading && <Text accessibilityRole="alert" style={s.errorText}>{notice}</Text>}
       {/* Body */}
       {loading ? (
         <View style={s.center}>
@@ -382,7 +438,7 @@ export default function FeatureFlagsScreen() {
           accessibilityLiveRegion="assertive"
         >
           <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => load()}>
+          <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => load()}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -413,6 +469,7 @@ export default function FeatureFlagsScreen() {
               item={item}
               onToggle={handleToggle}
               toggling={togglingFlag === item.flag}
+              disabled={refreshing || togglingFlag !== null}
               onViewHistory={handleViewHistory}
             />
           )}
@@ -420,11 +477,15 @@ export default function FeatureFlagsScreen() {
       )}
 
       {/* Flag history bottom sheet */}
-      <FlagHistorySheet
-        flagName={historyFlag}
-        visible={historyFlag !== null}
-        onClose={handleCloseHistory}
-      />
+      {historyFlag && (
+        <FlagHistorySheet
+          key={historyFlag}
+          flagName={historyFlag}
+          operator={operator}
+          onDenied={onDenied}
+          onClose={handleCloseHistory}
+        />
+      )}
     </View>
   );
 }

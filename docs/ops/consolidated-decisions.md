@@ -138,7 +138,7 @@ are already fixed on main by a DIFFERENT implementation than the PR's. The
 function has the caller it lacked
 (`artifacts/api-server/src/lib/trustMaintenanceScheduler.ts:679#const sweep = await expireOldRestrictions(db);`)
 and it does now bind its error
-(`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:391#export async function expireOldRestrictions(`).
+(`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:396#export async function expireOldRestrictions(`).
 But it returns `0` on that error into a bare `Promise<number>`, and the
 scheduler assigns that to `restrictionsExpired`. **A failed sweep still reports
 as a clean sweep that found nothing.** Main's version is also unbounded — no
@@ -284,7 +284,7 @@ the member's earliest message also returns every OTHER sender's message after
 that instant, which is most of the gap §14.3 exists to deny.
 
 **What accepting it commits to, measured.**
-`artifacts/api-server/src/services/groupChatHistoryBound.ts:109#export function withinWindow`
+`artifacts/api-server/src/services/groupChatHistoryBound.ts:89#export function withinWindow`
 has **31 call sites across 13 files**, but it is one predicate, so all 31
 inherit the carve-out untouched. **18 of those paths also push the bound into
 the query first** as a `created_at` `.gte`, so a carve-out written only in
@@ -296,9 +296,9 @@ Compass tools. Those 18 must be relaxed in the same commit.
 > implementation lane received said 14. The real number is **18**. The count
 > came from a grep that required a double-quoted column name
 > (`\.gte("created_at"`); four sites write it single-quoted and were never
-> seen: `routes/messaging.ts:2306` (the `GET /threads/:id/messages`
-> pagination surface), `routes/messaging.ts:2456` (the quoted-reply context
-> read — the leak this decision explicitly forbids), `routes/messaging.ts:1720`
+> seen: `routes/messaging.ts:2240#query = applyHistoryWindow(query, visibleFrom, user.id);` (the `GET /threads/:id/messages`
+> pagination surface), `routes/messaging.ts:2406#quotedQuery = applyHistoryWindow(` (the quoted-reply context
+> read — the leak this decision explicitly forbids), `routes/messaging.ts:1625#newestQuery = applyHistoryWindow(`
 > (the read-marker threshold) and `routes/groupChat.ts:172` (the trip/circle
 > chat read). Had the lane worked only the list of 14, pagination and quoting
 > would have been untouched and the feature would have looked done while the

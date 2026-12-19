@@ -51,7 +51,8 @@ test('surfaces an existing Gem candidate for a gem-name creation stream (§55)',
   assert.equal(rows[0].subtitle, 'Da Nang, Vietnam');
   assert.equal(rows[0].reason, 'Same name nearby');
   assert.equal(rows[0].confidence, 0.82);
-  assert.equal(rows[0].route, '/hidden-gem/gem_123');
+  assert.equal(rows[0].suggestion.destination?.route, '/hidden-gem/gem_123');
+  assert.equal(rows[0].route, '/gems/gem_123');
   assert.equal(hasLikelyDuplicate(rows), true);
 });
 
@@ -141,4 +142,28 @@ test('duplicateKindsForContext maps each creation context to its allowed kinds',
   assert.deepEqual([...duplicateKindsForContext('event_title')], ['event', 'place']);
   assert.deepEqual([...duplicateKindsForContext('event_location')], ['event', 'place']);
   assert.deepEqual([...duplicateKindsForContext('place_picker')], ['place', 'hidden_gem']);
+});
+
+test('keeps an existing Gem, place and event distinct even when their IDs coincide', () => {
+  const rows = mapDuplicateCandidates((['hidden_gem', 'place', 'event'] as const).map(entityType =>
+    sug({ entityType, entityId: 'shared', destination: { route: '/' + (entityType === 'hidden_gem' ? 'gems' : entityType) + '/shared' } })));
+  assert.deepEqual(rows.map(row => row.route), ['/gems/shared', '/place/shared', '/event/shared']);
+});
+
+test('leaves a suggestion without a destination non-navigable', () => {
+  const [candidate] = mapDuplicateCandidates([sug({ entityType: 'hidden_gem', entityId: 'g1' })]);
+  assert.equal(candidate.route, null);
+});
+
+test('does not present a conflicting duplicate as a route to a different item', () => {
+  const base = sug({ entityType: 'hidden_gem', entityId: 'g1', destination: { route: '/hidden-gem/g1' } });
+  assert.deepEqual(mapDuplicateCandidates([{ ...base, locationPrecision: 'hidden' }]), []);
+  for (const patch of [
+    { action: { type: 'open_entity', entityType: 'hidden_gem', entityId: 'g2' } },
+    { destination: { route: '/hidden-gem/g1', entityType: 'event' } },
+    { destination: { route: '/gems/g1', entityId: 'other' } },
+    { structuredValue: { kind: 'resolve_existing', entityType: 'place', entityId: 'g1' } },
+    { destination: { route: '/event/g1' } }, { destination: { route: '/hidden-gem/other' } },
+    { entityId: 'g1/other', destination: { route: '/hidden-gem/g1/other' } },
+  ] as const) assert.deepEqual(mapDuplicateCandidates([{ ...base, ...patch }]), []);
 });

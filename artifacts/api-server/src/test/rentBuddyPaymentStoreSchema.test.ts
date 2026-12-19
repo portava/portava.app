@@ -40,6 +40,10 @@ function columnsOf(sql: string, table: string): Set<string> {
     const name = /^([a-z_][a-z0-9_]*)\s/.exec(t)?.[1];
     if (name) cols.add(name);
   }
+  if (table === T_PAYOUTS) {
+    const alter = readFileSync(join(here, "../migrations/4386_rab_payout_balance.sql"), "utf8");
+    for (const match of alter.matchAll(/ADD COLUMN (\w+)/g)) cols.add(match[1]!);
+  }
   return cols;
 }
 
@@ -49,6 +53,12 @@ describe("every column the store names exists", () => {
   it("rent_buddy_bookings / rent_buddy_profiles columns exist in the baseline (country_code via 2212)", () => {
     const booking = columnsOf(baseline, "rent_buddy_bookings");
     if (/ADD COLUMN IF NOT EXISTS country_code/.test(m2212)) booking.add("country_code");
+    const m4025 = readFileSync(join(here, "../migrations/4202_rab_quote_consent.sql"), "utf8");
+    if (/ADD COLUMN rab_starts_at timestamptz/.test(m4025)) booking.add("rab_starts_at");
+    const m4032 = readFileSync(join(here, "../migrations/4209_rab_service_plans.sql"), "utf8");
+    for (const match of m4032.matchAll(/ADD COLUMN (rab_[a-z_]+) (?:boolean|timestamptz)/g)) booking.add(match[1]!);
+    const m4140 = readFileSync(join(here, "../migrations/4317_rab_reviewed_settlement.sql"), "utf8");
+    if (/ALTER TABLE public.rent_buddy_bookings ADD COLUMN rab_settlement_terms jsonb/.test(m4140)) booking.add("rab_settlement_terms");
     for (const c of list(BOOKING_COLUMNS)) assert.ok(booking.has(c), `rent_buddy_bookings.${c}`);
     assert.ok(booking.has("payment_status"), "the one booking column the slice writes");
     assert.ok(columnsOf(baseline, "rent_buddy_profiles").has("user_id"));
@@ -60,7 +70,7 @@ describe("every column the store names exists", () => {
     [T_REFUNDS, REFUND_COLUMNS, refundRow],
     [T_PAYOUTS, PAYOUT_COLUMNS, payoutRow],
   ] as const) {
-    it(`${table}: every selected column, and every column a write produces, is in 3931`, () => {
+    it(`${table}: every selected column, and every column a write produces, is in the migrated schema`, () => {
       const cols = columnsOf(migration, table);
       for (const c of list(select)) assert.ok(cols.has(c), `${table}.${c} (select)`);
       if (row) {
@@ -137,17 +147,27 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual(sites.filter((s) => s.unresolved).map((s) => `${s.line} ${s.method}`), []);
   });
 
-  it("the literals name exactly the five 3931 tables (the T_* names) plus the three the store reads", () => {
+  it("the literals name exactly the five 3931 tables (the T_* names) plus the four the store reads", () => {
     const tables = new Set(sites.map((s) => s.table));
-    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
+    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rab_internal_holds", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column", () => {
+  it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344 and 4386", () => {
+    const m4344 = readFileSync(join(here, "../migrations/4344_rab_payment_dispute_evidence.sql"), "utf8");
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
       const cols = columnsOf(migration, s.table);
+      if (s.table === T_PAYMENTS && /ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN IF NOT EXISTS disputes jsonb NOT NULL DEFAULT '\{\}'::jsonb;/.test(m4344)) cols.add("disputes");
       for (const c of s.columns) assert.ok(cols.has(c), `${s.table}.${c} (${s.method}, supabaseStore.ts:${s.line})`);
     }
+  });
+
+  it("4344 dispute evidence stays separate from ordinary payment reads and writes", () => {
+    assert.ok(!list(PAYMENT_COLUMNS).includes("disputes"), "not in the payment select every path uses");
+    const full = new Proxy({}, { get: (_t, p) => (p === "amount" ? { amountMinor: 1, currency: "USD" } : p === "components" ? { serviceMinor: 1, payerFeeMinor: 0, tipMinor: 0, taxMinor: 0 } : p === "platformFee" ? { commissionMinor: 0, payerFeeMinor: 0, taxMinor: 0 } : p === "taxCalculationRefs" || p === "bookingPaymentIds" ? [] : "x") });
+    assert.ok(!Object.keys(paymentRow(full as never)).includes("disputes"), "not in the payment row every write uses (a FULL record, as above)");
+    const evidenceSites = sites.filter((s) => s.table === T_PAYMENTS && s.columns.includes("disputes"));
+    assert.equal(evidenceSites.length, 2, "one read and one compare-and-set write");
   });
 
   // What the extractor reads must be what the builder WRITES. A key added to a

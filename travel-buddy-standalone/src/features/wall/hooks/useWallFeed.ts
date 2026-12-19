@@ -16,7 +16,7 @@
  * resolves to an empty, non-error feed (`degraded: true`).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWall } from '../services/wallApi.ts';
 import {
   prefetchWallMedia,
@@ -29,9 +29,10 @@ import type { WallLane, WallMode, WallProjection } from '../types/wallProjection
 
 const PAGE_LIMIT = 12;
 
-type FetchReason = 'initial' | 'refresh' | 'more';
+type FetchReason = 'initial' | 'refresh' | 'more' | 'resume';
 
 export interface UseWallFeedResult {
+  restoring: boolean;
   items: WallProjection[];
   /** First-page load in flight (no items yet). */
   loading: boolean;
@@ -102,7 +103,13 @@ function feedLanesOf(degraded: readonly WallLane[] | undefined): WallLane[] {
 export function useWallFeed(
   mode: WallMode,
   sessionIntent?: string | null,
+  verifiedFocus?: boolean,
 ): UseWallFeedResult {
+  const governed = verifiedFocus !== undefined;
+  const visibleRef = useRef(verifiedFocus !== false);
+  const resumeRef = useRef<string | null>(null);
+  const depthRef = useRef(1);
+  const [restoring,setRestoring] = useState(false);
   const [items, setItems] = useState<WallProjection[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -136,6 +143,7 @@ export function useWallFeed(
 
   const doFetch = useCallback(
     async (reason: FetchReason) => {
+      if (!visibleRef.current) return;
       const reset = reason !== 'more';
       if (inFlightRef.current) { if (reason === 'refresh') refreshQueued.current = true; return; }
       if (reason === 'more' && !cursorRef.current) return;
@@ -149,7 +157,7 @@ export function useWallFeed(
       const request = new AbortController();
       requestRef.current = request;
       const current = () => gen === genRef.current && isCurrentDiscoveryScope(owner);
-      const cursor = reset ? null : cursorRef.current;
+      const cursor = reason === 'resume' ? resumeRef.current : reset ? null : cursorRef.current;
 
       inFlightRef.current = true;
       if (reason === 'initial') setLoading(true);
@@ -157,7 +165,7 @@ export function useWallFeed(
       else setLoadingMore(true);
 
       try {
-        const res = await fetchWall({
+        let res = await fetchWall({
           mode,
           cursor,
           sessionIntent: effectiveIntent,
@@ -167,9 +175,59 @@ export function useWallFeed(
         // A newer session started while this was in flight — drop the result.
         if (!current()) return;
 
+        if (
+          reason === 'resume' &&
+          cursor &&
+          !res.ok &&
+          res.error === 'invalid_payload'
+        ) {
+          res = await fetchWall({
+            mode,
+            cursor: null,
+            sessionIntent: effectiveIntent,
+            limit: PAGE_LIMIT,
+            signal: request.signal,
+          });
+          depthRef.current = 1;
+          if (!current()) return;
+        }
+        // Restore the mounted list atomically from currently authorized pages.
+        // A revoked item can shift the next page boundary, so walk the fresh
+        // continuations from the signed start rather than replaying old offsets.
+        if (reason === 'resume' && res.ok && cursor) {
+          const first = res.data;
+          const restored = [...first.items];
+          let pages = 1;
+          while (res.ok && res.data.nextCursor && pages < depthRef.current) {
+            res = await fetchWall({
+              mode,
+              cursor: res.data.nextCursor,
+              sessionIntent: effectiveIntent,
+              limit: PAGE_LIMIT,
+              signal: request.signal,
+            });
+            if (!current()) return;
+            if (res.ok) restored.push(...res.data.items);
+            pages++;
+          }
+          if (res.ok)
+            res = {
+              ...res,
+              data: {
+                ...res.data,
+                items: restored,
+                resumeCursor: first.resumeCursor,
+              },
+            };
+          depthRef.current = pages;
+        }
         if (res.ok) {
           setError(null);
           setDegraded(res.degraded);
+          if (reset) {
+            resumeRef.current = res.data.resumeCursor ?? null;
+            if (reason !== 'resume' || !cursor) depthRef.current = 1;
+          } else depthRef.current++;
           cursorRef.current = res.data.nextCursor ?? null;
           setHasMore(!!res.data.nextCursor);
           setCaughtUp(!!res.data.caughtUp);
@@ -191,7 +249,7 @@ export function useWallFeed(
             // Persist the canonical feed's first page for fast reopen. A typed
             // intent is a temporary session (§17) and must not be restored, so
             // it is never cached.
-            if (normalizedIntent === null) {
+            if (!governed && normalizedIntent === null) {
               void writeFirstPageCache(mode, first);
             }
           } else {
@@ -201,11 +259,12 @@ export function useWallFeed(
         } else if (res.error !== 'aborted') {
           // Keep existing items — a safe social feed remains (spec §40).
           setError(res.error);
+          if (governed && reset) {setItems([]);setHasMore(false);setCaughtUp(false);}
           // Offline first open of the canonical feed: fall back to the cached
           // first page and label it stale instead of showing the empty state
           // (§31 offline + §37 no fabricated live). Only on the initial load,
           // where there is nothing live on screen to overwrite.
-          if (reason === 'initial' && normalizedIntent === null) {
+          if (!governed && reason === 'initial' && normalizedIntent === null) {
             const cached = await readFirstPageCache(mode);
             if (!current()) return;
             if (cached) {
@@ -233,7 +292,7 @@ export function useWallFeed(
           }
         }
       } catch {
-        if (current()) { setError('The feed could not load. Please try again.'); setDegraded(true); }
+        if (current()) { if (governed && reset) {setItems([]);setHasMore(false);setCaughtUp(false);} setError('The feed could not load. Please try again.'); setDegraded(true); }
       } finally {
         // Guard BOTH the loading resets AND the in-flight release by generation:
         // a superseded (stale-gen) request that resolves must not clear
@@ -243,8 +302,9 @@ export function useWallFeed(
         // the latest request (gen === genRef.current) releases the guard; the
         // effect-cleanup path resets inFlightRef for a genuinely new session.
         if (gen === genRef.current) {
-          if (reason === 'initial') setLoading(false);
-          else if (reason === 'refresh') setRefreshing(false);
+          setRestoring(false);
+          if (reset) setLoading(false);
+          if (reason === 'refresh') setRefreshing(false);
           else setLoadingMore(false);
           inFlightRef.current = false;
           requestRef.current = null;
@@ -252,7 +312,7 @@ export function useWallFeed(
         }
       }
     },
-    [mode, effectiveIntent],
+    [mode, effectiveIntent, governed],
   );
 
   latestFetch.current = doFetch;
@@ -261,6 +321,7 @@ export function useWallFeed(
   useEffect(() => {
     setItems([]); setCaughtUp(false); setHasMore(false); setStale(false); setCachedAt(null);
     setError(null); setFailedLanes([]); setRefreshing(false); setLoadingMore(false);
+    resumeRef.current=null; depthRef.current=1;
     void doFetch('initial');
     return () => {
       // Invalidate any in-flight request from the previous session.
@@ -270,6 +331,23 @@ export function useWallFeed(
       inFlightRef.current = false;
     };
   }, [doFetch]);
+
+  useLayoutEffect(() => {
+    const visible = verifiedFocus !== false;
+    if (visible === visibleRef.current) return;
+    visibleRef.current = visible;
+    if (!visible) {
+      genRef.current++;
+      requestRef.current?.abort();
+      inFlightRef.current = false;
+      refreshQueued.current = false;
+      setRestoring(true);
+      setLoadingMore(false);
+      setRefreshing(false);
+    } else {
+      void latestFetch.current('resume');
+    }
+  }, [verifiedFocus]);
 
   // Warm the media of the next few objects into the shared image cache
   // (spec §31 "prefetch media for the next small number of visible objects").
@@ -293,6 +371,7 @@ export function useWallFeed(
   }, []);
 
   return {
+    restoring,
     items,
     loading,
     refreshing,

@@ -36,12 +36,13 @@ import { render, screen, act } from '@testing-library/react-native';
 // real gesture would test MapLibre's event plumbing, not this component's.
 jest.mock('@maplibre/maplibre-react-native', () => {
   const RN = jest.requireActual('react-native');
-  const holder: { onRegionDidChange?: (e: unknown) => void } = {};
-  const Map = (props: { children?: React.ReactNode; onRegionDidChange?: (e: unknown) => void }) => {
+  const holder: { onRegionDidChange?: (e: unknown) => void; onRegionWillChange?: () => void } = {};
+  const Map = (props: { children?: React.ReactNode } & typeof holder) => {
+    holder.onRegionWillChange = props.onRegionWillChange;
     holder.onRegionDidChange = props.onRegionDidChange;
     return <RN.View testID="map-container">{props.children}</RN.View>;
   };
-  const Camera = (_props: unknown) => <RN.View testID="map-camera" />;
+  const Camera = ({ initialViewState }: { initialViewState: unknown }) => <RN.View testID="map-camera" {...{ initialViewState }} />;
   const Marker = ({ children }: { children?: React.ReactNode }) => (
     <RN.View testID="map-marker">{children}</RN.View>
   );
@@ -51,8 +52,9 @@ jest.mock('@maplibre/maplibre-react-native', () => {
 // NOTE: intentionally exhaustive — the real hook pulls Supabase and geolocation
 // native modules that are unavailable under jest; a requireActual spread would
 // crash before any test runs.
+const mockTravelers = jest.fn();
 jest.mock('../../../hooks/useMapTravelers', () => ({
-  useMapTravelers: () => ({ travelers: [], loading: false }),
+  useMapTravelers: (args: unknown) => (mockTravelers(args), { travelers: [], loading: false }),
 }));
 
 // NOTE: intentionally exhaustive — TravelerClusterMarkers depends on native
@@ -176,6 +178,23 @@ describe('DiscoveryMapView — onCameraChange', () => {
     expect(seen.map((c) => c.zoom)).toEqual([11, 16, 9.5]);
   });
 
+  it('invalidates a protected center while moving and reports even a rapid second stop', async () => {
+    const seen: Camera[] = [];
+    const moving = jest.fn();
+    await render(<DiscoveryMapView places={[]} onSelectPlace={noop} fallbackLat={AT[0]} fallbackLng={AT[1]}
+      onCameraChange={camera => seen.push(camera)} onCameraUnsettled={moving} />);
+    advancePastThrottle();
+    await regionDidChange(14, 121, 15);
+    const { __holder } = jest.requireMock('@maplibre/maplibre-react-native');
+    await act(async () => { __holder.onRegionWillChange(); });
+    expect(moving).toHaveBeenCalledTimes(1);
+    await regionDidChange(14, 122, 16);
+    expect(seen.at(-1)?.center).toEqual({ lat: 16, lng: 122 });
+    await act(async () => { __holder.onRegionDidChange({ nativeEvent: { zoom: 14 } }); });
+    expect(moving).toHaveBeenCalledTimes(2);
+    expect(seen).toHaveLength(3);
+  });
+
   it('does not throw when no camera callback is given', async () => {
     // ForYouTab, DiscoveryCategoryTab and LayoverMapCard render this component
     // as a plain place map and pass nothing. The prop is optional.
@@ -205,4 +224,20 @@ describe('DiscoveryMapView — onCameraChange', () => {
 
     expect(seen).toHaveLength(before);
   });
+});
+
+it('draws the world only when requested and keeps the neutral camera out of data reads until movement', async () => {
+  mockTravelers.mockClear();
+  const report = jest.fn();
+  const view = await render(<DiscoveryMapView places={[]} onSelectPlace={noop} allowWorldView onCameraChange={report} />);
+  expect(view.getByTestId('map-camera').props.initialViewState).toMatchObject({ zoom: 1 });
+  advancePastThrottle();
+  await regionDidChange(1, 0, 0);
+  expect(report).not.toHaveBeenCalled();
+  expect(mockTravelers).toHaveBeenCalled();
+  for (const [args] of mockTravelers.mock.calls) expect(args).toMatchObject({ lat: null, lng: null, enabled: false });
+  advancePastThrottle();
+  await regionDidChange(11, 120.5, 14.25);
+  expect(report).toHaveBeenCalledWith({ zoom: 11, center: { lat: 14.25, lng: 120.5 } });
+  expect(mockTravelers).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 14.25, lng: 120.5, enabled: true }));
 });

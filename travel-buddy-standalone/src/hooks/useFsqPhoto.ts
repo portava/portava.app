@@ -27,6 +27,8 @@ export function useFsqPhoto(
    * it reproduces the previous behaviour exactly.
    */
   placeKey?: string | null,
+  // A mounted but dismissed detail sheet has no visible photo to resolve.
+  enabled = true,
 ): string | null {
   const [photoUrl, setPhotoUrl] = useState<string | null>(existingUrl ?? null);
 
@@ -35,7 +37,7 @@ export function useFsqPhoto(
     // photo while the deferred lookup is in flight.
     setPhotoUrl(existingUrl ?? null);
 
-    if (existingUrl) return;
+    if (!enabled || existingUrl) return;
 
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -56,7 +58,7 @@ export function useFsqPhoto(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [name, lat, lng, existingUrl, placeKey]);
+  }, [name, lat, lng, existingUrl, placeKey, enabled]);
 
   return photoUrl;
 }

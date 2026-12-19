@@ -10,9 +10,9 @@
  *   - Respect reduce-motion (skeleton omits pulse animation when enabled)
  *   - Forward accessibilityLabel from alt / title
  *
- * Private media waits for viewer-scoped signing through useHydratedMedia().
- * On a 403/onError the cached entry is evicted and one re-hydration
- * attempt is made before transitioning to the designed fallback.
+ * Private media waits for this viewer's signed source through useHydratedMedia().
+ * A load error evicts that source and permits one re-hydration before the
+ * designed fallback; the fallback then offers a user-initiated Retry.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -30,7 +30,7 @@ import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
-import { resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
+import { imageHydrationRef, resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import { resolveMediaRequestSources, type MediaRequestSource } from '../../services/mediaRequestSource.ts';
@@ -154,11 +154,13 @@ export interface DisplayMediaImageProps {
   /** Source URL. Null / undefined → designed fallback immediately. */
   uri: string | null | undefined;
   /** Required for reserved dimensions; must not be 0. */
-  width: number;
+  width: number | '100%';
   /** Required for reserved dimensions; must not be 0. */
-  height: number;
+  height: number | '100%';
   style?: StyleProp<ViewStyle>;
   resizeMode?: ResizeMode;
+  /** Decorative letterbox fill. Keep the authorized image and hide loading/error controls. */
+  videoBackdrop?: boolean;
   /** Optional blurhash string shown while the image loads. */
   blurhash?: string;
   /** Forwarded to accessibilityLabel. */
@@ -182,6 +184,12 @@ export interface DisplayMediaImageProps {
   filterId?: string | null;
   /** Filter strength 0–100. Defaults to full strength when absent. */
   filterIntensity?: number | null;
+  /**
+   * Pixel width to request for a private-bucket image: the signer returns a
+   * resized rendition, as it does for AvatarImage, instead of the original.
+   * Absent ⇒ the original, as before. Public URLs pass through unchanged.
+   */
+  thumbnailWidth?: number;
   onLoad?: () => void;
   onError?: () => void;
   testID?: string;
@@ -192,8 +200,10 @@ type Phase = 'loading' | 'loaded' | 'error';
 export function DisplayMediaImage(props: DisplayMediaImageProps) {
   const scope = useMediaScopeKey();
   const [attempt, setAttempt] = useState(0);
-  return <ScopedMediaImage key={JSON.stringify([scope, props.uri, attempt])} {...props} onRetry={() => {
-    const resolved = resolveDisplayMedia([props.uri]);
+  // A retry belongs to one viewer, source and size: a new size is a new
+  // instance, so a late answer for an earlier size or account cannot land.
+  return <ScopedMediaImage key={JSON.stringify([scope, props.uri, props.thumbnailWidth ?? null, attempt])} {...props} onRetry={() => {
+    const resolved = imageHydrationRef(resolveDisplayMedia([props.uri]));
     if (resolved && isPrivateMediaRefOf(resolved)) _evictBatchSignEntry(mediaSigningReference(resolved));
     setAttempt(value => value + 1);
   }} />;
@@ -215,6 +225,7 @@ function ScopedMediaImage({
   height,
   style,
   resizeMode = 'cover',
+  videoBackdrop = false,
   blurhash,
   alt,
   title,
@@ -225,16 +236,28 @@ function ScopedMediaImage({
   attribution,
   filterId,
   filterIntensity,
+  thumbnailWidth,
   onLoad,
   onError,
   testID,
   onRetry,
 }: DisplayMediaImageProps & { onRetry: () => void }) {
-  const resolved = resolveDisplayMedia([uri]);
+  const resolved = imageHydrationRef(resolveDisplayMedia([uri]));
   const { current, retired } = useMediaAttempt();
+  // A null/absent `uri` starts in the 'error' phase so the fallback renders,
+  // but it deliberately does NOT notify the consumer's onError: nothing
+  // failed here, the caller simply had no image to show. onError is reserved
+  // for a real load failure, a refused signature or the load deadline.
+  //
+  // CachedImage draws the same distinction and lands on the opposite answer
+  // for its own null case, which is a different event: a null RESOLVE there
+  // means the sign endpoint rejected a URL the caller believed in, so it is a
+  // genuine, final failure and the parent IS told. Absent uri → nobody is
+  // told; rejected URL → the parent is told. Both components follow that rule.
   const [phase, setPhase] = useState<Phase>(resolved ? 'loading' : 'error');
   const reHydrated = useRef(false);
   const onErrorRef = useRef(onError); onErrorRef.current = onError;
+  // Only public images can load before hydration.
   const [resolvedSource, setResolvedSource] = useState<MediaRequestSource | null>(
     resolved && !isPrivateMediaRefOf(resolved) ? hydratedMediaSource(resolved) : null,
   );
@@ -249,17 +272,18 @@ function ScopedMediaImage({
     return () => clearTimeout(timer);
   }, [phase, deadline, current, retired]);
 
-  // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
-  const { resolved: hydratedMap, sources } = useHydratedMedia(resolved ? [resolved] : []);
+  // A private image requests the resized rendition for this instance's size.
+  const transform = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
+  const { resolved: hydratedMap, sources } = useHydratedMedia(resolved ? [resolved] : [], transform);
+  const hydratedUrl = resolved ? hydratedMap[resolved] : undefined;
 
   useEffect(() => {
     if (!current() || !resolved) return;
-    const hydratedUrl = hydratedMap[resolved];
     if (typeof hydratedUrl === 'string') setResolvedSource(hydratedMediaSource(hydratedUrl, sources));
     else if (hydratedUrl === null) {
       retired.current = true; setResolvedSource(null); setPhase('error'); onErrorRef.current?.();
     }
-  }, [resolved, hydratedMap, sources, current, retired]);
+  }, [resolved, hydratedUrl, sources, current, retired]);
 
   const handleError = useCallback(() => {
     if (!current() || sourceRef.current !== resolvedSource?.uri) return;
@@ -270,14 +294,15 @@ function ScopedMediaImage({
     if (resolved && isPrivateMediaRefOf(resolved) && !reHydrated.current) {
       reHydrated.current = true;
       _evictBatchSignEntry(mediaSigningReference(resolved));
-      hydrateMediaUrls([resolved]).then(resolveMediaRequestSources).then(result => {
+      const size = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
+      hydrateMediaUrls([resolved], size).then(resolveMediaRequestSources).then(result => {
         if (!current()) return;
         const newUrl = result[resolved];
         if (!newUrl) fail();
         else setResolvedSource(newUrl);
       }).catch(fail);
     } else fail();
-  }, [resolved, resolvedSource?.uri, current, retired]);
+  }, [resolved, resolvedSource?.uri, current, retired, thumbnailWidth]);
 
   const label = alt ?? title;
   const contentFit = FIT_MAP[resizeMode] ?? 'cover';
@@ -302,13 +327,13 @@ function ScopedMediaImage({
   );
 
   return (
-    <View style={[{ width, height, overflow: 'hidden' }, style]} testID={testID}>
+    <View style={[{ width, height, overflow: 'hidden' }, style, videoBackdrop && dm.backdrop]} testID={testID}>
       {/* Skeleton shown while image is loading or source is being resolved */}
-      {phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
+      {!videoBackdrop && phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
 
       {/* Fallback shown when uri is null or the image errors (incl. 403) */}
-      {phase === 'error' && renderedFallback}
-      {phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
+      {!videoBackdrop && phase === 'error' && renderedFallback}
+      {!videoBackdrop && phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
         accessibilityLabel="Retry image" style={dm.retry}>
         <Text style={dm.retryText}>Retry</Text>
       </Pressable>}
@@ -321,16 +346,18 @@ function ScopedMediaImage({
           extend ViewStyle), and the wrapper also keeps the skeleton and the
           fallback — which are siblings — untinted. The wrapper is only
           introduced when a filter is actually active. */}
-      {phase !== 'error' && resolved && resolvedSource && (
+      {phase !== 'error' && resolved && resolvedSource && (!isPrivateMediaRefOf(resolved) || !!hydratedMap[resolved]) && (
         withFilter(
           filterStyle,
           <ExpoImage
             key={resolvedSource.uri}
             recyclingKey={resolvedSource.uri}
             source={resolvedSource}
-            style={StyleSheet.absoluteFill}
+            style={videoBackdrop ? dm.backdropImage : StyleSheet.absoluteFill}
+            blurRadius={videoBackdrop ? (Platform.OS === 'ios' ? 28 : Platform.OS === 'web' ? 22 : 10) : undefined}
             contentFit={contentFit}
-            cachePolicy={resolvedSource?.headers ? 'none' : 'memory-disk'}
+            // Private bytes and authenticated relay sources never reach the disk cache.
+            cachePolicy={isPrivateMediaRefOf(resolved) || resolvedSource.headers ? 'none' : 'memory-disk'}
             transition={200}
             placeholder={blurhash ? { blurhash } : undefined}
             accessibilityLabel={label}
@@ -352,6 +379,13 @@ function ScopedMediaImage({
 }
 
 const dm = StyleSheet.create({
+  backdrop: { backgroundColor: '#000' },
+  // Blur spreads beyond the letterbox. Scale inside the clipped frame to hide edge fade.
+  backdropImage: {
+    ...StyleSheet.absoluteFillObject,
+    transform: [{ scale: Platform.OS === 'web' ? 1.16 : 1.08 }],
+    opacity: Platform.OS === 'web' ? 0.45 : 0.62,
+  },
   retry: { position: 'absolute', bottom: 0, alignSelf: 'center', minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: color.deep, borderRadius: radius.sm },
   retryText: { ...t.small, color: color.paper, fontWeight: '600' },
   attrWrap: {
@@ -373,6 +407,10 @@ const dm = StyleSheet.create({
 // ── AvatarImage ─────────────────────────────────────────────────────────────
 
 export interface AvatarImageProps {
+  /** Request priority for visible list avatars. */
+  priority?: 'high' | 'normal' | 'low';
+  /** Physical pixels requested from the existing private-media signer. */
+  thumbnailWidth?: number;
   /** Explicit URI override. When omitted, user.avatarUrl is used. */
   uri?: string | null;
   /** User data — used for initials fallback and resolving avatarUrl. */
@@ -395,25 +433,28 @@ export interface AvatarImageProps {
  */
 export function AvatarImage(props: AvatarImageProps) {
   const scope = useMediaScopeKey();
-  const uri = resolveDisplayMedia([avatarImageUri(props.uri), avatarImageUri(props.user?.avatarUrl)]);
-  return <ScopedAvatar key={JSON.stringify([scope, uri])} {...props} />;
+  const uri = imageHydrationRef(resolveDisplayMedia([avatarImageUri(props.uri), avatarImageUri(props.user?.avatarUrl)]));
+  // One instance per viewer, source and requested size (see DisplayMediaImage).
+  return <ScopedAvatar key={JSON.stringify([scope, uri, props.thumbnailWidth ?? null])} {...props} />;
 }
 
-function ScopedAvatar({ uri, user, size, style, bg, testID }: AvatarImageProps) {
+function ScopedAvatar({ uri, user, size, style, bg, testID, priority, thumbnailWidth }: AvatarImageProps) {
   const { current, retired } = useMediaAttempt();
-  const resolvedUri = resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)]); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
+  const resolvedUri = imageHydrationRef(resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
   const initials = user ? fallbackInitials(user) : (uri ? '?' : '?');
   const [imgError, setImgError] = useState(false);
   const reHydrated = useRef(false);
 
-  // Reset error state AND source when the URI changes so no stale relay URL
-  // from the previous avatar is briefly shown for the new one.
+  // A changed URI, viewer or size is a new instance (see AvatarImage), so no
+  // stale source from the previous avatar is briefly shown for the new one.
+  // Only public avatars can load before hydration.
   const [resolvedSource, setResolvedSource] = useState<MediaRequestSource | null>(
     resolvedUri && !isPrivateMediaRefOf(resolvedUri) ? hydratedMediaSource(resolvedUri) : null,
   );
 
-  // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
-  const { resolved: hydratedMap, sources } = useHydratedMedia(resolvedUri ? [resolvedUri] : []);
+  // Hydrate via signed-URL layer, at this instance's requested size.
+  const transform = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
+  const { resolved: hydratedMap, sources } = useHydratedMedia(resolvedUri ? [resolvedUri] : [], transform);
 
   useEffect(() => {
     if (!current() || !resolvedUri) return;
@@ -428,16 +469,18 @@ function ScopedAvatar({ uri, user, size, style, bg, testID }: AvatarImageProps) 
     if (resolvedUri && isPrivateMediaRefOf(resolvedUri) && !reHydrated.current) {
       reHydrated.current = true;
       _evictBatchSignEntry(mediaSigningReference(resolvedUri));
-      hydrateMediaUrls([resolvedUri]).then(resolveMediaRequestSources).then(result => {
+      const requested = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
+      hydrateMediaUrls([resolvedUri], requested).then(resolveMediaRequestSources).then(result => {
         if (!current()) return;
         const newUrl = result[resolvedUri];
         if (!newUrl) fail();
         else setResolvedSource(newUrl);
       }).catch(fail);
     } else fail();
-  }, [resolvedUri, current, retired]);
+  }, [resolvedUri, current, retired, thumbnailWidth]);
 
-  const showImage = !!resolvedUri && !imgError;
+  const privateSource = !!resolvedUri && isPrivateMediaRefOf(resolvedUri);
+  const showImage = !!resolvedUri && !imgError && (!privateSource || !!hydratedMap[resolvedUri]);
   const bgColor = bg ?? color.deep;
   const fontSize = Math.max(10, Math.round(size * 0.36));
 
@@ -453,9 +496,12 @@ function ScopedAvatar({ uri, user, size, style, bg, testID }: AvatarImageProps) 
       {showImage && resolvedSource ? (
         <ExpoImage
           source={resolvedSource}
+          priority={priority}
+          recyclingKey={resolvedUri ?? undefined}
           style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
           contentFit="cover"
-          cachePolicy={resolvedSource?.headers ? 'none' : 'memory-disk'}
+          // Private avatars and authenticated relay sources never reach the disk cache.
+          cachePolicy={privateSource || resolvedSource.headers ? 'none' : 'memory-disk'}
           transition={150}
           onError={handleAvatarError}
         />

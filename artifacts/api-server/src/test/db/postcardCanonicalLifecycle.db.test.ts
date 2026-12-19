@@ -10,13 +10,13 @@ import { readFileSync } from 'node:fs';
 import { Client, type QueryResult } from 'pg';
 import { openPressedLayoverDb } from './pressedLayoverDb.js';
 import { cleanupSyntheticMedia, seedUser as seedLocalFixtureUser, deleteUser as deleteLocalFixtureUser } from './localDb.js';
-import { makeBridge, lit } from './postgrestSqlBridge.js';
+import { makeBridge, lit } from './postgrestSqlBridge.js'; import { grantsBefore4399 } from './clientRights.js';
 import { recordMediaAssetDetailed, type RecordAssetInput } from '../../lib/mediaAssets.js';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { activateMediaRestoration, stageMediaRestorationCaption, abortMediaRestoration, copyMediaRestorationDependency, verifyMediaRestorationDependencies, copyMediaRestorationOriginal, prepareRetainedMediaRestoration, removeCopiedMediaOriginal, copyRetainedMediaOriginal, prepareRetainedMediaOriginal, purgeWithdrawnAccountMedia } from '../../services/media/MediaLifecycleService.js';
 import { eraseAccountMedia } from '../../services/accountDeletion/accountMediaDeletion.js';
 import { createDubbingStore } from '../../lib/media/dubbing/store.js';
-import { MAX_CAPTION_ARTIFACT_BYTES, purgeAuthoredCaptionTracks } from '../../services/media/AuthoredCaptionsService.js';
+import { MAX_CAPTION_ARTIFACT_BYTES, purgeAuthoredCaptionTracks } from '../../services/media/AuthoredCaptionsService.js'; import { storedKey } from '../helpers/storageAddress.js';
 
 function gate() { let open!: () => void; const promise = new Promise<void>(resolve => { open = resolve; }); return { promise, open }; }
 const last = (result: QueryResult | QueryResult[]) => Array.isArray(result) ? result[result.length - 1]! : result;
@@ -170,7 +170,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const raw=await source(false,false,{pending:true});
     // The current Data API grants already refuse client deletion. The service
     // path above separately proves the guard even when DELETE is granted.
-    await assert.rejects(db.asUser(owner,`DELETE FROM post_media WHERE id='${raw.media}' RETURNING id`),/permission denied for table post_media/);
+    await assert.rejects(db.asUser(owner,`DELETE FROM post_media WHERE id='${raw.media}' RETURNING id`),{code:'42501'});
     await db.exec(`SET ROLE service_role; DELETE FROM post_media WHERE id='${raw.media}'; RESET ROLE`);
     assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE id='${raw.media}'`),[]);
   });
@@ -309,7 +309,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const remove=db.client.storage.from,paths:string[]=[];
     const objects=new Set([s.path]);
     db.client.storage.from=(bucket:string)=>({
-      info:async(path:string)=>objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}},
+      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}};},
       remove:async(keys:string[])=>{paths.push(...keys);for(const path of keys)objects.delete(path);return {data:keys,error:null};},
     } as any);
     try {
@@ -357,7 +357,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const remove=db.client.storage.from;const paths:string[]=[];
     const objects=new Set([`${user}/retained-proof.jpg`]);
     db.client.storage.from=(bucket:string)=>({
-      info:async(path:string)=>objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}},
+      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}};},
       remove:async(keys:string[])=>{paths.push(...keys);for(const path of keys)objects.delete(path);return {data:keys,error:null};},
     } as any);
     try {
@@ -517,7 +517,9 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
       } finally {await a.client.query('ROLLBACK');await waiting?.catch(()=>{});}
     });
 
-  it('owner thumbnail writes keep their active-source permission but cannot bypass retained dependency protection',async()=>{
+  it('owner thumbnail writes, with the rights before 4399 given back, cannot bypass retained dependency protection',async()=>{
+    await db.exec(grantsBefore4399('posts','post_media'));
+    try {
     const s=await source(),recorded=await recordMediaAssetDetailed(db.client,s.input);assert.ok(recorded.assetId);
     const session=await connect(),path=`${s.path}.thumb.jpg`;
     const ownerUpdate=async(value:string)=>{
@@ -533,6 +535,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     await db.exec(`SELECT retire_media_asset('${recorded.assetId}','${owner}')`);
     await assert.rejects(ownerUpdate(`${path}.changed`),/postcard_retained_dependency_immutable/);
     assert.equal((await db.query(`SELECT thumbnail_storage_path FROM post_media WHERE id='${s.media}'`))[0].thumbnail_storage_path,path);
+    } finally {await db.exec('REVOKE ALL ON public.posts,public.post_media FROM anon,authenticated');}
     for(const role of ['anon','authenticated'])assert.equal((await db.query(`SELECT has_function_privilege('${role}','guard_removed_media_legacy_publication()','EXECUTE') AS allowed`))[0].allowed,false);
   });
 
@@ -695,8 +698,8 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const state={objects,copies:0,uploads:0,uploadMode:'normal',finishUpload:()=>{},removes:0,removedPaths:[] as string[],purging:false,restorePath:null as string|null,dependencySource:null as string|null,beforeCopy:async()=>{},beforeDownload:async(_path:string)=>{},removeMode:'forbidden',mode:'normal',complete:()=>{const bytes=state.dependencySource?new Uint8Array(objects.get(state.dependencySource)!.bytes):new Uint8Array(100);if(state.mode==='corrupt')bytes[0]^=1;objects.set(state.restorePath??target,{id:randomUUID(),version:randomUUID(),bytes});}};
     db.client.storage.getBucket=async()=>({data:{id:'post-media',public:false},error:null} as any);
     db.client.storage.from=()=>({
-      info:async(path:string)=>{const object=objects.get(path);return object ? {data:{id:object.id,version:object.version,bucketId:'post-media',name:path,size:object.bytes.length},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey',message:'Object not found'}};},
-      download:(path:string)=>({asStream:async()=>{await state.beforeDownload(path);return {data:objects.has(path)?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(objects.get(path)!.bytes);controller.close();}}):null,error:objects.has(path)?null:{message:'missing'}};}}),
+      info:async(given:string)=>{const path=storedKey(given),object=objects.get(path);return object ? {data:{id:object.id,version:object.version,bucketId:'post-media',name:path,size:object.bytes.length},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey',message:'Object not found'}};},
+      download:(given:string)=>({asStream:async()=>{const path=storedKey(given);await state.beforeDownload(path);return {data:objects.has(path)?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(objects.get(path)!.bytes);controller.close();}}):null,error:objects.has(path)?null:{message:'missing'}};}}),
       list:async(prefix:string,options:{limit?:number;offset?:number}={})=>({data:[...objects.keys()].filter(path=>path.startsWith(`${prefix}/`)).slice(options.offset??0,(options.offset??0)+(options.limit??100)).map(path=>({name:path.slice(prefix.length+1)})),error:null}),
       upload:async(path:string,bytes:Uint8Array,options:{upsert:boolean;contentType:string})=>{
         assert.equal(options.upsert,false);assert.equal(options.contentType,'application/json');assert.ok(path.startsWith(`manual-captions/${r.id}/`));
@@ -1158,8 +1161,8 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
   async function restorationSource(sourceOwner=owner, dependencies: "none"|"sidecars"|"alias"|"unresolved"|"foreign"|"unicode"|"long"="none") {
     const r=await retainedOriginal(sourceOwner,undefined,dependencies==='sidecars',false,async s=>{
     if(dependencies!=='none') {
-      const thumbnail=dependencies==='long'?`${sourceOwner}/${'𐀀'.repeat(800)}.jpg`:dependencies==='unicode'?`${sourceOwner}/𐀀.jpg`:dependencies==='alias'?s.path:dependencies==='foreign'?`${randomUUID()}/foreign.jpg`:`${s.path}.thumb.jpg`;
-      const feed=dependencies==='unicode'?`${sourceOwner}/.jpg`:dependencies==='sidecars'?`${s.path}.feed.jpg`:null;
+      const thumbnail=dependencies==='long'?`${sourceOwner}/${'𐀀'.repeat(800)}.jpg`:dependencies==='unicode'?`${sourceOwner}/𐀀?v=1.jpg`:dependencies==='alias'?s.path:dependencies==='foreign'?`${randomUUID()}/foreign.jpg`:`${s.path}.thumb.jpg`;
+      const feed=dependencies==='unicode'?`${sourceOwner}/%3F.jpg`:dependencies==='sidecars'?`${s.path}.feed.jpg`:null;
       await db.exec(`UPDATE post_media SET thumbnail_storage_path=${dependencies==='unresolved'?'NULL':lit(thumbnail)},thumbnail_url=${lit(`post-media/${thumbnail}`)},
         feed_storage_path=${feed?lit(feed):'NULL'},feed_url=${feed?lit(`post-media/${feed}`):'NULL'} WHERE id='${s.media}'`);
     }
@@ -2620,8 +2623,10 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
   for(const mode of ['pending','hung'])it(`${mode} dependency writes reconcile without a second dispatch`,async()=>{
     await dependencyCopyFixture(async(r,state,reservation)=>{
       const path=reservation.dependencies[0]!.sourcePath;state.dependencySource=path;state.restorePath=dependencyDestination(r,reservation.id,path);state.mode=mode;
-      const run=()=>copyMediaRestorationDependency(db.client,r.admin,r.id,r.generation,reservation.id,path,{operationTimeoutMs:30,timeoutMs:1000});
-      await assert.rejects(run());assert.equal(state.copies,2);await assert.rejects(run());assert.equal(state.copies,2);
+      // Only the hung copy needs a short limit. It applies to every database call too, so reconciliation keeps the normal one.
+      const run=(options={})=>copyMediaRestorationDependency(db.client,r.admin,r.id,r.generation,reservation.id,path,options);
+      await assert.rejects(run(mode==='hung'?{operationTimeoutMs:1000}:{}),/object identity unavailable/);assert.equal(state.copies,2);
+      await assert.rejects(run(),/outcome unknown; reconciliation required/);assert.equal(state.copies,2);
       state.complete();assert.equal((await run()).sourcePath,path);assert.equal(state.copies,2);
     });
   });

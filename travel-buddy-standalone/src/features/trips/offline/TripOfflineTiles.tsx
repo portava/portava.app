@@ -59,6 +59,7 @@ export function TripOfflineTiles({
     let cancelled = false;
     void (async () => {
       const allowed = await mediaAllowed().catch(() => false);
+      if (cancelled) return;
       const point: Partial<TripTilePoint> | null = destination && typeof destination.lat === 'number' && typeof destination.lng === 'number'
         ? { lat: destination.lat, lng: destination.lng } : null;
       const o = await cacheTiles(tripId, { destination: point, meetingPoints: stored.signed.bundle.contents.meetingPoints ?? [] }, { mediaAllowed: allowed });

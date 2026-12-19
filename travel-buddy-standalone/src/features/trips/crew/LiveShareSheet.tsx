@@ -93,7 +93,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
           <Navigation size={18} color={color.signal} />
           <Text style={s.title}>Share location temporarily</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         <Text style={s.note}>
@@ -141,6 +141,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
           <Switch
+            accessibilityLabel={`Share with all ${eligibleMembers.length} crew members`}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
             trackColor={{ true: color.signal }}

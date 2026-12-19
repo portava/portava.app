@@ -4,15 +4,17 @@
  *
  * Tab bar: Discover · Saved · Layover
  */
+import { EventMenuFlatList } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  View, Text, StyleSheet, TouchableOpacity,
   TextInput, ActivityIndicator, RefreshControl, ScrollView,
   Alert,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHiddenGems';
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
@@ -39,11 +41,14 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
+
 function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
   const isApproximate = gem.coordsPrecision === 'approximate';
 
   return (
+    <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
@@ -116,6 +121,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         )}
       </View>
     </TouchableOpacity>
+    </VisibleRecommendation>
   );
 }
 
@@ -179,7 +185,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             onSubmitEditing={applySearch}
           />
           {city.length > 0 && (
-            <TouchableOpacity onPress={() => { setCity(''); setApplied(''); }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear city filter" onPress={() => { setCity(''); setApplied(''); }}>
               <Ionicons name="close-circle" size={16} color="#8A9BB5" />
             </TouchableOpacity>
           )}
@@ -236,7 +242,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             <Text style={styles.emptySubtitle}>Try a different city or category</Text>
           </View>
         ) : (
-          <FlatList
+          <EventMenuFlatList
             data={gems}
             keyExtractor={(g) => g.id}
             renderItem={({ item }) => (
@@ -283,7 +289,7 @@ function SavedTab() {
   }
 
   return (
-    <FlatList
+    <EventMenuFlatList
       data={gems}
       keyExtractor={(g) => g.id}
       renderItem={({ item }) => (
@@ -313,7 +319,7 @@ function LayoverTab() {
   const router = useRouter();
   const navBarScrollHandler = useNavBarScrollHandler();
   const [selected, setSelected] = useState(120);
-  const { gems, loading } = useLayoverGems(selected);
+  const { gems, loading, error, refresh } = useLayoverGems(selected);
 
   return (
     <View style={{ flex: 1 }}>
@@ -336,6 +342,10 @@ function LayoverTab() {
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator color="#4C8BF5" /></View>
+      ) : error ? (
+        <TouchableOpacity accessibilityRole="button" style={styles.center} onPress={refresh}>
+          <Text style={styles.errorText}>Couldn’t check this layover. Tap to retry.</Text>
+        </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
@@ -343,7 +353,7 @@ function LayoverTab() {
           <Text style={styles.emptySubtitle}>Try a longer window</Text>
         </View>
       ) : (
-        <FlatList
+        <EventMenuFlatList
           data={gems}
           keyExtractor={(g) => g.id}
           renderItem={({ item }) => (
@@ -368,6 +378,11 @@ type Tab = typeof TABS[number];
 type ViewMode = 'list' | 'map';
 
 export default function GemsScreen() {
+  const scope = usePrivateSurfaceKey();
+  return <GemsForViewer key={scope} />;
+}
+
+function GemsForViewer() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>('Discover');
   const [viewMode, setViewMode]   = useState<ViewMode>('list');
@@ -379,7 +394,7 @@ export default function GemsScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Hidden Gems</Text>

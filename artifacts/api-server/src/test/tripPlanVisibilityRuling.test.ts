@@ -547,7 +547,7 @@ describe("F3. the §3.1 lifecycle's completed-plan count is of plans the viewer 
     s.trip_plan_items.push(plan({ status: "done", privacy_scope: "private" }), plan({ id: "77777777-0000-0000-0000-000000000078", status: "done", privacy_scope: "crew" }));
     (s as any).trip_reservations = []; (s as any).passport_memories = []; (s as any).safe_return_sessions = [];
     const now = new Date("2026-10-20T12:00:00Z");
-    assert.equal((await readTripLifecycleFacts(makeFakeClient(s) as any, TRIP, CLEO, now)).completedPlanItems, 1);
-    assert.equal((await readTripLifecycleFacts(makeFakeClient(s) as any, TRIP, ANA, now)).completedPlanItems, 2);
+    assert.equal((await readTripLifecycleFacts(makeFakeClient(s) as any, TRIP, CLEO, now, null)).completedPlanItems, 1);
+    assert.equal((await readTripLifecycleFacts(makeFakeClient(s) as any, TRIP, ANA, now, null)).completedPlanItems, 2);
   });
 });

@@ -11,6 +11,18 @@
  */
 import assert from 'node:assert/strict';
 
+// Session reads below use apiToken's local test client. Avoid starting the native auth refresh timer.
+jest.mock('../../lib/supabase.ts', () => {
+  const listeners = new Set<unknown>();
+  return {
+    isSupabaseConfigured: true,
+    supabase: { auth: { onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    } } },
+  };
+});
+
 process.env.EXPO_PUBLIC_API_BASE_URL    = 'http://test.local';
 process.env.EXPO_PUBLIC_SUPABASE_URL  ??= 'http://supabase.test.local';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
@@ -22,7 +34,7 @@ let tokenOverride: string | null = 'test-token';
 (globalThis as any).__fakeTokenOverride = () => tokenOverride;
 
 // Loaded lazily in beforeAll() — avoids top-level await in the CJS transform.
-let getCanonicalPlace: (id: string) => Promise<unknown>;
+let getCanonicalPlace: typeof import('../places.ts').getCanonicalPlace;
 
 // ── Fetch mock ────────────────────────────────────────────────────────────────
 
@@ -244,6 +256,12 @@ describe('getCanonicalPlace() — network error', () => {
 });
 
 describe('getCanonicalPlace() — success', () => {
+  it('marks an explicit detail open and leaves ordinary lookups unattributed', async () => {
+    await getCanonicalPlace('place-abc');
+    await getCanonicalPlace('place-abc', undefined, true);
+    assert.equal(new URL(fetchCalls[0].url).searchParams.has('planningOpen'), false);
+    assert.equal(new URL(fetchCalls[1].url).searchParams.get('planningOpen'), '1');
+  });
   it('returns the parsed CanonicalPlace envelope on HTTP 200', async () => {
     fetchImpl = async () => okResponse(SAMPLE_PLACE);
     const result = await getCanonicalPlace('place-abc') as any;

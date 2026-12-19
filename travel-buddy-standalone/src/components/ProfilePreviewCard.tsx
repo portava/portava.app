@@ -16,31 +16,33 @@ interface Props {
   onClose: () => void;
 }
 
-export function ProfilePreviewCard({ username, visible, onClose }: Props) {
+export function ProfilePreviewCard(props: Props) {
+  // A preview opened from a different comment must never render the previous
+  // person's card or send its navigation action to the newly selected handle.
+  return <Preview key={JSON.stringify([props.visible, props.username])} {...props} />;
+}
+
+function Preview({ username, visible, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const [profile, setProfile] = useState<PublicProfileCard | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [notFound, setNotFound] = useState(false);
+  const [state, setState] = useState<'loading' | 'loaded' | 'missing' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!visible || !username) {
-      setProfile(null);
-      setNotFound(false);
-      return;
-    }
-    setLoading(true);
-    setNotFound(false);
+    if (!visible || !username) return;
+    let current = true;
+    setState('loading');
     getPublicProfile(username)
-      .then((res) => {
-        setLoading(false);
+      .then(res => {
+        if (!current) return;
         if (res.ok && res.data) {
           setProfile(res.data);
-        } else if (res.errorKind === 'not_found') {
-          setNotFound(true);
-        }
+          setState('loaded');
+        } else setState(res.errorKind === 'not_found' ? 'missing' : 'failed');
       })
-      .catch(() => setLoading(false));
-  }, [visible, username]);
+      .catch(() => { if (current) setState('failed'); });
+    return () => { current = false; };
+  }, [visible, username, attempt]);
 
   function handleViewProfile() {
     if (!username) return;
@@ -50,26 +52,35 @@ export function ProfilePreviewCard({ username, visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose}>
-        <Pressable style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]} onPress={() => {}}>
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose}>
+        <Pressable accessible={false} style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]} onPress={() => {}}>
           <View style={s.handle} />
-          <Pressable style={s.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close profile preview" style={s.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
 
-          {loading && (
+          {state === 'loading' && (
             <View style={s.center}>
               <ActivityIndicator size="large" color={color.mute} />
             </View>
           )}
 
-          {notFound && !loading && (
+          {state === 'missing' && (
             <View style={s.center}>
               <Text style={s.emptyText}>User not found</Text>
             </View>
           )}
 
-          {profile && !loading && (
+          {state === 'failed' && (
+            <View style={s.center}>
+              <Text accessibilityRole="alert" style={s.emptyText}>Could not load this profile.</Text>
+              <Pressable accessibilityRole="button" style={s.viewBtn} onPress={() => setAttempt(n => n + 1)}>
+                <Text style={s.viewBtnText}>Retry profile</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {profile && state === 'loaded' && (
             <View style={s.content}>
               <AvatarImage
                 uri={profile.avatarUrl}
@@ -104,7 +115,7 @@ export function ProfilePreviewCard({ username, visible, onClose }: Props) {
               {!profile.private && (
                 <Pressable
                   style={({ pressed }) => [s.viewBtn, pressed && { opacity: 0.8 }]}
-                  onPress={handleViewProfile}
+                  accessibilityRole="button" onPress={handleViewProfile}
                 >
                   <Text style={s.viewBtnText}>View full profile</Text>
                 </Pressable>

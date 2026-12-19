@@ -6,15 +6,11 @@
     "baseline never sits above reality. Do not hand-edit."
   ],
   "project": "travel-buddy-standalone/tsconfig.test.json",
-  "total": 144,
+  "total": 132,
   "files": {
     "app/__tests__/discover.followRollback.component.test.tsx": 1,
     "app/__tests__/following.socialVersion.component.test.tsx": 1,
     "app/post/__tests__/PostDetailCard.component.test.tsx": 1,
-    "app/reminders/__tests__/NewReminder.authGate.component.test.tsx": 4,
-    "app/reminders/__tests__/ReminderDetail.authAndDelete.component.test.tsx": 6,
-    "app/reminders/__tests__/ReminderDetail.targetNavigation.component.test.tsx": 1,
-    "app/reminders/__tests__/RemindersList.authAndSections.component.test.tsx": 1,
     "src/components/__tests__/AddGemForm.heicRejection.component.test.tsx": 4,
     "src/components/__tests__/CachedImage.uriResync.component.test.tsx": 1,
     "src/components/__tests__/DiscoveryShareSheet.debounceCleanup.component.test.tsx": 1,

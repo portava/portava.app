@@ -1,0 +1,247 @@
+{
+ "frozen": {
+  "scenarios-b.txt": "e7614fb149db3110878e4ad12bd98b2c0ea41d3bc45790294399188f012d937b",
+  "oracle_b.py": "0e4791c7b83f82bb9ad01e309943a6b8184cbec6391fb44a7f968b43e390686a",
+  "oracle.py": "f762aeb065bf2e168f5b9d05263a03b13e6e04655be9e335576362e097f58327",
+  "expected-b.json": "889a4517438175bebe22496ede2d5617e0c2d7e9c9d5d7153756cc840a7cce37"
+ },
+ "postgres": "17.11 (Homebrew)",
+ "node": "v24.16.0",
+ "platform": "darwin",
+ "results": [
+  {
+   "id": "B03",
+   "title": "Two alternatives at one stop share one traveler",
+   "clock": "real",
+   "steps": 16,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "ae19069d7a79a641"
+  },
+  {
+   "id": "B04",
+   "title": "Consecutive activities at one stop survive each other's withdrawal",
+   "clock": "real",
+   "steps": 13,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "74a5874058232bdf"
+  },
+  {
+   "id": "B05",
+   "title": "The outing ends while the coordinator still has the group in its queue",
+   "clock": "real",
+   "steps": 7,
+   "misses": [
+    {
+     "step": 7,
+     "action": "max worker",
+     "why": [
+      "reply  {\"worker\":\"submitted\"}, expected worker:refused",
+      "requests for L 1, expected 0"
+     ]
+    }
+   ],
+   "overlap": [],
+   "match": false,
+   "trace": "7b10f23d955e06fe"
+  },
+  {
+   "id": "B06",
+   "title": "The meeting moves while the coordinator still has the group in its queue",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "d874d7afdb66940a"
+  },
+  {
+   "id": "B07",
+   "title": "The host ends an outing as a cohost approves",
+   "clock": "real",
+   "steps": 3,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "2a72d2ee7cacc886"
+  },
+  {
+   "id": "B08",
+   "title": "The host moves the meeting as a cohost approves",
+   "clock": "real",
+   "steps": 4,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "46af341de8695d58"
+  },
+  {
+   "id": "B09",
+   "title": "The party grows as the host approves the old size",
+   "clock": "real",
+   "steps": 3,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "8a5ad0a021aed2b8"
+  },
+  {
+   "id": "B10",
+   "title": "A traveler accepts and gives up a hold at once",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "ec2e8207c88b90fc"
+  },
+  {
+   "id": "B11",
+   "title": "The booker withdraws the group as the host approves it",
+   "clock": "real",
+   "steps": 6,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "9e8b43b50ebbc49e"
+  },
+  {
+   "id": "B12",
+   "title": "The booker changes the party and submits the old one at once",
+   "clock": "real",
+   "steps": 4,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "526d58f616969ac6"
+  },
+  {
+   "id": "B13",
+   "title": "One traveler books privately while the group is being submitted",
+   "clock": "real",
+   "steps": 5,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "268a636385f40f55"
+  },
+  {
+   "id": "B14",
+   "title": "Four travelers agree at the same instant",
+   "clock": "real",
+   "steps": 4,
+   "misses": [],
+   "overlap": [
+    4
+   ],
+   "match": true,
+   "trace": "5584c8faf6a18317"
+  },
+  {
+   "id": "B15",
+   "title": "One traveler withdraws consent as another gives it",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [
+    2
+   ],
+   "match": true,
+   "trace": "a0e1f80a8eaa6f64"
+  },
+  {
+   "id": "B16",
+   "title": "Three groups form a chain of shared travelers in the same hours",
+   "clock": "real",
+   "steps": 14,
+   "misses": [],
+   "overlap": [
+    3
+   ],
+   "match": true,
+   "trace": "71512a7e1b0c2721"
+  },
+  {
+   "id": "B17",
+   "title": "Two workers reach for one job",
+   "clock": "real",
+   "steps": 6,
+   "misses": [],
+   "overlap": [
+    2,
+    0
+   ],
+   "match": true,
+   "trace": "d1cd30173418c36a"
+  },
+  {
+   "id": "B18",
+   "title": "Host and cohost offer the same four places to different waiting parties",
+   "clock": "real",
+   "steps": 7,
+   "misses": [],
+   "overlap": [
+    3
+   ],
+   "match": true,
+   "trace": "5db86da1792883e9"
+  },
+  {
+   "id": "B01",
+   "title": "A hold taken one millisecond early and lost exactly at the tick",
+   "clock": "ticks",
+   "steps": 17,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "050e3da3bed12dcd"
+  },
+  {
+   "id": "B02",
+   "title": "The decision deadline ends a much longer hold",
+   "clock": "ticks",
+   "steps": 15,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "edbd08ac329bd439"
+  },
+  {
+   "id": "B19",
+   "title": "A named group lets its reconfirmation lapse at the tick",
+   "clock": "ticks",
+   "steps": 14,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "88f5a56193078ccc"
+  },
+  {
+   "id": "B20",
+   "title": "Check-in survives the end of the outing as a record",
+   "clock": "ticks",
+   "steps": 10,
+   "misses": [],
+   "overlap": [],
+   "match": true,
+   "trace": "a9f95965a3674f8c"
+  }
+ ]
+}

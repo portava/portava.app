@@ -370,3 +370,20 @@ describe("Spec router booking request — the buddy's payment-provider verificat
     assert.equal(state.insertedBookings.length, 0);
   });
 });
+
+// The canonical and rebook routes give a request 48 h for the Buddy to answer, and
+// the sweeper expires it after that. This route wrote no deadline, so a request
+// made here never expired (lib/rentBuddyAnswerWindow.ts only withheld it once its
+// service date had ended everywhere).
+describe("Spec router booking request — answer deadline", () => {
+  it("stores the request with the same 48 h answer window", async () => {
+    const before = Date.now();
+    const r = await req("POST", `/api/rent-a-buddy/buddies/${BUDDY_PROF}/request`, requestBody());
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const row = state.insertedBookings[0];
+    assert.equal(row.status, "pending");
+    assert.ok(row.expires_at, "no expires_at: rent-buddy-request-sweeper never expires the request");
+    const at = Date.parse(row.expires_at);
+    assert.ok(at >= before + 48 * 3600_000 - 1_000 && at <= Date.now() + 48 * 3600_000 + 1_000, String(row.expires_at));
+  });
+});

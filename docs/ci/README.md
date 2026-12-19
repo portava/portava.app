@@ -1445,40 +1445,17 @@ This membership is not left to a comment. `.github/scripts/assert-ci-scripts.mjs
 current coverage to the job summary. If a member drops its `typecheck` script,
 the preflight goes red instead of the recursive run quietly covering less.
 
-### `typecheck:libs` was removed, not wired
+### Local library check
 
-The root `typecheck:libs` script (`tsc --build`) is **not** in
-`unwired-checks.yml`, and should not be added back as-is. It could only ever
-fail, and never for a reason a PR author could act on:
+Run `pnpm run typecheck:libs --force --verbose` at the workspace root to rebuild
+the existing declaration projects in `lib/api-client-react`, `lib/api-zod` and
+`lib/db`. The root solution lists those three projects explicitly. Each retains
+its own compiler settings. Check the API and the standalone mobile app separately.
 
-- `tsc --build` with no argument resolves `./tsconfig.json`, whose first line is
-  `"extends": "expo/tsconfig.base"`, and **`expo` is not a dependency of the root
-  workspace** (root `devDependencies`: `@types/node`, `eslint`,
-  `eslint-plugin-react-hooks`, `typescript`, `typescript-eslint`,
-  `zod-validation-error`). The extends cannot resolve and tsc aborts before
-  typechecking anything.
-
-A permanently red step that reports a tooling defect is one discarded exit code
-away from being no check at all — the exact decay these workflows exist to
-prevent — so it was removed with this note rather than shipped.
-
-Two more facts, so nobody restores it by adding `expo` and assumes it then does
-what its name says:
-
-- root `tsconfig.json` declares **no `references`**, so `tsc --build` there builds
-  no `lib/*` project. The name `typecheck:libs` is wrong.
-  `lib/api-client-react`, `lib/api-zod` and `lib/db` each have their own
-  composite `tsconfig.json`, and none is referenced from the root.
-- root `tsconfig.json`'s `include` is `["**/*.ts", "**/*.tsx", …]` with no
-  `exclude`, so it would pull in every tree in the repo at once, including
-  `travel-buddy-standalone`.
-
-**This is a repo defect, recorded here rather than hidden in a red job.** Fixing
-it means editing root `package.json` or `tsconfig.json` (add `expo`, or repoint
-the script at a `tsconfig` with real `references` to the three composite `lib/*`
-projects), which the CI work was not permitted to do. Until then, `lib/*` is
-type-checked only through `api-server`'s project references, and
-`lib/api-client-react` is not type-checked at all.
+The old root config tried to load Expo from a workspace that does not install
+it. It had no project references and also produced an unresolved-config warning
+during API bundling. The local solution fixes that configuration. The recursive
+CI job above still omits a separate library build.
 
 **A red run there is a finding, not a CI bug.** It is the same finding as
 `check:migration-prefixes`: a correct check, failing on something real, while

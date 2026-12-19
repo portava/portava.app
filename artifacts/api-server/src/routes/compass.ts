@@ -19,15 +19,15 @@ import { providerModel } from "../lib/providerVersions.js";
  *   Query params:
  *     cursor   — pagination cursor
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { refuseExplicitTripAdd } from "../compass/CompassTripActionGate.js";
 import { itineraryOutline, itineraryPromptForTurn, requestedItineraryCity } from "../compass/CompassItineraryOutline.js";
 import { CompassVenueStream, groundVenueTerms } from "../compass/CompassVenueTerms.js";
 import { priorCompassCards, compassReasoningPolicy, compassFocusLines } from "../compass/CompassTurnContext.js";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { COMPASS_QUICK_ACTION_TYPES } from "../lib/compassDecisionActions.js";
-import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions, readBlockDirection } from "../lib/exclusionSet.js";
+import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   tripKernelClient,
@@ -44,7 +44,8 @@ import {
   sharedItems,
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
-import { isCompassEnabled, isEnabled } from "../compass/flags.js";
+import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
+import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -64,7 +65,7 @@ import {
   COMPASS_RANKING_ALGORITHM_VERSION,
 } from "../compass/CompassAlgorithmVersion.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { getCompassProfile } from "../compass/CompassProfileService.js";
+import { getCompassProfile, invalidateCompassProfile, readCompassAudience } from "../compass/CompassProfileService.js";
 import { logCompassImpression } from "../lib/rankLog.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import {
@@ -84,7 +85,7 @@ import {
 import { buildDestinationContextLines } from "../compass/CompassGraphEngine.js";
 import { buildFeed, buildSection, SECTION_NAMES, type SectionName, type FeedPage } from "../compass/CompassFeedBuilder.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
+import { hydrateCompassItems, currentCompassSources } from "../compass/CompassItemHydrator.js";
 import {
   buildFrontLoadPayload,
   buildPreloadManifest,
@@ -92,7 +93,7 @@ import {
   type NetworkHint,
   type BatteryHint,
 } from "../compass/CompassFrontLoadEngine.js";
-import { captureCacheBuild, getCachedFeed, setCachedFeed } from "../compass/CompassCacheEngine.js";
+import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
 import {
   resolveExplanation,
   isSensitiveKey,
@@ -112,7 +113,7 @@ import type {
   CompassProfilePublic,
 } from "../compass/types.js";
 import {
-  buildFallbackFeed,
+  buildFallbackFeed, safetyOnlyFallback,
   isFallbackModeEnabled,
 } from "../compass/CompassFallbackFeedBuilder.js";
 import { logSearchNudge } from "../compass/CompassSearchDecayService.js";
@@ -126,10 +127,10 @@ import { readTripAttention, applyAttentionSuppression, attentionOnTheWire, type 
 import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
 import {
   listMemories,
-  teachMemory,
+  teachMemory, MemoryAudienceChanged,
+  MemoryRevisionChanged,
   updateMemory,
   forgetMemory,
-  isCircleMember,
   buildMemoryPromptBlock,
   compressConversationIfDue,
   MEMORY_SCOPES,
@@ -191,7 +192,11 @@ import { resolveViewer as resolveMediaViewer } from "../services/media/MediaProj
 import { checkCompassActionRestriction, sendCompassRestrictionRefusal } from "../compass/CompassRestrictionGate.js";
 import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
 
+import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get('/compass/trips/:tripId/trail-reviews/:request', readCompassTrailReview);
+router.get("/compass/settings/event-menu/:surface/consent", readSurfaceConsent);
+router.post("/compass/settings/event-menu/:surface/consent", publishSurfaceConsent);
 
 /* ── Traveler-local hour ─────────────────────────────────────────────────────
  * Time-of-day context must follow the traveler's clock, not the server's.
@@ -223,6 +228,7 @@ export function feedCacheKey(
   cursor: string | undefined,
   tzOffsetMinutes: number | null,
   resolvedLocalHour?: number | null,
+  privacyRevision = "initial",
 ): string {
   const tzPart =
     tzOffsetMinutes !== null
@@ -232,7 +238,7 @@ export function feedCacheKey(
       : typeof resolvedLocalHour === "number" && Number.isFinite(resolvedLocalHour)
         ? `auto-${timeOfDayForHour(resolvedLocalHour)}`
         : "auto";
-  return `${prefix}:tz${tzPart}:${cursor ?? "first_page"}`;
+  return `v3:${prefix}:tz${tzPart}:${privacyRevision}:${cursor ?? "first_page"}`;
 }
 
 function tzOffsetForRequest(req: { query?: unknown; body?: unknown }): number | null {
@@ -404,7 +410,8 @@ export function enrichUiBlocksWithRecommendationTokens(
 }
 
 router.get("/compass/me/context", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -428,11 +435,18 @@ router.get("/compass/me/context", async (req, res) => {
   }
 
   try {
-    // Build profile (cached 2 min per user)
-    const profile = await getCompassProfile(sc, user.id);
+    const privacy = await feedPrivacy(sc, user.id);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const profile = await profileForChoices(sc, user.id, privacy);
 
     // Build signals from profile (traveler's local clock + profile booleans)
-    const signals = defaultSignals(profile, await localHourForRequest(sc, user.id, req));
+    const signals = defaultSignals(
+      profile,
+      await localHourForRequest(sc, user.id, req),
+    );
 
     // Compute context and intent mode
     const context    = buildCompassContext(profile, signals);
@@ -457,7 +471,7 @@ router.get("/compass/me/context", async (req, res) => {
       computedAt: context.computedAt,
     };
 
-    res.json(response);
+    if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(response);
   } catch (err) {
     req.log.error({ err }, "compass: context computation failed");
     // COMPASS_FALLBACK_MODE_ENABLED check is intentionally omitted here —
@@ -473,6 +487,62 @@ router.get("/compass/me/context", async (req, res) => {
 
 // ── Feed query schema ─────────────────────────────────────────────────────────
 
+// A worker may have no local record of another worker's settings update.
+// Bind the cache to the same choices used for this build, before either cache
+// lookup. Only a confirmed absent row may use first-access defaults.
+async function feedPrivacy(sc: SupabaseClient, userId: string) {
+  try {
+    const [choices, audience, context] = await Promise.all([
+      sc.from("compass_settings").select(SETTINGS_SELECT_COLS).eq("user_id", userId).maybeSingle(),
+      readCompassAudience(sc, userId),
+      sc.from("compass_recent_context").select("signals,expires_at").eq("user_id", userId).maybeSingle(),
+    ]);
+    if (typeof audience === "string") return audience;
+    if (choices.error || !audience || context.error) return null;
+    const prefs = audience.preferences;
+    const parsed = choices.data === null ? null : feedPrivacySchema.safeParse(choices.data);
+    if (parsed && !parsed.success) return null;
+    const settings = parsed?.data ?? DEFAULT_COMPASS_SETTINGS;
+    const ids = z.array(z.string().min(1));
+    const ignored = ids.safeParse(prefs.data?.ignored_item_ids ?? []);
+    const suppressed = ids.safeParse(context.data?.signals?.session_suppressed_ids ?? []);
+    if (!ignored.success || !suppressed.success) return null;
+    const expiry = Date.parse(context.data?.expires_at ?? "");
+    if (suppressed.data.length && !Number.isFinite(expiry)) return null;
+    const temporary = expiry > Date.now() ? suppressed.data : [];
+    // A remote hide need not invalidate this worker's private cache. Use the
+    // same inputs for both its key and the actual candidate filter.
+    const outgoing = [...audience.blocks.outgoing].sort();
+    const incoming = [...audience.blocks.incoming].sort();
+    const muted = [...audience.mutes.ids].sort();
+    const tags = ids.safeParse(prefs.data?.muted_hashtags ?? []);
+    if (!tags.success) return null;
+    const revision = !parsed && !audience.location.data && !ignored.data.length && !temporary.length &&
+      !outgoing.length && !incoming.length && !muted.length && !tags.data.length ? "initial"
+      : createHash("sha256").update(JSON.stringify([
+        settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
+      ])).digest("hex");
+    return { settings, audience, revision, ignored: new Set(ignored.data), suppressed: new Set(temporary) };
+  } catch {
+    return null;
+  }
+}
+
+// A second process may commit a withdrawal while this worker hydrates a page,
+// verifies its sources or writes a preload. Discard the late result and retire
+// any old preload rows before replying. No per-item permission reads.
+async function stillAuthorized(
+  sc: SupabaseClient, userId: string, revision: string, res: Response, onWithdrawal?: () => void,
+) {
+  const latest = await feedPrivacy(sc, userId);
+  if (latest && typeof latest !== "string" && latest.revision === revision) return true;
+  invalidateCompassProfile(userId);
+  await invalidateCompassFeed(sc, userId, "audience_changed_during_read");
+  if (onWithdrawal) onWithdrawal();
+  else sendError(res, "degraded_unavailable", "Recommendations changed. Please try again.");
+  return false;
+}
+
 const feedQuerySchema = z.object({
   cursor: z.string().optional(),
 });
@@ -480,7 +550,8 @@ const feedQuerySchema = z.object({
 // ── GET /api/compass/feed ─────────────────────────────────────────────────────
 
 router.get("/compass/feed", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -541,23 +612,31 @@ router.get("/compass/feed", async (req, res) => {
   try {
     const cacheBuild = captureCacheBuild(user.id);
     const tzOffset  = tzOffsetForRequest(req);
-    const localHour = await localHourForRequest(sc, user.id, req);
-    const cacheKey  = feedCacheKey("feed", cursor, tzOffset, localHour);
+    const [localHour, privacy] = await Promise.all([
+      localHourForRequest(sc, user.id, req), feedPrivacy(sc, user.id),
+    ]);
+    if (typeof privacy === "string") {
+      res.json(safetyOnlyFallback("build_error", privacy));
+      return;
+    }
+    if (!privacy) {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const settings = privacy.settings;
+    const cacheKey  = feedCacheKey("feed", cursor, tzOffset, localHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
     const cached = await getCachedFeed(sc, user.id, cacheKey, "feed");
-    if (cached) { res.json(cached); return; }
+    if (cached && await currentCompassSources(sc, user.id, cached)) {
+      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      return;
+    }
 
-    // Load profile + settings + recent context in parallel
-    const [profile, settingsRow, recentCtxRow] = await Promise.all([
-      getCompassProfile(sc, user.id),
-      sc.from("compass_settings").select("*").eq("user_id", user.id).maybeSingle(),
-      sc.from("compass_recent_context").select("signals").eq("user_id", user.id).maybeSingle(),
-    ]);
+    const profile = await profileWithCity(sc, user.id, privacy);
 
     // Apply compass_settings toggles to signals so disabled data sources are
     // not used in the ranking pipeline for this request.
-    const settings = (settingsRow.data ?? {}) as Record<string, boolean>;
     const rawSignals = defaultSignals(profile, localHour);
     // Gate trip-data signals when user has disabled trip-data personalisation
     if (settings.use_trip_data === false) {
@@ -586,12 +665,9 @@ router.get("/compass/feed", async (req, res) => {
 
     // Filter out session-suppressed items (not_now actions written to
     // compass_recent_context.signals.session_suppressed_ids as raw item IDs).
-    const sessionSuppressedIds = new Set<string>(
-      ((recentCtxRow.data?.signals as any)?.session_suppressed_ids as string[]) ?? [],
-    );
     const candidateItems = items.filter(
       (item) =>
-        !sessionSuppressedIds.has(item.id) &&
+        !privacy.suppressed.has(item.id) &&
         (excludeTypes.size === 0 || !excludeTypes.has(item.type ?? "")),
     );
 
@@ -614,6 +690,7 @@ router.get("/compass/feed", async (req, res) => {
       }
     }
 
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget — never blocks response)
     void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "feed", enrichedFeed);
     res.json(enrichedFeed);
@@ -628,7 +705,8 @@ router.get("/compass/feed", async (req, res) => {
 // ── GET /api/compass/feed/section/:section ────────────────────────────────────
 
 router.get("/compass/feed/section/:section", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -672,21 +750,29 @@ router.get("/compass/feed/section/:section", async (req, res) => {
   try {
     const cacheBuild = captureCacheBuild(user.id);
     const sectionTzOffset  = tzOffsetForRequest(req);
-    const sectionLocalHour = await localHourForRequest(sc, user.id, req);
-    const cacheKey = feedCacheKey(`section:${sectionParam}`, cursor, sectionTzOffset, sectionLocalHour);
+    const [sectionLocalHour, privacy] = await Promise.all([
+      localHourForRequest(sc, user.id, req), feedPrivacy(sc, user.id),
+    ]);
+    if (typeof privacy === "string") {
+      res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false, safeItems: [] });
+      return;
+    }
+    if (!privacy) {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const sectionSettings = privacy.settings;
+    const cacheKey = feedCacheKey(`section:${sectionParam}`, cursor, sectionTzOffset, sectionLocalHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
     const cached = await getCachedFeed(sc, user.id, cacheKey, "section");
-    if (cached) { res.json(cached); return; }
+    if (cached && await currentCompassSources(sc, user.id, cached)) {
+      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      return;
+    }
 
-    // Load profile + settings + recent context in parallel (same gates as /feed)
-    const [profile, sectionSettingsRow, sectionCtxRow] = await Promise.all([
-      getCompassProfile(sc, user.id),
-      sc.from("compass_settings").select("*").eq("user_id", user.id).maybeSingle(),
-      sc.from("compass_recent_context").select("signals").eq("user_id", user.id).maybeSingle(),
-    ]);
+    const profile = await profileWithCity(sc, user.id, privacy);
 
-    const sectionSettings = (sectionSettingsRow.data ?? {}) as Record<string, boolean>;
     const sectionRawSignals = defaultSignals(profile, sectionLocalHour);
     if (sectionSettings.use_trip_data === false) {
       sectionRawSignals.activeTripNow          = false;
@@ -707,12 +793,9 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const sectionExcludeTypes = new Set<string>();
     if (sectionSettings.show_buddy_recommendations === false)  sectionExcludeTypes.add("buddy");
     if (sectionSettings.show_people_recommendations === false) sectionExcludeTypes.add("user");
-    const sectionSuppressedIds = new Set<string>(
-      ((sectionCtxRow.data?.signals as any)?.session_suppressed_ids as string[]) ?? [],
-    );
     const candidateItems = items.filter(
       (item) =>
-        !sectionSuppressedIds.has(item.id) &&
+        !privacy.suppressed.has(item.id) &&
         (sectionExcludeTypes.size === 0 || !sectionExcludeTypes.has(item.type ?? "")),
     );
 
@@ -748,14 +831,16 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       return { ...item, recommendationId: token };
     });
 
-    // Pre-register tokens (fire-and-forget — /why route does authoritative lookup)
+    // As on the full feed, a visible or dismissed card can arrive immediately.
     const dedupedRows = dedupeByRecommendationId(registrationRows);
     if (dedupedRows.length > 0) {
-      void sc.from("compass_served_recommendations")
-        .upsert(dedupedRows, { onConflict: "recommendation_id" })
-        .then(({ error }) => {
-          if (error) req.log.error({ err: error }, "compass/feed/section: served-recommendation registration failed");
-        });
+      const { error } = await sc.from("compass_served_recommendations")
+        .upsert(dedupedRows, { onConflict: "recommendation_id" });
+      if (error) {
+        req.log.warn({ code: error.code }, "compass/feed/section: recommendation receipt unavailable");
+        sendError(res, "degraded_unavailable", "Could not verify recommendation receipts.");
+        return;
+      }
     }
 
     const sectionPayload = result.section
@@ -769,6 +854,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       compassEnabled: true,
     };
 
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget)
     void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "section", response);
     res.json(response);
@@ -796,6 +882,8 @@ const networkHintValues = ["wifi", "cellular", "slow", "offline"] as const;
 const batteryHintValues = ["normal", "low"] as const;
 
 const frontloadQuerySchema = z.object({
+  maxTier: z.literal("0").optional(),
+  only: z.literal("feature_flags").optional(),
   network: z.enum(networkHintValues).optional(),
   battery: z.enum(batteryHintValues).optional(),
 });
@@ -814,7 +902,8 @@ const navigationEventSchema = z.object({
 // response so the client can pre-cache the data before the user taps any screen.
 
 router.get("/compass/frontload", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -830,6 +919,8 @@ router.get("/compass/frontload", async (req, res) => {
   const batteryFromHeader = req.headers['x-battery-hint'];
 
   const parsed = frontloadQuerySchema.safeParse({
+    maxTier: req.query.maxTier,
+    only: req.query.only,
     network: req.query.network ?? (typeof networkFromHeader === 'string' ? networkFromHeader : undefined),
     battery: req.query.battery ?? (typeof batteryFromHeader === 'string' ? batteryFromHeader : undefined),
   });
@@ -839,13 +930,33 @@ router.get("/compass/frontload", async (req, res) => {
   }
 
   try {
+    // The app root consumes only this capability. Avoid loading any of the
+    // viewer's profile, safety, bookings, messages or recommendations for it.
+    if (parsed.data.only === "feature_flags") {
+      const { flags } = await fetchCompassFlags(sc);
+      const builtAt = new Date().toISOString();
+      res.json({
+        tier0: [{type:"feature_flags", tier:0, cachedAt:builtAt, data:{COMPASS_ENABLED:flags.COMPASS_ENABLED === true}}],
+        tier1: [], tier2: [], tier3: [], maxTier: 0, builtAt,
+        networkHint: parsed.data.network ?? "wifi", batteryHint: parsed.data.battery ?? "normal",
+      });
+      return;
+    }
     const cacheBuild = captureCacheBuild(user.id);
-    const profile = await getCompassProfile(sc, user.id);
+    const privacy = await feedPrivacy(sc, user.id);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    // Tier zero carries current booking and safety state, even on a hot cache.
+    const profile = await profileWithCity(sc, user.id, privacy, true);
     const payload = await buildFrontLoadPayload(sc, user.id, cacheBuild, profile, {
+      tierZeroOnly: parsed.data.maxTier === "0",
+      privacy,
       networkHint: parsed.data.network as NetworkHint | undefined,
       batteryHint: parsed.data.battery as BatteryHint | undefined,
     });
-    res.json(payload);
+    if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(payload);
   } catch (err) {
     req.log.error({ err }, "compass/frontload: build failed");
     sendError(res, "server_not_configured", "Front-load build failed");
@@ -856,7 +967,8 @@ router.get("/compass/frontload", async (req, res) => {
 // Returns the prioritized list of Tier 2 URLs the client should prefetch.
 
 router.get("/compass/preload-manifest", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -884,7 +996,8 @@ router.get("/compass/preload-manifest", async (req, res) => {
 // Records a client navigation event to improve future preload ranking.
 
 router.post("/compass/frontload/event", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -964,7 +1077,8 @@ router.put("/compass/me/boost-visibility", async (req, res) => {
 // assignment or category-weight adjustments.
 
 router.get("/compass/why/:recommendationId", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -1002,7 +1116,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
     // flood of users asking about recommendations they were never served.
     const { data: row, error: rowErr } = await sc
       .from("compass_served_recommendations")
-      .select("explanation_key, ranking_factors")
+      .select("explanation_key, ranking_factors, item_id, item_type, revoked_at")
       .eq("recommendation_id", recommendationId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -1013,7 +1127,8 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
       return;
     }
 
-    if (!row) {
+    if (!row || row.revoked_at != null || (row.item_id != null && row.item_id !== token.itemId)
+        || (row.item_type != null && row.item_type !== token.itemType)) {
       res.json({ explanation: "Recommendation not found or not available for your account." });
       return;
     }
@@ -2509,7 +2624,8 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
 // Accepts user feedback on a Compass recommendation and updates preferences.
 
 const feedbackBodySchema = z.object({
-  recommendationId: z.string().min(1),
+  recommendationId: z.string().min(1).max(4096),
+  servedItemId:     z.string().min(1).max(256).optional(),
   action:           z.enum([...FEEDBACK_ACTIONS] as [FeedbackAction, ...FeedbackAction[]]),
   itemType:         z.string().min(1).max(60),
   category:         z.string().max(80).optional(),
@@ -2520,7 +2636,8 @@ const feedbackBodySchema = z.object({
 });
 
 router.post("/compass/feedback", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -2537,8 +2654,32 @@ router.post("/compass/feedback", async (req, res) => {
   }
 
   try {
+    const { action, recommendationId, itemType, targetUserId } = parsed.data;
+    const signed = decodeRecommendationToken(recommendationId);
+    // Legacy place menus send their plain entity ID. Never downgrade a
+    // malformed signed JSON envelope to that path or decode unsigned data.
+    if ((parsed.data.servedItemId !== undefined && signed?.itemId !== parsed.data.servedItemId)
+        || (!signed && (recommendationId.startsWith("eyJ") || recommendationId.length > 256))) {
+      res.json({ updated: false });
+      return;
+    }
+    if (signed) {
+      if (signed.userId !== user.id || signed.itemType !== itemType) {
+        res.json({ updated: false });
+        return;
+      }
+      const { data: served, error } = await sc.from("compass_served_recommendations")
+        .select("item_id, item_type, revoked_at")
+        .eq("recommendation_id", recommendationId).eq("user_id", user.id).maybeSingle();
+      if (error || !served || served.revoked_at !== null || served.item_id !== signed.itemId || served.item_type !== itemType) {
+        res.json({ updated: false });
+        return;
+      }
+    }
     const result = await processFeedback(sc, user.id, parsed.data);
-    res.json({ updated: result.updated });
+    if (!result.updated) { res.json({ updated: false }); return; }
+    invalidateCompassProfile(user.id);
+    res.json({ updated: true });
 
     // ── Dual-write canonical actions to compass_feedback ───────────────────
     // compass_feedback stores the discrete UI-level actions users take on
@@ -2546,6 +2687,7 @@ router.post("/compass/feedback", async (req, res) => {
     // subset of the broader FEEDBACK_ACTIONS preference-weight events.
     // Write is fire-and-forget — never blocks the response.
     const COMPASS_FEEDBACK_ACTION_MAP: Partial<Record<FeedbackAction, string>> = {
+      show_more:       "more_like_this",
       not_interested:  "not_interested",
       report:          "report",
       too_expensive:   "too_expensive",
@@ -2557,13 +2699,12 @@ router.post("/compass/feedback", async (req, res) => {
       not_safe:        "not_safe",
       not_now:         "not_now",
     };
-    const { action, recommendationId, itemType, targetUserId } = parsed.data;
     const mappedAction = COMPASS_FEEDBACK_ACTION_MAP[action];
     if (mappedAction) {
       sc.from("compass_feedback")
         .insert({
           user_id:           user.id,
-          item_id:           recommendationId,
+          item_id:           signed?.itemId ?? recommendationId,
           item_type:         itemType,
           action:            mappedAction,
           recommendation_id: recommendationId,
@@ -2719,24 +2860,37 @@ router.post("/compass/me/memories/teach", async (req, res) => {
   }
   const { statement, circleOwnerId } = parsed.data;
 
-  // Circle-scoped teaching requires verified membership of that circle.
-  if (circleOwnerId) {
-    const member = await isCircleMember(sc, auth.user.id, circleOwnerId).catch(() => false);
-    if (!member) {
-      sendError(res, "forbidden", "Not a member of that circle");
-      return;
-    }
-  }
+  // teachMemory binds interpretation to the membership checked before the model call.
 
   try {
     const memory = await teachMemory(sc, auth.user.id, statement, { circleOwnerId: circleOwnerId ?? null });
     if (!memory) { sendError(res, "invalid_payload", "Nothing to remember from that statement"); return; }
     res.status(201).json({ memory });
   } catch (err) {
+    if (err instanceof MemoryAudienceChanged) {
+      sendError(res, "forbidden", "Circle membership could not be confirmed");
+      return;
+    }
+    if (err instanceof MemoryRevisionChanged) {
+      sendError(res, "conflict", "A memory changed. Review your memories before trying again.");
+      return;
+    }
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories/teach failed");
     sendError(res, "db_error", "Could not save that memory", { exposeDetail: true });
   }
 });
+
+// New clients quote the exact database timestamp, including fractional digits.
+// Legacy clients omit the header. An invalid supplied condition must never be ignored.
+function memoryRevision(header: string | undefined): string | undefined | null {
+  if (header === undefined) return undefined;
+  const stamp = /^"([^"]+)"$/.exec(header)?.[1];
+  // PostgreSQL rounds excess fractional digits. A distinct condition must
+  // never round onto the revision that happens to be stored.
+  if (stamp && /\.\d{7}/.test(stamp)) return null;
+  return stamp && z.string().datetime({ offset: true }).safeParse(stamp).success && Number.isFinite(Date.parse(stamp))
+    ? stamp : null;
+}
 
 const patchMemorySchema = z.object({
   content:  z.string().min(1).max(600).optional(),
@@ -2756,8 +2910,11 @@ router.patch("/compass/me/memories/:memoryId", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data);
+    const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data, reviewedAt);
+    if (!memory && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!memory) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ memory });
   } catch (err) {
@@ -2772,8 +2929,11 @@ router.delete("/compass/me/memories/:memoryId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
+  const reviewedAt = memoryRevision(req.get("If-Match"));
+  if (reviewedAt === null) { sendError(res, "invalid_payload", "Invalid memory revision"); return; }
   try {
-    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId);
+    const removed = await forgetMemory(sc, auth.user.id, req.params.memoryId, reviewedAt);
+    if (!removed && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!removed) { sendError(res, "not_found", "Memory not found"); return; }
     res.json({ forgotten: true });
   } catch (err) {
@@ -2959,6 +3119,11 @@ router.post("/compass/me/memory/reset", async (req, res) => {
 // never read or are filtered out. See PassportRemembersService for the details.
 
 // GET /api/compass/me/passport/remembers — the owner-only remembers surface.
+router.use(["/compass/me/passport/remembers", "/compass/me/recaps", "/compass/me/on-this-day"], (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  next();
+});
+
 router.get("/compass/me/passport/remembers", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -3103,7 +3268,22 @@ router.post("/compass/me/passport/remembers/correct", async (req, res) => {
       subject_id: subjectId ?? null,
       corrected_value: correctedValue,
     });
-    if (error && (error as { code?: string }).code !== "23505") throw error;
+    if (error) {
+      if (error.code !== "23505") throw error;
+      // The dedupe key in 2183 omits the corrected value and memory type.
+      // A duplicate confirms this request only if the stored correction agrees.
+      let lookup = sc.from("memory_feedback").select("corrected_value, memory_type")
+        .eq("user_id", auth.user.id).eq("kind", "incorrect");
+      lookup = projectionId ? lookup.eq("projection_id", projectionId) : lookup.is("projection_id", null);
+      lookup = subjectType ? lookup.eq("subject_type", subjectType) : lookup.is("subject_type", null);
+      lookup = subjectId ? lookup.eq("subject_id", subjectId) : lookup.is("subject_id", null);
+      const prior = await lookup.maybeSingle();
+      if (prior.error) throw prior.error;
+      if (prior.data?.corrected_value !== correctedValue || prior.data.memory_type !== (memoryType ?? null)) {
+        sendError(res, "conflict", "Could not confirm this correction. Reopen your memories before trying again.");
+        return;
+      }
+    }
     res.status(201).json({
       corrected: true,
       correctedValue,
@@ -3200,7 +3380,8 @@ function buildVisibilityMessage(tier: string, badges: string[]): string {
 }
 
 router.get("/compass/me/active-reward", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -3342,7 +3523,8 @@ router.post("/compass/context", async (req, res) => {
 // Clears the user's persisted context session (e.g., on logout / mode reset).
 
 router.delete("/compass/context", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -3355,7 +3537,7 @@ router.delete("/compass/context", async (req, res) => {
     .eq("user_id", user.id);
 
   if (error) {
-    req.log.warn({ err: error, userId: user.id }, "compass/context DELETE: delete failed");
+    req.log.warn("compass/context DELETE: delete failed");
     sendError(res, "db_error", "Could not delete context", { exposeDetail: true });
     return;
   }
@@ -3363,10 +3545,24 @@ router.delete("/compass/context", async (req, res) => {
   // Also reset feedback-derived ranking signals (category weights + ignored items)
   // so the feed starts fresh. Interests and travel style (user-authored) are
   // preserved — only machine-learned penalty/boost signals are cleared.
-  await sc
-    .from("compass_user_preferences")
-    .update({ category_weights: {}, ignored_item_ids: [] })
-    .eq("user_id", user.id);
+  let resetComplete = false;
+  try {
+    const { error: resetError } = await sc
+      .from("compass_user_preferences")
+      .update({ category_weights: {}, ignored_item_ids: [] })
+      .eq("user_id", user.id);
+    resetComplete = resetError === null;
+  } catch {
+    resetComplete = false;
+  }
+  // Even an incomplete reset already changed the stored context.
+  invalidateCompassProfile(user.id);
+  await invalidateCompassFeed(sc, user.id, "context_reset");
+  if (!resetComplete) {
+    req.log.warn("compass/context DELETE: preference reset failed");
+    sendError(res, "degraded_unavailable", "Personalisation reset incomplete. Please retry.");
+    return;
+  }
 
   res.status(200).json({ ok: true });
 });
@@ -3393,7 +3589,8 @@ const SETTINGS_SELECT_COLS =
   "onboarding_completed, onboarding_completed_at, updated_at";
 
 router.get("/compass/settings", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -3407,7 +3604,7 @@ router.get("/compass/settings", async (req, res) => {
   const { data, error } = settingsResult;
 
   if (error) {
-    req.log.warn({ err: error, userId: user.id }, "compass/settings GET: read failed");
+    req.log.warn("compass/settings GET: read failed");
     sendError(res, "db_error", "Could not load settings", { exposeDetail: true });
     return;
   }
@@ -3419,7 +3616,7 @@ router.get("/compass/settings", async (req, res) => {
     ...settingsBase,
     current_city: locResult.data?.city ?? null,
   };
-  res.json({ settings: settingsPayload });
+  res.json({ settings: settingsPayload, stored: data != null });
 });
 
 // ── PATCH /api/compass/settings ───────────────────────────────────────────────
@@ -3437,8 +3634,12 @@ const patchSettingsSchema = z.object({
   onboarding_completed:        z.boolean().optional(),
 });
 
+const feedPrivacySchema = patchSettingsSchema.omit({ onboarding_completed: true })
+  .required().extend({ updated_at: z.string().min(1) });
+
 router.patch("/compass/settings", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -3472,27 +3673,27 @@ router.patch("/compass/settings", async (req, res) => {
     .upsert(upsertData, { onConflict: "user_id" });
 
   if (error) {
-    req.log.warn({ err: error, userId: user.id }, "compass/settings PATCH: upsert failed");
+    req.log.warn("compass/settings PATCH: upsert failed");
     sendError(res, "db_error", "Could not save settings", { exposeDetail: true });
     return;
   }
 
-  // Read-back echo. The upsert already landed, so a failed read must not fail
-  // the request — but the fallback below renders every setting the caller did
-  // NOT send as the built-in DEFAULT, which for this table means showing
-  // default privacy/sharing toggles over whatever the user actually has stored.
-  // A client that then PATCHes the screen back would write those defaults in.
-  // Log it so the substitution is never silent.
+  invalidateCompassProfile(user.id);
+  await invalidateCompassFeed(sc, user.id, "settings_changed");
+
+  // A committed write only establishes the submitted fields. Never infer other
+  // privacy choices from first-access defaults if the full read is unavailable.
   const { data: updated, error: readBackErr } = await sc
     .from("compass_settings")
     .select(SETTINGS_SELECT_COLS)
     .eq("user_id", user.id)
     .maybeSingle();
-  if (readBackErr) {
-    req.log.warn({ err: readBackErr, userId: user.id }, "compass/settings PATCH: saved, but read-back failed; echoing defaults + request body");
+  if (readBackErr || !updated) {
+    req.log.warn("compass/settings PATCH: saved, but settings unavailable");
+    res.json({ settings: parsed.data, refreshRequired: true });
+    return;
   }
-
-  res.json({ settings: updated ?? { user_id: user.id, ...DEFAULT_COMPASS_SETTINGS, ...parsed.data } });
+  res.json({ settings: updated });
 });
 
 // ── POST /api/compass/analytics ───────────────────────────────────────────────
@@ -3757,6 +3958,7 @@ const recommendationsQuerySchema = z.object({
 });
 
 router.get("/compass/recommendations", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -3799,11 +4001,10 @@ router.get("/compass/recommendations", async (req, res) => {
   }
 
   try {
-    const profile = await getCompassProfile(sc, user.id);
-
     // ── surface=buddy ─────────────────────────────────────────────────────────
     // Separate query pipeline — skip the full Compass feed entirely.
     if (surface === "buddy") {
+      const profile = await getCompassProfile(sc, user.id);
       // Settings gate (defense-in-depth; frontend also checks before calling)
       const { data: settingsRow } = await sc
         .from("compass_settings")
@@ -3978,13 +4179,19 @@ router.get("/compass/recommendations", async (req, res) => {
 
     // ── surface=traveler ──────────────────────────────────────────────────────
     if (surface === "traveler") {
-      // Settings gate
-      const { data: travSettingsRow } = await sc
+      const profile = await getCompassProfile(sc, user.id);
+      const { data: travSettingsRow, error: settingsError } = await sc
         .from("compass_settings")
         .select("show_people_recommendations")
         .eq("user_id", user.id)
         .maybeSingle();
-      if (travSettingsRow && (travSettingsRow as any).show_people_recommendations === false) {
+      // A missing row gets the existing account default. A failed read cannot
+      // establish that the viewer permits people recommendations.
+      if (settingsError || (travSettingsRow && typeof travSettingsRow.show_people_recommendations !== "boolean")) {
+        sendError(res, "degraded_unavailable", "Could not check people recommendations.");
+        return;
+      }
+      if (travSettingsRow?.show_people_recommendations === false) {
         res.json({ recommendations: [], surface, disabled: true });
         return;
       }
@@ -4386,8 +4593,21 @@ router.get("/compass/recommendations", async (req, res) => {
       return;
     }
 
+    // The ordinary recommendation surfaces use the same current decisions
+    // as the feed. Keep Passport's existing empty answer for a withheld audience.
+    const privacy = await feedPrivacy(sc, user.id);
+    if (typeof privacy === "string") {
+      res.json({ recommendations: [], surface });
+      return;
+    }
+    if (!privacy) {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const profile = await profileForChoices(sc, user.id, privacy);
     // Allow caller to override the context city.
-    const effectiveProfile = city ? { ...profile, currentCity: city } : profile;
+    // A chosen city is available only while its own setting is enabled.
+    const effectiveProfile = city && privacy.settings.use_chosen_city ? { ...profile, currentCity: city } : profile;
 
     const signals = defaultSignals(
       effectiveProfile as typeof profile,
@@ -4401,7 +4621,11 @@ router.get("/compass/recommendations", async (req, res) => {
     // the k-anonymity aggregation, so it can only reorder what a user may
     // already see, never widen it.
     if (temporaryIntent) context.temporaryIntent = temporaryIntent;
-    const items   = await hydrateCompassItems(sc, effectiveProfile as typeof profile);
+    const items = (await hydrateCompassItems(sc, effectiveProfile)).filter(item =>
+      !privacy.suppressed.has(item.id) &&
+      (privacy.settings.show_buddy_recommendations || item.type !== "buddy") &&
+      (privacy.settings.show_people_recommendations || (item.type !== "user" && item.type !== "traveler"))
+    );
 
     // Choose section and type whitelist by surface
     const sectionName: SectionName =
@@ -4432,9 +4656,9 @@ router.get("/compass/recommendations", async (req, res) => {
         try {
           // census-compass CT-02: the trip's member ids from Trips' projection — every
           // membership row, as this signal always read them; unread is no signal.
-          const members = await buildTripCompassTripMemberIdsProjection(sc, tripId);
+          const members = privacy.settings.use_trip_data ? await buildTripCompassTripMemberIdsProjection(sc, tripId) : null;
           const memberSet = new Set<string>(
-            members.ok && acceptTripProjection(members.projection, {
+            members?.ok && acceptTripProjection(members.projection, {
               acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassTripMemberIdsProjection",
             }).accepted ? members.projection.memberIds : [],
           );
@@ -4475,28 +4699,9 @@ router.get("/compass/recommendations", async (req, res) => {
         attentionWithheld = held.withheld;
       }
     } else if (surface === "passport") {
-      // Load block list — fail-CLOSED: on any error, return empty to prevent leaking blocked users
-      let blockedIds: Set<string>;
-      try {
-        // census-telegraph T220: still ONE direction — blocked_id where blocker_id is the
-        // viewer (widening it is a product decision) — through the shared reader:
-        // read WHOLE by key, where one range-less read was cut at db-max-rows.
-        const blocks = await readBlockDirection(sc, user.id, "outgoing");
-        if (!blocks.ok) {
-          req.log.warn({ err: blocks.reason }, "compass/recommendations: block-list fetch failed; returning empty");
-          res.json({ recommendations: [], surface });
-          return;
-        }
-        blockedIds = new Set<string>(blocks.ids);
-        // Every failure — a returned error, a thrown read, an answer that is not a
-        // row list, a row naming nobody — is `!ok` and takes the empty answer above;
-        // `(blocks ?? [])` read a non-list as "blocked nobody" and served everyone.
-      } catch (err) {
-        req.log.warn({ err }, "compass/recommendations: block-list fetch threw; returning empty");
-        res.json({ recommendations: [], surface });
-        return;
-      }
-
+      // Preserve the Passport-specific outgoing filter. The profile safety
+      // check already considers both directions and mutes for all surfaces.
+      const blockedIds = new Set(privacy.audience.blocks.outgoing);
       candidateItems = candidateItems.filter((fi: any) => passesPassportFilter(fi, blockedIds));
     }
 
@@ -4525,8 +4730,8 @@ router.get("/compass/recommendations", async (req, res) => {
         type,
         category: String(inner.category ?? fi.category ?? ""),
         title:    inner.title ?? fi.title ?? null,
-        reason:   buildReasonText(type, fi.explanationKey, city ?? profile.currentCity ?? null),
-        city:     inner.city ?? (inner.data?.city as string | undefined) ?? city ?? profile.currentCity ?? null,
+        reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
+        city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
         data,
       };
     });
@@ -4534,7 +4739,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // ── Static trip-surface items: safety note + language tip ─────────────────
     // Appended after scored items, up to limit. Scope to trip surface only.
     if (surface === "trip") {
-      const effectiveCity = city ?? profile.currentCity ?? null;
+      const effectiveCity = effectiveProfile.currentCity ?? null;
       const remaining = limit - recommendations.length;
 
       if (remaining > 0 && effectiveCity) {
@@ -4607,6 +4812,15 @@ router.get("/compass/recommendations", async (req, res) => {
         }
       }
     }
+
+    // Revalidate the selected sources in one batch per kind before any
+    // exposure is recorded. Static trip tips have no backing source row.
+    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }] })) {
+      sendError(res, "degraded_unavailable", "Suggested items changed. Please try again.");
+      return;
+    }
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res,
+      surface === "passport" ? () => res.json({ recommendations: [], surface }) : undefined)) return;
 
     void logCompassImpression(recommendations, user.id, effectiveSessionId);
     res.json({
@@ -4810,13 +5024,13 @@ router.get("/compass/debug/recommendations", async (req, res) => {
   const { client, user } = auth;
 
   // Admin gate: must have profiles.role = 'admin'
-  const { data: profileRow, error: profileErr } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  // and an active account. The shared predicate reads both together
+  // (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator is refused, and so is one whose account cannot be read.
+  // It sends nothing itself, so the refusal below is this route's own.
+  // Nothing is remembered: both are read for every request.
 
-  if (profileErr || !profileRow || (profileRow as any).role !== "admin") {
+  if (!(await isAdmin(client, user.id))) {
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return;
   }
@@ -5102,4 +5316,78 @@ router.get("/compass/people/:userId/passport", async (req, res) => {
   }
 });
 
+// The client opens one served community place. The feed snapshot is not a
+// permission grant, and a place name or description never needs to enter a URL.
+router.get("/compass/places/:id", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  const parsed = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success) { sendError(res, "invalid_payload"); return; }
+  const id = parsed.data.toLowerCase();
+  const userId = auth.user.id;
+  try {
+    if (!await isCompassEnabled(sc) || !await isEnabled(sc, "COMPASS_FEED_ENABLED")) {
+      sendError(res, "feature_disabled"); return;
+    }
+    const privacy = await feedPrivacy(sc, userId);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable"); return;
+    }
+    if ([id, "place:" + id, "db/" + id].some(key => privacy.ignored.has(key) || privacy.suppressed.has(key))) {
+      sendError(res, "not_found"); return;
+    }
+    const {blocks, mutes} = privacy.audience;
+    const excluded = new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]);
+    const { readCompassPlace } = await import("./discovery.js");
+    const place = await readCompassPlace(userId, id, excluded);
+    if (place === undefined) { sendError(res, "degraded_unavailable"); return; }
+    if (!place) { sendError(res, "not_found"); return; }
+    if (!await stillAuthorized(sc, userId, privacy.revision, res)) return;
+    res.json({place});
+  } catch {
+    sendError(res, "degraded_unavailable");
+  }
+});
+
 export default router;
+
+type CurrentPrivacy = Exclude<Awaited<ReturnType<typeof feedPrivacy>>, string | null>;
+
+// A manual selection can coexist with an older GPS city. Clearing it must
+// not turn the old city into a new selection. Keep the unfiltered profile
+// cache separate from these decisions, including on the tier-zero read.
+async function profileWithCity(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy, fresh = false) {
+  const base = await getCompassProfile(sc, userId, fresh, privacy.audience);
+  const row = privacy.audience.location.data;
+  const { use_location, use_chosen_city } = privacy.settings;
+  const noCity = { ...base, currentCity: null, currentCountry: null };
+  if (!row) return noCity;
+  const manual = typeof row.manual_city === "string" ? row.manual_city.trim() : "";
+  if (manual || row.source === "manual_city") {
+    return manual && use_chosen_city
+      ? { ...base, currentCity: manual, currentCountry: row.manual_country ?? null }
+      : noCity;
+  }
+  if (["gps", "gps_fresh", "gps_cached", "last_known"].includes(row.source)) {
+    return use_location && row.permission_status === "granted" ? base : noCity;
+  }
+  // A legacy city with no provenance needs both choices. Never reuse
+  // an unclassified city after one choice or device permission was withdrawn.
+  return !row.source && use_location && use_chosen_city &&
+    (row.permission_status == null || row.permission_status === "granted") ? base : noCity;
+}
+
+// Use the same decisions for context and cold or cached recommendations.
+async function profileForChoices(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy) {
+  const base = await profileWithCity(sc, userId, privacy);
+  const { settings } = privacy;
+  return {
+    ...base,
+    ...(!settings.use_trip_data ? { hasActiveTrip: false, hasActiveBooking: false,
+      upcomingTripWithin48h: false, hasFutureTripScheduled: false } : {}),
+    ...(!settings.use_history ? { categoryWeights: null } : {}),
+  };
+}

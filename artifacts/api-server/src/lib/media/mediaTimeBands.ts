@@ -67,7 +67,7 @@ export interface TimeBandItem {
    */
   intelSourceClass: SourceClass | null;
   /** Observed/derivation time — the temporal-envelope observed_at. Always timestamped. */
-  observedAt: string;
+  observedAt: string | null;
   /** Coarse human label — never a coordinate. */
   label: string | null;
   claimType: string | null;
@@ -262,7 +262,7 @@ export function toEarlierItem(m: MediaProjection): TimeBandItem {
     itemKind: "media",
     renderClass: "observed",
     intelSourceClass: null,
-    observedAt: m.capturedAt,
+    observedAt: m.observedAt === undefined ? m.capturedAt : m.observedAt,
     label: m.placeLabel ?? m.neighborhood ?? m.city ?? null,
     claimType: null,
     value: null,
@@ -452,7 +452,7 @@ export function assembleTimeBands(input: AssembleTimeBandsInput): {
   bands: MediaTimeBands;
   neverLiveRemoved: number;
 } {
-  const earlierItems = input.media.slice(0, MAX_BAND_ITEMS).map(toEarlierItem);
+  const earlierItems = input.media.filter(m => m.observedAt !== null).slice(0, MAX_BAND_ITEMS).map(toEarlierItem);
   const nowItems = input.now.available ? input.now.liveClaims.map(toNowItem) : [];
   const typicalItems = input.substrate.typicalRows.slice(0, MAX_BAND_ITEMS).map(toTypicalItem);
   // Predictions without confidence are omitted (§17).

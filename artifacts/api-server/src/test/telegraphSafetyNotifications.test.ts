@@ -506,7 +506,7 @@ describe("the doors produce it", () => {
     const c = makeFakeClient(doorSeed(over) as Record<string, any[]>, { onRead: (table, store) => { if (table === "notifications") for (const r of store.notifications ?? []) { r["metadata->>causal_event_id"] = r.metadata?.causal_event_id; r.created_at ??= new Date().toISOString(); } } });
     // 3665's telegraph_record_forward, reduced to the forwarded outcome (telegraphForwarding.test.ts holds its refusals).
     c.rpc = async (name: string, a: any) => {
-      if (name !== "telegraph_record_forward") return { data: null, error: { message: "rpc not modelled" } };
+      if (name === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; if (name !== "telegraph_record_forward") return { data: null, error: { message: "rpc not modelled" } };
       const id = "73000000-0000-4000-8000-0000000000f9";
       const createdAt = new Date().toISOString();
       c._store.messages!.push({ id, thread_id: a.p_target_thread_id, sender_id: a.p_forwarder_id, body: a.p_body, msg_type: a.p_msg_type, subtype: a.p_subtype, media_url: null, deleted_at: null, created_at: createdAt });

@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
+import { requestLogPath } from "../lib/logger.js";
 import { _setTestClient } from "../lib/http.js";
 
 // ---------------------------------------------------------------------------
@@ -255,6 +256,33 @@ describe("POST /api/trips/invite-link/:token/accept — idempotency & usage cap"
 
   after(() => {
     if (server) server.close();
+  });
+
+  it("redacts link path values while preserving ordinary request paths", () => {
+    for (const [input, expected] of [
+      ["/invite/test-link", "/invite/:token"],
+      ["/api/trips/invite-link/x%2Fy/preview?debug=1", "/api/trips/invite-link/:token/preview"],
+      ["/api/events/share-link/abc/preview", "/api/events/share-link/:token/preview"],
+      ["/api/passport/event-passport/abc#fragment", "/api/passport/event-passport/:token"],
+      ["/Invite/extra/segments", "/Invite/:token"],
+      ["/api/trips/trip-id/invite-links?page=1", "/api/trips/trip-id/invite-links"],
+      ["/api/health", "/api/health"],
+    ] as const) assert.equal(requestLogPath(input), expected);
+  });
+
+  it("keeps the route in diagnostics without disclosing the link, query or authorization", async () => {
+    const { client } = makeClient({ isMemberOnFirstCheck: true });
+    _setTestClient(client, true);
+    let logged: unknown;
+    server.prependOnceListener("request", (req, res) => {
+      res.once("finish", () => { logged = req.log.bindings(); });
+    });
+    const result = await post(port, `/trips/invite-link/${LINK_TOKEN}/accept?campaign=private-query`, "joiner-token");
+    assert.equal(result.status, 200);
+    assert.equal(result.body.status, "already_member");
+    const serialized = JSON.stringify(logged);
+    assert.ok(serialized.includes("/api/trips/invite-link/:token/accept"));
+    for (const secret of [LINK_TOKEN, "private-query", "joiner-token"]) assert.ok(!serialized.includes(secret));
   });
 
   // ── Test 1: retry after full success ──────────────────────────────────────

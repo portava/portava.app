@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
+import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
 } from 'react-native';
+import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
@@ -12,13 +15,15 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../s
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
 import {
-  getBuddyProfile, createBooking, getBuddyBlockedDates,
+  getBuddyProfile, getBooking, createBooking, checkoutAppointmentOptions, type AppointmentOption, getBuddyBlockedDates,
   classifyBookingRefusal,
-  type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
+  type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
 } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
@@ -135,7 +140,7 @@ function PolicyAccordion() {
       </View>
       {open && (
         <Text style={pol.body}>
-          Cancel up to 24 hours before your booking start time for a full deposit refund. Cancellations within 24 hours forfeit the deposit. Buddy no-shows are fully refunded.
+          If you cancel before the service starts, any payment collected through the app qualifies for a full refund. It is not refunded automatically: ask for a refund on the booking's page. A payment that was already started may still go through after you cancel. If the service has started, you can ask there too, and our support team decides. If a direct payment is disputed, contact support.
         </Text>
       )}
     </Pressable>
@@ -145,27 +150,36 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; marketOfferId?:string;previousOuting?:string;gapPreview?:string;marketVersion?:string;marketCity?:string;marketPrice?:string;marketPayment?:string;marketStartsAt?:string;marketServices?:string;marketAddons?:string;marketMessage?:string; tripId?:string; replacesId?:string; rescueId?:string; rescueCash?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; exactPriceMinor?:string; exactSourceVersion?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
+  const [tip, setTip] = useState('');
+  const [milestones, setMilestones] = useState<{label:string; price:string}[]>([]);
+  const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
   const [buddy, setBuddy] = useState<BuddyProfile | null>(null);
   const [selectedPackage, setSelectedPackage] = useState<BuddyPackage | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pendingKeys=useRef(new Map<string,string>());
+  const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const once = useOneAtATime();
 
-  const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : 'city');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [duration, setDuration] = useState(2 * 3600);
+  const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : (params.exactService as BuddyCategory ?? 'city'));
+  const [date, setDate] = useState(params.exactDate ?? '');
+  const [time, setTime] = useState(params.exactTime ?? '');
+  const [timeZone, setTimeZone] = useState(params.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [fold, setFold] = useState<0 | 1 | undefined>(params.exactFold === '1' ? 1 : params.exactFold === '0' ? 0 : undefined);
+  const [duration, setDuration] = useState(Number(params.exactDuration) || 2 * 3600);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
-  const [groupSize, setGroupSize] = useState(1);
+  const [groupSize, setGroupSize] = useState(Number(params.exactParty) || 1);
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
-  const [customZone, setCustomZone] = useState('');
+  const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
+  const [linkTrip,setLinkTrip]=useState(!!params.gapPreview);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
     safeReturn: true, shareLocation: false, publicOnly: true,
@@ -188,19 +202,43 @@ export default function RentABuddyCheckout() {
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]);
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
   const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
     setLoading(true);
+    setError(null);
     const res = await getBuddyProfile(buddyId);
+    if (params.replacesId) {
+      const previous=await getBooking(params.replacesId);
+      if (!previous.ok || !previous.data.booking?.viewerIsTraveler || !previous.data.booking.quoteVersion) {
+        setLoading(false); setError('The original appointment could not be read.'); return;
+      }
+      const b=previous.data.booking;
+      if (!['requested', 'declined', 'expired', 'cancelled_by_buddy'].includes(b.status) ||
+          (params.expectedQuote !== undefined && String(b.quoteVersion) !== params.expectedQuote) ||
+          (params.expectedGeneration !== undefined && String(b.generation) !== params.expectedGeneration)) {
+        setLoading(false);
+        setError('The appointment changed. Return to the booking to review current offers.');
+        return;
+      }
+      const civil = b.startsAt && b.timeZone ? appointmentCivilTime(Date.parse(b.startsAt) / 1000, b.timeZone) : null;
+      setPriorOffer(b); setDate(civil?.date ?? b.bookingDate); setTime(civil?.time ?? b.startTime ?? '');
+      setFold(civil?.fold);
+      setTimeZone(b.timeZone ?? ''); setDuration(b.durationH*3600); setGroupSize(b.groupSize);
+      setCategory(b.category as BuddyCategory); setCustomZone(b.meetingPlace ?? ''); setZoneIndex(null);
+    }
     setLoading(false);
     if (!res.ok) { setError(res.error); return; }
     setBuddy(res.data.buddy);
     setPackages(res.data.packages);
-    if (params.packageId) {
-      const pkg = res.data.packages.find(p => p.id === params.packageId);
-      if (pkg) { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }
+    const packageId = preferredPackageId ?? params.packageId;
+    if (packageId) {
+      const pkg = res.data.packages.find(p => p.id === packageId);
+      if (!pkg) { setSelectedPackage(null); setError("This package is no longer available."); return; }
+      setSelectedPackage(pkg);
+      setDuration(pkg.durationH * 3600);
+      setCategory(pkg.category as BuddyCategory);
     }
-  }, [buddyId, params.packageId]);
+  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -230,20 +268,80 @@ export default function RentABuddyCheckout() {
     return out;
   }, [blockedRanges]);
 
-  const hourlyRate = buddy?.hourlyRateUsd ?? 0;
+  const hourlyRate = buddy?.hourlyRateUsd;
+  const bookingPackage = params.layoverSessionId || params.marketOfferId ? null : selectedPackage;
+  const durationH = bookingPackage?.durationH ?? duration / 3600;
+  const totalUsd = params.marketOfferId ? Number(params.marketPrice)/100 : bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
+  const reviewedTotalMinor = totalUsd == null ? null : Math.round(totalUsd * 100);
+  const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
+    (!params.marketOfferId || params.marketPayment === 'full_in_app');
+  const fixedPrice = !!bookingPackage || !!params.marketOfferId;
+  const minor = (amount: string) => /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1;
+  const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
+    buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
+    milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],
+  } : undefined;
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
-  const submitBooking = async (acceptSafety = false) => {
-    if (!buddy || submitting || unavailableReason || ineligibleReason) return;
-    const durationH = Math.max(1, Math.round(duration / 3600));
+  const submitBooking = async (acceptSafety = false, offer?: AppointmentOption) => {
+    if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
+    if (settlementTerms && (settlementTerms.tipMinor < 0 || settlementTerms.milestones.some(m=>!m.label || m.amountMinor<0) ||
+        (settlementTerms.milestones.length>0 && settlementTerms.milestones.reduce((sum,m)=>sum+m.amountMinor,0)!==reviewedTotalMinor))) {
+      Alert.alert('Check the amounts', 'Enter USD amounts to the cent. The named milestones must add up to the service price.');
+      return;
+    }
+    const pinned = params.exactPriceMinor !== undefined || params.exactSourceVersion !== undefined;
+    if (pinned && (!params.exactDigest || !time || params.exactPriceMinor !== String(reviewedTotalMinor) ||
+        !/^[1-9]\d*$/.test(params.exactSourceVersion ?? '') || (!!offer && String(offer.sourceVersion) !== params.exactSourceVersion))) {
+      Alert.alert('Appointment changed', 'Return to the appointment list to review the current time and price.');
+      return;
+    }
+    if(params.marketOfferId && !time){Alert.alert('Choose an exact appointment time');return;}
     setSubmitting(true); setActionableRefusal(null);
+    if (time && !params.layoverSessionId && !offer) {
+      const result = await checkoutAppointmentOptions({ buddyId: buddy.id, market: params.marketCity ?? buddy.city,
+        service: category, meetingPlace: location.trim(), totalMinor: reviewedTotalMinor,
+        bookingDate: date, startTime: time, timeZone, fold, durationH, party: groupSize });
+      setSubmitting(false);
+      const options = result.ok ? result.data.options.filter(o =>
+        (!params.exactDigest || o.termsDigest === params.exactDigest) &&
+        (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
+      if (!result.ok || !options.length) {
+        Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
+          ? 'Check the local time and choose an occurrence if the hour repeats.'
+          : 'There is no verified offer for this meeting place, time, party and price.');
+        return;
+      }
+      setOffers({ options, acceptSafety });
+      return;
+    }
+    setOffers(null);
+    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(settlementTerms ? [settlementTerms] : []),...(params.marketOfferId?[params.marketOfferId,params.marketVersion]:[]),...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
+    const storage=getStorage();
+    const storageKey='rab-open-'+(material ?? '');
+    let openKey:string|undefined;
+    if(material) {
+      openKey=pendingKeys.current.get(material) || (await storage?.getItem(storageKey).catch(()=>null)) || makeIdempotencyKey('rab');
+      pendingKeys.current.set(material,openKey);
+      await storage?.setItem(storageKey,openKey).catch(()=>{});
+    }
     const res = await createBooking({
       buddyId: buddy.id,
-      packageId: params.layoverSessionId ? undefined : selectedPackage?.id, layoverSessionId: params.layoverSessionId,
+      packageId: bookingPackage?.id,
+      ...(params.marketOfferId && params.marketVersion ? {marketOffer:{id:params.marketOfferId,version:params.marketVersion},paymentMode:params.marketPayment} : {}),
+      ...(params.tripId && linkTrip ? {tripId:params.tripId} : {}),
+      ...(params.rescueId && params.rescueCash==='1' ? {paymentMode:'deposit_plus_cash'} : {}),
+      ...(params.rescueId ? {lateRescue:{offerId:params.rescueId,revision:Number(params.rescueRevision)},tripId:params.tripId} : {}),
+      ...(priorOffer ? {replaces:{offerId:priorOffer.id,quoteVersion:priorOffer.quoteVersion!,generation:priorOffer.generation!},
+        tripId:priorOffer.tripId ?? undefined} : {}),
+      layoverSessionId: params.layoverSessionId,
       bookingDate: date,
       startTime: time || undefined,
       durationH,
       groupSize,
-      city: buddy.city,
+      reviewedTotalMinor,
+      ...(settlementTerms ? {settlementTerms} : {}),
+      ...(!params.layoverSessionId && time ? { appointmentProtocol: 1 as const, openKey, timeZone, fold, termsDigest: offer?.termsDigest, sourceVersion: offer?.sourceVersion, placeId: offer?.placeId } : {}),
+      city: params.marketCity ?? buddy.city,
       countryCode: (buddy as any).country_code ?? (buddy as any).country ?? undefined,
       meetupLocation: location || undefined,
       category: params.layoverSessionId ? 'layover' : category,
@@ -253,6 +351,21 @@ export default function RentABuddyCheckout() {
     setSubmitting(false);
 
     if (!res.ok) {
+      if (noReply(res)) {
+        Alert.alert('No reply yet', openKey
+          ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
+          : 'Your request may have been sent. Check your bookings before you send it again.');
+        return;
+      }
+      if (res.error === 'invalid_appointment_time') {
+        Alert.alert('Check the meeting time', 'Choose a future time in the meeting time zone. For a repeated clock hour, select the first or second occurrence.');
+        return;
+      }
+      if (res.error === 'booking_terms_changed') {
+        await load(selectedPackage?.id);
+        Alert.alert('Review updated booking', 'The booking details changed. Check the current terms before sending a new request.');
+        return;
+      }
       // The three-way decision lives in `rentABuddyBookingErrors.ts` and is
       // pinned there, because its ORDER is the behaviour: the ACTIONABLE class
       // has to beat both of the others, or the one refusal a person can do
@@ -275,6 +388,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});}
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -301,7 +415,7 @@ export default function RentABuddyCheckout() {
   };
 
   if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={load} />;
+  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
@@ -382,7 +496,7 @@ export default function RentABuddyCheckout() {
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>Hourly rate (${hourlyRate}/hr)</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate ($${hourlyRate}/hr)`}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -416,7 +530,17 @@ export default function RentABuddyCheckout() {
           </Section>
         )}
 
+        {params.previousOuting && <ProductTerms title="Previously accepted outing" value={params.previousOuting}/>}
+        {params.gapPreview && <ProductTerms value={params.gapPreview} title="Outing and firm return" />}
+        {params.marketOfferId && <Section title="Marketplace proposal">
+          {!!params.marketStartsAt && <Text>Proposed start · {params.marketStartsAt}</Text>}
+          {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
+          {!!params.marketServices && <ProductTerms value={params.marketServices} title="Included services" />}
+          {!!params.marketAddons && <ProductTerms value={params.marketAddons} title="Offered add-ons" />}
+          <Text>Payment · {params.marketPayment==='full_in_app'?'In app':'Cash balance'}</Text>
+        </Section>}
         {params.layoverSessionId ? <Section title="Layover specialist"><Text testID="layover-booking-window">{layoverBookingWindowCopy(params.bookingStartsAt, params.bookingEndsBy, params.timezone)} Your chosen slot will be checked again before booking. Choose a public meeting place.</Text></Section> : null}
+        {bookingPackage?.studioContent && <ProductTerms value={bookingPackage.studioContent} title={`Experience edition ${bookingPackage.studioEdition}`} />}
         <Section title="Date & time">
           <View style={styles.row}>
             <View style={[styles.inputWrap, { flex: 1 }]}>
@@ -445,6 +569,27 @@ export default function RentABuddyCheckout() {
             </View>
           </View>
         </Section>
+
+        {!!time && !params.layoverSessionId && (
+          <Section title="Meeting time zone">
+            <TextInput style={styles.input} accessibilityLabel="Meeting time zone" value={timeZone}
+              autoCapitalize="none" autoCorrect={false} onChangeText={setTimeZone} />
+            <Text style={styles.inputLabel}>For a repeated hour when clocks change</Text>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              {(['First occurrence', 'Second occurrence'] as const).map((label, i) => (
+                <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: fold === i }}
+                  style={[styles.pkgOption, fold === i && styles.pkgOptionActive]} onPress={() => setFold(i as 0 | 1)}>
+                  <Text style={styles.pkgOptionText}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Section>
+        )}
+
+        {params.tripId && time && !priorOffer && !params.rescueId && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
+          accessibilityState={{checked:linkTrip}} disabled={!!params.gapPreview} onPress={()=>setLinkTrip(v=>!v)}>
+          <Text>{linkTrip?'✓ ':''}Link the service time and booking status to my trip after confirmation</Text>
+        </Pressable>}
 
         {/* Duration */}
         {!selectedPackage && (
@@ -535,11 +680,29 @@ export default function RentABuddyCheckout() {
           />
         </Section>
 
+        {reviewedCard && <Section title="Payment terms">
+          <Text>Tip for {buddy.displayName || 'your Buddy'} (USD)</Text>
+          <TextInput style={styles.input} accessibilityLabel="Designated tip in USD" keyboardType="decimal-pad" value={tip} onChangeText={setTip} placeholder="0.00" />
+          {fixedPrice && <>
+            {milestones.map((m,i)=><View key={i}>
+              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} name`} placeholder="Service milestone" maxLength={120} value={m.label}
+                onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
+              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} price in USD`} placeholder="USD" keyboardType="decimal-pad" value={m.price}
+                onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
+              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>Remove milestone {i+1}</Text></Pressable>
+            </View>)}
+            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>Add a priced milestone</Text></Pressable>}
+          </>}
+        </Section>}
+        <Section title="Booking total">
+          <Text style={styles.pkgOptionText}>{reviewedTotalMinor === null ? 'Price unavailable' : `USD ${(reviewedTotalMinor / 100).toFixed(2)} for your group`}</Text>
+        </Section>
+
         {/* Payment explanation */}
         <View style={[styles.paymentNotice, { marginHorizontal: space.lg, marginTop: space.xl }]}>
           <Info size={13} color={color.deep} />
           <Text style={styles.paymentNoticeText}>
-            No payment is charged through the app. You and your Buddy agree on payment directly after they confirm your booking.
+            Sending a booking request does not collect payment. Review the full party price before you confirm.
           </Text>
         </View>
 
@@ -547,7 +710,7 @@ export default function RentABuddyCheckout() {
         <View style={styles.confirmNotice}>
           <AlertTriangle size={14} color={color.warn} />
           <Text style={styles.confirmNoticeText}>
-            Your request is sent to the Buddy for review. Booking is confirmed only after they accept.
+            {time && !params.layoverSessionId ? 'Your Buddy reviews the offer first. Return to this booking to confirm the appointment after they accept.' : 'Your request is sent to the Buddy for review. Booking is confirmed only after they accept.'}
           </Text>
         </View>
 
@@ -592,8 +755,8 @@ export default function RentABuddyCheckout() {
             (!policyAccepted || submitting || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
-          onPress={handleBook}
-          disabled={!policyAccepted || submitting || !!unavailableReason || !!ineligibleReason}
+          onPress={() => void once(handleBook)}
+          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || !!unavailableReason || !!ineligibleReason}
           testID="checkout-confirm-btn"
         >
           <CalendarCheck size={16} color={color.onInk} />
@@ -625,6 +788,29 @@ export default function RentABuddyCheckout() {
         title="Select start time"
       />
 
+      <Modal visible={offers !== null} onRequestClose={() => setOffers(null)} animationType="slide">
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg }}>
+          <Text style={styles.headerTitle}>Review appointment offer</Text>
+          {(offers?.options ?? []).map(option => (
+            <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
+              <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
+              <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
+              <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
+              {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
+              {settlementTerms?.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
+              <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
+              {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
+              <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
+                onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
+                <Text style={styles.pkgOptionText}>Request this offer</Text>
+              </Pressable>
+            </View>
+          ))}
+          <Pressable accessibilityRole="button" style={styles.pkgOption} onPress={() => setOffers(null)}><Text>Edit appointment</Text></Pressable>
+        </ScrollView>
+      </Modal>
       <SafetyTutorialModal
         visible={tutorialVisible}
         onAcknowledge={async () => {
@@ -634,7 +820,7 @@ export default function RentABuddyCheckout() {
           if (pendingBook) {
             setPendingBook(false);
             // acceptSafety=true records first_booking_safety_acknowledged_at server-side
-            await submitBooking(true);
+            await once(() => submitBooking(true));
           }
         }}
       />

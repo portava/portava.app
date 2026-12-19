@@ -13,15 +13,16 @@ import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts';
 
 interface Props {
+  session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
   visible:          boolean;
   recommendationId: string | null;
   onClose:          () => void;
 }
 
-export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
+export function CompassWhySheet({ visible, recommendationId, onClose, session }: Props) {
   const {
     explanation, factors, compassMatch, communityScore, loading, fetch, clear,
-  } = useCompassWhyExplanation();
+  } = useCompassWhyExplanation(session);
 
   useEffect(() => {
     if (visible && recommendationId) {
@@ -29,7 +30,8 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
     } else if (!visible) {
       clear();
     }
-  }, [visible, recommendationId]);
+    return clear;
+  }, [visible, recommendationId, fetch, clear]);
 
   return (
     <Modal
@@ -38,7 +40,10 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      {/* The tap-away layer keeps its touch, but is not one stop around the sheet:
+          Close, the explanation and "Got it" are reached separately. The iOS
+          escape gesture closes the sheet like system back does. */}
+      <Pressable style={styles.backdrop} onPress={onClose} accessible={false} onAccessibilityEscape={onClose}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
 
@@ -48,7 +53,9 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
               <Sparkles size={18} color={color.signal} />
               <Text style={styles.title}>Why am I seeing this?</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={8}>
+            {/* 4 points of padding, taken back by the margin, bring the target
+                to 44 without moving the X or the header. */}
+            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -104,7 +111,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
             </View>
           )}
 
-          <Pressable style={styles.dismissBtn} onPress={onClose}>
+          <Pressable style={styles.dismissBtn} onPress={onClose} accessibilityRole="button">
             <Text style={styles.dismissText}>Got it</Text>
           </Pressable>
         </View>
@@ -140,6 +147,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: space.lg,
+  },
+  closeBtn: {
+    padding: 4,
+    margin: -4,
   },
   headerLeft: {
     flexDirection: 'row',

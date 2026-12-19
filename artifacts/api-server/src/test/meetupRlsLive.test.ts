@@ -1,30 +1,11 @@
 /**
- * meetupRlsLive.test.ts — the meetup access matrix, measured through PostgREST.
+ * meetupRlsLive.test.ts — no client reads or writes a meetup except through the API.
  *
- * RED before migrations 2460 + 2461 are applied to the target database, GREEN
- * after. Before them every non-service read and write of meetups,
- * meetup_invites and meetup_time_options raises 42P17 (policy cycle, see
- * 2461); the first case here fails on exactly that, by design.
- *
- * WHAT IT PROVES (per viewer class, against one 'invitees'-visibility meetup)
- *   creator            reads the meetup, every invite row, the time option
- *   invitee (going)    reads the meetup, OWN invite row only, the time option
- *   invitee (pending)  the same — a pending invitee must see the meetup to answer
- *   outsider           reads nothing; cannot INSERT themselves an invite (2460)
- *   anon               reads nothing
- *   no viewer          hits the 42P17 error path
- * and the write half of 2460: an invitee can answer and remove their own row
- * but not re-point it; the creator can still invite.
- *
- * And 2462 (meetup_time_votes.mtv_own): an outsider cannot INSERT a vote on
- * the meetup's time option (42501 — and the SAME row inserted by the service
- * role succeeds, so nothing but the WITH CHECK refused it); an invitee and the
- * creator can. Requires 2462 as well; RED before it.
- *
- * Trip- and circle-visibility branches are not exercised here (they need a
- * trips / circle_memberships fixture); they were rehearsed on portava-ci inside
- * a rolled-back transaction on 2026-09-07 (crew+circle viewer: 2 meetups, 0
- * invites, 0 options — see the migration report).
+ * Needs migration 4399 on the target database. This suite used to measure the access matrix of the
+ * policies of 2460, 2461 and 2462 (creator, invitee, outsider, anon). Those policies are still
+ * there, without a client right to work on: the API decides who may make, see and answer a meetup.
+ * So a read or write by anybody, the creator included, is refused with 42501, and the service role
+ * does both.
  *
  * Live-DB suite: kept out of the curated npm test list; run by the live-DB job.
  * Run: node --import tsx/esm --env-file-if-exists=.env --test src/test/meetupRlsLive.test.ts
@@ -100,59 +81,28 @@ after(async () => {
   await purgeFixtureUsers(sc, USER_TAGS.map((t) => fixtureEmail(`${PREFIX}${t}@example.com`)));
 });
 
-async function read(client: SupabaseClient, table: string, col: string, ids: string[]) {
-  const { data, error } = await client.from(table).select("id").in(col, ids);
-  return { rows: data ?? [], error };
-}
-
-async function matrix(client: SupabaseClient) {
-  const m = await read(client, "meetups", "id", [M1, M2]);
-  const i = await read(client, "meetup_invites", "meetup_id", [M1, M2]);
-  const o = await read(client, "meetup_time_options", "meetup_id", [M1, M2]);
-  for (const [what, r] of [["meetups", m], ["meetup_invites", i], ["meetup_time_options", o]] as const) {
-    assert.equal(r.error, null, `${what}: read raised ${r.error?.code} ${r.error?.message} — the 42P17 cycle is still in place (apply 2460 then 2461)`);
-  }
-  return { meetups: m.rows.length, invites: i.rows.length, options: o.rows.length };
-}
-
 function assertDenied(error: any, what: string): void {
   assert.ok(error, `${what}: expected an RLS refusal, got success — the boundary is open`);
   const code = String(error.code ?? ""); const msg = String(error.message ?? "").toLowerCase();
   assert.ok(code === "42501" || msg.includes("row-level security"), `${what}: expected 42501, got code=${code} msg=${error.message}`);
 }
 
-describe("meetup RLS access matrix (2460 + 2461)", { skip: !CREDS_AVAILABLE }, () => {
-  it("no viewer hits the 42P17 error path", async () => {
-    for (const t of USER_TAGS) await matrix(userClient(users[t].token));
-    await matrix(anonClient());
+describe("meetups are closed to clients (4399)", { skip: !CREDS_AVAILABLE }, () => {
+  it("nobody reads meetups, invitations, options or votes directly: the API does (4399)", async () => {
+    for (const client of [...USER_TAGS.map((t) => userClient(users[t].token)), anonClient()]) {
+      for (const table of ["meetups", "meetup_invites", "meetup_time_options", "meetup_time_votes"]) {
+        assertDenied((await client.from(table).select("id").limit(1)).error, `${table} read`);
+      }
+    }
   });
 
-  it("creator: both meetups, every invite row, the time option", async () => {
-    assert.deepEqual(await matrix(userClient(users.creator.token)), { meetups: 2, invites: 2, options: 1 });
-  });
-
-  it("accepted invitee (going): the meetup, own row only, the time option", async () => {
-    assert.deepEqual(await matrix(userClient(users.going.token)), { meetups: 1, invites: 1, options: 1 });
-  });
-
-  it("pending invitee: the same — a pending invitee must see the meetup to answer it", async () => {
-    assert.deepEqual(await matrix(userClient(users.pending.token)), { meetups: 1, invites: 1, options: 1 });
-  });
-
-  it("outsider: nothing", async () => {
-    assert.deepEqual(await matrix(userClient(users.outsider.token)), { meetups: 0, invites: 0, options: 0 });
-  });
-
-  it("anon: nothing", async () => {
-    assert.deepEqual(await matrix(anonClient()), { meetups: 0, invites: 0, options: 0 });
-  });
-
-  it("outsider cannot invite themselves (2460), so cannot read their way in", async () => {
-    const { error } = await userClient(users.outsider.token).from("meetup_invites").insert({ meetup_id: M1, user_id: users.outsider.id });
-    assertDenied(error, "self-invite");
+  it("nobody writes an invitation: not the outsider for themselves, not the creator", async () => {
+    for (const t of ["outsider", "creator"] as const) {
+      const { error } = await userClient(users[t].token).from("meetup_invites").insert({ meetup_id: M1, user_id: users.outsider.id });
+      assertDenied(error, `invite by ${t}`);
+    }
     const { data } = await adminClient().from("meetup_invites").select("id").eq("meetup_id", M1).eq("user_id", users.outsider.id);
-    assert.equal((data ?? []).length, 0, "no self-minted row may exist");
-    assert.deepEqual(await matrix(userClient(users.outsider.token)), { meetups: 0, invites: 0, options: 0 });
+    assert.equal((data ?? []).length, 0, "no client-made row may exist");
   });
 
   it("an invitee cannot re-point their invitation at another meetup", async () => {
@@ -162,75 +112,24 @@ describe("meetup RLS access matrix (2460 + 2461)", { skip: !CREDS_AVAILABLE }, (
     assert.deepEqual((data ?? []).map((r: any) => r.meetup_id), [M1]);
   });
 
-  it("a pending invitee can answer their own invitation", async () => {
-    const { data, error } = await userClient(users.pending.token).from("meetup_invites").update({ status: "maybe" }).eq("meetup_id", M1).eq("user_id", users.pending.id).select("status");
-    assert.ifError(error);
-    assert.deepEqual((data ?? []).map((r: any) => r.status), ["maybe"]);
+  it("an invitee neither answers nor removes their invitation directly", async () => {
+    const mine = () => userClient(users.pending.token).from("meetup_invites");
+    assertDenied((await mine().update({ status: "maybe" }).eq("meetup_id", M1).eq("user_id", users.pending.id)).error, "answer");
+    assertDenied((await mine().delete().eq("meetup_id", M1).eq("user_id", users.pending.id)).error, "remove");
+    const { data } = await adminClient().from("meetup_invites").select("status").eq("meetup_id", M1).eq("user_id", users.pending.id);
+    assert.deepEqual((data ?? []).map((r: any) => r.status), ["pending"]);
   });
 
-  it("the creator can still invite, and the new invitee can then read", async () => {
-    const { error } = await userClient(users.creator.token).from("meetup_invites").insert({ meetup_id: M2, user_id: users.outsider.id });
-    assert.ifError(error);
-    const m = await read(userClient(users.outsider.token), "meetups", "id", [M2]);
-    assert.equal(m.error, null);
-    assert.equal(m.rows.length, 1, "an invited outsider reads the meetup they were invited to");
-    const other = await read(userClient(users.outsider.token), "meetups", "id", [M1]);
-    assert.equal(other.rows.length, 0, "...and still not the one they were not");
-  });
-
-  it("an invitee can remove their own row; nobody can remove another's", async () => {
-    const { error: dErr } = await userClient(users.outsider.token).from("meetup_invites").delete().eq("meetup_id", M1).eq("user_id", users.pending.id);
-    assert.ifError(dErr); // RLS filters, it does not raise, on DELETE
-    const { data: still } = await adminClient().from("meetup_invites").select("id").eq("meetup_id", M1).eq("user_id", users.pending.id);
-    assert.equal((still ?? []).length, 1, "another user's row must survive");
-    const { error } = await userClient(users.going.token).from("meetup_invites").delete().eq("meetup_id", M1).eq("user_id", users.going.id);
-    assert.ifError(error);
-    const { data: gone } = await adminClient().from("meetup_invites").select("id").eq("meetup_id", M1).eq("user_id", users.going.id);
-    assert.equal((gone ?? []).length, 0);
-    assert.deepEqual(await matrix(userClient(users.going.token)), { meetups: 0, invites: 0, options: 0 }, "with the row gone, access is gone");
-  });
-
-  // ── 2462: votes ──────────────────────────────────────────────────────────────
-
-  it("outsider cannot vote on the option — refused by the WITH CHECK and nothing else", async () => {
-    const row = { option_id: OPT, user_id: users.outsider.id, vote: "yes" };
-    const { error } = await userClient(users.outsider.token).from("meetup_time_votes").insert(row);
-    assertDenied(error, "outsider vote");
-    // Non-vacuity pin: the identical row is acceptable to every constraint —
-    // the service role (RLS bypass) inserts it — so only the policy refused.
+  it("nobody votes directly; the service role can record the same vote", async () => {
     const sc = adminClient();
-    const { data: twin, error: twinErr } = await sc.from("meetup_time_votes").insert(row).select("id").single();
-    assert.ifError(twinErr);
-    assert.ok((twin as any)?.id, "the service-role twin insert must succeed, or the refusal above proves nothing");
-    await sc.from("meetup_time_votes").delete().eq("id", (twin as any).id);
-    const { data } = await sc.from("meetup_time_votes").select("id").eq("option_id", OPT).eq("user_id", users.outsider.id);
+    for (const t of USER_TAGS) {
+      const row = { option_id: OPT, user_id: users[t].id, vote: "yes" };
+      assertDenied((await userClient(users[t].token).from("meetup_time_votes").insert(row)).error, `vote by ${t}`);
+      const { data: twin, error: twinErr } = await sc.from("meetup_time_votes").insert(row).select("id").single();
+      assert.ifError(twinErr);
+      await sc.from("meetup_time_votes").delete().eq("id", (twin as any).id);
+    }
+    const { data } = await sc.from("meetup_time_votes").select("id").eq("option_id", OPT);
     assert.equal((data ?? []).length, 0);
-  });
-
-  it("the pending invitee can vote, and can change but not re-point their vote", async () => {
-    // (`going` removed their own invite row in the case above; `pending` is
-    // still invited.)
-    const c = userClient(users.pending.token);
-    const { data, error } = await c.from("meetup_time_votes").insert({ option_id: OPT, user_id: users.pending.id, vote: "yes" }).select("id, vote");
-    assert.ifError(error);
-    assert.equal((data ?? []).length, 1);
-    const { error: uErr, data: changed } = await c.from("meetup_time_votes").update({ vote: "no" }).eq("option_id", OPT).eq("user_id", users.pending.id).select("vote");
-    assert.ifError(uErr);
-    assert.deepEqual((changed ?? []).map((r: any) => r.vote), ["no"]);
-    // An option on M2, which `pending` is not invited to.
-    const { data: opt2, error: oErr } = await adminClient().from("meetup_time_options").insert({ meetup_id: M2, proposed_date: "2026-10-02", time_block: "evening" }).select("id").single();
-    assert.ifError(oErr);
-    const { error: rErr } = await c.from("meetup_time_votes").update({ option_id: (opt2 as any).id }).eq("option_id", OPT).eq("user_id", users.pending.id);
-    assertDenied(rErr, "re-point vote");
-  });
-
-  it("the creator can vote on their own meetup's option without holding an invite row", async () => {
-    const { data, error } = await userClient(users.creator.token).from("meetup_time_votes").insert({ option_id: OPT, user_id: users.creator.id, vote: "maybe" }).select("id");
-    assert.ifError(error);
-    assert.equal((data ?? []).length, 1);
-    const { data: seen } = await userClient(users.creator.token).from("meetup_time_votes").select("user_id").eq("option_id", OPT);
-    assert.equal((seen ?? []).length, 2, "creator reads every vote on the option (pending + own)");
-    const { data: none } = await userClient(users.outsider.token).from("meetup_time_votes").select("user_id").eq("option_id", OPT);
-    assert.equal((none ?? []).length, 0, "outsider still reads none");
   });
 });

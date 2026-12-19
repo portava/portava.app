@@ -20,6 +20,7 @@
  * `await act(async () => {})` to drain the start chain.
  */
 
+import './callOwnerFixture.ts';
 import React from 'react';
 import { renderHook, act } from '@testing-library/react-native';
 
@@ -46,14 +47,6 @@ jest.mock('../../services/calls.ts', () => ({
   setHandRaised: jest.fn(),
 }));
 
-// NOTE: intentionally exhaustive — the real module creates a Supabase client
-// at import time.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: {
-    auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null } }) },
-  },
-}));
 
 import {
   CallProvider, useCallState, useCallActions, type LiveKitBridge,

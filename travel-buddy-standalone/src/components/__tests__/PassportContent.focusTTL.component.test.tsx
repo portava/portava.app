@@ -194,17 +194,11 @@ jest.mock('../../lib/availabilityChip', () => ({
 
 // ── Passport section/tab utilities ────────────────────────────────────────────
 
-// NOTE: intentionally exhaustive — passportSections/passportTabs are pure but
-// their modules transitively import RN components that need native modules.
+// NOTE: intentionally exhaustive — keep sections empty to isolate focus refresh.
+// Use the real tab order so deep-link selection follows the screen's own defaults.
 jest.mock('../passport/passportSections', () => ({
   resolveSectionOrder: () => [],
   resolveHiddenSections: () => new Set(),
-}));
-
-// NOTE: intentionally exhaustive — see passportSections note above.
-jest.mock('../passport/passportTabs', () => ({
-  resolveTabOrder: () => [],
-  TAB_LABELS:      {},
 }));
 
 // ── Sub-component stubs (null renders) ────────────────────────────────────────
@@ -339,6 +333,16 @@ describe('PassportContent — focus TTL guard: reload suppressed within TTL', ()
 
     expect(mockReload).not.toHaveBeenCalled();
 
+  });
+
+  it('refreshes a confirmed layout edit on return before the normal TTL expires', async () => {
+    await render(<PassportScreen />);
+    const { isProfileStaleSince } = require('../../hooks/usePassport.ts');
+    dateSpy.mockReturnValue(BASE_TIME + 1000);
+    isProfileStaleSince.mockReturnValueOnce(true);
+    await act(async () => { capturedFocusCallback(); });
+    expect(isProfileStaleSince).toHaveBeenCalledWith(BASE_TIME);
+    expect(mockReload).toHaveBeenCalledTimes(1);
   });
 
   it('calls reload() exactly once when refocused after the TTL has expired', async () => {

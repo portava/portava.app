@@ -26,8 +26,8 @@ line named in product discussion is unbuilt.
 |---|---|---|---|
 | 1 | **Marketplace commission** on Rent-a-Buddy bookings | % of a booking's `total_usd`, by buddy level | **Modelled, computed, never charged.** Fee schedule in `rent_buddy_fee_rules`; per-booking estimate written by `lib/rentBuddyEarningsLedger.ts` |
 | 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **Schema + admin editor exist; structurally always 0** — see §2.4 |
-| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:1853`), **and Portava takes none of it** — see §2.2 |
-| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:486`), ticket links must point off-platform to an allowlisted host (`:3813`) — see §3.5 |
+| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2126`), **and Portava takes none of it** — see §2.2 |
+| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:883`), ticket links must point off-platform to an allowlisted host (`:4513`) — see §3.5 |
 | 5 | **Subscriptions / paid tiers** | recurring consumer or buddy plans | **Not built.** No plan, subscription or entitlement table; no billing processor; no paywall — see §4 |
 | 6 | **Paid placement / promoted listings** | selling rank or feed position | **Refused by design**, with the refusal enforced in code in four places — see §6 |
 | 7 | **Data / intelligence licensing** | selling the place corpus or graph | **Not built and not designed.** No such surface exists in the tree |
@@ -46,7 +46,7 @@ and SOS flows are launch-ready" (`2210:3-6`). `0117_beta_feature_flags.sql:33` l
 is an inert `ON CONFLICT DO NOTHING` no-op, and says so in its own comment.
 
 The gate is fail-closed: `checkRentBuddyEnabled` returns `!!data && !!data.enabled`, so a missing
-row, a null client and a failed read all deny (`routes/rentABuddy.ts:170-176`, guard at `:225`).
+row, a null client and a failed read all deny (`routes/rentABuddy.ts:269-277`, guard at `:324`).
 
 > **What the flag's live value is, is not an in-tree fact.** Per
 > `.agents/memory/migration-applied-vs-committed.md` a migration file is not evidence of
@@ -112,7 +112,7 @@ The same commission is expressed as three different constants in three files:
 |---|---|---|
 | **per-level 25/22/15/12/12** | `rent_buddy_fee_rules` seed | the ledger writer, per booking |
 | **22 %** | `DEFAULT_PLATFORM_FEE_PERCENT` (`lib/rentBuddyEarningsLedger.ts:37`) | fallback when the buddy's level has no fee row |
-| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2179`) | the buddy dashboard's fee estimate when the ledger is empty |
+| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2444`) | the buddy dashboard's fee estimate when the ledger is empty |
 | **15 %** | `platformFeePct = 0.15`, level-blind — **REMOVED FROM THE TREE; see the correction below** | `GET /rent-a-buddy/dashboard/earnings/summary` — **for every buddy, at every level** |
 
 So a `new` buddy is quoted **15 %** by the earnings-summary screen, has **25 %** written to their
@@ -133,14 +133,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:7615#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:7632#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8718#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8735#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:6271` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7354#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
@@ -238,10 +238,10 @@ cashBalanceUsd = totalUsd - depositUsd                          routes/rentABudd
 ```
 
 The `0.3` is a literal. `rent_buddy_launch_controls.min_deposit_pct` exists, defaults to 30
-(`0134:1345`) and is **write-only** — an admin can set it (`routes/rentABuddy.ts:5449`, `:5466`)
+(`0134:1345`) and is **write-only** — an admin can set it (`routes/rentABuddy.ts:7531`, `:7564`)
 and nothing reads it. Meanwhile the marketplace booking paths (offer-accept, package-book) call a
 *different* engine, `calculateDeposit`, which applies risk rules
-(`routes/rentABuddyMarketplace.ts:1610`, `:1828`). **Two booking paths, two deposit policies.**
+(`routes/rentABuddyMarketplace.ts:1875`, `:1828`). **Two booking paths, two deposit policies.**
 Reconciling them is `09_Payment_Architecture.md`'s work; recorded here because the split
 determines how much of a booking is ever collectible in-app, and therefore how much of the take
 rate is enforceable rather than trust-based.
@@ -262,7 +262,7 @@ Both payment endpoints return **503** and refuse to mark anything paid:
 The comment above them states the reason: return 503 "so no booking is ever marked 'paid' and no
 false milestone notification is sent to the traveler" (`:1687-1688`). The buddy dashboard says the
 same to the buddy: "All figures are estimates. Cash balance is tracked but not charged. **Payout
-system not connected.**" (`routes/rentABuddyMarketplace.ts:2186`), and each ledger row carries
+system not connected.**" (`routes/rentABuddyMarketplace.ts:2451`), and each ledger row carries
 "Estimated — payout not processed" (`:2265`).
 
 There is **no payment processor in the tree at all**. The only Stripe references are Stripe
@@ -290,16 +290,16 @@ global TAM is not supported by the code.
 ### 3.5 Events: capacity without commerce
 
 Events carry real capacity and demand signal — `max_attendees`, `going_count`, waitlist,
-auto-transition when full (`routes/events.ts:289-315`, `:2671-2676`; field names per
+auto-transition when full (`routes/events.ts:615-654`, `:3821-3834`; field names per
 `.agents/memory/events-api-field-names.md`: `maxAttendees`, `goingCount`, camelCase from
 `formatEvent`). That is the shape of a ticketing business, and it is **deliberately not one**:
 
-- `priceType` is `z.enum(["free", "external"])` — on create (`:486`) and update (`:520`). There is
+- `priceType` is `z.enum(["free", "external"])` — on create (`:882`) and update (`:916`). There is
   **no "paid on Portava" value.**
 - `priceUrl` must resolve to one of eight allowlisted third-party ticketing hosts — Eventbrite,
-  Ticketmaster, DICE, RA, StubHub, AXS, TicketWeb, Universe (`:3813-3816`), enforced on create
-  (`:571`), on publish (`:1744`, `:4220`) and on update.
-- `priceUrl` is not even public: it is returned only to the host and participants (`:3784-3786`).
+  Ticketmaster, DICE, RA, StubHub, AXS, TicketWeb, Universe (`:4494-4497`), enforced on create
+  (`:967`), on publish (`:2274`, `:4928`) and on update (`:7427-7433`).
+- `priceUrl` is not even public: it is returned only to the host and participants (`:4467`).
 
 So Portava hands paying attendees to someone else and keeps none of it. That is a defensible
 current-state choice (no payments, no refunds, no chargeback exposure, no event-organiser
@@ -346,7 +346,7 @@ pays.** It is earned standing, not purchased access. A future consumer subscript
 axis, not an extension of this one — and it must not be allowed to collapse into it, because a
 buddy who could *buy* `elite` would be buying a 12 % take rate and a search-ranking position at
 the same time (`GET /api/buddies` sorts `featured DESC, average_rating DESC, review_count DESC`,
-per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:4596`).
+per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6472`).
 
 ### 4.4 If a tier is ever built, this is how the entitlement check must work
 

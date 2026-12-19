@@ -421,8 +421,14 @@ describe("GET /api/stories/:id — view recording idempotency", () => {
     });
     _setTestClient(client, true);
 
-    await req("GET", `/api/stories/${U.story5}`, undefined, viewer.token);
-    await req("GET", `/api/stories/${U.story5}`, undefined, viewer.token);
+    for (let i = 0; i < 2; i++) {
+      const response = await req("GET", `/api/stories/${U.story5}`, undefined, viewer.token);
+      assert.equal(response.status, 200);
+      assert.equal(response.json.viewedByMe, true);
+    }
+    const own = await req("GET", `/api/stories/${U.story5}`, undefined, owner.token);
+    assert.equal(own.json.viewedByMe, false);
+    assert.equal((client as any)._db.story_views.rows.length, 1);
 
     const views = (client as any)._db.story_views.rows.filter(
       (r: any) => r.story_id === U.story5 && r.viewer_id === viewer.id,

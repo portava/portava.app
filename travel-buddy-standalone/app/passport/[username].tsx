@@ -5,9 +5,9 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal,
+  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal, Platform,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MoreVertical } from 'lucide-react-native';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
@@ -18,6 +18,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { useFollow } from '../../src/hooks/useFollow';
 import { useHighlightRingState } from '../../src/hooks/useHighlightRingState';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { usePublicPassport } from '../../src/hooks/usePublicPassport';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
 import {
@@ -46,7 +47,7 @@ import { isQrScanEntry } from '../../src/features/passport/passportQrProjection.
 import { trustHref } from '../../src/features/passport/passportNav.ts';
 import { TripInvitePickerSheet } from '../../src/features/passport/TripInvitePickerSheet.tsx';
 import { useCurrentTravelerState } from '../../src/components/passport/TravelerStateChip.tsx';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // New passport design components
 import { PublicStampShowcaseSection } from '../../src/components/stamps/PublicStampShowcaseSection';
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
@@ -59,14 +60,23 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 // Tab order is resolved from the owner's saved preference at render time.
 
 export default function PassportDeepLinkScreen() {
-  const { username: rawUsername } = useLocalSearchParams<{ username: string }>();
+  const scope = usePrivateSurfaceKey();
+  const { username: rawUsername, stamp } = useLocalSearchParams<{ username: string; stamp?: string }>();
+  if (typeof stamp === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(stamp)) {
+    return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;
+  }
   // BETA: /passport/<uuid> links (e.g. traveler map cards falling back to the
   // raw id for handle-less accounts) resolve to the canonical
   // /passport/<handle> URL before the document screen fetches anything.
   if (isUuidParam(rawUsername)) {
     return <UuidHandleRedirect userId={rawUsername} pathPrefix="/passport" />;
   }
-  return <PassportDocumentScreenInner />;
+  return <PassportDocumentScreenInner key={JSON.stringify([scope, rawUsername])} />;
+}
+
+function returnFromPassport() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/' as any);
 }
 
 function PassportDocumentScreenInner() {
@@ -107,6 +117,21 @@ function PassportDocumentScreenInner() {
   const [messageStarting, setMessageStarting] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [reportPickerOpen, setReportPickerOpen] = useState(false);
+  const afterMenuDismiss = React.useRef<(() => void) | null>(null);
+  const menuOwner = React.useMemo(() => ({ active: false }), [profile?.id, viewerUserId, isAuthed]);
+  React.useLayoutEffect(() => {
+    menuOwner.active = true;
+    setMoreMenuOpen(false);
+    setReportPickerOpen(false);
+    return () => { menuOwner.active = false; afterMenuDismiss.current = null; };
+  }, [menuOwner]);
+  const presentAfterMenu = (next: () => void) => {
+    if (!menuOwner.active || afterMenuDismiss.current) return;
+    if (Platform.OS === 'ios') afterMenuDismiss.current = next;
+    setMoreMenuOpen(false);
+    setReportPickerOpen(false);
+    if (Platform.OS !== 'ios') next();
+  };
   const insets = useSafeAreaInsets();
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = usePlainBottomInset();
@@ -191,18 +216,18 @@ function PassportDocumentScreenInner() {
 
   const handleMorePress = useCallback(() => {
     if (!profile) return;
+    afterMenuDismiss.current = null;
     setMoreMenuOpen(true);
   }, [profile]);
 
   const handleReportPress = useCallback(() => {
-    setMoreMenuOpen(false);
     setReportPickerOpen(true);
   }, []);
 
   const handleBlockPress = useCallback(() => {
     if (!profile) return;
-    setMoreMenuOpen(false);
     const displayName = truncateDisplayName(resolveDisplayName(profile));
+    let confirmed = false;
     Alert.alert(`Block ${displayName}?`,
       "They won't be able to message you, follow you, or see your profile.",
       [
@@ -210,6 +235,8 @@ function PassportDocumentScreenInner() {
         {
           text: 'Block', style: 'destructive',
           onPress: async () => {
+            if (confirmed || !menuOwner.active) return;
+            confirmed = true;
             const res = await blockUser(profile.id);
             if (res.ok) {
               router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
@@ -220,11 +247,12 @@ function PassportDocumentScreenInner() {
         },
       ],
     );
-  }, [profile]);
+  }, [profile, menuOwner]);
 
   async function doReport(reason: ReportReason) {
     if (!profile) return;
     const res = await submitReport({ targetUserId: profile.id, reason });
+    if (!menuOwner.active) return;
     if (res.ok) Alert.alert('Report submitted', 'Thank you for helping keep the community safe.');
     else Alert.alert('Could not submit report', res.error ?? 'Please try again.');
   }
@@ -235,7 +263,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -252,7 +280,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>Not Found</Text>
@@ -262,7 +290,7 @@ function PassportDocumentScreenInner() {
           <Text style={vs.stateIcon}>🔍</Text>
           <Text style={vs.stateTitle}>No one here</Text>
           <Text style={vs.stateSub}>@{username} doesn't exist.</Text>
-          <Pressable style={vs.homeBtn} onPress={() => router.replace('/(tabs)/' as any)}>
+          <Pressable style={vs.homeBtn} accessibilityRole="button" onPress={() => router.replace('/(tabs)/' as any)}>
             <Text style={vs.homeBtnText}>Go home</Text>
           </Pressable>
         </View>
@@ -295,7 +323,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -329,7 +357,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
@@ -348,7 +376,7 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
           <Text style={vs.headerTitle}>Error</Text>
@@ -390,7 +418,7 @@ function PassportDocumentScreenInner() {
       {/* Nav header */}
       <View style={[vs.header, { paddingTop: insets.top + 6 }]}>
         <Pressable
-          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
+          onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back"
           style={vs.backBtn}
           hitSlop={8}
         >
@@ -400,7 +428,7 @@ function PassportDocumentScreenInner() {
           {truncateDisplayName(resolveDisplayName(profile))}
         </Text>
         {isAuthed && !isOwner ? (
-          <Pressable style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
             <MoreVertical size={20} color={PP.ink} />
           </Pressable>
         ) : (
@@ -414,51 +442,57 @@ function PassportDocumentScreenInner() {
       {/* Overflow menu — Modal-based (not Alert.alert, which doesn't render
           multi-button dialogs reliably on web) */}
       <Modal
+        testID="passport-actions"
         visible={moreMenuOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setMoreMenuOpen(false)}
+        onRequestClose={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}
+        onDismiss={() => {
+          const next = afterMenuDismiss.current;
+          afterMenuDismiss.current = null;
+          next?.();
+        }}
       >
-        <Pressable style={vs.menuOverlay} onPress={() => setMoreMenuOpen(false)}>
+        <View style={vs.menuOverlay} accessibilityViewIsModal>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false}
+            onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }} />
           <View style={vs.menuCard}>
-            <Pressable style={vs.menuItem} onPress={handleReportPress}>
-              <Text style={vs.menuItemText}>Report</Text>
-            </Pressable>
-            <Pressable style={[vs.menuItem, vs.menuItemBorder]} onPress={handleBlockPress}>
-              <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+            {reportPickerOpen ? (
+              (['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
+                <Pressable
+                  key={reason}
+                  accessibilityRole="button"
+                  style={[vs.menuItem, i > 0 && vs.menuItemBorder]}
+                  onPress={() => presentAfterMenu(() => void doReport(reason))}
+                >
+                  <Text style={vs.menuItemText}>
+                    {reason === 'spam' ? 'Spam'
+                      : reason === 'harassment' ? 'Harassment'
+                      : reason === 'fake_account' ? 'Fake account'
+                      : 'Other'}
+                  </Text>
+                </Pressable>
+              ))
+            ) : (
+              <>
+                <Pressable accessibilityRole="button" style={vs.menuItem} onPress={handleReportPress}>
+                  <Text style={vs.menuItemText}>Report</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
+                  onPress={() => presentAfterMenu(handleBlockPress)}>
+                  <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+                </Pressable>
+              </>
+            )}
+            <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
+              onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}>
+              <Text style={vs.menuItemText}>Cancel</Text>
             </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Modal>
 
-      {/* Report reason picker */}
-      <Modal
-        visible={reportPickerOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setReportPickerOpen(false)}
-      >
-        <Pressable style={vs.menuOverlay} onPress={() => setReportPickerOpen(false)}>
-          <View style={vs.menuCard}>
-            {(['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
-              <Pressable
-                key={reason}
-                style={[vs.menuItem, i > 0 && vs.menuItemBorder]}
-                onPress={() => { setReportPickerOpen(false); doReport(reason); }}
-              >
-                <Text style={vs.menuItemText}>
-                  {reason === 'spam' ? 'Spam'
-                    : reason === 'harassment' ? 'Harassment'
-                    : reason === 'fake_account' ? 'Fake account'
-                    : 'Other'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
-
-      <ScrollView
+      <PassportScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: bottomInset }}
         showsVerticalScrollIndicator={false}
@@ -535,7 +569,7 @@ function PassportDocumentScreenInner() {
 
         {/* ── Document-style tab bar — order from owner's saved preference ── */}
         {(() => {
-          const tabOrder = resolveTabOrder(profile.passportTabOrder);
+          const tabOrder = resolveTabOrder(profile.passportTabOrder).filter(key => key !== 'destinations');
           return (
             <>
               <PassportDivider />
@@ -580,7 +614,7 @@ function PassportDocumentScreenInner() {
             </>
           );
         })()}
-      </ScrollView>
+      </PassportScrollView>
 
       <HighlightViewer
         visible={highlightViewerOpen}
@@ -608,7 +642,8 @@ function PassportDocumentScreenInner() {
         animationType="fade"
         onRequestClose={() => setAvailStatusSheetOpen(false)}
       >
-        <Pressable style={vs.sheetBackdrop} onPress={() => setAvailStatusSheetOpen(false)}>
+        <View style={vs.sheetBackdrop}>
+          <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => setAvailStatusSheetOpen(false)} />
           <View style={vs.sheetCard} testID="traveler-state-sheet">
             <View style={vs.sheetDot} />
             <View style={{ flex: 1 }}>
@@ -622,11 +657,11 @@ function PassportDocumentScreenInner() {
                 <Text style={vs.sheetSecondary}>Open to plans</Text>
               ) : null}
             </View>
-            <Pressable onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close traveler status" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
               <ArrowLeft size={18} color={PP.inkMuted} style={{ transform: [{ rotate: '180deg' }] }} />
             </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Modal>
     </View>
   );
@@ -642,7 +677,7 @@ const vs = StyleSheet.create({
     backgroundColor: PP.paper, borderRadius: radius.md,
     borderWidth: 1, borderColor: PP.inkFaint, minWidth: 160, overflow: 'hidden',
   },
-  menuItem: { paddingVertical: 12, paddingHorizontal: 16 },
+  menuItem: { minHeight: 48, justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 16 },
   menuItemText: { fontSize: 14, fontWeight: '600', color: PP.ink },
   menuItemBorder: { borderTopWidth: 1, borderTopColor: PP.inkFaint },
   header: {

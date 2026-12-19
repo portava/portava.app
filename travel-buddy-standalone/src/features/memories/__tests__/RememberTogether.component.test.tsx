@@ -54,6 +54,7 @@ const ANA = { userId: 'ana', name: 'Ana', handle: 'ana', avatarUrl: null };
 const BAO = { userId: 'bao', name: null, handle: 'bao', avatarUrl: null };
 const HOST = { userId: 'host', name: 'Hà', handle: 'ha', avatarUrl: null };
 
+const access = { viewerId: 'me', isCurrent: () => true, signal: new AbortController().signal };
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   for (const m of [mockGet, mockInvite, mockWithdraw, mockEnd, mockLeave, mockList, mockAccept, mockDecline, mockUserMemories, mockExits]) m.mockReset(); mockExits.mockResolvedValue({ ok: true, exits: { memberships: [], invitations: [], hosting: [] } });
@@ -71,20 +72,20 @@ const confirmLastAlert = async () => {
 describe('RememberTogetherPanel (Memory detail)', () => {
   it('shows nothing when the feature is not deployed, or when I am in no shared experience', async () => {
     mockGet.mockResolvedValueOnce({ ok: false, kind: 'feature_disabled', message: 'x' });
-    const first = await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    const first = await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     await act(async () => {});
     expect(screen.queryByTestId('remember-together')).toBeNull();
     expect(screen.queryByTestId('remember-together-error')).toBeNull();
     await first.unmount();
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: null });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     await act(async () => {});
     expect(screen.queryByTestId('remember-together')).toBeNull();
   });
 
   it('a failed read says so with Try again — never an empty panel', async () => {
     mockGet.mockResolvedValueOnce({ ok: false, kind: 'degraded_unavailable', message: 'Shared memories could not be loaded right now.' });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     expect(await screen.findByTestId('remember-together-error')).toBeTruthy();
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [], pending: [], invitable: [ANA] } });
     await press('remember-together-retry');
@@ -93,24 +94,24 @@ describe('RememberTogetherPanel (Memory detail)', () => {
 
   it('the host invites only who the server offers; nothing is shared until they accept', async () => {
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [{ ...HOST, userId: 'me', role: 'host', memoryId: MEM }], pending: [], invitable: [ANA, BAO] } });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     expect(await screen.findByTestId('remember-together-invitable-ana')).toBeTruthy();
     expect(screen.getByText(/nothing is shared until someone accepts/)).toBeTruthy();
     mockInvite.mockResolvedValueOnce({ ok: true, outcome: 'invited' });
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [], pending: [ANA], invitable: [BAO] } });
     await press('remember-together-invite-ana');
-    expect(mockInvite).toHaveBeenCalledWith(MEM, 'ana');
+    expect(mockInvite).toHaveBeenCalledWith(MEM, 'ana', access);
     expect(await screen.findByTestId('remember-together-pending-ana')).toBeTruthy();
     expect(screen.getByTestId('remember-together-notice').props.children).toMatch(/Nothing is shared unless they accept/);
     mockWithdraw.mockResolvedValueOnce({ ok: true, withdrawn: true });
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [], pending: [], invitable: [ANA, BAO] } });
     await press('remember-together-withdraw-ana');
-    expect(mockWithdraw).toHaveBeenCalledWith(MEM, 'ana');
+    expect(mockWithdraw).toHaveBeenCalledWith(MEM, 'ana', access);
   });
 
   it("a refused invitation is said in the server's words", async () => {
     mockGet.mockResolvedValue({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [], pending: [], invitable: [BAO] } });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     await screen.findByTestId('remember-together-invitable-bao');
     mockInvite.mockResolvedValueOnce({ ok: false, kind: 'forbidden', message: 'That person cannot be invited to remember this together.' });
     await press('remember-together-invite-bao');
@@ -119,26 +120,26 @@ describe('RememberTogetherPanel (Memory detail)', () => {
 
   it('the host ends it for everyone only after confirming', async () => {
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: 'exp-1', viewerRole: 'host', hostMemoryId: MEM, members: [{ ...HOST, userId: 'me', role: 'host', memoryId: MEM }, { ...ANA, role: 'participant', memoryId: null }], pending: [], invitable: [] } });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     expect((await screen.findByTestId('remember-together-members')).props.children).toBe('Remembered together with Ana');
     await press('remember-together-end');
     expect(mockEnd).not.toHaveBeenCalled();
     mockEnd.mockResolvedValueOnce({ ok: true, ended: true });
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: null, viewerRole: 'host', hostMemoryId: MEM, members: [], pending: [], invitable: [ANA] } });
     await confirmLastAlert();
-    expect(mockEnd).toHaveBeenCalledWith(MEM);
+    expect(mockEnd).toHaveBeenCalledWith(MEM, access);
   });
 
   it('a participant sees who they remember it with, and leaves only after confirming', async () => {
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: { experienceId: 'exp-1', viewerRole: 'participant', hostMemoryId: 'host-mem', members: [{ ...HOST, role: 'host', memoryId: null }, { ...ANA, userId: 'me', role: 'participant', memoryId: MEM }, { ...BAO, role: 'participant', memoryId: null }], pending: [], invitable: [] } });
-    await render(<RememberTogetherPanel memoryId={MEM} viewerId="me" />);
+    await render(<RememberTogetherPanel access={access} memoryId={MEM} viewerId="me" />);
     expect((await screen.findByTestId('remember-together-members')).props.children).toBe('Remembered together with Hà, @bao');
     expect(screen.queryByTestId('remember-together-end')).toBeNull();
     await press('remember-together-leave');
     mockLeave.mockResolvedValueOnce({ ok: true, left: true });
     mockGet.mockResolvedValueOnce({ ok: true, sharedExperience: null });
     await confirmLastAlert();
-    expect(mockLeave).toHaveBeenCalledWith('exp-1');
+    expect(mockLeave).toHaveBeenCalledWith('exp-1', access);
     expect(screen.queryByTestId('remember-together')).toBeNull();
   });
 });
@@ -146,17 +147,17 @@ describe('RememberTogetherPanel (Memory detail)', () => {
 describe('SharedExperienceInvitations (my timeline)', () => {
   it('shows nothing when not deployed, when there are none, or when signed out', async () => {
     mockList.mockResolvedValueOnce({ ok: false, kind: 'feature_disabled', message: 'x' });
-    const a = await render(<SharedExperienceInvitations />);
+    const a = await render(<SharedExperienceInvitations access={access} />);
     await act(async () => {});
     expect(screen.queryByTestId('shared-invitations')).toBeNull();
     await a.unmount();
     mockList.mockResolvedValueOnce({ ok: true, invitations: [] });
-    const b = await render(<SharedExperienceInvitations />);
+    const b = await render(<SharedExperienceInvitations access={access} />);
     await act(async () => {});
     expect(screen.queryByTestId('shared-invitations')).toBeNull();
     await b.unmount();
     mockSession.userId = null;
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     await act(async () => {});
     expect(mockList).toHaveBeenCalledTimes(2);
   });
@@ -166,7 +167,7 @@ describe('SharedExperienceInvitations (my timeline)', () => {
       { invitationId: 'i1', host: HOST, memoryTitle: 'Night market', memoryId: 'hm', invitedAt: null },
       { invitationId: 'i2', host: ANA, memoryTitle: null, memoryId: null, invitedAt: null },
     ] });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     expect(await screen.findByText('Hà invited you to remember “Night market” together.')).toBeTruthy();
     expect(screen.getByText('Ana invited you to remember a Memory together.')).toBeTruthy();
   });
@@ -174,29 +175,29 @@ describe('SharedExperienceInvitations (my timeline)', () => {
   it('accept, decline, and accept linking one of MY Memories', async () => {
     const one = { ok: true, invitations: [{ invitationId: 'i1', host: HOST, memoryTitle: null, memoryId: null, invitedAt: null }] };
     mockList.mockResolvedValue(one);
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     await screen.findByTestId('shared-invitation-i1');
     mockAccept.mockResolvedValueOnce({ ok: true, experienceId: 'exp-1' });
     await press('shared-invitation-accept-i1');
-    expect(mockAccept).toHaveBeenLastCalledWith('i1', null);
+    expect(mockAccept).toHaveBeenLastCalledWith('i1', null, access);
     mockDecline.mockResolvedValueOnce({ ok: true, declined: true });
     await press('shared-invitation-decline-i1');
-    expect(mockDecline).toHaveBeenCalledWith('i1');
+    expect(mockDecline).toHaveBeenCalledWith('i1', access);
     mockUserMemories.mockResolvedValueOnce({ ok: true, nextCursor: null, memories: [
       { id: 'mine-1', ownerId: 'me', title: 'My lanterns' }, { id: 'theirs', ownerId: 'someone', title: 'Not mine' },
     ] });
     await press('shared-invitation-link-i1');
-    expect(mockUserMemories).toHaveBeenCalledWith('me');
+    expect(mockUserMemories).toHaveBeenCalledWith('me', null, access);
     expect(await screen.findByTestId('shared-invitation-pick-mine-1')).toBeTruthy();
     expect(screen.queryByTestId('shared-invitation-pick-theirs')).toBeNull();
     mockAccept.mockResolvedValueOnce({ ok: true, experienceId: 'exp-1' });
     await press('shared-invitation-pick-mine-1');
-    expect(mockAccept).toHaveBeenLastCalledWith('i1', 'mine-1');
+    expect(mockAccept).toHaveBeenLastCalledWith('i1', 'mine-1', access);
   });
 
   it('a failed read says so with Try again', async () => {
     mockList.mockResolvedValueOnce({ ok: false, kind: 'degraded_unavailable', message: 'Shared memories could not be loaded right now.' });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     expect(await screen.findByTestId('shared-invitations-error')).toBeTruthy();
   });
 });
@@ -212,7 +213,7 @@ describe('SharedExperienceInvitations — switched off, the ways out stay reacha
   it('lists only my own ways out — decline, leave, end — and names nobody', async () => {
     mockList.mockResolvedValue(OFF);
     mockExits.mockResolvedValue({ ok: true, exits: EXITS });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     expect(await screen.findByTestId('shared-exits')).toBeTruthy();
     expect(screen.getByTestId('shared-exit-decline-inv-1')).toBeTruthy();
     expect(screen.getByTestId('shared-exit-leave-exp-1')).toBeTruthy();
@@ -227,37 +228,37 @@ describe('SharedExperienceInvitations — switched off, the ways out stay reacha
     mockDecline.mockResolvedValue({ ok: true, declined: true });
     mockLeave.mockResolvedValue({ ok: true, left: true });
     mockEnd.mockResolvedValue({ ok: true, ended: true });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     await screen.findByTestId('shared-exits');
     await press('shared-exit-decline-inv-1');
-    expect(mockDecline).toHaveBeenCalledWith('inv-1');
+    expect(mockDecline).toHaveBeenCalledWith('inv-1', access);
     await screen.findByTestId('shared-exits');
     await press('shared-exit-leave-exp-1');
     expect(mockLeave).not.toHaveBeenCalled();
     await confirmLastAlert();
-    expect(mockLeave).toHaveBeenCalledWith('exp-1');
+    expect(mockLeave).toHaveBeenCalledWith('exp-1', access);
     await screen.findByTestId('shared-exits');
     await press(`shared-exit-end-${MEM}`);
     expect(mockEnd).not.toHaveBeenCalled();
     await confirmLastAlert();
-    expect(mockEnd).toHaveBeenCalledWith(MEM);
+    expect(mockEnd).toHaveBeenCalledWith(MEM, access);
   });
 
   it('switched off with nothing to leave shows nothing; a failed exits read says so with Try again', async () => {
     mockList.mockResolvedValue(OFF);
-    const a = await render(<SharedExperienceInvitations />);
+    const a = await render(<SharedExperienceInvitations access={access} />);
     await act(async () => {});
     expect(screen.queryByTestId('shared-exits')).toBeNull();
     expect(screen.queryByTestId('shared-invitations-error')).toBeNull();
     await a.unmount();
     mockExits.mockResolvedValueOnce({ ok: false, kind: 'degraded_unavailable', message: 'Shared memories could not be loaded right now.' });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     expect(await screen.findByTestId('shared-invitations-error')).toBeTruthy();
   });
 
   it('when the feature is ON the exits read is never consulted', async () => {
     mockList.mockResolvedValueOnce({ ok: true, invitations: [] });
-    await render(<SharedExperienceInvitations />);
+    await render(<SharedExperienceInvitations access={access} />);
     await act(async () => {});
     expect(mockExits).not.toHaveBeenCalled();
   });

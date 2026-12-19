@@ -185,7 +185,63 @@ describe("required CI test registration cannot substitute optional or missing ex
   });
 });
 
+it("requires all PostgreSQL-only files in mandatory jobs that reject skips", async () => {
+  const { scripts, workflow } = await load();
+  const { requiredDatabaseTestFiles } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href);
+  const read = (name: string) => readFile(new URL("artifacts/api-server/scripts/local-db/" + name, root), "utf8");
+  const db = await read("run-tests.sh"), race = await read("run-race-tests.sh");
+  const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
+  // The 14 paid-change and settlement suites joined the original 10 database
+  // suites. Three mixed and retired replacement suites also require PostgreSQL.
+  // Twelve additional recovery suites must survive renames and merges.
+  // The Buddy booking chat suite (4405) joined on 2026-12-18.
+  const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
+  const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
+  assert.equal(databaseFiles.length, 45);
+  assert.ok(files.has("src/test/db/rentBuddySafetyReportDelivery.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddySafetyExitParity.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddySafetyAlertQueue.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddyBookingChat.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabCancelledBookingStop.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundRequests.db.test.ts"));
+  assert.ok(files.has("src/test/db/roamRefusedReview.db.test.ts"));
+  assert.equal(raceFiles.length, 3);
+  for (const file of databaseFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll(file, ""), race), file);
+  }
+  for (const file of raceFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replaceAll(file, "")), file);
+  }
+  assert.ok(files.has("src/test/db/layoverStoredCohortRoundTrip.db.test.ts"));
+  assert.ok(files.has("src/test/db/tripInviteResponse.db.test.ts"));
+  for (const file of files) {
+    assert.ok(!scripts.test!.split(/\s+/).includes(file));
+    await readFile(new URL("artifacts/api-server/" + file, root));
+  }
+  for (const changed of [
+    workflow.replace("  api-server-local-db:\n", "  api-server-local-db:\n    if: false\n"),
+    workflow.replace("name: Concurrency proofs", "continue-on-error: true\n        name: Concurrency proofs"),
+    workflow.replace("test:db-local\n", "test:db-local || true\n"),
+  ]) assert.throws(() => requiredDatabaseTestFiles(scripts, changed, db, race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripContinuity.http", "unknown"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripInviteResponse", "unknown"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("layoverStoredCohortRoundTrip", "unknown"), race));
+  // The RAB review-effects and stamp-uniqueness suites are database-only too: dropping either is refused.
+  for (const suite of [" src/test/db/rabReviewReleaseEffects.db.test.ts", " src/test/db/stampNonRepeatableOnce.db.test.ts", " src/test/db/rabPassportServiceReviewsParity.db.test.ts"]) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace(suite, ""), race));
+  }
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll("127.0.0.1:9", "other.invalid"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("*.db.test.ts", "trip*.db.test.ts"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replace("rabUnsubmittedRace", "other")));
+  for (const runner of [db, race]) {
+    const changed = runner.replace(/^.*skip:-.*exit 1;.*$/m, "");
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, runner === db ? changed : db, runner === race ? changed : race));
+  }
+});
+
+import { spawnSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 describe("the existing required SQL job registers its actual file discovery without another test run", () => {
   const fixture = async () => {
     const { scripts, workflow } = await load();
@@ -220,8 +276,58 @@ describe("the existing required SQL job registers its actual file discovery with
     const f=await fixture();const changed=change(f.runner);assert.notEqual(changed,f.runner);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,changed,f.files),/Required SQL runner/);
   });
+  it("refuses a matrix that drops, repeats or miscounts a share, whatever the pins say", async () => {
+    const { requireEveryShard } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href) as { requireEveryShard: (workflow: string) => void };
+    const { workflow } = await load();
+    requireEveryShard(workflow);
+    for (const [from, to] of [["shard: [1, 2, 3, 4]", "shard: [1, 2, 3]"], ["shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 3]"], ["matrix.shard }}/4\n", "matrix.shard }}/5\n"], ["          LOCAL_DB_SHARD: ", "          OTHER: "]] as const) {
+      const changed = workflow.replace(from, to);
+      assert.notEqual(changed, workflow);
+      assert.throws(() => requireEveryShard(changed), /shards must cover/);
+    }
+  });
+  it("the shares together are the whole list, once each, and a bad or empty share fails", async () => {
+    const f = await fixture();
+    const script = fileURLToPath(new URL("artifacts/api-server/scripts/local-db/shard.sh", root));
+    const share = (spec: string, files: string[]) => spawnSync("bash", [script, spec], { input: files.map(name => name + "\n").join(""), encoding: "utf8" });
+    const all = [1, 2, 3, 4].map(k => share(k + "/4", f.files)).map(r => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split("\n"); });
+    assert.deepEqual(all.flat().sort(), [...f.files].sort());
+    assert.ok(Math.max(...all.map(a => a.length)) - Math.min(...all.map(a => a.length)) <= 1);
+    assert.deepEqual(share("1/1", f.files).stdout.trim().split("\n"), f.files);
+    for (const bad of ["", "0/4", "5/4", "1", "a/4", "1/4; true"]) assert.equal(share(bad, f.files).status, 2, bad);
+    assert.notEqual(share("3/4", ["one", "two"]).status, 0);
+  });
   it("refuses a focused script or an unrelated file inventory", async()=>{
     const f=await fixture();assert.throws(()=>f.requiredLocalDatabaseTestFiles({...f.scripts,"test:db-local":"true"},f.workflow,f.runner,f.files),/Required SQL command/);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,f.runner,["src/test/unrelated.test.ts"]),/inventory/);
   });
+});
+
+it("rejects skipped PostgreSQL suites even when Node reports zero skipped tests", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const runner = await readFile(new URL("artifacts/api-server/scripts/local-db/run-tests.sh", root), "utf8");
+  const start = runner.indexOf("tally() {");
+  assert.ok(start >= 0);
+  const dir = await mkdtemp(join(tmpdir(), "db-tap-"));
+  const good = "ok 1 - real check\n# pass 1\n# fail 0\n# skipped 0\n";
+  try {
+    const check = async (first: string, rest: string) => {
+      await writeFile(join(dir, "first.tap"), first);
+      await writeFile(join(dir, "rest.tap"), rest);
+      return spawnSync("bash", ["-c", "set -eu\nOUT_FIRST=first.tap OUT=rest.tap rc_first=0 rc=0\n" + runner.slice(start)], { cwd: dir, encoding: "utf8" });
+    };
+    assert.equal((await check(good, good)).status, 0);
+    for (const result of [
+      await check(good + "ok 2 - missing # SKIP\n", good),
+      await check(good, good + "    ok 2 - missing # SKIP no database\n"),
+    ]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /skipped TAP result/);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

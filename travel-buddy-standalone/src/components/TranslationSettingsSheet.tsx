@@ -2,7 +2,7 @@
  * TranslationSettingsSheet — per-thread translation preference bottom sheet.
  *
  * Opened from the Languages icon in any thread header.
- * Settings are persisted to AsyncStorage keyed by threadId and override the
+ * Settings are persisted to AsyncStorage keyed by viewer and threadId and override the
  * user's global language preferences for that specific thread.
  */
 import React from 'react';
@@ -22,6 +22,7 @@ import { DataSaverRow } from '../features/telegraph/components/DataSaverRow.tsx'
 interface Props {
   visible: boolean;
   autoTranslate: boolean;
+  saveFailed?: boolean;
   showOriginalFirst: boolean;
   onChangeAutoTranslate: (v: boolean) => void;
   onChangeShowOriginalFirst: (v: boolean) => void;
@@ -30,6 +31,7 @@ interface Props {
 
 export function TranslationSettingsSheet({
   visible,
+  saveFailed,
   autoTranslate,
   showOriginalFirst,
   onChangeAutoTranslate,
@@ -49,7 +51,7 @@ export function TranslationSettingsSheet({
 
         <View style={ts.titleRow}>
           <Text style={ts.title}>Translation</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close translation settings" onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -59,6 +61,7 @@ export function TranslationSettingsSheet({
           Profile → Language Settings.
         </Text>
 
+        {saveFailed && <Text accessibilityLiveRegion="polite" style={ts.subtitle}>Couldn’t save a setting on this device. It applies for this visit only.</Text>}
         {/* Auto-translate toggle */}
         <View style={ts.row}>
           <View style={ts.rowMeta}>
@@ -68,6 +71,7 @@ export function TranslationSettingsSheet({
             </Text>
           </View>
           <Switch
+            accessibilityLabel="Auto-translate messages"
             value={autoTranslate}
             onValueChange={onChangeAutoTranslate}
             trackColor={{ false: color.haze, true: color.signal }}
@@ -88,6 +92,7 @@ export function TranslationSettingsSheet({
             </Text>
           </View>
           <Switch
+            accessibilityLabel="Show original first"
             value={showOriginalFirst}
             onValueChange={onChangeShowOriginalFirst}
             disabled={!autoTranslate}

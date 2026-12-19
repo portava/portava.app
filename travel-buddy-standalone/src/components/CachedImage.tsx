@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import type { ImageStyle, StyleProp, ViewStyle } from 'react-native';
+import { isPrivateMediaRefOf } from '../services/playbackUri.ts';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../services/mediaRequestSource.ts';
 import type { MediaRequestSource } from '../services/mediaRequestSource.ts';
@@ -127,8 +128,9 @@ export function CachedImage({
 
   // Initialised with the plain URI so the common case paints without waiting
   // on the async resolve; useHydratedMedia swaps in the signed URL.
+  // A private reference never paints before this viewer's signed source.
   const [resolvedSource, setResolvedSource] = useState<MediaRequestSource | null>(
-    hydratedMediaSource(uri),
+    uri && !isPrivateMediaRefOf(uri) ? hydratedMediaSource(uri) : null,
   );
 
   // When `uri` changes to a different value (e.g. a caller that pre-hydrates
@@ -140,12 +142,14 @@ export function CachedImage({
   // path), it re-latched `failed = true` and the flag was never cleared again
   // once `uri` stabilized — even after this component's own hydration below
   // resolved the correct signed URL, permanently blanking the tile.
+  // The media scope key moves on an account switch, block or credential
+  // refresh, so a previous viewer's source is retired in the same render.
   const identity = JSON.stringify([uri, scopeKey]);
   const prevUri = useRef(identity);
   if (prevUri.current !== identity) {
     prevUri.current = identity;
     setFailed(false);
-    setResolvedSource(hydratedMediaSource(uri));
+    setResolvedSource(uri && !isPrivateMediaRefOf(uri) ? hydratedMediaSource(uri) : null);
   }
 
   // ## Null policy (deliberate, and deliberately different from DisplayMediaImage)
@@ -187,7 +191,8 @@ export function CachedImage({
     // undefined = still resolving; keep the plain URI.
   }, [uri, hydrated, sources]);
 
-  if (!uri || failed || !resolvedSource) {
+  const privateSource = !!uri && isPrivateMediaRefOf(uri);
+  if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {
     return (
       <View style={sizedStyle as any} testID={testID}>
         <MediaFallback style={{ flex: 1 }} label={fallbackLabel} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
@@ -200,7 +205,8 @@ export function CachedImage({
       source={resolvedSource}
       style={filterStyle ? StyleSheet.absoluteFill : (sizedStyle as any)}
       contentFit={contentFit}
-      cachePolicy={resolvedSource.headers ? 'none' : 'disk'}
+      // Private bytes and authenticated relay sources never reach the disk cache.
+      cachePolicy={privateSource || resolvedSource.headers ? 'none' : 'disk'}
       transition={200}
       onLoad={onLoad ? () => onLoad() : undefined}
       onError={() => {

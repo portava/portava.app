@@ -6,6 +6,8 @@
  * The Saved places entry includes Discovery and map wishlist bookmarks.
  */
 import React, { useState, useCallback, useRef } from 'react';
+import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
+import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
@@ -54,15 +56,22 @@ function EntityIcon({ type, size = 14 }: { type: string; size?: number }) {
 function routeForItem(item: CollectionItem): string | null {
   switch (item.entityType) {
     case 'post':      return `/post/${item.entityId}`;
-    case 'event':     return `/event/${item.entityId}`;
+    case 'event':     return item.title?.trim() ? `/event/${encodeURIComponent(item.entityId)}` : null;
     case 'trip':      return `/trip/${item.entityId}`;
     // entityId is the profile's user id (uuid) — the /u/ route resolves
     // uuid params to the canonical handle via its UuidHandleRedirect fallback.
     case 'profile':   return `/u/${item.entityId}`;
-    case 'place':     return `/place/${encodeURIComponent(item.placeId ?? item.entityId)}`;
-    case 'hashtag':   return `/hashtag/${item.title?.startsWith('#') ? item.title.slice(1) : item.entityId}`;
+    case 'place': {
+      const { placeId, placeKey } = item;
+      if (!item.title?.trim() || !placeId) return null;
+      return savedPlacePath(placeId, 'place', { placeId, key: placeKey ?? placeId });
+    }
+    case 'hashtag': {
+      const tag = savedHashtagTarget(item.hashtagSlug, item.entityId);
+      return tag ? `/hashtag/${tag.slug}?savedHashtagId=${tag.id}` : null;
+    }
     case 'memory':    return `/memory/${encodeURIComponent(item.entityId)}`;
-    case 'gem':       return `/gems/${encodeURIComponent(item.entityId)}`;
+    case 'gem':       return item.title?.trim() ? `/gems/${encodeURIComponent(item.entityId)}` : null;
     case 'highlight': return `/highlights/${encodeURIComponent(item.entityId)}`;
     default:          return null;
   }
@@ -79,25 +88,27 @@ interface CollectionCardProps {
 
 function CollectionCard({ col, onPress, onDelete, onRename, deleting }: CollectionCardProps) {
   return (
-    <Pressable
-      style={({ pressed }) => [s.colCard, pressed && { opacity: 0.8 }]}
-      onPress={onPress}
-      disabled={deleting}
-    >
-      <View style={s.colCoverPlaceholder}>
-        <Folder size={28} color={color.signal} />
-      </View>
-      <View style={s.colCardBody}>
-        <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
-        <Text style={s.colMeta}>
-          {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
-        </Text>
-      </View>
+    <View style={s.colCard}>
+      <Pressable accessibilityRole="button"
+        style={({ pressed }) => [s.openCollection, pressed && { opacity: 0.8 }]}
+        onPress={onPress}
+        disabled={deleting}
+      >
+        <View style={s.colCoverPlaceholder}>
+          <Folder size={28} color={color.signal} />
+        </View>
+        <View style={s.colCardBody}>
+          <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
+          <Text style={s.colMeta}>
+            {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+      </Pressable>
       <View style={s.colCardActions}>
         {!col.isDefault && onRename && (
           <Pressable
             hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onRename(); }}
+            onPress={onRename} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
             accessibilityLabel={`Rename ${col.name}`}
@@ -108,7 +119,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
         {!col.isDefault && onDelete && (
           <Pressable
             hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onDelete(); }}
+            onPress={() => { onDelete(); }} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
             accessibilityLabel={`Delete ${col.name}`}
@@ -118,7 +129,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
         )}
         <ChevronRight size={16} color={color.faint} />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -151,10 +162,13 @@ function PlaceThumb({ coverUrl }: { coverUrl: string | null }) {
 function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrganize: (item: CollectionItem) => void }) {
   const dest = routeForItem(item);
   const isPlace = item.entityType === 'place';
+  const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
+  const missingLabel = item.entityType === 'event' ? 'Event unavailable' : isPlace ? 'Place unavailable'
+    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8);
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (
-        <PlaceThumb coverUrl={item.coverUrl} />
+        <PlaceThumb coverUrl={dest ? item.coverUrl : null} />
       ) : (
         <View style={s.itemIcon}>
           <EntityIcon type={item.entityType} size={15} />
@@ -162,7 +176,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
       )}
       <View style={s.itemBody}>
         <Text style={s.itemTitle} numberOfLines={1}>
-          {item.title ?? item.entityId.slice(0, 8)}
+          {title ?? missingLabel}
         </Text>
         <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
       </View>
@@ -173,11 +187,11 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {dest ? (
-        <Pressable onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
+        <Pressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
           {inner}
         </Pressable>
       ) : <View style={{ flex: 1 }}>{inner}</View>}
-      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${item.title ?? 'item'} to collection`}>
+      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${title ?? 'item'} to collection`}>
         <FolderPlus size={20} color={color.deep} />
       </Pressable>
     </View>
@@ -789,6 +803,7 @@ const s = StyleSheet.create({
     backgroundColor: `${color.signal}12`,
     alignItems: 'center', justifyContent: 'center',
   },
+  openCollection: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
   colCardBody: { flex: 1, gap: 4 },
   colName:   { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   colMeta:   { ...t.small, color: color.mute, fontSize: 12 },

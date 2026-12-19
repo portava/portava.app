@@ -142,3 +142,89 @@ it('reuses the media forward request id after an unconfirmed attempt', async () 
   await waitFor(() => expect(api.forwardThreadMessage).toHaveBeenCalledTimes(2));
   expect(jest.mocked(api.forwardThreadMessage).mock.calls[1][3]).toBe(first);
 });
+
+// ── Forward destination: the conversation that opens is the one that was chosen ──
+const FWD_TARGET = '11111111-1111-4111-8111-111111111111';
+const FWD_TRIP = '22222222-2222-4222-8222-222222222222';
+const FWD_CIRCLE = '33333333-3333-4333-8333-333333333333';
+const FWD_SENT = '44444444-4444-4444-8444-444444444444';
+async function forwardTo(kind: string, opts: { muted?: boolean; receipt?: any; row?: any } = {}) {
+  const destination = { ...thread, id: FWD_TARGET, title: 'Destination', threadType: kind,
+    tripId: kind === 'trip' ? FWD_TRIP : null, circleOwnerId: kind === 'circle' ? FWD_CIRCLE : null,
+    archivedAt: null, isE2ee: false, mutedAt: opts.muted ? '2026-12-01T00:00:00.000Z' : null, ...opts.row };
+  jest.mocked(api.getMyThreads).mockResolvedValue({ ok: true, data: { threads: [thread as any, destination as any] } });
+  jest.mocked(api.forwardThreadMessage).mockResolvedValue({ ok: true, data: opts.receipt ?? { id: FWD_SENT, threadId: FWD_TARGET } } as any);
+  await render(<ConversationTools threadId="source" messageId="message" mode="forward" />);
+  await waitFor(() => expect(screen.getByText('Destination')).toBeTruthy());
+  await fireEvent.press(screen.getByText('Destination'));
+  await act(async () => {});
+  expect(api.forwardThreadMessage).toHaveBeenCalledTimes(1);
+}
+for (const kind of ['direct', 'group', 'trip', 'circle']) {
+  it(`opens the selected ${kind} conversation once, with matching context`, async () => {
+    await forwardTo(kind);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    const route = jest.mocked(router.replace).mock.calls[0][0] as any;
+    expect(route.pathname).toBe('/messages/[id]');
+    expect(route.params).toMatchObject({ id: FWD_TARGET, threadType: kind });
+    expect(route.params.contextId).toBe(kind === 'trip' ? FWD_TRIP : kind === 'circle' ? FWD_CIRCLE : undefined);
+    expect(route.params.muted).toBeUndefined();
+    expect(screen.getByText('Message forwarded.')).toBeTruthy();
+  });
+}
+it('opens an already muted destination with its server mute', async () => {
+  await forwardTo('direct', { muted: true });
+  expect(jest.mocked(router.replace).mock.calls[0][0]).toMatchObject({ params: { muted: '1', otherUserId: 'peer' } });
+});
+it('does not navigate for a receipt acknowledging another destination', async () => {
+  await forwardTo('trip', { receipt: { id: FWD_SENT, threadId: FWD_CIRCLE } });
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(screen.queryByText('Message forwarded.')).toBeNull();
+  expect(screen.getByText(/could not be confirmed/)).toBeTruthy();
+});
+for (const [name, receipt] of [['a blank message id', { id: '  ', threadId: FWD_TARGET }], ['a missing message id', { threadId: FWD_TARGET }],
+  ['a numeric message id', { id: 7, threadId: FWD_TARGET }], ['a missing thread id', { id: FWD_SENT }]] as const) {
+  it(`reports ${name} as unconfirmed and does not navigate`, async () => {
+    await forwardTo('group', { receipt });
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.queryByText('Message forwarded.')).toBeNull();
+    expect(screen.getByText(/could not be confirmed/)).toBeTruthy();
+  });
+}
+it('never sends again on its own, and a manual retry reuses the request id', async () => {
+  await forwardTo('group', { receipt: { id: FWD_SENT, threadId: FWD_CIRCLE } });
+  await act(async () => {});
+  expect(api.forwardThreadMessage).toHaveBeenCalledTimes(1);
+  const first = jest.mocked(api.forwardThreadMessage).mock.calls[0][3];
+  jest.mocked(api.forwardThreadMessage).mockResolvedValue({ ok: true, data: { id: FWD_SENT, threadId: FWD_TARGET } } as any);
+  await fireEvent.press(screen.getByText('Destination'));
+  await act(async () => {});
+  expect(jest.mocked(api.forwardThreadMessage).mock.calls[1][3]).toBe(first);
+  expect(router.replace).toHaveBeenCalledTimes(1);
+});
+it('opens a trip row without context when the trip id is missing, never borrowing another id', async () => {
+  await forwardTo('trip', { row: { tripId: null, circleOwnerId: FWD_CIRCLE } });
+  const route = jest.mocked(router.replace).mock.calls[0][0] as any;
+  expect(route.params).toMatchObject({ id: FWD_TARGET, threadType: 'trip' });
+  expect(route.params.contextId).toBeUndefined();
+});
+for (const kind of ['trip', 'circle']) {
+  it(`opens a ${kind} row with conflicting trip and circle ids without choosing either`, async () => {
+    await forwardTo(kind, { row: { tripId: FWD_TRIP, circleOwnerId: FWD_CIRCLE } });
+    const route = jest.mocked(router.replace).mock.calls[0][0] as any;
+    expect(route.params.contextId).toBeUndefined();
+    expect(route.params.id).toBe(FWD_TARGET);
+  });
+}
+it('ignores trip or circle ids on a direct or group destination', async () => {
+  await forwardTo('group', { row: { tripId: FWD_TRIP, circleOwnerId: FWD_CIRCLE } });
+  expect((jest.mocked(router.replace).mock.calls[0][0] as any).params.contextId).toBeUndefined();
+});
+it('keeps archived, encrypted, source and Buddy booking conversations out of the picker', async () => {
+  const rows = [thread, { ...thread, id: 'old', title: 'Archived row', archivedAt: '2026-01-01T00:00:00Z' }, { ...thread, id: 'enc', title: 'Encrypted row', isE2ee: true },
+    { ...thread, id: 'buddy', title: 'Buddy row', threadType: 'rent_buddy_booking' }, { ...thread, id: 'ok', title: 'Destination' }];
+  jest.mocked(api.getMyThreads).mockResolvedValue({ ok: true, data: { threads: rows as any } });
+  await render(<ConversationTools threadId="source" messageId="message" mode="forward" />);
+  await waitFor(() => expect(screen.getByText('Destination')).toBeTruthy());
+  for (const hidden of ['Archived row', 'Encrypted row', 'Buddy row', 'Original']) expect(screen.queryByText(hidden)).toBeNull();
+});

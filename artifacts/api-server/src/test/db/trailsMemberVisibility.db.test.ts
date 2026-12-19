@@ -172,10 +172,13 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     const byId = new Map<string, { visibility: string; state: string }>();
     for (const visibility of ["public", "friends_only", "invite_only"]) {
       for (const state of EVENT_STATES) {
-        const e = event(host, visibility, state);
+        // Give each viewer an actual seat while admission is open, then read
+        // the resulting membership in each of the eight visibility states.
+        const e = event(host, visibility, "open");
         byId.set(e, { visibility, state });
         exec(`INSERT INTO public.event_rsvps (event_id, user_id, status) VALUES ('${e}', '${invitee}', 'going');
-              INSERT INTO public.event_roles (event_id, user_id, role) VALUES ('${e}', '${cohost}', 'co_host');`);
+              INSERT INTO public.event_roles (event_id, user_id, role) VALUES ('${e}', '${cohost}', 'co_host');
+              UPDATE public.events SET state = '${state}' WHERE id = '${e}';`);
         member(t, "event", e, host);
       }
     }
@@ -375,3 +378,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.equal((await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate)).text, first.text);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("events", "route_plans");

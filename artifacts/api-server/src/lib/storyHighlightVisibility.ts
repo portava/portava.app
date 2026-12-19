@@ -44,11 +44,9 @@
  *                               the promotion must too.
  *   hidden_user_ids non-empty   The owner named people this Story must not
  *                               reach. A Highlight cannot honour a hide list.
- *                               This is deliberately STRICTER than the Story's
- *                               own enforcement (which consults the list only
- *                               under `custom`): the owner's stated intent is
- *                               on the row, and a promotion that discards it
- *                               is not faithful. The owner may relax this.
+ *                               The same exclusion applies to every Story
+ *                               audience, including an accepted trip member.
+ *                               Promotion would discard this restriction.
  *
  * FAIL CLOSED. An unrecognised or null visibility is refused, never defaulted
  * to public. PURE: no DB access, decidable from the row.
@@ -140,6 +138,13 @@ export interface StoryAudienceRow {
   hidden_user_ids?: unknown;
   allowed_user_ids?: unknown;
   trip_id?: unknown;
+}
+
+// Apply before a broader audience can grant access. The owner is handled
+// separately by each reader. Older projections can lack a list entirely.
+export function excludesStoryViewer(row: StoryAudienceRow, viewerId: string): boolean {
+  const hidden = row.hidden_user_ids;
+  return hidden != null && (!Array.isArray(hidden) || hidden.includes(viewerId));
 }
 
 export type HighlightPromotionDecision =

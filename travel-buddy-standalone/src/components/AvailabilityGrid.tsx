@@ -50,7 +50,9 @@ function getCellStatus(
   if (!hasAnyData(member, mode)) return 'nodata';
 
   if (mode === 'trip' && member.openDays != null) {
-    return (member.openDays[date]?.length ?? 0) > 0 ? 'free' : 'unknown';
+    const override = member.openDays[date];
+    if (!override) return 'nodata';
+    return override.length > 0 ? 'free' : 'unknown';
   }
 
   const wd = WEEKDAY_IDX[new Date(date + 'T12:00:00').getDay()] as Weekday;
@@ -113,10 +115,10 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={ds.overlay} onPress={onClose}>
-        <Pressable style={ds.sheet} onPress={() => {}}>
+      <Pressable accessible={false} style={ds.overlay} onPress={onClose}>
+        <Pressable accessible={false} style={ds.sheet} onPress={() => {}}>
           <View style={ds.handle} />
-          <Pressable style={ds.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={ds.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
 
@@ -131,6 +133,8 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
               <Pressable
                 key={m.userId}
                 style={ds.memberRow}
+                accessibilityRole={m.handle ? 'button' : undefined}
+                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
                 <MemberAvatar m={m} size={28} />
@@ -158,7 +162,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
           {/* Plan meetup CTA */}
           {onPlanMeetup && (
             <Pressable
-              style={ds.planBtn}
+              accessibilityRole="button" style={ds.planBtn}
               onPress={() => { onClose(); onPlanMeetup(date); }}
             >
               <CalendarPlus size={15} color={color.onInk} />
@@ -181,6 +185,7 @@ export interface AvailabilityGridProps {
   onEditOwn?: () => void;    // called when user taps their own name row
   onPlanMeetup?: (date: string) => void;
   /** Called when user taps a cell in their own row (trip mode only) */
+  saving?: boolean;
   onOwnCellPress?: (date: string, status: CellStatus) => void;
   /** Controlled selected day — when provided the day-summary modal opens for this date */
   selectedDay?: string | null;
@@ -195,6 +200,7 @@ export function AvailabilityGrid({
   mode,
   onEditOwn,
   onPlanMeetup,
+  saving = false,
   onOwnCellPress,
   selectedDay: externalSelectedDay,
   onSelectedDayChange,
@@ -258,6 +264,7 @@ export function AvailabilityGrid({
                   <Pressable
                     key={d}
                     style={[g.dayHead, { width: DAY_W, height: HEAD_H }, isToday && g.dayHeadToday]}
+                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`}
                     onPress={() => setSelectedDay(d)}
                   >
                     <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]}>{abbr}</Text>
@@ -275,11 +282,17 @@ export function AvailabilityGrid({
                   {days.map((d) => {
                     const status = getCellStatus(m, d, mode);
                     if (isMe && onOwnCellPress) {
+                      const inherited = mode === 'trip' && m.openDays == null;
+                      const editableStatus = inherited ? 'nodata' : status;
                       return (
                         <Pressable
                           key={d}
                           style={[g.cellWrap, { width: DAY_W, height: ROW_H }]}
-                          onPress={() => onOwnCellPress(d, status)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit my availability, ${formatFullDate(d)}`}
+                          disabled={saving} accessibilityState={{busy:saving,disabled:saving}}
+                          accessibilityValue={{text:inherited ? 'No trip override' : status === 'free' ? 'Free' : status === 'nodata' ? 'Not set' : 'Busy'}}
+                          onPress={() => onOwnCellPress(d, editableStatus)}
                           hitSlop={2}
                         >
                           <Cell status={status} isOwn />

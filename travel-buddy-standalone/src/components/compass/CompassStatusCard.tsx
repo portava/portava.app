@@ -10,8 +10,9 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { router } from 'expo-router';
 import { Sparkles, ChevronRight, Star, Shield, Zap, Globe, Award } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
-import { fetchCompassActiveReward, type CompassActiveReward } from '../../services/compass.ts';
-import { useSession } from '../../context/SessionContext.tsx';
+import { fetchCompassActiveReward } from '../../services/compass.ts';
+import { useCompassContext } from '../../context/CompassContext.tsx';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 
 const BADGE_LABELS: Record<string, string> = {
   city_ambassador_candidate: 'Ambassador',
@@ -48,34 +49,33 @@ function BadgeChip({ badge }: { badge: string }) {
 }
 
 export function CompassStatusCard() {
-  const { isAuthed } = useSession();
-  const [reward, setReward]   = useState<CompassActiveReward | null>(null);
+  const { session, reward, setReward } = useCompassContext();
+  const { active, isCurrent } = useMediaSurfaceActivity(() => setReward(null));
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isAuthed) return;
+    if (!active || !session) return;
+    const controller = new AbortController();
     setLoading(true);
-    fetchCompassActiveReward().then((r) => {
-      setLoading(false);
-      if (r.ok && r.data) setReward(r.data);
-    }).catch(() => setLoading(false));
-  }, [isAuthed]);
+    void fetchCompassActiveReward({ ...session, signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted && session.isCurrent?.() && isCurrent()) {
+        setReward(result.data?.boostEnabled ? result.data : null);
+        setLoading(false);
+      }
+    });
+    return () => { controller.abort(); setReward(null); };
+  }, [active, session, isCurrent, setReward]);
 
-  if (!isAuthed || loading) {
-    return loading ? (
-      <View style={styles.loading}><ActivityIndicator size="small" color={color.signal} /></View>
-    ) : null;
-  }
-  if (!reward) return null;
-  // If user opted out of boost, don't show the card
-  if (!reward.boostEnabled) return null;
+  if (!active || !session) return null;
+  if (loading) return <View style={styles.loading}><ActivityIndicator size="small" color={color.signal} /></View>;
+  if (!reward?.boostEnabled) return null;
 
   const tierColor = TIER_COLOR[reward.tier] ?? color.signal;
 
   return (
     <Pressable
       style={styles.card}
-      onPress={() => router.push('/compass-preferences' as any)}
+      onPress={() => { if (isCurrent() && session.isCurrent?.()) router.push('/compass-preferences' as any); }}
       accessibilityRole="button"
       accessibilityLabel="View Compass visibility settings"
     >

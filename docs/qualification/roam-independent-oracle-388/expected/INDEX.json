@@ -1,0 +1,2006 @@
+{
+ "model_version": "1.0.0",
+ "journeys": [
+  {
+   "id": "J01",
+   "title": "Whole party of three: request, replay, approval, check-in, calendar",
+   "scoring": "scored",
+   "tags": [
+    "happy-path",
+    "receipt",
+    "calendar",
+    "retry"
+   ],
+   "requirements": [
+    "R-01",
+    "R-04",
+    "R-10",
+    "R-11",
+    "R-36",
+    "R-70",
+    "R-71"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 38,
+   "signature": {
+    "operations": "link>request>request>approve>detail>start>detail>check_in>detail",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "J02",
+   "title": "Sold out by approvals, denial kept, seat released, new request admitted",
+   "scoring": "scored",
+   "tags": [
+    "sold-out",
+    "seat-count",
+    "receipt"
+   ],
+   "requirements": [
+    "R-01",
+    "R-04",
+    "R-14",
+    "R-18",
+    "R-41"
+   ],
+   "steps": 11,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 30,
+   "signature": {
+    "operations": "request>request>request>approve>approve>approve>request>detail>withdraw>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J03",
+   "title": "Partial group: a party of three is never shrunk into two free seats",
+   "scoring": "scored",
+   "tags": [
+    "partial-group",
+    "seat-count",
+    "retry"
+   ],
+   "requirements": [
+    "R-11",
+    "R-14",
+    "R-18"
+   ],
+   "steps": 8,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 23,
+   "signature": {
+    "operations": "request>approve>request>detail>request>request>approve>request",
+    "capacities": [
+     5
+    ],
+    "parties": [
+     3,
+     2,
+     4,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J04",
+   "title": "Two hosts approve competing parties at the same moment",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "sold-out",
+    "partial-group"
+   ],
+   "requirements": [
+    "R-04",
+    "R-18",
+    "R-80"
+   ],
+   "steps": 5,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 5,
+   "signature": {
+    "operations": "request>request>{approve|approve}>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     3,
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J05",
+   "title": "Double tap from two devices creates one attendance record",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "retry",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-11",
+    "R-12",
+    "R-80"
+   ],
+   "steps": 4,
+   "simultaneous_steps": 3,
+   "process_deaths": 0,
+   "legal_histories": 4,
+   "author_assertions": 14,
+   "signature": {
+    "operations": "{request|request}>{request|request}>{request|request}>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     3,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J06",
+   "title": "An intent is bound to its party and its occurrence",
+   "scoring": "scored",
+   "tags": [
+    "retry",
+    "receipt",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-11"
+   ],
+   "steps": 6,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 9,
+   "signature": {
+    "operations": "request>request>request>approve>approve>request",
+    "capacities": [
+     4,
+     4
+    ],
+    "parties": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "J07",
+   "title": "Changing a pending party needs the old size, the revision and a confirmation",
+   "scoring": "scored",
+   "tags": [
+    "resize",
+    "receipt",
+    "retry",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-11",
+    "R-15"
+   ],
+   "steps": 7,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 19,
+   "signature": {
+    "operations": "request>resize>resize>resize>resize>approve>resize",
+    "capacities": [
+     6
+    ],
+    "parties": [
+     2,
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "id": "J08",
+   "title": "Traveler edits the party while the host approves it",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "resize",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-15",
+    "R-18",
+    "R-80"
+   ],
+   "steps": 3,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 4,
+   "signature": {
+    "operations": "request>{resize|approve}>request",
+    "capacities": [
+     6
+    ],
+    "parties": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "J09",
+   "title": "Waitlist keeps filing order and holds nothing until the host offers",
+   "scoring": "scored",
+   "tags": [
+    "waitlist-order",
+    "hold",
+    "seat-count",
+    "sold-out",
+    "calendar"
+   ],
+   "requirements": [
+    "R-20",
+    "R-21",
+    "R-22",
+    "R-23",
+    "R-25"
+   ],
+   "steps": 14,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 29,
+   "signature": {
+    "operations": "request>approve>join_waitlist>join_waitlist>join_waitlist>withdraw>join_waitlist>offer>withdraw>offer>offer>link>detail>take_offer",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J10",
+   "title": "A hold can be taken one tick before its deadline",
+   "scoring": "scored",
+   "tags": [
+    "expiry-boundary",
+    "hold"
+   ],
+   "requirements": [
+    "R-02",
+    "R-23",
+    "R-24"
+   ],
+   "steps": 8,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 11,
+   "signature": {
+    "operations": "request>approve>join_waitlist>withdraw>offer>detail>take_offer>detail",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J11",
+   "title": "A hold is gone exactly at its deadline and the seats go to the next party",
+   "scoring": "scored",
+   "tags": [
+    "expiry-boundary",
+    "hold",
+    "waitlist-order",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-02",
+    "R-23",
+    "R-24"
+   ],
+   "steps": 11,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 16,
+   "signature": {
+    "operations": "request>approve>join_waitlist>join_waitlist>withdraw>offer>detail>detail>take_offer>offer>take_offer",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J12",
+   "title": "Turning the waitlist on and off keeps existing positions and offers",
+   "scoring": "scored",
+   "tags": [
+    "waitlist-order",
+    "hold",
+    "policy-change"
+   ],
+   "requirements": [
+    "R-20",
+    "R-21",
+    "R-23"
+   ],
+   "steps": 11,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 20,
+   "signature": {
+    "operations": "request>approve>join_waitlist>set_waitlist>join_waitlist>join_waitlist>withdraw>offer>set_waitlist>join_waitlist>take_offer",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J13",
+   "title": "Pausing joins blocks new requests and approvals but keeps bookings",
+   "scoring": "scored",
+   "tags": [
+    "pause",
+    "policy-change",
+    "receipt"
+   ],
+   "requirements": [
+    "R-03",
+    "R-40"
+   ],
+   "steps": 12,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 20,
+   "signature": {
+    "operations": "request>approve>request>pause>request>approve>detail>resume>approve>start>pause>check_in",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "J14",
+   "title": "A held party cannot take its offer while joins are paused",
+   "scoring": "scored",
+   "tags": [
+    "pause",
+    "hold",
+    "policy-change"
+   ],
+   "requirements": [
+    "R-25",
+    "R-40"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 8,
+   "signature": {
+    "operations": "request>approve>join_waitlist>withdraw>offer>pause>take_offer>resume>take_offer",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J15",
+   "title": "A moved meeting asks an approved party to reconfirm and a pending party to wait again",
+   "scoring": "scored",
+   "tags": [
+    "changed-consent",
+    "meeting-move",
+    "calendar",
+    "receipt"
+   ],
+   "requirements": [
+    "R-13",
+    "R-30",
+    "R-32",
+    "R-33",
+    "R-72"
+   ],
+   "steps": 10,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 30,
+   "signature": {
+    "operations": "link>request>approve>request>move_meeting>request>request>accept_move>accept_move>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J16",
+   "title": "A reconfirmation hold counts until its deadline and not one tick longer",
+   "scoring": "scored",
+   "tags": [
+    "expiry-boundary",
+    "meeting-move",
+    "changed-consent",
+    "seat-count",
+    "sold-out"
+   ],
+   "requirements": [
+    "R-02",
+    "R-30",
+    "R-31"
+   ],
+   "steps": 10,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 19,
+   "signature": {
+    "operations": "request>approve>move_meeting>request>detail>accept_move>request>approve>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     3,
+     2
+    ]
+   }
+  },
+  {
+   "id": "J17",
+   "title": "The host cannot approve a request that has not accepted the moved meeting",
+   "scoring": "scored",
+   "tags": [
+    "meeting-move",
+    "changed-consent",
+    "receipt"
+   ],
+   "requirements": [
+    "R-13",
+    "R-17",
+    "R-33"
+   ],
+   "steps": 6,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "request>move_meeting>approve>accept_move>accept_move>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J18",
+   "title": "A meeting moved after check-in leaves the checked-in guest as they were",
+   "scoring": "scored",
+   "tags": [
+    "meeting-move",
+    "changed-consent",
+    "calendar",
+    "check-in"
+   ],
+   "requirements": [
+    "R-30",
+    "R-32",
+    "R-34",
+    "R-36",
+    "R-72"
+   ],
+   "steps": 11,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 20,
+   "signature": {
+    "operations": "link>request>request>approve>approve>start>check_in>move_meeting>accept_move>accept_move>check_in",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J19",
+   "title": "Check-in needs a host-started outing and closes exactly at the meeting deadline",
+   "scoring": "scored",
+   "tags": [
+    "expiry-boundary",
+    "check-in"
+   ],
+   "requirements": [
+    "R-02",
+    "R-03",
+    "R-36"
+   ],
+   "steps": 10,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 14,
+   "signature": {
+    "operations": "request>request>approve>approve>check_in>detail>check_in>start>check_in>check_in",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "J20",
+   "title": "Request and decision deadlines are exclusive",
+   "scoring": "scored",
+   "tags": [
+    "expiry-boundary",
+    "receipt"
+   ],
+   "requirements": [
+    "R-02",
+    "R-01",
+    "R-18"
+   ],
+   "steps": 5,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "request>request>request>approve>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "J21",
+   "title": "A withdrawal cannot be undone by replaying the old request",
+   "scoring": "scored",
+   "tags": [
+    "retry",
+    "receipt",
+    "calendar",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-11",
+    "R-41",
+    "R-71"
+   ],
+   "steps": 6,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "link>request>approve>withdraw>request>withdraw",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J22",
+   "title": "Only a host or cohost decides; a traveler cannot approve themself",
+   "scoring": "scored",
+   "tags": [
+    "authority",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-16"
+   ],
+   "steps": 8,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 20,
+   "signature": {
+    "operations": "request>request>approve>approve>approve>decline>decline>pause",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "J23",
+   "title": "The process dies during a request and the traveler retries",
+   "scoring": "scored",
+   "tags": [
+    "process-death",
+    "retry",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-11",
+    "R-81",
+    "R-82"
+   ],
+   "steps": 3,
+   "simultaneous_steps": 0,
+   "process_deaths": 1,
+   "legal_histories": 2,
+   "author_assertions": 7,
+   "signature": {
+    "operations": "!request>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "J24",
+   "title": "The process dies while the host approves the last seats",
+   "scoring": "scored",
+   "tags": [
+    "process-death",
+    "retry",
+    "sold-out",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-11",
+    "R-18",
+    "R-81",
+    "R-82"
+   ],
+   "steps": 6,
+   "simultaneous_steps": 0,
+   "process_deaths": 1,
+   "legal_histories": 2,
+   "author_assertions": 8,
+   "signature": {
+    "operations": "request>request>!approve>approve>approve>approve",
+    "capacities": [
+     3
+    ],
+    "parties": [
+     3,
+     2
+    ]
+   }
+  },
+  {
+   "id": "J25",
+   "title": "A hold survives a restart and still expires on time while the process is down",
+   "scoring": "scored",
+   "tags": [
+    "process-death",
+    "expiry-boundary",
+    "hold"
+   ],
+   "requirements": [
+    "R-23",
+    "R-24",
+    "R-83"
+   ],
+   "steps": 10,
+   "simultaneous_steps": 0,
+   "process_deaths": 2,
+   "legal_histories": 1,
+   "author_assertions": 11,
+   "signature": {
+    "operations": "request>approve>join_waitlist>join_waitlist>withdraw>offer>restart>restart>take_offer>offer",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J26",
+   "title": "A request and a host pause arrive together",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "pause",
+    "policy-change"
+   ],
+   "requirements": [
+    "R-01",
+    "R-40",
+    "R-80"
+   ],
+   "steps": 4,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 8,
+   "signature": {
+    "operations": "{request|pause}>resume>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J27",
+   "title": "The host approves a party at the moment it withdraws",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-18",
+    "R-41",
+    "R-80"
+   ],
+   "steps": 4,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 8,
+   "signature": {
+    "operations": "request>{approve|withdraw}>request>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     4
+    ]
+   }
+  },
+  {
+   "id": "J28",
+   "title": "The host approves a party at the moment the meeting moves",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "meeting-move",
+    "changed-consent"
+   ],
+   "requirements": [
+    "R-17",
+    "R-30",
+    "R-32",
+    "R-33",
+    "R-80"
+   ],
+   "steps": 4,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 7,
+   "signature": {
+    "operations": "request>{approve|move_meeting}>accept_move>approve",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J29",
+   "title": "Three approvals race for three seats",
+   "scoring": "scored",
+   "tags": [
+    "simultaneous",
+    "sold-out",
+    "partial-group",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-04",
+    "R-18",
+    "R-80"
+   ],
+   "steps": 4,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 5,
+   "signature": {
+    "operations": "request>request>request>{approve|approve|approve}",
+    "capacities": [
+     3
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J30",
+   "title": "Who may open the early-backup panel, and when",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "changed-consent",
+    "eligibility"
+   ],
+   "requirements": [
+    "R-50",
+    "R-51",
+    "R-52"
+   ],
+   "steps": 17,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 24,
+   "signature": {
+    "operations": "request>decline>request>approve>request>request>request>approve>join_waitlist>grant_backup>show_backup>show_backup>show_backup>show_backup>show_backup>show_backup>show_backup",
+    "capacities": [
+     2,
+     2,
+     8
+    ],
+    "parties": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "J31",
+   "title": "Early room of three: a party of three files, one more ordinary request blocks it",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "partial-group",
+    "seat-count",
+    "receipt"
+   ],
+   "requirements": [
+    "R-51",
+    "R-52",
+    "R-53",
+    "R-56"
+   ],
+   "steps": 13,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 25,
+   "signature": {
+    "operations": "request>approve>request>request>approve>request>grant_backup>show_backup>file_backup>file_backup>file_backup>request>release_backup",
+    "capacities": [
+     2,
+     8
+    ],
+    "parties": [
+     2,
+     3,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J32",
+   "title": "Early backup approved at release becomes a confirmed whole-party place",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "calendar",
+    "receipt",
+    "retry"
+   ],
+   "requirements": [
+    "R-51",
+    "R-52",
+    "R-56",
+    "R-57",
+    "R-71"
+   ],
+   "steps": 13,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 20,
+   "signature": {
+    "operations": "request>approve>request>request>approve>request>grant_backup>link>file_backup>release_backup>release_backup>release_backup>release_backup",
+    "capacities": [
+     2,
+     8
+    ],
+    "parties": [
+     2,
+     3,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J33",
+   "title": "A party of four needs seven places; candidates are ordered by spare early room",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "partial-group",
+    "ordering"
+   ],
+   "requirements": [
+    "R-51",
+    "R-52",
+    "R-58"
+   ],
+   "steps": 14,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 9,
+   "signature": {
+    "operations": "request>approve>request>request>request>approve>request>approve>grant_backup>grant_backup>show_backup>show_backup>file_backup>show_backup",
+    "capacities": [
+     1,
+     6,
+     7
+    ],
+    "parties": [
+     1,
+     4,
+     3
+    ]
+   }
+  },
+  {
+   "id": "J34",
+   "title": "A successful manual request supersedes the backup; a failed one does not",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "party-ownership",
+    "receipt"
+   ],
+   "requirements": [
+    "R-13",
+    "R-52",
+    "R-54",
+    "R-56"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 14,
+   "signature": {
+    "operations": "request>approve>request>grant_backup>file_backup>request>request>approve>release_backup",
+    "capacities": [
+     2,
+     8,
+     4
+    ],
+    "parties": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "J35",
+   "title": "Consent is re-read at the tap, and release follows filing order",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "changed-consent",
+    "ordering",
+    "partial-group"
+   ],
+   "requirements": [
+    "R-50",
+    "R-52",
+    "R-56"
+   ],
+   "steps": 12,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "request>approve>request>request>grant_backup>show_backup>set_consent>file_backup>file_backup>set_consent>file_backup>release_backup",
+    "capacities": [
+     2,
+     5
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J36",
+   "title": "Consent withdrawn before release stops the approval",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "changed-consent"
+   ],
+   "requirements": [
+    "R-52",
+    "R-56"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 4,
+   "signature": {
+    "operations": "request>approve>request>request>grant_backup>file_backup>file_backup>set_consent>release_backup",
+    "capacities": [
+     2,
+     5
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J37",
+   "title": "An ordinary request arrives as the host releases early backups",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "simultaneous",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-51",
+    "R-56",
+    "R-80"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 1,
+   "process_deaths": 0,
+   "legal_histories": 2,
+   "author_assertions": 3,
+   "signature": {
+    "operations": "request>approve>request>request>approve>request>grant_backup>file_backup>{release_backup|request}",
+    "capacities": [
+     2,
+     8
+    ],
+    "parties": [
+     2,
+     3,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J45",
+   "title": "A meeting moved on the later outing makes the grant and the filed application stale",
+   "scoring": "scored",
+   "tags": [
+    "early-backup",
+    "meeting-move",
+    "changed-consent",
+    "ordering"
+   ],
+   "requirements": [
+    "R-13",
+    "R-55",
+    "R-56",
+    "R-58"
+   ],
+   "steps": 13,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 15,
+   "signature": {
+    "operations": "request>approve>request>request>grant_backup>file_backup>move_meeting>show_backup>grant_backup>show_backup>file_backup>file_backup>release_backup",
+    "capacities": [
+     2,
+     8
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J38",
+   "title": "A last-call offer is issued once, holds nothing, and a tap files a pending request",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "receipt",
+    "retry",
+    "seat-count"
+   ],
+   "requirements": [
+    "R-60",
+    "R-61",
+    "R-63",
+    "R-67",
+    "R-69"
+   ],
+   "steps": 15,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 33,
+   "signature": {
+    "operations": "request>approve>request>lastcall_issue>lastcall_release>lastcall_issue>lastcall_issue>lastcall_dispatch>lastcall_dispatch>offer_open>offer_request>offer_request>approve>start>check_in",
+    "capacities": [
+     2,
+     6
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J39",
+   "title": "A last-call offer expires exclusively and belongs to its owner only",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "expiry-boundary",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-63",
+    "R-68",
+    "R-69"
+   ],
+   "steps": 10,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 16,
+   "signature": {
+    "operations": "request>approve>request>lastcall_release>lastcall_issue>offer_open>offer_request>offer_open>offer_open>offer_request",
+    "capacities": [
+     2,
+     6
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J40",
+   "title": "Arrival feasibility: an entry minimum of eight is offered, nine is suppressed",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "expiry-boundary",
+    "eligibility"
+   ],
+   "requirements": [
+    "R-64",
+    "R-65"
+   ],
+   "steps": 18,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 6,
+   "signature": {
+    "operations": "request>approve>request>approve>request>approve>request>request>request>set_entry_minimum>set_entry_minimum>set_entry_minimum>lastcall_release>lastcall_release>lastcall_release>lastcall_issue>lastcall_issue>lastcall_issue",
+    "capacities": [
+     2,
+     6,
+     2,
+     6,
+     2,
+     6
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J41",
+   "title": "Late-offer consent withdrawn and the delivery worker dies mid-send",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "changed-consent",
+    "process-death",
+    "retry"
+   ],
+   "requirements": [
+    "R-60",
+    "R-66",
+    "R-67",
+    "R-81"
+   ],
+   "steps": 13,
+   "simultaneous_steps": 0,
+   "process_deaths": 1,
+   "legal_histories": 2,
+   "author_assertions": 6,
+   "signature": {
+    "operations": "request>approve>request>request>request>lastcall_release>lastcall_issue>set_consent>lastcall_dispatch>!lastcall_dispatch>set_consent>lastcall_dispatch>lastcall_dispatch",
+    "capacities": [
+     2,
+     6
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J42",
+   "title": "A meeting moved after the offer was sent makes it stale",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "meeting-move",
+    "changed-consent"
+   ],
+   "requirements": [
+    "R-13",
+    "R-66",
+    "R-69"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 11,
+   "signature": {
+    "operations": "request>approve>request>lastcall_release>lastcall_issue>move_meeting>offer_open>offer_request>request",
+    "capacities": [
+     2,
+     6
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "J46",
+   "title": "Last call protects ordinary applicants and one walk-up seat",
+   "scoring": "scored",
+   "tags": [
+    "last-call",
+    "partial-group",
+    "seat-count",
+    "eligibility"
+   ],
+   "requirements": [
+    "R-60",
+    "R-61",
+    "R-62"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 11,
+   "signature": {
+    "operations": "request>approve>request>request>request>lastcall_release>lastcall_issue>withdraw>lastcall_issue",
+    "capacities": [
+     2,
+     3
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J43",
+   "title": "A cancelled outing leaves no confirmed calendar entry, linked again or not",
+   "scoring": "scored",
+   "tags": [
+    "calendar",
+    "cancellation",
+    "receipt"
+   ],
+   "requirements": [
+    "R-42",
+    "R-70",
+    "R-71",
+    "R-73"
+   ],
+   "steps": 8,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "link>link>request>request>approve>cancel>request>link",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "J44",
+   "title": "Saving an outing is not a request, and a finished outing is no longer confirmed",
+   "scoring": "scored",
+   "tags": [
+    "calendar",
+    "seat-count",
+    "party-ownership"
+   ],
+   "requirements": [
+    "R-01",
+    "R-70",
+    "R-71"
+   ],
+   "steps": 9,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 13,
+   "signature": {
+    "operations": "link>detail>link>request>approve>start>check_in>detail>detail",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "U01",
+   "title": "Probes of requirements that are ambiguous: recorded, never scored",
+   "scoring": "unscored",
+   "tags": [
+    "unscored-probe"
+   ],
+   "requirements": [
+    "AMB-02",
+    "AMB-06",
+    "AMB-07",
+    "AMB-08",
+    "AMB-13",
+    "AMB-19"
+   ],
+   "steps": 11,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 0,
+   "signature": {
+    "operations": "request>approve>request>request>join_waitlist>join_waitlist>withdraw>offer>decline>request>resize",
+    "capacities": [
+     2
+    ],
+    "parties": [
+     2,
+     1
+    ]
+   }
+  },
+  {
+   "id": "U02",
+   "title": "Probes of late admission, early start and leaving after check-in: recorded, never scored",
+   "scoring": "unscored",
+   "tags": [
+    "unscored-probe"
+   ],
+   "requirements": [
+    "AMB-10",
+    "AMB-12",
+    "AMB-13"
+   ],
+   "steps": 6,
+   "simultaneous_steps": 0,
+   "process_deaths": 0,
+   "legal_histories": 1,
+   "author_assertions": 0,
+   "signature": {
+    "operations": "request>approve>start>check_in>request>withdraw",
+    "capacities": [
+     4
+    ],
+    "parties": [
+     1
+    ]
+   }
+  }
+ ],
+ "seeded": [
+  {
+   "id": "S01",
+   "title": "Seeded sequence (seed 388, draw 1): capacity 3, waitlist on",
+   "seed": 388,
+   "draw": 1,
+   "steps": 32,
+   "signature": {
+    "operations": "request>request>request>approve>approve>join_waitlist>approve>offer>request>join_waitlist>join_waitlist>approve>offer>withdraw>withdraw>approve>withdraw>request>withdraw>approve>approve>offer>join_waitlist>join_waitlist>detail>withdraw>withdraw>join_waitlist>detail>withdraw>join_waitlist>withdraw",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S02",
+   "title": "Seeded sequence (seed 388, draw 2): capacity 3, waitlist on",
+   "seed": 388,
+   "draw": 2,
+   "steps": 32,
+   "signature": {
+    "operations": "detail>request>withdraw>detail>detail>request>request>request>request>decline>withdraw>link>request>approve>approve>withdraw>approve>request>approve>withdraw>decline>request>request>move_meeting>request>request>request>approve>pause>move_meeting>accept_move>withdraw",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S03",
+   "title": "Seeded sequence (seed 388, draw 3): capacity 2, waitlist on",
+   "seed": 388,
+   "draw": 3,
+   "steps": 28,
+   "signature": {
+    "operations": "request>approve>request>link>move_meeting>accept_move>join_waitlist>withdraw>detail>move_meeting>request>request>move_meeting>request>request>approve>withdraw>request>join_waitlist>decline>move_meeting>move_meeting>move_meeting>request>approve>withdraw>withdraw>pause",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S04",
+   "title": "Seeded sequence (seed 388, draw 4): capacity 2, waitlist on",
+   "seed": 388,
+   "draw": 4,
+   "steps": 32,
+   "signature": {
+    "operations": "request>approve>approve>link>request>move_meeting>link>detail>accept_move>approve>join_waitlist>join_waitlist>request>withdraw>move_meeting>move_meeting>approve>approve>request>approve>withdraw>join_waitlist>approve>request>accept_move>join_waitlist>join_waitlist>approve>pause>request>resume>join_waitlist",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S05",
+   "title": "Seeded sequence (seed 388, draw 5): capacity 3, waitlist off",
+   "seed": 388,
+   "draw": 5,
+   "steps": 32,
+   "signature": {
+    "operations": "request>request>request>approve>approve>resize>withdraw>link>approve>request>request>move_meeting>join_waitlist>withdraw>request>request>resize>detail>move_meeting>approve>decline>resize>withdraw>detail>request>approve>request>detail>withdraw>approve>request>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S06",
+   "title": "Seeded sequence (seed 388, draw 6): capacity 4, waitlist on",
+   "seed": 388,
+   "draw": 6,
+   "steps": 27,
+   "signature": {
+    "operations": "request>approve>withdraw>pause>request>resume>request>decline>request>approve>pause>approve>request>request>withdraw>move_meeting>approve>move_meeting>request>move_meeting>request>request>approve>request>approve>resume>approve",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S07",
+   "title": "Seeded sequence (seed 388, draw 7): capacity 4, waitlist on",
+   "seed": 388,
+   "draw": 7,
+   "steps": 31,
+   "signature": {
+    "operations": "detail>request>decline>request>resize>request>request>approve>withdraw>approve>move_meeting>withdraw>decline>request>approve>approve>withdraw>request>detail>move_meeting>withdraw>request>approve>move_meeting>request>accept_move>withdraw>approve>request>request>request",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S08",
+   "title": "Seeded sequence (seed 388, draw 8): capacity 3, waitlist on",
+   "seed": 388,
+   "draw": 8,
+   "steps": 29,
+   "signature": {
+    "operations": "request>withdraw>request>resize>approve>pause>approve>join_waitlist>withdraw>request>approve>request>request>request>resume>request>approve>approve>withdraw>request>withdraw>approve>pause>request>approve>request>link>resume>move_meeting",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S09",
+   "title": "Seeded sequence (seed 388, draw 9): capacity 2, waitlist on",
+   "seed": 388,
+   "draw": 9,
+   "steps": 32,
+   "signature": {
+    "operations": "join_waitlist>request>join_waitlist>request>join_waitlist>offer>join_waitlist>join_waitlist>request>request>approve>join_waitlist>request>detail>request>move_meeting>request>join_waitlist>approve>link>approve>join_waitlist>request>accept_move>approve>approve>join_waitlist>approve>join_waitlist>approve>withdraw>approve",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S10",
+   "title": "Seeded sequence (seed 388, draw 10): capacity 3, waitlist on",
+   "seed": 388,
+   "draw": 10,
+   "steps": 32,
+   "signature": {
+    "operations": "request>request>approve>request>detail>approve>approve>request>join_waitlist>request>withdraw>approve>withdraw>approve>pause>resume>withdraw>link>request>join_waitlist>withdraw>approve>request>withdraw>withdraw>request>request>approve>request>withdraw>move_meeting>pause",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S11",
+   "title": "Seeded sequence (seed 20261218, draw 1): capacity 2, waitlist on",
+   "seed": 20261218,
+   "draw": 1,
+   "steps": 32,
+   "signature": {
+    "operations": "request>withdraw>join_waitlist>withdraw>pause>link>join_waitlist>request>join_waitlist>approve>resume>move_meeting>link>request>request>pause>withdraw>withdraw>approve>resume>join_waitlist>join_waitlist>join_waitlist>request>join_waitlist>pause>withdraw>move_meeting>request>withdraw>request>link",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S12",
+   "title": "Seeded sequence (seed 20261218, draw 2): capacity 2, waitlist off",
+   "seed": 20261218,
+   "draw": 2,
+   "steps": 24,
+   "signature": {
+    "operations": "link>pause>request>request>request>request>request>detail>request>resume>request>decline>approve>join_waitlist>decline>approve>approve>decline>approve>request>withdraw>request>link>detail",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S13",
+   "title": "Seeded sequence (seed 20261218, draw 3): capacity 3, waitlist on",
+   "seed": 20261218,
+   "draw": 3,
+   "steps": 32,
+   "signature": {
+    "operations": "link>request>detail>approve>approve>join_waitlist>approve>request>join_waitlist>approve>resize>request>approve>join_waitlist>request>approve>withdraw>join_waitlist>request>approve>decline>approve>pause>request>withdraw>request>join_waitlist>resume>request>request>approve>withdraw",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S14",
+   "title": "Seeded sequence (seed 20261218, draw 4): capacity 2, waitlist off",
+   "seed": 20261218,
+   "draw": 4,
+   "steps": 22,
+   "signature": {
+    "operations": "move_meeting>request>request>move_meeting>withdraw>request>request>approve>request>request>request>detail>approve>withdraw>request>request>approve>approve>move_meeting>withdraw>withdraw>withdraw",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S15",
+   "title": "Seeded sequence (seed 20261218, draw 5): capacity 2, waitlist on",
+   "seed": 20261218,
+   "draw": 5,
+   "steps": 32,
+   "signature": {
+    "operations": "join_waitlist>request>resize>request>join_waitlist>request>approve>join_waitlist>request>request>withdraw>approve>request>join_waitlist>request>join_waitlist>request>request>request>detail>decline>link>approve>withdraw>join_waitlist>request>approve>withdraw>withdraw>withdraw>join_waitlist>resize",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S16",
+   "title": "Seeded sequence (seed 20261218, draw 6): capacity 2, waitlist on",
+   "seed": 20261218,
+   "draw": 6,
+   "steps": 32,
+   "signature": {
+    "operations": "request>approve>withdraw>request>join_waitlist>approve>request>approve>join_waitlist>join_waitlist>join_waitlist>pause>withdraw>withdraw>withdraw>request>request>withdraw>request>join_waitlist>request>request>request>resume>link>approve>approve>pause>request>withdraw>join_waitlist>approve",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S17",
+   "title": "Seeded sequence (seed 20261218, draw 7): capacity 2, waitlist on",
+   "seed": 20261218,
+   "draw": 7,
+   "steps": 28,
+   "signature": {
+    "operations": "detail>link>request>approve>approve>approve>request>link>approve>request>approve>approve>join_waitlist>request>link>move_meeting>withdraw>request>join_waitlist>request>approve>join_waitlist>join_waitlist>withdraw>request>withdraw>offer>take_offer",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S18",
+   "title": "Seeded sequence (seed 20261218, draw 8): capacity 4, waitlist off",
+   "seed": 20261218,
+   "draw": 8,
+   "steps": 26,
+   "signature": {
+    "operations": "request>approve>move_meeting>accept_move>withdraw>request>request>request>approve>withdraw>request>approve>withdraw>approve>withdraw>approve>request>approve>request>request>withdraw>move_meeting>request>approve>detail>withdraw",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S19",
+   "title": "Seeded sequence (seed 20261218, draw 9): capacity 3, waitlist off",
+   "seed": 20261218,
+   "draw": 9,
+   "steps": 22,
+   "signature": {
+    "operations": "request>withdraw>move_meeting>request>approve>move_meeting>approve>withdraw>pause>detail>request>request>request>detail>request>resume>link>approve>move_meeting>pause>request>approve",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S20",
+   "title": "Seeded sequence (seed 20261218, draw 10): capacity 4, waitlist on",
+   "seed": 20261218,
+   "draw": 10,
+   "steps": 26,
+   "signature": {
+    "operations": "request>resize>approve>join_waitlist>withdraw>request>approve>request>link>approve>withdraw>resize>decline>request>request>approve>approve>withdraw>approve>request>resize>approve>approve>withdraw>move_meeting>request",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S21",
+   "title": "Seeded sequence (seed 1207, draw 1): capacity 3, waitlist off",
+   "seed": 1207,
+   "draw": 1,
+   "steps": 32,
+   "signature": {
+    "operations": "request>approve>request>pause>detail>withdraw>request>approve>approve>withdraw>request>approve>join_waitlist>withdraw>move_meeting>resume>link>request>request>join_waitlist>detail>request>join_waitlist>detail>approve>approve>request>decline>withdraw>request>move_meeting>withdraw",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S22",
+   "title": "Seeded sequence (seed 1207, draw 2): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 2,
+   "steps": 32,
+   "signature": {
+    "operations": "request>approve>request>approve>withdraw>move_meeting>request>move_meeting>request>approve>approve>join_waitlist>link>pause>approve>join_waitlist>withdraw>approve>withdraw>join_waitlist>approve>withdraw>resume>offer>withdraw>request>approve>withdraw>link>approve>detail>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S23",
+   "title": "Seeded sequence (seed 1207, draw 3): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 3,
+   "steps": 28,
+   "signature": {
+    "operations": "link>request>approve>withdraw>request>decline>approve>withdraw>withdraw>request>approve>request>approve>move_meeting>request>approve>move_meeting>join_waitlist>join_waitlist>request>join_waitlist>move_meeting>offer>join_waitlist>withdraw>request>join_waitlist>move_meeting",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S24",
+   "title": "Seeded sequence (seed 1207, draw 4): capacity 2, waitlist on",
+   "seed": 1207,
+   "draw": 4,
+   "steps": 27,
+   "signature": {
+    "operations": "request>request>join_waitlist>approve>join_waitlist>withdraw>detail>request>request>decline>approve>request>withdraw>withdraw>withdraw>request>join_waitlist>approve>withdraw>withdraw>approve>move_meeting>request>pause>withdraw>join_waitlist>resume",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S25",
+   "title": "Seeded sequence (seed 1207, draw 5): capacity 4, waitlist off",
+   "seed": 1207,
+   "draw": 5,
+   "steps": 21,
+   "signature": {
+    "operations": "request>approve>move_meeting>request>request>request>approve>request>withdraw>request>accept_move>approve>approve>approve>link>withdraw>approve>approve>withdraw>move_meeting>approve",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S26",
+   "title": "Seeded sequence (seed 1207, draw 6): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 6,
+   "steps": 24,
+   "signature": {
+    "operations": "request>request>withdraw>approve>move_meeting>join_waitlist>accept_move>withdraw>request>withdraw>request>approve>move_meeting>pause>request>request>request>approve>request>link>withdraw>withdraw>request>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S27",
+   "title": "Seeded sequence (seed 1207, draw 7): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 7,
+   "steps": 24,
+   "signature": {
+    "operations": "request>resize>request>withdraw>request>withdraw>approve>resize>request>withdraw>approve>withdraw>approve>approve>resize>pause>request>resume>approve>request>request>pause>detail>approve",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S28",
+   "title": "Seeded sequence (seed 1207, draw 8): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 8,
+   "steps": 29,
+   "signature": {
+    "operations": "pause>request>request>move_meeting>resume>move_meeting>pause>request>move_meeting>move_meeting>request>move_meeting>move_meeting>move_meeting>detail>move_meeting>request>move_meeting>request>move_meeting>resume>move_meeting>request>request>withdraw>move_meeting>request>resize>approve",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S29",
+   "title": "Seeded sequence (seed 1207, draw 9): capacity 2, waitlist off",
+   "seed": 1207,
+   "draw": 9,
+   "steps": 26,
+   "signature": {
+    "operations": "request>detail>move_meeting>request>request>approve>pause>request>resume>link>withdraw>request>move_meeting>approve>approve>withdraw>move_meeting>approve>detail>pause>request>resume>detail>approve>approve>join_waitlist",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S30",
+   "title": "Seeded sequence (seed 1207, draw 10): capacity 3, waitlist on",
+   "seed": 1207,
+   "draw": 10,
+   "steps": 32,
+   "signature": {
+    "operations": "move_meeting>request>request>approve>link>join_waitlist>request>approve>request>approve>move_meeting>link>move_meeting>withdraw>request>approve>approve>accept_move>request>request>pause>move_meeting>accept_move>request>resume>request>join_waitlist>accept_move>join_waitlist>withdraw>withdraw>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S31",
+   "title": "Seeded sequence (seed 4096, draw 1): capacity 2, waitlist on",
+   "seed": 4096,
+   "draw": 1,
+   "steps": 30,
+   "signature": {
+    "operations": "request>withdraw>request>request>request>withdraw>pause>approve>decline>decline>decline>decline>request>approve>move_meeting>withdraw>resume>join_waitlist>approve>pause>approve>withdraw>request>request>request>approve>request>withdraw>approve>move_meeting",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S32",
+   "title": "Seeded sequence (seed 4096, draw 2): capacity 2, waitlist on",
+   "seed": 4096,
+   "draw": 2,
+   "steps": 32,
+   "signature": {
+    "operations": "link>request>approve>request>request>request>withdraw>request>request>request>approve>detail>join_waitlist>request>pause>approve>resume>withdraw>offer>detail>move_meeting>join_waitlist>request>request>move_meeting>accept_move>withdraw>approve>detail>move_meeting>request>approve",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S33",
+   "title": "Seeded sequence (seed 4096, draw 3): capacity 3, waitlist on",
+   "seed": 4096,
+   "draw": 3,
+   "steps": 32,
+   "signature": {
+    "operations": "request>request>approve>approve>request>withdraw>withdraw>approve>approve>request>withdraw>approve>request>request>approve>request>request>request>request>join_waitlist>join_waitlist>join_waitlist>join_waitlist>detail>offer>request>approve>withdraw>offer>request>take_offer>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S34",
+   "title": "Seeded sequence (seed 4096, draw 4): capacity 2, waitlist off",
+   "seed": 4096,
+   "draw": 4,
+   "steps": 32,
+   "signature": {
+    "operations": "request>request>request>request>resize>request>pause>approve>approve>resume>request>approve>request>approve>withdraw>approve>approve>approve>approve>approve>link>request>move_meeting>request>withdraw>request>resize>request>approve>approve>withdraw>resize",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S35",
+   "title": "Seeded sequence (seed 4096, draw 5): capacity 2, waitlist off",
+   "seed": 4096,
+   "draw": 5,
+   "steps": 20,
+   "signature": {
+    "operations": "request>approve>request>link>join_waitlist>withdraw>request>request>approve>request>approve>withdraw>request>move_meeting>accept_move>approve>approve>request>withdraw>approve",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S36",
+   "title": "Seeded sequence (seed 4096, draw 6): capacity 2, waitlist on",
+   "seed": 4096,
+   "draw": 6,
+   "steps": 26,
+   "signature": {
+    "operations": "move_meeting>request>request>approve>join_waitlist>join_waitlist>approve>request>request>request>join_waitlist>move_meeting>accept_move>move_meeting>request>request>join_waitlist>request>request>accept_move>request>withdraw>request>withdraw>request>pause",
+    "capacities": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "S37",
+   "title": "Seeded sequence (seed 4096, draw 7): capacity 4, waitlist on",
+   "seed": 4096,
+   "draw": 7,
+   "steps": 27,
+   "signature": {
+    "operations": "request>request>approve>withdraw>request>withdraw>approve>approve>link>request>approve>link>withdraw>move_meeting>withdraw>request>pause>request>move_meeting>request>move_meeting>request>resume>approve>request>approve>request",
+    "capacities": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "S38",
+   "title": "Seeded sequence (seed 4096, draw 8): capacity 3, waitlist off",
+   "seed": 4096,
+   "draw": 8,
+   "steps": 28,
+   "signature": {
+    "operations": "link>request>request>resize>resize>approve>withdraw>request>withdraw>request>link>approve>request>approve>pause>approve>withdraw>withdraw>request>detail>move_meeting>request>request>request>resume>request>approve>request",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S39",
+   "title": "Seeded sequence (seed 4096, draw 9): capacity 3, waitlist on",
+   "seed": 4096,
+   "draw": 9,
+   "steps": 27,
+   "signature": {
+    "operations": "request>approve>withdraw>request>withdraw>request>link>request>move_meeting>pause>approve>request>resume>move_meeting>request>move_meeting>approve>request>decline>approve>move_meeting>pause>detail>withdraw>approve>resume>approve",
+    "capacities": [
+     3
+    ]
+   }
+  },
+  {
+   "id": "S40",
+   "title": "Seeded sequence (seed 4096, draw 10): capacity 2, waitlist on",
+   "seed": 4096,
+   "draw": 10,
+   "steps": 25,
+   "signature": {
+    "operations": "join_waitlist>withdraw>request>request>approve>approve>join_waitlist>withdraw>approve>withdraw>link>request>approve>join_waitlist>withdraw>join_waitlist>withdraw>approve>request>approve>link>withdraw>link>join_waitlist>approve",
+    "capacities": [
+     2
+    ]
+   }
+  }
+ ]
+}

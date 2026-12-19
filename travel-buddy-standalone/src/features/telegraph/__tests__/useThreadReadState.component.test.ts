@@ -447,38 +447,54 @@ describe("delivery — the server's own live receipt, and nothing invented", () 
 describe('T295 — reader faces are the server\'s answer, not a profiles read', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { useReaderAvatars } = require('../lifecycle/useReaderAvatars.ts') as typeof import('../lifecycle/useReaderAvatars.ts');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { _resetReaderFaces } = require('../lifecycle/readerFaces.ts') as typeof import('../lifecycle/readerFaces.ts');
-  beforeEach(() => { _resetReaderFaces(); });
+  function mountChips(threadId = T) {
+    return renderHook(() => {
+      const state = useThreadReadState({ threadId, messages: [msg(1, ME, '2026-10-01T10:00:00Z')], viewerId: ME });
+      return { face: useReaderAvatars(state.readerFaces), refresh: state.refreshReceipts, status: state.receiptsState };
+    });
+  }
+  const readers = [receipt(1, { status:'SEEN', seenBy:1, seenByUserIds:[THEM] })];
 
   it('a receipts answer\'s faces reach the chips; a face the server withholds is not drawn', async () => {
     mockFetchReceipts.mockResolvedValue({
       ok: true,
-      data: { threadId: T, receipts: [receipt(1, { status: 'SEEN', seenBy: 2, seenByUserIds: [THEM, 'blocked-3'] })], readerFaces: { [THEM]: 'profile-media/avatars/them/a.jpg', 'blocked-3': null } },
+      data: { threadId: T, receipts: [receipt(1, { status: 'SEEN', seenBy: 2, recipientCount: 2, seenByUserIds: [THEM, 'blocked-3'] })], readerFaces: { [THEM]: 'profile-media/avatars/them/a.jpg', 'blocked-3': null } },
     });
-    await mount({ messages: [msg(1, ME, '2026-10-01T10:00:00Z')] });
-    await waitFor(() => expect(mockFetchReceipts).toHaveBeenCalled());
-    const chips = await renderHook(() => useReaderAvatars([THEM, 'blocked-3']));
-    await waitFor(() => expect(chips.result.current(THEM)).toBe('profile-media/avatars/them/a.jpg'));
-    expect(chips.result.current('blocked-3')).toBeNull();
+    const chips = await mountChips();
+    await waitFor(() => expect(chips.result.current.face(THEM)).toBe('profile-media/avatars/them/a.jpg'));
+    expect(chips.result.current.face('blocked-3')).toBeNull();
   });
 
   it('a later answer that withholds a face (a block made since) takes it away', async () => {
-    mockFetchReceipts.mockResolvedValueOnce({ ok: true, data: { threadId: T, receipts: [], readerFaces: { [THEM]: 'profile-media/avatars/them/a.jpg' } } });
-    const hook = await mount({ messages: [msg(1, ME, '2026-10-01T10:00:00Z')] });
-    const chips = await renderHook(() => useReaderAvatars([THEM]));
-    await waitFor(() => expect(chips.result.current(THEM)).toBe('profile-media/avatars/them/a.jpg'));
-    mockFetchReceipts.mockResolvedValueOnce({ ok: true, data: { threadId: T, receipts: [], readerFaces: { [THEM]: null } } });
-    await act(async () => { hook.result.current.refreshReceipts(); });
-    await waitFor(() => expect(chips.result.current(THEM)).toBeNull());
+    mockFetchReceipts.mockResolvedValueOnce({ ok: true, data: { threadId: T, receipts: readers, readerFaces: { [THEM]: 'profile-media/avatars/them/a.jpg' } } });
+    const chips = await mountChips();
+    await waitFor(() => expect(chips.result.current.face(THEM)).toBe('profile-media/avatars/them/a.jpg'));
+    mockFetchReceipts.mockResolvedValueOnce({ ok: true, data: { threadId: T, receipts: readers, readerFaces: { [THEM]: null } } });
+    await act(async () => { chips.result.current.refresh(); });
+    await waitFor(() => expect(chips.result.current.face(THEM)).toBeNull());
+  });
+
+  it('isolates concurrent conversations and removes omitted faces even for the same reader', async () => {
+    const url = 'profile-media/avatars/them/a.jpg';
+    mockFetchReceipts.mockResolvedValueOnce({ok:true,data:{threadId:T,receipts:readers,readerFaces:{[THEM]:url,outsider:url}}});
+    const first = await mountChips();
+    await waitFor(() => expect(first.result.current.face(THEM)).toBe(url));
+    expect(first.result.current.face('outsider')).toBeNull();
+    mockFetchReceipts.mockResolvedValueOnce({ok:true,data:{threadId:T2,receipts:readers}});
+    const other = await mountChips(T2);
+    await waitFor(() => expect(other.result.current.status).toBe('ready'));
+    expect(other.result.current.face(THEM)).toBeNull();
+    expect(first.result.current.face(THEM)).toBe(url);
+    mockFetchReceipts.mockResolvedValueOnce({ok:true,data:{threadId:T,receipts:readers}});
+    await act(async () => { first.result.current.refresh(); });
+    expect(first.result.current.face(THEM)).toBeNull();
   });
 
   it('an answer from an older server (no readerFaces) draws no faces and breaks nothing', async () => {
     mockFetchReceipts.mockResolvedValue({ ok: true, data: { threadId: T, receipts: [] } });
-    await mount({ messages: [msg(1, ME, '2026-10-01T10:00:00Z')] });
-    await waitFor(() => expect(mockFetchReceipts).toHaveBeenCalled());
-    const chips = await renderHook(() => useReaderAvatars([THEM]));
-    expect(chips.result.current(THEM)).toBeNull();
+    const chips = await mountChips();
+    await waitFor(() => expect(chips.result.current.status).toBe('ready'));
+    expect(chips.result.current.face(THEM)).toBeNull();
   });
 });
 
@@ -511,4 +527,40 @@ it('self and zero-recipient read events cannot fabricate Seen', async () => {
   await act(async()=>{ emit({type:'read.updated',threadId:T,payload:{userId:ME,lastReadAt:'2026-10-01T12:00:00Z'}}); emit({type:'read.updated',threadId:T,payload:{userId:THEM,lastReadAt:'2026-10-01T12:00:00Z'}}); });
   expect(hook.result.current.statusFor(mine)?.kind).not.toBe('seen');
   expect(hook.result.current.readersFor(mine)).toEqual([]);
+});
+
+describe('the latest authorized receipt page', () => {
+  const mine = msg(1, ME, '2026-10-01T10:00:00Z');
+  const seen = receipt(1, { status: 'SEEN', seenBy: 1, seenByUserIds: [THEM] });
+  const answer = {ok:true, data:{threadId:T, receipts:[seen], readerFaces:{[THEM]:'profile-media/avatars/them/a.jpg'}}};
+  it.each([
+    {ok:false, error:'forbidden'}, {ok:false, error:'403'}, {ok:false, error:'not_found'},
+    {ok:false, error:'unauthenticated'}, {ok:true, data:{...answer.data,threadId:T2}},
+    {ok:true, data:{...answer.data,receipts:[seen,seen]}},
+    {ok:true, data:{...answer.data,receipts:[seen,receipt(2)]}},
+  ])('withdraws prior reader proof on denial or an invalid page %#', async reply => {
+    mockFetchReceipts.mockResolvedValueOnce(answer);
+    const hook = await mount({messages:[mine]});
+    await waitFor(() => expect(hook.result.current.readersFor(mine)).toEqual([THEM]));
+    mockFetchReceipts.mockResolvedValue(reply);
+    await act(async () => { hook.result.current.refreshReceipts(); });
+    expect(hook.result.current.receiptFor(mine)).toBeNull();
+    expect(hook.result.current.receiptsState).toBe('unavailable');
+    expect(hook.result.current.readersFor(mine)).toEqual([]);
+  });
+  it.each(['no messages','member left','new session','access revoked'])('ignores an in-flight page after %s', async change => {
+    let resolve!: (r: unknown) => void;
+    mockFetchReceipts.mockResolvedValueOnce(answer).mockReturnValueOnce(new Promise(r => { resolve = r; }))
+      .mockReturnValue(new Promise(() => {}));
+    const hook = await renderHook(({messages,sessionRevision}: {messages: (typeof mine)[]; sessionRevision: number}) => useThreadReadState({threadId:T, viewerId:ME, messages, sessionRevision}),
+      {initialProps:{messages:[mine],sessionRevision:1}});
+    await waitFor(() => expect(hook.result.current.readersFor(mine)).toEqual([THEM]));
+    await act(async () => { hook.result.current.refreshReceipts(); });
+    if (change === 'access revoked') await act(async () => { emit({type:'access.revoked'}); });
+    else if (change === 'member left') await act(async () => { emit({type:'member.left',threadId:T}); });
+    else await hook.rerender({messages:change === 'no messages' ? [] : [mine],sessionRevision:change === 'new session' ? 2 : 1});
+    await act(async () => { resolve(answer); });
+    expect(hook.result.current.readersFor(mine)).toEqual([]);
+    expect(hook.result.current.statusFor(mine)?.kind).not.toBe('seen');
+  });
 });

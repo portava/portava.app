@@ -56,10 +56,12 @@ export const FEED_SESSION_PARAM = 'sessionId';
  *                   records; it is simply unattributed rather than wrongly
  *                   attributed.
  */
-export function eventHref(eventId: string, sessionId?: string | null): string {
+export function eventHref(eventId: string, sessionId?: string | null, evidenceResponse?:string): string {
   const base = `/event/${eventId}`;
-  if (!sessionId) return base;
-  return `${base}?${FEED_SESSION_PARAM}=${encodeURIComponent(sessionId)}`;
+  const params = [];
+  if (sessionId) params.push(FEED_SESSION_PARAM+'='+encodeURIComponent(sessionId));
+  if (evidenceResponse) params.push('menuResponse='+encodeURIComponent(evidenceResponse));
+  return params.length?base+'?'+params.join('&'):base;
 }
 
 /**

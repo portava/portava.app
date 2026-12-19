@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
 import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts';
@@ -30,6 +32,7 @@ const PROMPT_CHIPS = [
 
 export interface ConciergeCommandBarHandle {
   focus: () => void;
+  ask: (prompt: string, meetup?: { meetupId: string; meetupTime?: string; meetupLocation?: string }) => boolean;
 }
 
 interface ConciergeCommandBarProps {
@@ -56,17 +59,18 @@ interface CommandResponse {
 
 export const ConciergeCommandBar = forwardRef<ConciergeCommandBarHandle, ConciergeCommandBarProps>(
 function ConciergeCommandBar({ tripId, destination, compact: _compact = false }, ref) {
-  const {
-    telegraphPrompt,
-    telegraphMeetupId,
-    telegraphMeetupTime,
-    telegraphMeetupLocation,
-  } = useLocalSearchParams<{
+  const local = useLocalSearchParams<{
     telegraphPrompt?: string;
     telegraphMeetupId?: string;
     telegraphMeetupTime?: string;
     telegraphMeetupLocation?: string;
   }>();
+  const route = React.useContext(NavigationRouteContext)?.params;
+  const query = (key: keyof typeof local) => singleQueryText(route, key, local[key]);
+  const prompt = query('telegraphPrompt');
+  const meetupId = query('telegraphMeetupId');
+  const meetupTime = query('telegraphMeetupTime');
+  const meetupLocation = query('telegraphMeetupLocation');
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<CommandResponse | null>(null);
@@ -77,34 +81,10 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
   const inputRef = useRef<TextInput>(null);
   const lastHandledPrompt = useRef<string | undefined>(undefined);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => { inputRef.current?.focus(); },
-  }));
-
-  // Pre-fill + auto-submit when navigated here with ?telegraphPrompt=...
-  // Tracks the last-processed value so different chips can each trigger a submit.
-  // (e.g. from DailyBriefCard quick-action "Fill free time" or "Find dinner nearby" tap)
-  useEffect(() => {
-    if (telegraphPrompt && telegraphPrompt !== lastHandledPrompt.current) {
-      lastHandledPrompt.current = telegraphPrompt;
-      const decoded = decodeURIComponent(telegraphPrompt);
-      // Pass structured meetup context if present (forwarded from "Find dinner nearby" quick action)
-      const meetupOpts = telegraphMeetupId
-        ? {
-            meetupId: telegraphMeetupId,
-            meetupTime: telegraphMeetupTime,
-            meetupLocation: telegraphMeetupLocation,
-          }
-        : undefined;
-      submit(decoded, meetupOpts);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [telegraphPrompt]);
-
-  async function submit(
+  const submit = React.useCallback(async (
     query: string,
     meetupOpts?: { meetupId?: string; meetupTime?: string; meetupLocation?: string },
-  ) {
+  ) => {
     if (!query.trim() || loading) return;
     setLoading(true);
     setError(null);
@@ -121,7 +101,27 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     }
     setResponse(res.data);
     setExpanded(true);
-  }
+  }, [tripId, destination, loading]);
+
+  const ask = React.useCallback<ConciergeCommandBarHandle['ask']>((question, meetup) => {
+    if (!question.trim() || loading || confirming || confirmAction || text.trim()) return false;
+    void submit(question, meetup);
+    return true;
+  }, [loading, confirming, confirmAction, text, submit]);
+  useImperativeHandle(ref, () => ({
+    focus: () => { inputRef.current?.focus(); },
+    ask,
+  }));
+
+  // Consume a link once, including when the user's draft or confirmation
+  // takes priority. Clearing the input should never send a deferred command.
+  useEffect(() => {
+    if (!prompt || meetupId === null || meetupTime === null || meetupLocation === null) return;
+    const key = JSON.stringify([prompt, meetupId, meetupTime, meetupLocation]);
+    if (lastHandledPrompt.current === key) return;
+    lastHandledPrompt.current = key;
+    ask(prompt, meetupId ? {meetupId, meetupTime, meetupLocation} : undefined);
+  }, [prompt, meetupId, meetupTime, meetupLocation, ask]);
 
   async function handleActionTap(action: ProposedAction) {
     if (!response) return;
@@ -144,10 +144,11 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     }
   }
 
-  async function handleDecline() {
-    if (!response) return;
-    await declineCommandAction(response.commandId);
+  function handleDecline() {
+    if (!confirmAction) return;
+    // Close immediately so Confirm cannot run while a cancellation is in flight.
     setConfirmAction(null);
+    void declineCommandAction(confirmAction.commandId);
   }
 
   return (
@@ -158,7 +159,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           <View style={s.icon}><Zap size={12} color={color.signal} fill={color.signal} /></View>
           <Text style={s.title}>Ask Telegraph</Text>
           {response && (
-            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8}>
+            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8} accessibilityRole="button"
+              accessibilityLabel={expanded ? 'Collapse response' : 'Expand response'} accessibilityState={{ expanded }}>
               {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
             </Pressable>
           )}
@@ -180,7 +182,9 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           />
           <Pressable
             style={[s.sendBtn, (!text.trim() || loading) && { opacity: 0.4 }]}
-            onPress={() => submit(text)}
+            accessibilityRole="button" accessibilityLabel="Send request to Telegraph"
+            accessibilityState={{ busy: loading }}
+            onPress={() => { void submit(text); }}
             disabled={!text.trim() || loading}
             hitSlop={6}
           >
@@ -272,7 +276,7 @@ function ResponseCard({
         <View style={rc.actionRow}>
           {response.proposedActions.map((a) => (
             <Pressable
-              key={a.id}
+              key={a.id} accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ busy: confirming }}
               style={[rc.actionBtn, confirming && { opacity: 0.5 }]}
               onPress={() => onActionTap(a)}
               disabled={confirming}
@@ -283,7 +287,7 @@ function ResponseCard({
         </View>
       )}
 
-      <Pressable style={rc.dismiss} onPress={onDismiss} hitSlop={8}>
+      <Pressable style={rc.dismiss} accessibilityRole="button" onPress={onDismiss} hitSlop={8}>
         <Text style={rc.dismissText}>Dismiss</Text>
       </Pressable>
     </View>
@@ -301,21 +305,22 @@ function ConfirmationSheet({
   if (!action) return null;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onDecline}>
-      <Pressable style={cs.overlay} onPress={onDecline}>
+      <View style={cs.overlay} accessibilityViewIsModal onAccessibilityEscape={onDecline}>
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDecline} />
         <View style={cs.sheet}>
           <View style={cs.handle} />
           <Text style={cs.title}>Confirm action</Text>
           <Text style={cs.body}>{action.label}</Text>
           <Text style={cs.sub}>This will make changes to your trip plan. Review before confirming.</Text>
           <View style={cs.btnRow}>
-            <Pressable style={cs.cancelBtn} onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
-            <Pressable style={cs.confirmBtn} onPress={onConfirm}>
+            <Pressable style={cs.cancelBtn} accessibilityRole="button" onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
+            <Pressable style={cs.confirmBtn} accessibilityRole="button" onPress={onConfirm}>
               <CheckCircle size={14} color={color.onInk} />
               <Text style={cs.confirmText}>Confirm</Text>
             </Pressable>
           </View>
         </View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }

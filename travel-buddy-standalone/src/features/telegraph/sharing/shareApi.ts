@@ -14,7 +14,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
@@ -74,16 +74,17 @@ function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>): Promise<ShareResult<T>> {
+async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>, context?: OwnedApiContext): Promise<ShareResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
   try {
-    const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders });
+    const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
       if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
-      return { ok: false, error: String(parsed?.error ?? res.status) };
+      const denied = res.status === 401 || res.status === 403;
+      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status) };
     }
     const data = (await res.json()) as T;
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
@@ -108,7 +109,7 @@ export async function resolveShareProjections(
   if (result.ok && (result.data?.threadId !== threadId || !Array.isArray(result.data?.projections))) return { ok: false, error: 'invalid_response' };
   if (result.ok) {
     for (const item of result.data.projections) {
-      if (item.available && item.projection.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
+      if (item?.available && item.projection?.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
     }
   }
   return result;
@@ -119,11 +120,22 @@ export async function shareObjectIntoThread(
   objectType: TelegraphObjectType,
   objectId: string,
   caption?: string | null,
+  context?: OwnedApiContext,
 ): Promise<ShareResult<{ id: string; msgType: string; subtype: string }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  const owner = captureMessagingOwnerRequest();
+  const owner = context?.owner ?? captureMessagingOwnerRequest();
   if (!owner) return { ok: false, error: 'unauthenticated' };
-  return post(`/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null }, owner);
+  const sent = await post<{ id: string; msgType: string; subtype: string; threadId: string; senderId: string; share: PortavaObjectBody }>(
+    `/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null }, owner, undefined, context);
+  if (sent.ok && objectType === 'MEMORY') {
+    const row = sent.data;
+    const ref = row?.share;
+    if (!row || typeof row.id !== 'string' || !row.id.trim() || row.senderId !== owner.ownerId || row.threadId !== threadId
+      || row.msgType !== 'portava_object' || row.subtype !== 'memory' || ref?.kind !== 'PORTAVA_OBJECT'
+      || ref.shareProjectionVersion !== '1' || ref.objectType !== objectType || ref.objectId !== objectId
+      || ref.caption !== (caption?.trim().slice(0, 500) || null)) return { ok: false, error: 'invalid_response' };
+  }
+  return sent;
 }
 
 /**

@@ -6,6 +6,7 @@ import { pendingPlaceChanges, reconcileSavedPlaceRead, retryPendingPlaces, type 
 
 export type SavedPlaceSource = 'wishlist' | 'community' | 'collections';
 export interface SavedPlaceSummary {
+  savedPlaceKind?: 'place' | 'hidden_gem';
   key: string; placeId: string; collectionEntityId: string | null; title: string; city: string | null; country: string | null;
   latitude: number | null; longitude: number | null; savedAt: string | null; sources: SavedPlaceSource[]; listIds: string[]; collectionIds: string[]; pending: boolean;
 }
@@ -33,7 +34,8 @@ export function mergePendingPlaces(places: SavedPlaceSummary[], changes: Pending
     let row=merged.find(r=>r.placeId===place.id || r.key===place.id);
     if (!row && !change.add) continue;
     if (!row) {
-      row={key:place.id,placeId:place.id,collectionEntityId:null,title:place.name,city:null,country:null,latitude:place.lat ?? null,longitude:place.lng ?? null,
+      row={key:place.id,placeId:place.id,collectionEntityId:null,
+        ...(place.type === 'hidden_gem' ? { savedPlaceKind: 'hidden_gem' as const } : {}), title:place.name,city:null,country:null,latitude:place.lat ?? null,longitude:place.lng ?? null,
         savedAt:new Date(place.savedAt).toISOString(),sources:[],listIds:[],collectionIds:[],pending:true};
       merged.push(row);
     }
@@ -92,6 +94,25 @@ export async function loadSavedPlaces(): Promise<SavedPlaceRead> {
       return {state,places:mergePendingPlaces(rows,changes),unavailableSources:[...sources]};
     } catch { return unavailable(); }
   }
+}
+
+/** A routing hint only. The destination still checks current visibility. */
+export async function lookupSavedPlaceKind(targetId: string, signal: AbortSignal): Promise<'place' | 'hidden_gem' | 'ambiguous'> {
+  const res = await fetchOwnedApi('/api/wishlist?reminderTarget=' + encodeURIComponent(targetId), { signal });
+  if (!res.ok) throw new Error('Could not check this saved place.');
+  const data = await res.json();
+  if (data?.targetId === targetId) {
+    if (data.kind === null || data.kind === 'place') return 'place';
+    if (data.kind === 'hidden_gem' || data.kind === 'ambiguous') return data.kind;
+  }
+  // Older servers ignore the filter. Keep the original place link when
+  // there is no saved entry. Never use their title or coordinates.
+  if (Array.isArray(data?.places)) {
+    const matches = data.places.filter((p: { id?: unknown }) => p?.id === targetId);
+    const gems = matches.filter((p: { type?: unknown }) => p.type === 'hidden_gem').length;
+    return !gems ? 'place' : gems === matches.length ? 'hidden_gem' : 'ambiguous';
+  }
+  throw new Error('Could not check this saved place.');
 }
 
 export async function fileSavedPlace(placeId: string, collectionId: string): Promise<{ok:boolean}> {

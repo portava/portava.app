@@ -1,0 +1,53 @@
+table,definition changed only by,what it changes (kind: files),the other side's migrations that name it,what the other side's server writes to it
+public.appeals,PR 827,constraint: 4073,,insert update
+public.buddy_booking_events,PR 827,grant-relation: 4072; trigger: 4072 4079; trigger-enabled: 4072 4079,4202 4208 4209 4216 4259 4373,insert
+public.call_participants,release,column: 4339; column-order: 4339,,insert update upsert
+public.compass_served_recommendations,release,column: 4302; column-order: 4302,,upsert
+public.compass_settings,release,trigger: 4261; trigger-enabled: 4261,,upsert
+public.content_trails,PR 827,policy: 4052,,delete insert update
+public.devices,release,trigger: 4212; trigger-enabled: 4212,,delete insert update
+public.discovery_place_saves,release,trigger: 4355; trigger-enabled: 4355,4086,delete upsert
+public.discovery_shadow_serves,PR 827,column: 4075; column-order: 4075; grant-relation: 4075; trigger: 4075; trigger-enabled: 4075,,insert
+public.event_attendee_states,release,trigger: 4337 4358; trigger-enabled: 4337 4358,,update upsert
+public.event_cohosts,release,trigger: 4358; trigger-enabled: 4358,,delete update upsert
+public.event_join_requests,release,trigger: 4358; trigger-enabled: 4358,,delete update upsert
+public.event_roles,release,trigger: 4356; trigger-enabled: 4356,4052 4061 4064 4065,delete insert upsert
+public.event_rsvps,release,trigger: 4337 4356; trigger-enabled: 4337 4356,,delete update upsert
+public.event_waitlist,release,trigger: 4337 4356; trigger-enabled: 4337 4356,,delete insert update
+public.events,release,trigger: 4359; trigger-enabled: 4359,4052 4053 4061 4064 4065 4066 4084,insert update
+public.feature_flags,PR 827,policy: 4054; constraint: 4055; trigger: 4075 4083; trigger-enabled: 4075 4083,4202 4203 4209 4234 4235 4236 4238 4243 4249 4252 4253 4258 4259 4268 4272 4292 4294 4299 4300 4303 4329 4330 4343 4361 4371 4389 4390,update upsert
+public.identity_verifications,release,trigger: 4205; trigger-enabled: 4205,4073 4080 4085 4091,delete insert update
+public.memory_tags,PR 827,trigger: 4067 4070; trigger-enabled: 4067 4070,,delete insert update
+public.message_requests,release,trigger: 4352; trigger-enabled: 4352,,insert update
+public.message_thread_members,release,column: 4329; column-order: 4329; constraint: 4329; trigger: 4329 4352; trigger-enabled: 4329 4352,4050,delete insert update upsert
+public.messages,release,policy: 4324 4329,4050,delete insert update
+public.payment_ledger_entries,PR 827,trigger: 4079; trigger-enabled: 4079,4317 4347,
+public.post_media,PR 827,column: 4047 4092; column-order: 4047 4092; constraint: 4047; grant-column: 4047,4234 4239 4242 4246 4249 4250 4252 4253 4254 4255 4257 4258 4338,delete insert update
+public.posts,release,trigger: 4375; trigger-enabled: 4375,4052 4061 4064 4065,delete insert update
+public.profile_privacy_settings,PR 827,trigger: 4067 4071; trigger-enabled: 4067 4071,,upsert
+public.push_retry_queue,release,column: 4387; column-order: 4387; trigger: 4387; trigger-enabled: 4387,,insert update
+public.ranking_debug_samples,PR 827,column: 4054; column-order: 4054; constraint: 4054; grant-relation: 4054,,insert
+public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341,
+public.rent_buddy_earnings_entries,release,trigger: 4204; trigger-enabled: 4204,,upsert
+public.rent_buddy_earnings_ledger,release,trigger: 4204; trigger-enabled: 4204,,update upsert
+public.rent_buddy_offers,release,column: 4220 4224; column-order: 4220 4224; trigger: 4220 4221 4224; trigger-enabled: 4220 4221 4224,,insert update
+public.rent_buddy_packages,release,trigger: 4202 4222; trigger-enabled: 4202 4222; column: 4225; column-order: 4225,4044 4045 4046 4072 4077 4087 4089,delete insert update
+public.rent_buddy_payment_recipients,PR 827,column: 4051; column-order: 4051; constraint: 4051; trigger: 4051; trigger-enabled: 4051,,upsert
+public.rent_buddy_profiles,release,column: 4202; column-order: 4202; constraint: 4202; trigger: 4202 4316; trigger-enabled: 4202 4316,4045 4046 4072 4077 4081 4087 4089,update upsert
+public.rent_buddy_requests,release,column: 4220; column-order: 4220; trigger: 4220 4221; trigger-enabled: 4220 4221; policy: 4223,,insert update
+public.rent_buddy_reviews,release,column: 4210; column-order: 4210; constraint: 4210; trigger: 4210; trigger-enabled: 4210; policy: 4310,,insert update
+public.rent_buddy_route_change_requests,release,column: 4271; column-order: 4271,,insert update
+public.safe_return_events,release,trigger: 4360; trigger-enabled: 4360,,insert
+public.safe_return_sessions,release,trigger: 4360; trigger-enabled: 4360,,insert update
+public.stamp_definitions,release,trigger: 4381; trigger-enabled: 4381,,insert update
+public.tags,PR 827,policy: 4050; trigger: 4050 4056 4058 4071; trigger-enabled: 4050 4056 4058 4071; column: 4058; column-order: 4058; constraint: 4058,4252 4253 4254 4257,delete insert update upsert
+public.trip_join_requests,PR 827,column: 4046; column-order: 4046; constraint: 4046; policy: 4046; trigger: 4046; trigger-enabled: 4046,,insert update
+public.trip_members,release,trigger: 4267 4269 4319 4329 4343; trigger-enabled: 4267 4269 4319 4329 4343; policy: 4328,4046,delete insert update upsert
+public.trip_reservations,release,trigger: 4304 4307; trigger-enabled: 4304 4307,,delete insert update
+public.trips,PR 827,trigger: 4046; trigger-enabled: 4046,4224 4225 4227 4235 4240 4247 4252 4253 4254 4257 4260 4261 4262 4263 4264 4266 4267 4269 4275 4276 4277 4289 4291 4292 4294 4296 4299 4300 4303 4304 4307 4308 4319 4326 4327 4328 4329 4336 4361 4371 4379,insert update
+public.trust_events,release,trigger: 4380; trigger-enabled: 4380,,insert update
+public.trust_restrictions,release,trigger: 4205; trigger-enabled: 4205,4073 4080 4085 4091,insert update
+public.user_mutes,release,trigger: 4355; trigger-enabled: 4355,,delete upsert
+public.user_privacy_settings,PR 827,trigger: 4067 4071; trigger-enabled: 4067 4071,,upsert
+public.user_stamps,release,trigger: 4381; trigger-enabled: 4381,,insert update
+public.wishlist_places,PR 827,trigger: 4086; trigger-enabled: 4086,,delete upsert

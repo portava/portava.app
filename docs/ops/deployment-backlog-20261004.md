@@ -228,7 +228,7 @@ migration' to 'no flag' — not the verdict"*
 `check:census-integrity` recomputes Trips at `f71cfb85f` as **451 rows: C 320,
 W 128, N 3**. §79.1's classification table at
 `docs/architecture/census-trips.md:9667` says the code-actionable bucket is
-literally zero: `docs/architecture/census-trips.md:9675#code-actionable now`.
+literally zero: `docs/architecture/census-trips.md:9676#code-actionable now`.
 The brief's reading of §79.1 is right in substance and needs two corrections:
 the table classifies **131** rows (128 W + 3 N), and of the 128 `W` rows
 **108**, not all of them, are in the "awaits a hosted apply, a flag or
@@ -440,7 +440,7 @@ re-partitioned the `W` column, and this document will not invent the number.
 ### 2.4 Highlights & Memories — the blocker is four flags, and one apply order runs backwards
 
 The same reversal as Trips, and the census states it in its own words at
-`docs/architecture/census-highlights-memories.md:4862#**Four flags, not one migration, are now what stands between this census and its next tranche of`.
+`docs/architecture/census-highlights-memories.md:4860#**Four flags, not one migration, are now what stands between this census and its next tranche of`.
 The ten migrations that §M.2 named as blocking **117 rows** —
 `2338`, `2339`, `2710`, `2711`, `2720`, `2721`, `2722`, `2723`, `2724`, `2730`
 — are **all ten in the production record**, verified name-by-name. What replaced
@@ -545,7 +545,7 @@ answer**.
 
 Every figure in this section was re-derived at `f71cfb85f` by replicating the
 repo's own seed scanner — the quote-aware, schema-qualifier-tolerant matcher at
-`artifacts/api-server/scripts/check-flag-polarity.mjs:1887` — over the canonical
+`artifacts/api-server/scripts/check-flag-polarity.mjs:1896` — over the canonical
 tree, and intersecting the result with the `flags` object of the 2026-09-22
 snapshot. The guard's own banner agrees on the seeded figure: *"299 flags seeded
 across 683 migrations (172 INSERT statements)"*.
@@ -823,7 +823,7 @@ census rows waiting on a policy answer**.
 | What | The variable(s) | Evidence |
 |---|---|---|
 | Identity verification (Trust TV-6a, decision `D-PROVIDER`) | `IDENTITY_PROVIDER`, then `STRIPE_IDENTITY_SECRET_KEY` **or** `PERSONA_API_KEY` + `PERSONA_TEMPLATE_ID`, plus `IDENTITY_WEBHOOK_SECRET` | `docs/architecture/census-trust.md:739`; `artifacts/api-server/src/services/identityVerification/readiness.ts:67#const IMPLEMENTED_PROVIDERS` declares only `"mock"` |
-| Every Compass AI tool, and 13 Highlights/Memories rows already graded `C` | `AI_INTEGRATIONS_OPENAI_API_KEY` | `artifacts/api-server/src/lib/openai.ts:4#AI_INTEGRATIONS_OPENAI_API_KEY`; `docs/architecture/census-compass.md:3398` records it unset, with the client constructed as `apiKey: "not-configured"` |
+| Every Compass AI tool, and 13 Highlights/Memories rows already graded `C` | `AI_INTEGRATIONS_OPENAI_API_KEY` | `artifacts/api-server/src/lib/openai.ts:7#AI_INTEGRATIONS_OPENAI_API_KEY`; `docs/architecture/census-compass.md:3397` records it unset, with the client constructed as `apiKey: "not-configured"` |
 | Sensing anonymous ingest and snapshot sealing | `SENSING_CONTRIBUTOR_PEPPER`, `INTEL_EVIDENCE_REFERENCE_KEY` | `docs/architecture/census-sensing.md:6197`; the pepper edge is in the cutover graph at `docs/ops/sensing-cutover-runbook.md:88` — without it the anonymous ingest refuses every caller **by design** |
 | Layover routed travel time — the whole §8 family | `LAYOVER_ROUTED_CORRIDOR_ENABLED` **and** `GOOGLE_MAPS_API_KEY`, enablement checked first | `artifacts/api-server/src/lib/providers/googleRoutesCorridorProvider.ts:103#export const ENABLEMENT_ENV = "LAYOVER_ROUTED_CORRIDOR_ENABLED";`. Carries an **owner spend decision**: billed per request, no ceiling in the repo |
 | Trips routed travel time (TR128, TR267, TR341, TR412) | `GOOGLE_MAPS_API_KEY` already exists for Places; what is missing is the owner **enabling the Routes API** in the same Cloud project and accepting per-call spend | `artifacts/api-server/src/domain/trips/contracts/GoogleRoutesTravelTimeProvider.ts:4#WIRED 2026-10-05` (it read "PREPARED, NOT WIRED" when this was written; lane C wired it behind the quota and budget gate — census-trips §80.2, §82); three seams still bind the straight-line provider, e.g. `artifacts/api-server/src/routes/tripFeasibility.ts:113#const PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;` (it read "const PROVIDER = straightLineTravelTimeProvider;" when this was written) |

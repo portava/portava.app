@@ -1,0 +1,53 @@
+J39  A last-call offer expires exclusively and belongs to its owner only
+scoring: scored   tags: last-call, expiry-boundary, party-ownership   requirements: R-63, R-68, R-69
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=170  host lastcall_release @L
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   5. t=172  system lastcall_issue @L
+      -> ok | issued [A] suppressed {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:valid<178 job queued provider 0
+      note: Sent at 172: expiry is min(172 + 6, 181) = 178.
+   6. t=175  B offer_open @L owner="A"
+      -> rejected:unavailable
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:valid<178 job queued provider 0
+      note: A forwarded link shows nothing of the offer.
+   7. t=176  B offer_request @L owner="A" [intent b1]
+      -> rejected:unavailable
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:valid<178 job queued provider 0
+   8. t=177  A offer_open @L owner="A"
+      -> ok | offer_state valid
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:valid<178 job queued provider 0
+   9. t=178  A offer_open @L owner="A"
+      -> ok | offer_state expired
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:expired<178 job queued provider 0
+  10. t=178  A offer_request @L owner="A" [intent a2]
+      -> rejected:expired | none | next request | offer_state expired
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L:2:expired<178 job queued provider 0

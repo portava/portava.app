@@ -235,9 +235,9 @@ export function normalizeStripeWebhook(
 function secretKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env["STRIPE_IDENTITY_SECRET_KEY"];
   if (typeof key !== "string" || key.trim().length === 0) {
-    throw new Error(
+    throw Object.assign(new Error(
       "Stripe Identity is selected (IDENTITY_PROVIDER=stripe) but STRIPE_IDENTITY_SECRET_KEY is not set.",
-    );
+    ), { notSent: true });
   }
   assertProviderKeyAllowed("stripe", key, env); return key; // live/unknown refused BEFORE any fetch (lib/paymentsMode.ts)
 }
@@ -267,7 +267,7 @@ async function stripeCall(
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`Stripe Identity API ${res.status}${code ? ` (${code})` : ""} on ${path}`);
+    throw Object.assign(new Error(`Stripe Identity API ${res.status}${code ? ` (${code})` : ""} on ${path}`), { httpStatus: res.status });
   }
   return JSON.parse(text);
 }
@@ -324,8 +324,8 @@ export async function stripeRequestDeletion(
   redactionHandle: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  // `redact` is Stripe's GDPR erasure primitive: it permanently removes the
-  // collected data and leaves the session object in a `redacted` state.
+  // `redact` is Stripe's GDPR erasure primitive. A 200 means it was accepted: the
+  // session's `redaction.status` is `processing` until the data is gone.
   await stripeCall(
     `/identity/verification_sessions/${encodeURIComponent(redactionHandle)}/redact`,
     {},

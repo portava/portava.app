@@ -27,7 +27,7 @@ import { circleCardInboxPreview } from './CircleStatusCardMessage.logic';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { originLabel } from '../features/telegraph/lib/requestOriginLabel.ts'; import { blockFailedCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { typedKindPreviewLabel } from '../features/telegraph/inbox/typedPreviewLabels.ts'; // one line, on purpose: census-telegraph cites this file at :33, :222, :226 and :457.
+import { errorCopy } from '../lib/errorCopy.ts'; import { structuredMessageLabel } from '../features/telegraph/inbox/typedPreviewLabels.ts';
 // Telegraph §21 — object-aware, authorization-scoped message search. A
 // different question from this screen's own thread filter; see the row that
 // opens it.
@@ -43,16 +43,6 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'unread', label: 'Unread' },
   { key: 'requests', label: 'Requests' },
 ];
-
-/** Human-readable labels for system message types whose `body` is raw JSON. */
-const SYSTEM_MESSAGE_LABELS: Record<string, string> = {
-  post_card: 'Shared a post',
-  discovery_card: 'Shared a place',
-  compass_card: 'Shared a Compass result',
-  meetup: 'Created a meetup',
-  meetup_confirmed: 'Meetup confirmed', meetup_cancelled: 'Meetup cancelled', event_context_card: 'Event details', hidden_gem: 'Shared a hidden gem', booking_card: 'Booking update', // census-telegraph T448: a card's preview body carries nothing from its source, so every card kind needs its label
-  ai_recommendation: 'AI suggestion',
-};
 
 /**
  * Resolves the inbox row preview text for a thread's last message. Shared cards
@@ -75,12 +65,8 @@ function systemMessageInboxPreviewLines(
   // §6.2's typed kinds FIRST, keyed on msgType: their `subtype` is a discriminator WITHIN the kind and
   // COLLIDES with this table's keys — an ACTION proposing a meetup would otherwise read "Created a
   // meetup". Argument in features/telegraph/inbox/typedPreviewLabels.ts. Shared cards below store msgType 'system' with the card kind in `subtype`; a few older ones key off msgType instead.
-  const typed = typedKindPreviewLabel(lmp.msgType, lmp.subtype); if (typed) return [isMine ? `You: ${typed}` : typed];
-  const kind = lmp.msgType === 'booking_card' ? 'booking_card' : (lmp.subtype ?? lmp.msgType);
-  if (kind === 'circle_status_card') {
-    return [circleCardInboxPreview(lmp.body)];
-  }
-  const label = kind ? SYSTEM_MESSAGE_LABELS[kind] : undefined;
+  const label = structuredMessageLabel(lmp.msgType, lmp.subtype);
+  if (!label && (lmp.subtype ?? lmp.msgType) === 'circle_status_card') return [circleCardInboxPreview(lmp.body)];
   if (label) {
     return [isMine ? `You: ${label}` : label];
   }
@@ -187,7 +173,7 @@ function ThreadAvatarIcon({ item, currentUserId }: { item: ThreadSummary; curren
 }
 function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | null }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
-  const isGroup = item.threadType !== 'direct';
+  const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
   const otherMember = item.otherMembers[0];
   const displayName = isGroup
     ? (item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat'))
@@ -386,10 +372,12 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   const {
     data: requests,
     loading: reqLoading,
+    error: requestError,
+    isCurrent: requestCurrent,
     reload: reloadRequests,
     accept: acceptRequest,
     decline: declineRequest,
-  } = useIncomingMessageRequests();
+  } = useIncomingMessageRequests(false); // one initial read through the focus handler
 
   const [search, setSearch] = useState('');
   /** Telegraph §21 — the server-backed message search, opened from the row below. */
@@ -440,7 +428,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
     if (filter === 'requests') return false;
     if (search) {
       const q = search.toLowerCase();
-      const name = th.threadType !== 'direct'
+      const name = th.threadType !== 'direct' && th.threadType !== 'rent_buddy_booking'
         ? (th.title ?? '').toLowerCase()
         : (th.otherMembers[0]
             ? primaryIdentityText({ name: th.otherMembers[0].name, handle: th.otherMembers[0].handle }).toLowerCase()
@@ -623,6 +611,9 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
         <RequestsPane
           requests={filteredRequests}
           loading={reqLoading}
+          error={requestError}
+          retry={reloadRequests}
+          isCurrent={requestCurrent}
           onAccept={acceptRequest}
           onDecline={declineRequest}
           listHeader={listHeader}
@@ -705,7 +696,7 @@ function archivedSectionItems(threads: ThreadSummary[]): InboxItem[] {
 /** The name ThreadRow draws for a conversation, for the Unarchive action's accessibility label. */
 function conversationName(item: ThreadSummary): string {
   const other = item.otherMembers[0];
-  if (item.threadType !== 'direct') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
+  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
   return other ? primaryIdentityText({ name: other.name, handle: other.handle }) : 'Unknown';
 }
 
@@ -723,10 +714,12 @@ function ArchivedThreadRow({ item, userId, onUnarchived }: { item: ThreadSummary
 
 function RequestCard({
   request,
+  current,
   onAccept,
   onDecline,
 }: {
   request: MessageRequest;
+  current: () => boolean;
   onAccept: () => Promise<void>;
   onDecline: () => Promise<void>;
 }) {
@@ -738,6 +731,11 @@ function RequestCard({
   const [reportNote, setReportNote] = useState('');
   const [reportSending, setReportSending] = useState(false);
   const busy = accepting || declining || blocking;
+  const guard = React.useMemo(() => ({active:false}), [request.requestId, request.sender?.id, current]);
+  React.useLayoutEffect(() => {
+    guard.active = true;
+    return () => { guard.active = false; };
+  }, [guard]);
 
   async function handleAccept() {
     setAccepting(true);
@@ -762,8 +760,10 @@ function RequestCard({
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
+            if (!guard.active || !current()) return;
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
+            if (!guard.active || !current()) return;
             if (blocked.ok) await onDecline(); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
@@ -773,7 +773,7 @@ function RequestCard({
   }
 
   async function submitReport(reason: ReportReason, detail?: string) {
-    if (!request.sender?.id) return;
+    if (!guard.active || !current() || !request.sender?.id) return;
     const trimmed = detail?.trim() ?? '';
     setReportSending(true);
     const res = await reportContent({
@@ -782,6 +782,7 @@ function RequestCard({
       reason_code: reason,
       ...(trimmed ? { reason_detail: trimmed } : {}),
     }).catch(() => ({ ok: false as const, error: undefined as string | undefined }));
+    if (!guard.active || !current()) return;
     setReportSending(false);
     if (res.ok) {
       setShowReportNote(false);
@@ -797,7 +798,7 @@ function RequestCard({
     Alert.alert('Report this person', 'Why are you reporting this request?', [
       { text: 'Spam', onPress: () => void submitReport('spam') },
       { text: 'Harassment', onPress: () => void submitReport('harassment') },
-      { text: 'Something else', onPress: () => { setReportNote(''); setShowReportNote(true); } },
+      { text: 'Something else', onPress: () => { if (!guard.active || !current()) return; setReportNote(''); setShowReportNote(true); } },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
@@ -1050,6 +1051,9 @@ const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
 
 function RequestsPane({
   requests,
+  isCurrent,
+  error,
+  retry,
   loading,
   onAccept,
   onDecline,
@@ -1057,6 +1061,9 @@ function RequestsPane({
   bottomInset,
 }: {
   requests: MessageRequest[];
+  isCurrent: () => boolean;
+  error: string | null;
+  retry: () => void;
   loading: boolean;
   onAccept: (requestId: string) => Promise<{ ok: boolean; data: { status: string; threadId: string } | null }>;
   onDecline: (requestId: string) => Promise<{ ok: boolean; data: { status: string } | null }>;
@@ -1064,9 +1071,15 @@ function RequestsPane({
   bottomInset: number;
 }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles); const rc = useTelegraphStyles(makeRequestStyles);
+  const active = React.useRef(true);
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []));
+  const current = useCallback(() => active.current && isCurrent(), [isCurrent]);
   // Dedup by requestId in case the API returns duplicates
   const seen = new Set<string>();
-  const uniqueRequests = loading ? [] : requests.filter((r) => {
+  const uniqueRequests = loading || error ? [] : requests.filter((r) => {
     if (seen.has(r.requestId)) return false;
     seen.add(r.requestId);
     return true;
@@ -1093,6 +1106,13 @@ function RequestsPane({
           <View style={s.center}>
             <ActivityIndicator color={palette.operational} />
           </View>
+        ) : error ? (
+          <View style={s.center}>
+            <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
+            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
+              <Text style={s.emptyTitle}>Retry requests</Text>
+            </Pressable>
+          </View>
         ) : (
           <View style={s.center}>
             <Text style={s.emptyTitle}>No pending requests</Text>
@@ -1105,9 +1125,15 @@ function RequestsPane({
       renderItem={({ item }) => (
         <RequestCard
           request={item}
+          current={current}
           onAccept={async () => {
             const res = await onAccept(item.requestId);
-            if (res.ok && res.data?.threadId) {
+            if (!active.current || !isCurrent()) return;
+            if (!res.ok || !res.data?.threadId) {
+              Alert.alert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+              return;
+            }
+            if (res.data.threadId) {
               const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : 'Chat';
               const params = new URLSearchParams({
                 title: name,
@@ -1117,7 +1143,10 @@ function RequestsPane({
               router.push(`/messages/${res.data.threadId}?${params.toString()}`);
             }
           }}
-          onDecline={async () => { await onDecline(item.requestId); }}
+          onDecline={async () => {
+            const res = await onDecline(item.requestId);
+            if (!res.ok && active.current && isCurrent()) Alert.alert('Decline not confirmed', 'Check the latest requests before trying again.');
+          }}
         />
       )}
     />

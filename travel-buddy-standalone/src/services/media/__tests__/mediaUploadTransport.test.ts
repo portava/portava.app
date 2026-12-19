@@ -378,6 +378,119 @@ describe('MD281/MD284 — the postcard upload is a resumable, persisted sequence
     assert.deepEqual(srv.puts, [1, 2]);
   });
 
+  it('the picker copy is gone but every part already landed: the job finishes without reading a byte', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size);
+    for (let i = 0; i < 3; i++) srv.parts.set(i, file.slice(i * CHUNK, (i + 1) * CHUNK));
+    const calls = freshCalls();
+    const interrupted: PostcardUploadJob = {
+      ...newPostcardUploadJob('j2b', 'acct', input(), 1_000),
+      stage: 'slot', postId: 'post-1', mediaId: 'media-1', uploadUrl: 'https://storage.test/whole', fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    };
+    let reads = 0;
+    const job = await runPostcardUpload(interrupted, pipelineDeps(srv, file, calls, { readFile: async () => { reads++; throw new Error('ENOENT'); } }));
+    assert.equal(job.stage, 'done', JSON.stringify(job));
+    assert.equal(reads, 0);
+    assert.deepEqual(srv.puts, [], 'nothing is re-sent');
+    assert.deepEqual([...srv.assembled!], [...file.bytes]);
+    assert.deepEqual(calls.discarded, []);
+  });
+
+  it('the picker copy is gone and a part is still missing: refused and the shell discarded, as before', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size);
+    srv.parts.set(0, file.slice(0, CHUNK));
+    const calls = freshCalls();
+    const interrupted: PostcardUploadJob = {
+      ...newPostcardUploadJob('j2c', 'acct', input(), 1_000),
+      stage: 'slot', postId: 'post-1', mediaId: 'media-1', uploadUrl: 'https://storage.test/whole', fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    };
+    const job = await runPostcardUpload(interrupted, pipelineDeps(srv, file, calls, { readFile: async () => { throw new Error('ENOENT'); } }));
+    assert.equal(job.stage, 'failed');
+    assert.equal(job.lastError, 'The original file is no longer on this device.');
+    assert.deepEqual(srv.puts, []);
+    assert.deepEqual(calls.discarded, ['post-1']);
+  });
+
+  it('retains landed parts on a failed resume query and abandons them only on confirmed local loss', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size), calls = freshCalls();
+    srv.parts.set(0, file.slice(0, CHUNK));
+    srv.sessionScript = [503, 503, 503, 503];
+    let reads = 0;
+    const deps = pipelineDeps(srv, file, calls, { readFile: async () => { reads++; throw new Error('ENOENT'); } });
+    const job = await runPostcardUpload({
+      ...newPostcardUploadJob('recover', 'acct', input(), 1_000), stage: 'slot', postId: 'post-1', mediaId: 'media-1',
+      fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    }, deps);
+    assert.equal(job.stage, 'slot');
+    assert.equal(job.retryable, true);
+    assert.equal(reads, 0);
+    assert.equal(srv.parts.size, 1);
+    assert.deepEqual(calls.discarded, []);
+    const failed = await runPostcardUpload(job, deps);
+    assert.equal(failed.stage, 'failed');
+    assert.equal(reads, 1);
+    assert.equal(srv.parts.size, 0);
+    assert.deepEqual(calls.discarded, ['post-1']);
+    assert.deepEqual(srv.puts, []);
+  });
+
+  it('does not discard or abandon the original slot when ownership changes during a picker read', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3));
+    const srv = fakeServer(file.size), calls = freshCalls();
+    srv.parts.set(0, file.slice(0, CHUNK));
+    let current = true;
+    const deps = pipelineDeps(srv, file, calls, {
+      isCurrent: () => current,
+      readFile: async () => { current = false; throw new Error('account switched'); },
+    });
+    const job = await runPostcardUpload({
+      ...newPostcardUploadJob('recover', 'acct', input(), 1_000), stage: 'slot', postId: 'post-1', mediaId: 'media-1',
+      fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    }, deps);
+    assert.equal(job.stage, 'slot');
+    assert.equal(job.retryable, true);
+    assert.equal(srv.parts.size, 1);
+    assert.deepEqual(calls.discarded, []);
+    assert.deepEqual(calls.completed, []);
+  });
+
+  it('a verified assembled slot skips another download and still waits for publication acknowledgement', async () => {
+    const file = new FakeFile(bytesOf(CHUNK)), srv = fakeServer(file.size), calls = freshCalls();
+    const requests: string[] = [];
+    srv.transport.api = async (method, path) => {
+      requests.push(method + ' ' + path);
+      return { status: 200, retryAfter: null, body: {
+        chunkBytes: CHUNK, totalBytes: file.size, receivedBytes: file.size, missingParts: [], complete: true, assembled: true,
+      } };
+    };
+    const job = await runPostcardUpload({
+      ...newPostcardUploadJob('recover', 'acct', input(), 1_000), stage: 'slot', postId: 'post-1', mediaId: 'media-1',
+      fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    }, pipelineDeps(srv, file, calls, {
+      readFile: async () => { throw new Error('ENOENT'); },
+      complete: async () => ({ ok: false, retryable: true, message: 'offline' }),
+    }));
+    assert.equal(requests.length, 1);
+    assert.equal(job.stage, 'poster');
+    assert.equal(job.retryable, true);
+    assert.equal(job.result, undefined);
+    assert.deepEqual(calls.discarded, []);
+    assert.deepEqual(srv.puts, []);
+  });
+
+  it('checks the file size after reopening and before uploading any missing part', async () => {
+    const file = new FakeFile(bytesOf(CHUNK)), srv = fakeServer(file.size), calls = freshCalls();
+    const job = await runPostcardUpload({
+      ...newPostcardUploadJob('recover', 'acct', input(), 1_000), stage: 'slot', postId: 'post-1', mediaId: 'media-1',
+      fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+    }, pipelineDeps(srv, file, calls, { readFile: async () => new FakeFile(bytesOf(CHUNK + 1)) }));
+    assert.equal(job.stage, 'failed');
+    assert.deepEqual(srv.puts, []);
+    assert.deepEqual(calls.completed, []);
+  });
+
   it('a network outage PAUSES the job at its stage — the post shell is kept for the resume', async () => {
     const file = new FakeFile(bytesOf(CHUNK * 2));
     const srv = fakeServer(file.size);
@@ -619,6 +732,31 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     assert.deepEqual([...srv.assembled!], [...file.bytes]);
   });
 
+  it('replays the durable job ID when creation succeeded but its reply was lost', async () => {
+    const file = new FakeFile(bytesOf(CHUNK));
+    const server = fakeServer(file.size);
+    const calls = freshCalls();
+    const keys: string[] = [];
+    const rt = runtime(pipelineDeps(server, file, calls, {
+      createShell: async (_input, key) => {
+        keys.push(key);
+        if (keys.length === 1) return { ok: false, retryable: true, message: 'lost id' };
+        return { ok: true, data: { id: 'original' } };
+      },
+    }));
+    const first = new PostcardUploadQueue(rt);
+    const job = await first.enqueue(input({}, file.size));
+    await first.resumePending();
+    assert.equal((await first.list())[0]?.stage,'queued');
+    const restarted = new PostcardUploadQueue(rt);
+    await restarted.resumePending();
+    assert.ok(job?.id);
+    assert.deepEqual(keys, [job.id,job.id]);
+    const [resumed] = await restarted.list();
+    assert.equal(resumed?.postId, 'original');
+    assert.equal(resumed?.stage, 'done');
+  });
+
   it('never runs a job under another account, and enqueues nothing with no account', async () => {
     const file = new FakeFile(bytesOf(CHUNK));
     const calls = freshCalls();
@@ -664,6 +802,34 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     const [j] = await q.list();
     assert.equal(j!.stage, 'failed');
     assert.deepEqual(calls.discarded, ['post-1']);
+  });
+
+  it('never discards a possibly completed upload on restart, cancellation, refusal or retry exhaustion', async () => {
+    for (const outcome of ['cancel', 'refuse', 'offline', 'confirmed']) {
+      storage = memoryStorage();
+      const file = new FakeFile(bytesOf(CHUNK));
+      const calls = freshCalls();
+      const srv = fakeServer(file.size);
+      const first = new PostcardUploadQueue(runtime(pipelineDeps(srv, file, calls, {
+        complete: async () => ({ ok: false, message: 'lost reply', retryable: true }),
+      })));
+      await first.enqueue(input({}, file.size));
+      await first.resumePending();
+      const [pending] = await first.list();
+      assert.equal(pending?.stage, 'poster');
+      const q = new PostcardUploadQueue(runtime(pipelineDeps(srv, file, calls, {
+        complete: async (postId, mediaId) => {
+          assert.deepEqual([postId, mediaId], [pending!.postId, pending!.mediaId]);
+          return outcome === 'confirmed' ? { ok: true, data: {} } : { ok: false, message: outcome, retryable: outcome === 'offline' };
+        },
+      })));
+      if (outcome === 'cancel') q.cancel(pending!.id);
+      for (let i = 0; i < MAX_RUNS + 1; i++) await q.resumePending();
+      assert.deepEqual(calls.discarded, [], outcome);
+      assert.equal(calls.shells, 1);
+      assert.equal(calls.slots, 1);
+      assert.equal((await q.list())[0]!.stage, outcome === 'confirmed' ? 'done' : outcome === 'cancel' ? 'cancelled' : 'failed');
+    }
   });
 
   it('ships OFF: the transport flag defaults false until a device run proves it', () => {

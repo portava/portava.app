@@ -147,7 +147,7 @@ export default function CircleContextSettingsScreen() {
 
   const pageHeader = (
     <View style={s.header}>
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel="Back"
         onPress={() => {
           if (router.canGoBack()) {
             router.back();
@@ -260,6 +260,8 @@ export default function CircleContextSettingsScreen() {
                 </Text>
               </View>
               <Switch
+                accessibilityState={{ checked: settings.paused, disabled: saving }}
+                accessibilityLabel="Pause sharing in this circle"
                 value={settings.paused}
                 onValueChange={handlePauseToggle}
                 trackColor={{ true: color.warn }}

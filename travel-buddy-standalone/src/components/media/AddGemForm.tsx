@@ -37,10 +37,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
-import { submitGem, type GemCategory } from '../../services/hiddenGems.ts';
+import { submitGem, type GemCategory } from '../../services/hiddenGems.ts'; import type { GemSubmissionKeys } from '../../lib/gems/submissionKey.ts';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 // §16.1 DUPLICATE CHECK (census-media §21) — the same inline merge-or-create step /gems/submit runs.
@@ -119,7 +120,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   // ── Flow state ──────────────────────────────────────────────────────────────
   const [step, setStep] = useState<Step>('media');
   const [submitting, setSubmitting] = useState(false);
-  const submitLock = useRef(false);
+  const submitLock = useRef(false); const submissionKeys = useRef<GemSubmissionKeys>(new Map()); // a retry of the same gem keeps its key
 
   // ── Place state ─────────────────────────────────────────────────────────────
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
@@ -168,6 +169,16 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
   // ── Processed gem ID (for status polling) ───────────────────────────────────
   const [gemId, setGemId] = useState<string | null>(null);
+
+  const mounted = useRef(true);
+  const completion = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (completion.current !== null) clearTimeout(completion.current);
+    };
+  }, []);
 
   // ── Load active trips when entering details step ─────────────────────────────
   useEffect(() => {
@@ -296,16 +307,18 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
     setGlobalError(null);
 
     try {
-      // 1. Upload media
-      const uploadResults = await composer.uploadAll();
-      const firstResult = uploadResults.values().next().value;
-      if (!firstResult?.ok || !firstResult.url) {
-        // useMediaComposer.uploadItem already sets item.uploadError for all
-        // failure modes (including HEIC processed=false). Both that setItems
-        // call and this setGlobalError are batched into the same re-render, so
-        // the JSX can prefer the item-level error (specific) over globalError
-        // (generic fallback). See the `displayedError` derivation below.
-        setGlobalError(firstResult?.message ?? 'Media upload failed. Please try again.');
+      const media = composer.primaryItem;
+      if (!media || media.uploadErrorKind === 'format_unsupported') return;
+      const scope = currentDiscoveryScope();
+      // uploadAll handles idle items. Retry only the selected failed item and
+      // reuse the completed upload when only publication needs another attempt.
+      const result = media.uploadState === 'error'
+        ? await composer.retryUpload(media.id)
+        : (await composer.uploadAll()).get(media.id);
+      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      const imageUrl = media.uploadState === 'done' ? media.uploadedUrl : result?.ok ? result.url : null;
+      if (!imageUrl) {
+        setGlobalError(result?.message ?? 'Media upload failed. Please try again.');
         return;
       }
 
@@ -322,7 +335,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         vibeTags: [],
         priceRange: priceLevel ?? undefined,
         bestTimeToGo: bestTimeToVisit.trim() || undefined,
-        imageUrl: firstResult.url,
+        imageUrl,
         // Dedicated "Add a Gem" creation flow fields.
         // canonicalPlaceId is optional — omit it when the user left the place
         // picker blank so the backend doesn't trigger the UUID-required gate.
@@ -333,13 +346,15 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         safetyNotes: tips.trim() || undefined,
         visibility,
         tripId: selectedTripId ?? undefined,
-      });
+      }, submissionKeys.current);
 
+      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
       setGemId(gem.id);
       setStep('processing');
 
       // Auto-transition to done after a short wait
-      setTimeout(() => {
+      completion.current = setTimeout(() => {
+        if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
         setStep('done');
         onSuccess?.(gem.id);
       }, 3000);
@@ -411,8 +426,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               )}
               <Pressable
                 style={styles.mediaRemoveBtn}
-                onPress={() => composer.removeItem(primaryItem.id)}
-                hitSlop={8}
+                onPress={() => { setGlobalError(null); composer.removeItem(primaryItem.id); }}
+                hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? 'Remove video' : 'Remove photo'}
               >
                 <X size={14} color="#fff" />
               </Pressable>
@@ -490,13 +505,15 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   }
 
   // ── Render: details step ──────────────────────────────────────────────────
+  const linkedPlaceLabel = selectedPlace
+    ? `${selectedPlace.name}${selectedPlace.city ? `, ${selectedPlace.city}` : ''}` : null;
   return (
     <View style={[styles.step, { paddingBottom: Math.max(insets.bottom, 16) }]}>
       <StepHeader
         title="Add a Gem"
         subtitle="Step 2 of 2 — Place details"
         onClose={onClose}
-        onBack={() => setStep('media')}
+        onBack={submitting ? undefined : () => setStep('media')}
       />
 
       <ScrollView
@@ -513,37 +530,33 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             Link a known place{' '}
             <Text style={styles.optionalBadge}>(optional)</Text>
           </Text>
-          <Pressable
-            style={[
-              styles.placeBtn,
-              selectedPlace && styles.placeBtnActive,
-            ]}
-            onPress={() => setPlacePickerOpen(true)}
-          >
-            <MapPin size={14} color={selectedPlace ? '#10B981' : color.mute} />
-            <Text
-              style={[styles.placeBtnText, !selectedPlace && styles.placeBtnPlaceholder]}
-              numberOfLines={1}
+          <View style={[styles.placeBtn, selectedPlace && styles.placeBtnActive]}>
+            <Pressable
+              style={[styles.placeChoose, selectedPlace && styles.placeChooseBesideClear]}
+              onPress={() => setPlacePickerOpen(true)}
+              disabled={submitting}
+              accessibilityRole="button"
+              accessibilityLabel={linkedPlaceLabel ? `Change linked place, ${linkedPlaceLabel}` : 'Search for a place to link'}
             >
-              {selectedPlace
-                ? `${selectedPlace.name}${selectedPlace.city ? `, ${selectedPlace.city}` : ''}`
-                : 'Search for a place…'}
-            </Text>
-            {selectedPlace ? (
+              <MapPin size={14} color={selectedPlace ? '#10B981' : color.mute} />
+              <Text style={[styles.placeBtnText, !selectedPlace && styles.placeBtnPlaceholder]} numberOfLines={1}>
+                {linkedPlaceLabel ?? 'Search for a place…'}
+              </Text>
+              {!selectedPlace && <ChevronDown size={14} color={color.mute} />}
+            </Pressable>
+            {selectedPlace && (
               <Pressable
+                style={styles.placeClear}
+                disabled={submitting}
                 hitSlop={8}
-                onPress={(e) => {
-                  e.stopPropagation();
-                  setSelectedPlace(null);
-                  setCanonicalPlaceId(null);
-                }}
+                onPress={() => { setSelectedPlace(null); setCanonicalPlaceId(null); }}
+                accessibilityRole="button"
+                accessibilityLabel="Clear linked place"
               >
                 <X size={14} color={color.mute} />
               </Pressable>
-            ) : (
-              <ChevronDown size={14} color={color.mute} />
             )}
-          </Pressable>
+          </View>
           <Text style={styles.hint}>
             {selectedPlace
               ? 'Linked — contact info, hours, and enriched details will appear on the gem.'
@@ -804,17 +817,23 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           </Text>
         </View>
 
-        {/* Global error — prefer per-item upload errors (e.g. HEIC format
-            rejection) that useMediaComposer commits in the same render batch
-            as the generic globalError fallback set by handleSubmit. */}
+        {/* Global error — prefer the item's own upload error over the fallback set by handleSubmit. */}
         {(() => {
-          const composerUploadError =
-            composer.items.find((it) => it.uploadState === 'error' && it.uploadError)
-              ?.uploadError ?? null;
-          const displayedError = composerUploadError ?? globalError;
+          const failedItem = composer.primaryItem?.uploadState === 'error' ? composer.primaryItem : null;
+          const displayedError = failedItem?.uploadError ?? globalError;
           return displayedError ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{displayedError}</Text>
+              {!submitting && failedItem?.uploadErrorKind !== 'format_unsupported' && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry"
+                  onPress={handleSubmit}
+                  style={{ alignSelf: 'flex-start', minHeight: 44, minWidth: 44, justifyContent: 'center' }}
+                >
+                  <Text style={[styles.errorText, { textDecorationLine: 'underline' }]}>Retry</Text>
+                </Pressable>
+              )}
             </View>
           ) : null;
         })()}
@@ -867,7 +886,7 @@ function StepHeader({ title, subtitle, onClose, onBack }: StepHeaderProps) {
         <Text style={styles.stepTitle}>{title}</Text>
         <Text style={styles.stepSubtitle}>{subtitle}</Text>
       </View>
-      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close Add a Gem">
         <X size={18} color={color.ink} />
       </Pressable>
     </View>
@@ -1033,15 +1052,15 @@ const styles = StyleSheet.create({
   // Place picker button
   placeBtn: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     borderWidth: 1,
     borderColor: color.haze,
     borderRadius: radius.md,
     backgroundColor: color.paperRaised,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
   },
+  // The field's padding lives in its two actions, so all of it stays pressable and nothing in it moves.
+  placeChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
+  placeChooseBesideClear: { paddingRight: 0 },
+  placeClear: { justifyContent: 'center', paddingLeft: 8, paddingRight: space.md },
   placeBtnActive: {
     borderColor: '#10B981',
   },

@@ -1,3 +1,5 @@
+import {noteDiscoveryViewer} from '../../../../services/discoveryViewerScope.ts';
+beforeEach(()=>noteDiscoveryViewer('u:fixture'));
 /**
  * TripOfflineCard — §18 reaching a screen. census-trips TR334, TR421, TR432.
  *
@@ -47,6 +49,28 @@ function seams(o: { stored?: StoredBundle | null; queue?: QueuedEntry[]; replay?
 }
 
 describe('TripOfflineCard', () => {
+  it('queues a completion with the reviewed item and version, never implies it is complete',async()=>{
+    const enqueue=jest.fn(async()=>({ok:true as const,entry:entry('c','COMPLETE_ACTIVITY')}));
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored()})} enqueue={enqueue}/>);
+    fireEvent.press(await view.findByTestId('trip-offline-complete-p1'));
+    await view.findByText(/Completion saved on this device/);
+    expect(enqueue).toHaveBeenCalledWith(TRIP_ID,{type:'COMPLETE_ACTIVITY',expectedTripVersion:7,payload:{item_id:'p1',patch:{status:'done'}}});
+  });
+  it('requires a fresh read to retry a conflict after restart but permits local discard',async()=>{
+    const conflict={...entry('a','COMPLETE_ACTIVITY','conflict','version changed'),conflictVersion:8};
+    conflict.op.payload={item_id:'p1',patch:{status:'done'}};
+    const resolveConflict=jest.fn(async()=>true);
+    const props=seams({stored:stored(),queue:[conflict]});
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...props} resolveConflict={resolveConflict}/>);
+    await view.findByText(/Last server version 8/);
+    expect(view.queryByTestId('trip-offline-retry-a')).toBeNull();
+    expect(view.queryByTestId('trip-offline-replay')).toBeNull();
+    expect(view.getByTestId('trip-offline-discard-a')).toBeTruthy();
+    fireEvent.press(view.getByTestId('trip-offline-refresh'));
+    fireEvent.press(await view.findByTestId('trip-offline-retry-a'));
+    await waitFor(()=>expect(resolveConflict).toHaveBeenCalledWith(TRIP_ID,'a',8));
+    expect(props.replay).not.toHaveBeenCalled();
+  });
   it('with no copy, says so and refreshes into a stored copy on request', async () => {
     const s = seams();
     const { findByTestId, getByText } = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...s} />);
@@ -144,7 +168,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     const r = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} destination={PARIS} tiles={t} {...seams({ stored: stored() })} />);
     expect((await r.findByTestId('trip-offline-tiles')).props.children).toMatch(/saved for offline use/);
     expect(t.cacheTiles).not.toHaveBeenCalled();
-    expect(t.tileStatus).toHaveBeenCalledWith(TRIP_ID);
+    expect(t.tileStatus).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID);
   });
 
   it('a refresh packs the trip area: the destination and the NEW copy\'s meeting points, with the device\'s data-saver answer', async () => {
@@ -155,7 +179,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     t.tileStatus.mockResolvedValue({ state: 'downloading', percentage: 37 } as any);
     await fireEvent.press(await r.findByTestId('trip-offline-refresh'));
     await waitFor(() => expect(t.cacheTiles).toHaveBeenCalledTimes(1));
-    expect(t.cacheTiles).toHaveBeenCalledWith(TRIP_ID, { destination: PARIS, meetingPoints: withPoints().bundle.contents.meetingPoints }, { mediaAllowed: true });
+    expect(t.cacheTiles).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID, { destination: PARIS, meetingPoints: withPoints().bundle.contents.meetingPoints }, { mediaAllowed: true });
     await waitFor(() => expect(r.getByTestId('trip-offline-tiles').props.children).toMatch(/37%/));
   });
 
@@ -166,7 +190,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     await r.findByTestId('trip-offline-card');
     await fireEvent.press(await r.findByTestId('trip-offline-refresh'));
     await waitFor(() => expect(r.getByTestId('trip-offline-tiles').props.children).toMatch(/data saver is on/));
-    expect(t.cacheTiles).toHaveBeenCalledWith(TRIP_ID, expect.anything(), { mediaAllowed: false });
+    expect(t.cacheTiles).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID, expect.anything(), { mediaAllowed: false });
     expect(r.getByText('Offline copy ready')).toBeTruthy();
   });
 
@@ -209,4 +233,18 @@ describe('TR340 — the device data-saver setting decides, with no seam', () => 
     await waitFor(() => expect(cacheTiles).toHaveBeenCalled());
     expect((cacheTiles.mock.calls[0] as any[])[2]).toEqual({ mediaAllowed: false });
   });
+});
+
+it('does not offer completion from the old copy after the server advances on replay',async()=>{
+  const pending=entry('a','COMPLETE_ACTIVITY');
+  pending.op.payload={item_id:'p1',patch:{status:'done'}};
+  const props=seams({stored:stored(),queue:[pending],replay:{
+    state:'replayed',currentVersion:8,counts:{replayed:1},remaining:[],reading:null,
+    settled:[{op:pending.op,outcome:'replayed',reasonCode:null,detail:null}],
+  }});
+  const view=await render(<TripOfflineCard tripId={TRIP_ID} currentTripVersion={7} now={()=>NOW} {...props}/>);
+  await fireEvent.press(await view.findByTestId('trip-offline-replay'));
+  await view.findByTestId('trip-offline-replay-result');
+  expect(view.queryByTestId('trip-offline-complete-p1')).toBeNull();
+  expect(view.getByTestId('trip-offline-stale')).toBeTruthy();
 });

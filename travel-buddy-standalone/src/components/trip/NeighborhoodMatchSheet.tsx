@@ -272,7 +272,7 @@ export function LocationCheckSheet({
     <View style={styles.locationSheet}>
       <View style={styles.locationSheetHeader}>
         <Text style={styles.locationSheetTitle}>Check this location</Text>
-        <Pressable onPress={onClose} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close neighborhood matches" onPress={onClose} hitSlop={8}>
           <X size={20} color={color.mute} />
         </Pressable>
       </View>

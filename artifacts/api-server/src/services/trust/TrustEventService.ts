@@ -73,8 +73,14 @@ export interface RecordEventResult {
    * is a repeat could not be established. The event is NOT written: with the
    * flag on, an unverifiable dedup that inserted anyway would turn every
    * transient trust_events read failure into a double award (see isDuplicate).
+   *
+   * `flag_unreadable` / `cap_unreadable` — the trust_engine_enabled switch or a
+   * cap window count could not be read. Fail-closed exactly like `flag_off` /
+   * `daily_cap` (nothing is written), but reported apart so a caller that
+   * monitors skips can tell an outage from an intentional off switch or a
+   * genuinely reached cap.
    */
-  skipReason?: "dedup" | "daily_cap" | "flag_off" | "dedup_unverifiable";
+  skipReason?: "dedup" | "daily_cap" | "flag_off" | "dedup_unverifiable" | "flag_unreadable" | "cap_unreadable";
   pendingReview?: boolean;
 }
 
@@ -87,6 +93,12 @@ export interface RecordEventResult {
  * recording a separately-verified failure direction. One read, one judgement.
  */
 export async function isTrustEnabled(db: SupabaseClient): Promise<boolean> {
+  return (await readTrustEngineSwitch(db)) === "on";
+}
+
+/** The switch's position, with an unreadable switch reported as such (it is
+ *  still treated as OFF by every caller: `isTrustEnabled` folds it into false). */
+async function readTrustEngineSwitch(db: SupabaseClient): Promise<"on" | "off" | "unreadable"> {
   try {
     const { data, error } = await db
       .from("feature_flags")
@@ -99,24 +111,25 @@ export async function isTrustEnabled(db: SupabaseClient): Promise<boolean> {
       // indistinguishable from the flag being off: every emitter returned
       // `flag_off` and the ledger went quiet with nothing in the logs.
       logger.warn({ err: error }, "trust_engine_enabled read failed — treating the engine as OFF for this call");
-      return false;
+      return "unreadable";
     }
-    return Boolean((data as any)?.enabled);
+    return (data as any)?.enabled ? "on" : "off";
   } catch (err) {
     logger.warn({ err }, "trust_engine_enabled read threw — treating the engine as OFF for this call");
-    return false;
+    return "unreadable";
   }
 }
 
 /** Count events for a user across a set of event types within a time window.
- *  Fail-CLOSED: a read error returns Infinity (treated as "at cap"), so a
- *  transient trust_events failure can never open an uncapped earning window. */
+ *  Fail-CLOSED: a read error returns null, which the caller treats as "at cap"
+ *  (reported as `cap_unreadable`, not `daily_cap`), so a transient trust_events
+ *  failure can never open an uncapped earning window. */
 async function countInWindow(
   db: SupabaseClient,
   userId: string,
   eventTypes: readonly string[],
   windowMs: number,
-): Promise<number> {
+): Promise<number | null> {
   try {
     const since = new Date(Date.now() - windowMs).toISOString();
     const { data, error } = await db
@@ -125,10 +138,10 @@ async function countInWindow(
       .eq("user_id", userId)
       .in("event_type", eventTypes as string[])
       .gt("created_at", since);
-    if (error) return Number.POSITIVE_INFINITY;
+    if (error) return null;
     return (data as any[])?.length ?? 0;
   } catch {
-    return Number.POSITIVE_INFINITY;
+    return null;
   }
 }
 
@@ -228,7 +241,7 @@ async function getEarningCaps(
  * "no prior event" and the insert went ahead. That is the idempotency key
  * failing open: a transient trust_events outage during a retry, a re-delivered
  * webhook, or a re-bridged intel row would have written the same event twice
- * and scored it twice. `countInWindow` already fails closed (Infinity = at
+ * and scored it twice. `countInWindow` already fails closed (unread = at
  * cap) for the same reason; dedup now does too.
  */
 async function isDuplicate(
@@ -267,8 +280,9 @@ export async function recordTrustEvent(
   db: SupabaseClient,
   input: TrustEventInput,
 ): Promise<RecordEventResult> {
-  if (!await isTrustEnabled(db)) {
-    return { ok: false, skipped: true, skipReason: "flag_off" };
+  const engine = await readTrustEngineSwitch(db);
+  if (engine !== "on") {
+    return { ok: false, skipped: true, skipReason: engine === "unreadable" ? "flag_unreadable" : "flag_off" };
   }
 
   const {
@@ -297,8 +311,14 @@ export async function recordTrustEvent(
       countInWindow(db, userId, capTypes, 24 * 60 * 60 * 1000),
       countInWindow(db, userId, capTypes, 7 * 24 * 60 * 60 * 1000),
     ]);
-    if (dayCount >= caps.daily || weekCount >= caps.weekly) {
+    // A window that was read and is at cap is a real cap, whatever the other
+    // window answered; otherwise an unread window still refuses (fail-closed)
+    // but says so.
+    if ((dayCount !== null && dayCount >= caps.daily) || (weekCount !== null && weekCount >= caps.weekly)) {
       return { ok: false, skipped: true, skipReason: "daily_cap" };
+    }
+    if (dayCount === null || weekCount === null) {
+      return { ok: false, skipped: true, skipReason: "cap_unreadable" };
     }
   }
 

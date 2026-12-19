@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Modal, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { X, Layers } from 'lucide-react-native';
 import { router } from 'expo-router';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { PulseFilterRail } from '../src/components/PulseFilterRail';
 import { StampArtwork } from '../src/components/StampArtwork';
@@ -67,11 +69,19 @@ function toLegacy(s: PassportStampNew): PassportStamp {
 }
 
 export default function StampsPage() {
+  return <StampList key={usePrivateSurfaceKey()} />;
+}
+
+function StampList() {
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const saving = React.useRef(new Set<string>());
+  const [writes, setWrites] = useState<Record<string, {pending?: SettableStampVisibility; error?: string}>>({});
   const [stamps, setStamps]       = useState<PassportStampNew[]>([]);
   const [loading, setLoading]     = useState(true);
   const [filter, setFilter]       = useState('All');
   const [selected, setSelected]   = useState<PassportStampNew | null>(null);
-  const [visUpdating, setVisUpdating] = useState(false); const [visError, setVisError] = useState<string | null>(null); // a refused save is said in the sheet
+  const {pending, error:visError} = selected && writes[selected.id] || {};
+  const visUpdating = !!pending;
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false); // a failed read is not "no stamps"
 
@@ -80,12 +90,12 @@ export default function StampsPage() {
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
-    const res = await getMyPassportStamps();
+    const res = await getMyPassportStamps(undefined, {owner:owner ?? undefined});
     setLoading(false);
     setRefreshing(false);
     setLoadFailed(!res.ok);
     if (res.ok) setStamps(res.data);
-  }, []);
+  }, [owner]);
 
   const handleRefresh = useCallback(() => { load(true); }, [load]);
 
@@ -97,13 +107,34 @@ export default function StampsPage() {
     : stamps;
 
   async function handleVisChange(stampId: string, vis: SettableStampVisibility) {
-    setVisUpdating(true); setVisError(null);
-    const res = await updateStampVisibility(stampId, vis);
-    setVisUpdating(false);
-    if (res.ok) {
-      setStamps((prev) => prev.map((s) => s.id === stampId ? { ...s, visibility: vis } : s));
-      setSelected((prev) => prev?.id === stampId ? { ...prev, visibility: vis } : prev);
-    } else setVisError('Not saved — this stamp keeps its current visibility. Please try again.'); // the traveller used to tap and see nothing happen
+    if (saving.current.has(stampId) || selected?.id !== stampId) return;
+    function showError(error: string) {
+      setWrites(current => ({...current,[stampId]:{error}}));
+    }
+    if (!owner?.isCurrent()) { showError('Sign in again to change visibility.'); return; }
+    saving.current.add(stampId);
+    setWrites(current => ({...current,[stampId]:{pending:vis}}));
+    try {
+      const res = await updateStampVisibility(stampId, vis, {owner});
+      if (!owner.isCurrent()) return;
+      if (!res.ok && res.message !== 'unconfirmed') {
+        showError('Not saved — this stamp keeps its current visibility. Please try again.');
+        return;
+      }
+      // If the acknowledgement was lost, re-read only the existing bounded
+      // page and reconcile this stamp. Never reissue the change automatically.
+      const reread = res.ok ? null : await getMyPassportStamps(undefined, {owner});
+      if (!owner.isCurrent()) return;
+      const visibility = res.ok ? vis : reread?.ok ? reread.data.find(s => s.id === stampId)?.visibility : undefined;
+      if (visibility) {
+        setStamps(prev => prev.map(s => s.id === stampId ? {...s, visibility} : s));
+        setSelected(prev => prev?.id === stampId ? {...prev, visibility} : prev);
+      }
+      if (visibility !== vis) showError('Could not confirm visibility. Refresh before trying again.');
+      else setWrites(current => ({...current,[stampId]:{}}));
+    } catch {
+      if (owner.isCurrent()) showError('Could not confirm visibility. Refresh before trying again.');
+    } finally { saving.current.delete(stampId); }
   }
 
   return (
@@ -141,7 +172,7 @@ export default function StampsPage() {
             return (
               <View key={s.id} style={styles.cell}>
                 <View style={styles.stampContainer}>
-                  <StampArtwork stamp={leg} size={90} rotate={((i % 3) - 1) * 4} onPress={() => { setVisError(null); setSelected(s); }} />
+                  <StampArtwork stamp={leg} size={90} rotate={((i % 3) - 1) * 4} onPress={() => setSelected(s)} />
                 </View>
                 <View style={styles.textContainer}>
                   <Text style={styles.cellName} numberOfLines={1}>{leg.label}</Text>
@@ -170,9 +201,9 @@ export default function StampsPage() {
       )}
 
       <Modal visible={!!selected} transparent animationType="fade" onRequestClose={() => setSelected(null)}>
-        <Pressable style={styles.backdrop} onPress={() => setSelected(null)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <Pressable style={styles.close} onPress={() => setSelected(null)} hitSlop={8}>
+        <Pressable accessible={false} style={styles.backdrop} onPress={() => setSelected(null)}>
+          <Pressable accessible={false} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.close} onPress={() => setSelected(null)} hitSlop={8}>
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (
@@ -240,6 +271,8 @@ export default function StampsPage() {
                         <Pressable
                           key={v}
                           style={[styles.visBtn, selected.visibility === v && styles.visBtnActive]}
+                          accessibilityRole="radio"
+                          accessibilityState={{checked:selected.visibility === v, disabled:visUpdating, busy:pending === v}}
                           onPress={() => handleVisChange(selected.id, v)}
                           disabled={visUpdating}
                         >

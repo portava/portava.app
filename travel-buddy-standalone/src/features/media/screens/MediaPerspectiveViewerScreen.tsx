@@ -23,6 +23,7 @@
  * media tab are untouched; this is a separate, shell-only surface.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { COMPASS_UNAVAILABLE_NOTICE, createPressGuard, mediaCompassHandoff, type MediaCompassHandoff } from '../state/compassHandoff.ts';
 import {
   View,
   Text,
@@ -74,7 +75,7 @@ import {
   activeGroupKeyAt,
   groupLabelFor,
   firstIndexOfGroup,
-  relatedPerspectives,
+  relatedPerspectives, canonicalPlaceIdFor,
 } from '../state/perspectiveViewer.ts';
 import { relativeAgeLabel } from '../state/freshness.ts'; import { MediaContextSheet } from '../components/MediaContextSheet.tsx'; // §7 (census-media §19) — on this line so nothing below moves
 
@@ -89,7 +90,9 @@ export interface MediaPerspectiveViewerScreenProps {
   /** §14 "View Place" — open the entity's place screen (when a place id is known). */
   onViewPlace?: (placeId: string) => void;
   /** §14 "Ask Compass" — hand the entity to Compass. */
-  onAskCompass?: (entityId: string | null) => void; /** §7 context sheet links (census-media §19, MD314). */ onNavigate?: (href: string) => void;
+  onAskCompass?: (entityId: string | null) => void;
+  /** Preferred over onAskCompass: the photo ON SCREEN at tap time, with a neutral prompt. */
+  onCompassHandoff?: (handoff: MediaCompassHandoff) => void; /** §7 context sheet links (census-media §19, MD314). */ onNavigate?: (href: string) => void;
 }
 
 export function MediaPerspectiveViewerScreen({
@@ -97,7 +100,7 @@ export function MediaPerspectiveViewerScreen({
   initialMediaId,
   onClose,
   onViewPlace,
-  onAskCompass, onNavigate,
+  onAskCompass, onCompassHandoff, onNavigate,
 }: MediaPerspectiveViewerScreenProps) {
   const insets = useSafeAreaInsets();
 
@@ -186,9 +189,11 @@ export function MediaPerspectiveViewerScreen({
           <PerspectiveContext
             media={activeMedia}
             perspectiveLabel={activeLabel}
-            entityId={collection.entityId}
+            entityId={collection.entityId} placeId={canonicalPlaceIdFor(collection, activeMedia)}
             onViewPlace={onViewPlace}
             onAskCompass={onAskCompass}
+            onCompassHandoff={onCompassHandoff}
+            currentMediaId={activeMedia.id ?? null}
           />
         ) : null}
 
@@ -461,16 +466,33 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
 function PerspectiveContext({
   media,
   perspectiveLabel,
-  entityId,
+  entityId, placeId,
   onViewPlace,
   onAskCompass,
+  onCompassHandoff,
+  currentMediaId,
 }: {
   media: MediaProjection;
   perspectiveLabel: string | null;
-  entityId: string | null;
+  entityId: string | null; /** Canonical place of THIS media, or null — never the bare entry entity. */ placeId: string | null;
   onViewPlace?: (placeId: string) => void;
   onAskCompass?: (entityId: string | null) => void;
+  onCompassHandoff?: (handoff: MediaCompassHandoff) => void;
+  /** The media that is active NOW — a press bound to an older frame is stale. */
+  currentMediaId: string | null;
 }) {
+  const [compassNotice, setCompassNotice] = useState<string | null>(null);
+  const latestId = useRef(currentMediaId);
+  latestId.current = currentMediaId;
+  const guard = useRef(createPressGuard()).current;
+  const askCompass = () => {
+    if (!onCompassHandoff) { onAskCompass?.(entityId); return; }
+    if (media.id !== latestId.current) return; // stale tap from a frame that is no longer active
+    const h = mediaCompassHandoff(media.id);
+    if (!h) { setCompassNotice(COMPASS_UNAVAILABLE_NOTICE); return; }
+    setCompassNotice(null);
+    if (guard(h.mediaId!)) onCompassHandoff(h);
+  };
   const contributor = media.contributor ?? null;
   const age = media.freshnessLabel ?? relativeAgeLabel(media.ageMinutes);
   // "Perspective: Street · 4m ago" — the §14 contextual headline.
@@ -482,8 +504,8 @@ function PerspectiveContext({
       ? `Perspective · ${age}`
       : 'Perspective';
 
-  // A View Place target only when this entry context is a real canonical place.
-  const placeId = media.place?.id ?? entityId ?? null;
+  // `entityId` is the entry entity (event, trip, person, …) and only Ask Compass
+  // takes it; View Place and the reputation subject take `placeId`.
 
   return (
     <View style={styles.contextBlock}>
@@ -564,10 +586,10 @@ function PerspectiveContext({
           </Pressable>
         ) : null}
 
-        {onAskCompass ? (
+        {onAskCompass || onCompassHandoff ? (
           <Pressable
             style={styles.pillBtn}
-            onPress={() => onAskCompass(entityId)}
+            onPress={askCompass}
             accessibilityRole="button"
             accessibilityLabel="Ask Compass"
           >
@@ -576,6 +598,7 @@ function PerspectiveContext({
           </Pressable>
         ) : null}
       </View>
+      {compassNotice ? <Text style={styles.note} accessibilityLiveRegion="polite">{compassNotice}</Text> : null}
     </View>
   );
 }

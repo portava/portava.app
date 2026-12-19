@@ -142,15 +142,16 @@ async function freshToken(): Promise<string | null> {
  *          Null cases: flag OFF (403), not found (404), network error,
  *          parse failure, unauthenticated, or API not configured.
  */
-export async function getCanonicalPlace(id: string, context?: OwnedApiContext): Promise<CanonicalPlace | null> {
+export async function getCanonicalPlace(id: string, context?: OwnedApiContext, detailOpen = false): Promise<CanonicalPlace | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
 
   const token = context ? null : await freshToken();
   if (!token && !context) return null;
 
   try {
-    const res = context ? await fetchOwnedApi(`/api/places/canonical/${encodeURIComponent(id)}`, context) : await fetch(
-      `${apiBase()}/api/places/canonical/${encodeURIComponent(id)}`,
+    const path = `/api/places/canonical/${encodeURIComponent(id)}${detailOpen ? '?planningOpen=1' : ''}`;
+    const res = context ? await fetchOwnedApi(path, context) : await fetch(
+      apiBase() + path,
       { headers: { Authorization: `Bearer ${token}` } },
     );
     if (!res.ok) return null;

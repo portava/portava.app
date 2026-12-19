@@ -300,6 +300,7 @@ describe("hidden_gem_name — existing Gem surfaced as disambiguation (§20/§55
     const dup = out.find((s) => s.type === "disambiguation" && s.entityId === "g1");
     assert.ok(dup, "the existing gem must be surfaced as a disambiguation");
     assert.equal(dup!.entityType, "hidden_gem");
+    assert.deepEqual(dup!.destination, { route: "/hidden-gem/g1", entityType: "hidden_gem", entityId: "g1" });
     assert.equal(dup!.policyVersion, POLICY_VERSION);
     // §20/§37: SUGGEST only — opens the existing entity, never a create/merge.
     assert.equal(dup!.action?.type, "open_entity");

@@ -1,0 +1,114 @@
+/**
+ * Live Pulse's "Cancel" on a pending Buddy request arrives as
+ * /(rent-a-buddy)/booking/:id?intent=cancel (Pulse buttons lab, 2026-12-17).
+ *
+ * It must open this page's own "Cancel booking?" confirmation — the one the
+ * "Cancel booking" button opens, with its refund wording — and cancel nothing
+ * until the traveller confirms there. A booking this page would not offer to
+ * cancel says so instead of landing silently on a page without Cancel.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { BuddyBooking } from '../../../src/services/rentABuddy';
+
+let mockParams: Record<string, string> = { id: 'bk-1' };
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// NOTE: intentional stub — a signed-in traveller; the session is not under test.
+jest.mock('../../../src/context/SessionContext', () => ({ useSession: () => ({ userId: 'traveler-1', isAuthed: true, configured: true }) }));
+jest.mock('../../../src/services/rentABuddy', () => ({
+  ...jest.requireActual('../../../src/services/rentABuddy'),
+  getBooking: jest.fn(),
+  cancelBooking: jest.fn(),
+  appointmentAction: jest.fn(),
+  getBuddyBlockedDates: jest.fn().mockResolvedValue({ ok: true, data: { blocked: [] } }),
+}));
+// NOTE: intentional stub — the device meeting card is not under test.
+jest.mock('../../../src/services/rabMeetingCard', () => ({
+  updateMeetingCard: jest.fn().mockResolvedValue(true),
+  forgetMeetingCard: jest.fn().mockResolvedValue(undefined),
+}));
+// NOTE: intentional stubs — panels with their own reads; not under test here.
+jest.mock('../../../src/components/rentabuddy/ServiceReceiptPanel', () => ({ ServiceReceiptPanel: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentabuddy/ApproachPanel', () => ({ ApproachPanel: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentabuddy/ServicePlanPanel', () => ({ ServicePlanPanel: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentabuddy/LateRescuePanel', () => ({ LateRescuePanel: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentabuddy/BookingRecoveryOptions', () => ({ BookingRecoveryOptions: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentabuddy/BookingLifecyclePanel', () => ({ BookingLifecyclePanel: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentBuddy/SessionAgendaEditor', () => ({ SessionAgendaEditor: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/rentBuddy/OfflineMeetingCard', () => ({ OfflineMeetingCard: () => null }));
+
+import BookingDetail from '../booking/[id].tsx';
+import { cancelBooking, getBooking } from '../../../src/services/rentABuddy';
+
+const booking = (status: string): BuddyBooking => ({
+  id: 'bk-1', buddyId: 'buddy-profile-1', travelerId: 'traveler-1', packageId: null, tripId: null,
+  bookingDate: '2099-03-01', startTime: '10:00', durationH: 2, groupSize: 1, city: 'Lisbon', category: 'city_tour',
+  notes: null, totalUsd: 60, status: status as BuddyBooking['status'], cancelledAt: null, confirmedAt: null, completedAt: null,
+  createdAt: '2099-01-01T00:00:00Z', updatedAt: '2099-01-01T00:00:00Z', routePlan: [], telegraphThreadId: null,
+  viewerIsTraveler: true,
+});
+
+let alert: jest.SpyInstance;
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = { id: 'bk-1' };
+  alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+});
+afterEach(() => alert.mockRestore());
+
+async function open(status: string) {
+  jest.mocked(getBooking).mockResolvedValue({ ok: true, data: { booking: booking(status) } } as any);
+  const view = await render(<BookingDetail />);
+  await act(async () => {});
+  return view;
+}
+
+it.each(['requested', 'scheduled', 'pending'])('opens the cancel confirmation for a %s booking, and cancels only on confirm', async (status) => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  await open(status);
+  expect(screen.getByText('Cancel booking?')).toBeTruthy();
+  expect(cancelBooking).not.toHaveBeenCalled();
+  jest.mocked(cancelBooking).mockResolvedValue({ ok: true, data: { ok: true } } as any);
+  const confirm = screen.getAllByText('Cancel booking');
+  await fireEvent.press(confirm[confirm.length - 1]);
+  expect(cancelBooking).toHaveBeenCalledWith('bk-1', '');
+});
+
+it('Keep booking closes the confirmation and cancels nothing', async () => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  await open('requested');
+  await fireEvent.press(screen.getByText('Keep booking'));
+  expect(screen.queryByText('Cancel booking?')).toBeNull();
+  expect(cancelBooking).not.toHaveBeenCalled();
+});
+
+it('does not open the confirmation without intent=cancel', async () => {
+  await open('requested');
+  expect(screen.queryByText('Cancel booking?')).toBeNull();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it.each(['completed', 'declined'])('says a %s booking cannot be cancelled instead of opening nothing', async (status) => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  await open(status);
+  expect(screen.queryByText('Cancel booking?')).toBeNull();
+  expect(alert).toHaveBeenCalledWith('Cannot cancel this booking',
+    'This booking can no longer be cancelled. Its current status is shown on this page.');
+  expect(cancelBooking).not.toHaveBeenCalled();
+});

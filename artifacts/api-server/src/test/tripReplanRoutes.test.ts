@@ -106,6 +106,7 @@ describe("§11.3 POST /replan — the candidate diff, and proposals only when as
 
   it("rain on the booked walk: cancel with side effects + the café as the fallback add; both shared → proposals; createProposals without the kernel is skipped by name; with it, CREATE_PROPOSAL per entry", async () => {
     const t = fixture();
+    t.trips![0]!.timezone = "America/New_York";
     t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];
     install(t);
     // the route runs on the real clock: ask for the fixture's day explicitly
@@ -119,12 +120,15 @@ describe("§11.3 POST /replan — the candidate diff, and proposals only when as
     assert.equal(r.body.proposals.skipped, null); assert.deepEqual(r.body.proposals.created, []);
     const off = await post("replan", { day: "2026-09-13", createProposals: true });
     assert.equal(off.body.proposals.skipped, "trip_kernel_enabled is false");
-    const on = fixture(); on.weather_cache = t.weather_cache; on.feature_flags = [...on.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
+    const on = fixture(); on.trips![0]!.timezone = "America/New_York"; on.weather_cache = t.weather_cache; on.feature_flags = [...on.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
     const calls: Row[] = []; install(on, kernelOk(calls));
-    const created = await post("replan", { day: "2026-09-13", createProposals: true });
+    const stale = await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: "old-review" });
+    assert.equal(stale.status,409);
+    const created = await post("replan", { day: "2026-09-13", createProposals: true,reviewToken:r.body.reviewToken });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const proposals = calls.filter((c) => c.type === "CREATE_PROPOSAL");
-    assert.ok(proposals.length >= 1); assert.equal(proposals[0].payload.proposal_type, "replan_cancel"); assert.equal(proposals[0].payload.decision_rule, "unanimous");
+    assert.ok(proposals.length >= 1); assert.equal(proposals[0].payload.proposal_type, "cancel_plan"); assert.equal(proposals[0].payload.decision_rule, "unanimous");
+    assert.equal(proposals[0].payload.expires_at,"2026-09-14T04:00:00.000Z");
     assert.equal(proposals[0].payload.payload_json.source, "replan"); assert.ok(proposals[0].idempotency_key.startsWith("replan:2026-09-13:cancel:walk"));
     assert.equal(created.body.proposals.created.length, proposals.length);
   });
@@ -198,6 +202,20 @@ describe("§8.4 on Today, §8.3 readiness grouping, and the Compass tools", () =
   after(() => { mock.timers.reset(); });
 
 
+  it("the replan uses the same late arrival estimate as Today for the downstream visit", async () => {
+    const t = fixture();
+    t.trip_commitments[0].starts_at = T("14:00");
+    t.trip_commitments[1].required_arrival_at = T("14:05");
+    t.trip_commitments[1].prep_duration = "01:30:00";
+    t.trip_plan_items = [plan("after-arrival", {starts_at:T("17:30"),ends_at:T("18:15")})];
+    const today = await buildTripTodayProjection(install(t) as any, TRIP_ID, OWNER_ID, {now:NOW});
+    assert.ok(today.ok);
+    assert.ok(today.projection.riskTriggers.find(r=>r.kind==="tight_arrival")?.fired);
+    const replan=await post("replan",{day:"2026-09-13"});
+    assert.equal(replan.status,200);
+    const affected=replan.body.diff.entries.find((e: {planId:string})=>e.planId==="after-arrival");
+    assert.equal(affected?.reason,"PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL");
+  });
   it("Today carries the four triggers; rain on the walk fires weather_sensitive with the spec's mitigation; the others say why they did not fire", async () => {
     const t = fixture();
     t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];

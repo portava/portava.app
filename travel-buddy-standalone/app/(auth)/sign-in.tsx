@@ -1,10 +1,8 @@
 /**
  * sign-in.tsx — Portava login / welcome screen (redesigned).
  *
- * Visual redesign only. All auth logic (signIn, signUp, requestPasswordReset,
- * lookupUsernameByEmail) is preserved byte-for-byte from the previous version.
- * Only the JSX and styles changed; no service, context, or routing contract was
- * altered.
+ * Authentication and recovery remain owned by the existing auth services.
+ * This form supplies accessible feedback for the current submission.
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -21,6 +19,7 @@ import {
   Alert,
   Dimensions,
 } from 'react-native';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
@@ -58,7 +57,7 @@ import { getAuthProviderAvailability, type AuthProviderAvailability } from '../.
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
 import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo';
-import { postAuthDestination } from '../../src/lib/postAuthRedirect.ts';
+import { beginSignInRoute, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import {
   LOGIN_BACKGROUNDS,
   BG_DISPLAY_DURATION_MS,
@@ -78,6 +77,30 @@ const CARD_BG     = 'rgba(10, 10, 20, 0.65)';
 const CARD_BORDER = 'rgba(255,255,255,0.12)';
 
 type Mode = 'signin' | 'signup' | 'forgot-password' | 'forgot-username';
+
+// Provider and transport failures can contain request details. Announce only
+// recognized messages or local guidance, never the raw exception.
+function accountError(reason: unknown, fallback: string): string {
+  switch (reason) {
+    case 'Invalid login credentials':
+    case 'Email not confirmed':
+    case 'User already registered':
+    case 'New sign-ups are temporarily closed. Please check back soon.':
+    case 'Portava is invite-only right now. You need an invite to create an account.':
+    case 'The server is temporarily unavailable. Please try again.':
+    case 'Cannot reach the server. Check your internet connection and try again.':
+    case 'Could not find an account with that email.':
+    case 'Apple sign-in is not available on this device.':
+      return reason;
+    case 'Signups not allowed for this instance':
+      return 'New sign-ups are temporarily closed. Please check back soon.';
+    case 'Email rate limit exceeded':
+    case 'Request rate limit reached':
+      return 'Too many attempts. Wait a few minutes and try again.';
+    default:
+      return fallback;
+  }
+}
 
 // ─── PassportCard ─────────────────────────────────────────────────────────────
 
@@ -169,11 +192,12 @@ const FEATURES = [
 
 export default function SignIn() {
   const insets   = useSafeAreaInsets();
-  const { isAuthed } = useSession();
+  const { isAuthed, userId } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
-  // ── Existing auth state (UNCHANGED) ────────────────────────────────────────
-  const [mode,         setMode]         = useState<Mode>('signin');
+  const resetLink = modeParam === 'forgot-password';
+  const previousResetLink = useRef(resetLink);
+  const [mode,         setMode]         = useState<Mode>(resetLink ? 'forgot-password' : 'signin');
   const [name,         setName]         = useState('');
   const [email,        setEmail]        = useState('');
   const [password,     setPassword]     = useState('');
@@ -181,13 +205,16 @@ export default function SignIn() {
   const [busy,         setBusy]         = useState(false);
   const [oauthBusy,    setOauthBusy]    = useState<'apple' | 'google' | null>(null);
   const [error,        setError]        = useState<string | null>(null);
-  const [notice,       setNotice]       = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; announce: boolean } | null>(null);
+  const formRevision = useRef(0);
+  // Private lookup results and test build diagnostics remain available on
+  // demand. Only public form feedback should interrupt the screen reader.
+  const { attempt, beginAttempt } = useAuthAnnouncement(error ?? (notice?.announce ? notice.text : null));
   // Invite-only beta / closed sign-ups, read from GET /api/auth/signup-status
   // when the sign-up form opens, so the person is told BEFORE typing a password.
   const [signupGate,   setSignupGate]   = useState<'invite_only' | 'closed' | null>(null);
 
   // ── New visual state ────────────────────────────────────────────────────────
-  // TODO: wire rememberMe to a persistent session preference when auth supports it
   const [rememberMe, setRememberMe] = useState(false);
   // Which social providers Supabase has switched on: null until answered, and
   // null hides nothing (src/services/authProviders.ts is fail-open).
@@ -203,11 +230,26 @@ export default function SignIn() {
   const resumeTimer   = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rotationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // ── Redirect once authenticated (suppressed during any in-flight SSO request
-  //    so the handler can make onboarding/tabs routing decisions itself) ───────
+  const switchMode = useCallback((next: Mode) => {
+    formRevision.current++;
+    setMode(next);
+    setRememberMe(false);
+    setError(null);
+    setNotice(null);
+  }, []);
+
+  // An expired link can arrive while an ordinary session is being restored.
+  // Apply each route change once, so Back can still leave the email request.
   useEffect(() => {
-    if (isAuthed && !busy && !oauthBusy) router.replace(postAuthDestination() as any);
-  }, [isAuthed, busy, oauthBusy]);
+    if (previousResetLink.current !== resetLink) {
+      previousResetLink.current = resetLink;
+      switchMode(resetLink ? 'forgot-password' : 'signin');
+      if (resetLink) return;
+    }
+    if (mode !== 'forgot-password' && isAuthed && userId && !busy && !oauthBusy) {
+      return routeSignedInViewer(userId, path => router.replace(path as any));
+    }
+  }, [resetLink, mode, isAuthed, userId, busy, oauthBusy, switchMode]);
 
   // Ask whether sign-up is open each time the sign-up form is shown.
   useEffect(() => {
@@ -227,12 +269,6 @@ export default function SignIn() {
     getAuthProviderAvailability().then((p) => { if (alive) setBackendProviders(p); });
     return () => { alive = false; };
   }, []);
-
-  // Honour ?mode=forgot-password deep links (e.g. from the expired reset screen)
-  useEffect(() => {
-    if (modeParam === 'forgot-password') switchMode('forgot-password');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modeParam]);
 
   // ── Background rotation ─────────────────────────────────────────────────────
   const scheduleNextRef = useRef<(() => void) | undefined>(undefined);
@@ -276,77 +312,83 @@ export default function SignIn() {
     resumeTimer.current = setTimeout(() => { isPaused.current = false; }, 5000);
   }, []);
 
-  // ── Existing auth functions (UNCHANGED logic) ───────────────────────────────
-
-  function switchMode(next: Mode) {
-    setMode(next);
-    setError(null);
-    setNotice(null);
+  async function needsOnboarding(): Promise<boolean> {
+    try {
+      const profile = await getMyProfile();
+      return !!(profile.ok && profile.data && (!profile.data.displayName || !profile.data.username));
+    } catch {
+      return false; // Preserve the existing fallback when the profile is unavailable.
+    }
   }
 
   async function submit() {
+    if (busy || oauthBusy) return;
+    const form = formRevision.current;
+    beginAttempt();
     setError(null); setNotice(null);
-    if (!isSupabaseConfigured) { setError('Backend not configured. Add your Supabase keys to .env.'); return; }
+    if (!isSupabaseConfigured) { setError('Sign-in is unavailable in this build.'); return; }
     if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
     if (mode === 'signup' && password.length < 6) { setError('Password must be at least 6 characters.'); return; }
     setBusy(true);
+    const finish = beginSignInRoute();
+    let route = null;
     try {
       const res = mode === 'signin'
-        ? await signIn(email.trim(), password)
+        ? await signIn(email.trim(), password, rememberMe)
         : await signUp(email.trim(), password, { name: name.trim() || email.split('@')[0] });
-      if (res.error) { setError(res.error); return; }
+      if (res.error) {
+        if (form === formRevision.current) setError(accountError(res.error,
+          mode === 'signup' ? 'Could not create your account. Check your details and try again.' : 'Could not sign in. Check your details and try again.'));
+        return;
+      }
       if (mode === 'signup' && !res.userId) {
-        setNotice('Check your email to confirm your account, then sign in.');
         switchMode('signin');
+        setPassword('');
+        setNotice({ text: 'Check your email to confirm your account, then sign in.', announce: true });
         return;
       }
-      if (mode === 'signup' && res.userId) {
-        router.replace('/(auth)/onboarding');
-        return;
+      if (res.userId) {
+        route = { userId: res.userId, onboarding: mode === 'signup' || await needsOnboarding() };
       }
-      try {
-        const profileRes = await getMyProfile();
-        if (profileRes.ok && profileRes.data &&
-            (!profileRes.data.displayName || !profileRes.data.username)) {
-          router.replace('/(auth)/onboarding');
-          return;
-        }
-      } catch {
-        // Non-fatal — if the profile check fails, proceed to tabs normally.
-      }
-      router.replace(postAuthDestination() as any);
-    } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.');
+    } catch {
+      if (form === formRevision.current) setError('Could not finish signing in. Please try again.');
     } finally {
+      finish(route);
       setBusy(false);
     }
   }
 
   async function sendPasswordReset() {
+    const form = formRevision.current;
+    beginAttempt();
     setError(null); setNotice(null);
     if (!email.trim()) { setError('Enter your email address.'); return; }
     setBusy(true);
     try {
       const res = await requestPasswordReset(email.trim());
-      if (res.error) { setError(res.error); return; }
-      setNotice('Password reset email sent — check your inbox (and spam folder).');
+      if (form !== formRevision.current) return;
+      if (res.error) { setError(accountError(res.error, 'Could not send the reset email. Please try again.')); return; }
+      setNotice({ text: 'Password reset email sent — check your inbox (and spam folder).', announce: true });
     } catch {
-      setError('Something went wrong. Please try again.');
+      if (form === formRevision.current) setError('Something went wrong. Please try again.');
     } finally {
       setBusy(false);
     }
   }
 
   async function lookupUsername() {
+    const form = formRevision.current;
+    beginAttempt();
     setError(null); setNotice(null);
     if (!email.trim()) { setError('Enter your email address.'); return; }
     setBusy(true);
     try {
       const res = await lookupUsernameByEmail(email.trim());
-      if (res.error || !res.handle) { setError(res.error ?? 'No account found with that email address.'); return; }
-      setNotice(`Your username is @${res.handle}`);
+      if (form !== formRevision.current) return;
+      if (res.error || !res.handle) { setError(accountError(res.error, 'Could not find an account with that email.')); return; }
+      setNotice({ text: `Your username is @${res.handle}`, announce: false });
     } catch {
-      setError('Something went wrong. Please try again.');
+      if (form === formRevision.current) setError('Something went wrong. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -354,11 +396,7 @@ export default function SignIn() {
 
   // ── OAuth handlers ──────────────────────────────────────────────────────────
 
-  /**
-   * Post-SSO routing helper — shared by Apple and Google handlers.
-   * Calls ensureProfile (non-fatal) then routes to onboarding or tabs.
-   */
-  async function _finishSSOSignIn(
+  async function finishSocialProfile(
     userId: string,
     email: string,
     displayName: string | undefined,
@@ -376,72 +414,71 @@ export default function SignIn() {
         "You're signed in, but we hit a snag setting up your profile. If some features seem unavailable, try signing out and back in.",
       );
     }
-    try {
-      const profileRes = await getMyProfile();
-      if (
-        profileRes.ok &&
-        profileRes.data &&
-        (!profileRes.data.displayName || !profileRes.data.username)
-      ) {
-        router.replace('/(auth)/onboarding');
-        return;
-      }
-    } catch {
-      // Non-fatal: if the check fails, proceed to tabs normally.
-    }
-    router.replace(postAuthDestination() as any);
+    return { userId, onboarding: await needsOnboarding() };
   }
 
   async function handleAppleSignIn() {
+    const form = formRevision.current;
     if (busy || oauthBusy) return;
+    beginAttempt();
     setError(null);
     setNotice(null);
     setOauthBusy('apple');
+    const finish = beginSignInRoute();
+    let route = null;
     try {
-      const result = await signInWithApple();
+      const result = await signInWithApple(rememberMe);
       if (result.cancelled) return;   // user dismissed — silent
       if (!result.userId || result.error) {
-        setError(result.error ?? 'Apple sign-in failed. Please try again.');
+        if (form === formRevision.current) setError(accountError(result.error, 'Apple sign-in failed. Please try again.'));
         return;
       }
-      await _finishSSOSignIn(result.userId, result.email ?? '', result.displayName);
-    } catch (e: any) {
-      setError(e?.message ?? 'Apple sign-in failed. Please try again.');
+      route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
+    } catch {
+      if (form === formRevision.current) setError('Apple sign-in failed. Please try again.');
     } finally {
+      finish(route);
       setOauthBusy(null);
     }
   }
 
   async function handleGoogleSignIn() {
+    const form = formRevision.current;
     if (busy || oauthBusy) return;
+    beginAttempt();
     setError(null);
     setNotice(null);
     setOauthBusy('google');
+    const finish = beginSignInRoute();
+    let route = null;
     try {
-      const result = await signInWithGoogle();
+      const result = await signInWithGoogle(rememberMe);
       if (result.cancelled) {
         // Store builds stay silent, as before: a cancel is the person's own choice.
         // A test build says how the browser session ended, because a redirect the
         // backend refuses (return address not on its allow-list) shows the website
         // in the sheet and ends exactly here, with nothing to report.
         const closed = testBuildBrowserSignInClosedLine('Google', result.browserOutcome ?? 'cancel', result.redirectTo ?? 'travelbuddy://auth/callback');
-        if (closed) setNotice(closed);
+        if (closed && form === formRevision.current) setNotice({ text: closed, announce: false });
         return;
       }
       if (!result.userId || result.error) {
-        setError(result.error ?? 'Google sign-in failed. Please try again.');
+        if (form === formRevision.current) setError(accountError(result.error, 'Google sign-in failed. Please try again.'));
         return;
       }
-      await _finishSSOSignIn(result.userId, result.email ?? '', result.displayName);
-    } catch (e: any) {
-      setError(e?.message ?? 'Google sign-in failed. Please try again.');
+      route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
+    } catch {
+      if (form === formRevision.current) setError('Google sign-in failed. Please try again.');
     } finally {
+      finish(route);
       setOauthBusy(null);
     }
   }
 
   const isForgot    = mode === 'forgot-password' || mode === 'forgot-username';
   const isSignin    = mode === 'signin';
+  const submitLabel = mode === 'signup' ? 'Create Account'
+    : mode === 'forgot-password' ? 'Send reset email' : 'Find my username';
   // Platform, build and backend must all be able to: src/lib/signInProviders.ts
   const socialProviders = visibleSignInProviders({ platform: Platform.OS, buildCanSignInWithApple: buildCanSignInWithApple(), backend: backendProviders });
   // Test builds only (Personal Team): which backend this binary talks to, so a report from a phone can say.
@@ -532,7 +569,8 @@ export default function SignIn() {
             {/* Forgot flow header */}
             {isForgot && (
               <View style={s.forgotHeader}>
-                <Pressable onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
+                  onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
                 <Text style={s.forgotTitle}>
@@ -544,7 +582,8 @@ export default function SignIn() {
             {/* Signup header */}
             {mode === 'signup' && (
               <View style={s.forgotHeader}>
-                <Pressable onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
+                  onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
                 <Text style={s.forgotTitle}>Create your Passport</Text>
@@ -661,7 +700,7 @@ export default function SignIn() {
                 />
                 <Pressable
                   onPress={() => setShowPassword(v => !v)}
-                  hitSlop={8}
+                  style={s.visibilityBtn}
                   accessibilityRole="button"
                   accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -678,15 +717,18 @@ export default function SignIn() {
                 <Pressable
                   style={s.rememberLeft}
                   onPress={() => setRememberMe(v => !v)}
+                  disabled={busy || !!oauthBusy}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: rememberMe }}
+                  accessibilityLabel="Remember me"
+                  accessibilityHint="Stay signed in when you reopen the app on this device."
+                  accessibilityState={{ checked: rememberMe, disabled: busy || !!oauthBusy }}
                 >
                   <View style={[s.checkbox, rememberMe && s.checkboxOn]}>
                     {rememberMe && <Ionicons name="checkmark" size={11} color="#fff" />}
                   </View>
                   <Text style={s.rememberText}>Remember me</Text>
                 </Pressable>
-                <Pressable onPress={() => switchMode('forgot-password')} hitSlop={6}>
+                <Pressable accessibilityRole="button" onPress={() => switchMode('forgot-password')} hitSlop={6}>
                   <Text style={s.forgotLink}>Forgot password?</Text>
                 </Pressable>
               </View>
@@ -702,13 +744,16 @@ export default function SignIn() {
             )}
 
             {/* Error / notice */}
-            {error  && <Text style={s.errorText}>{error}</Text>}
+            {error && <Text key={`error-${attempt}`} style={s.errorText}
+              accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
             {error && mode === 'signin' ? (
               <Pressable accessibilityRole="link" onPress={() => router.push('/(auth)/account-access')}>
                 <Text style={s.forgotLink}>Account access & appeals</Text>
               </Pressable>
             ) : null}
-            {notice && <Text style={s.noticeText}>{notice}</Text>}
+            {notice && <Text key={`notice-${attempt}`} style={s.noticeText}
+              accessibilityRole={notice.announce ? 'alert' : 'text'}
+              accessibilityLiveRegion={notice.announce ? 'polite' : 'none'}>{notice.text}</Text>}
 
             {/* Primary CTA */}
             {isSignin ? (
@@ -719,6 +764,7 @@ export default function SignIn() {
                 style={{ borderRadius: 14, overflow: 'hidden', marginTop: 4 }}
                 accessibilityRole="button"
                 accessibilityLabel="Sign In"
+                accessibilityState={{ busy, disabled: busy || !!oauthBusy }}
               >
                 <LinearGradient
                   colors={[TEAL, ORANGE, AMBER]}
@@ -745,15 +791,12 @@ export default function SignIn() {
                 }
                 disabled={busy || !!oauthBusy || (mode === 'signup' && !!signupGate)}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: busy || !!oauthBusy || (mode === 'signup' && !!signupGate) }}
+                accessibilityLabel={submitLabel}
+                accessibilityState={{ busy, disabled: busy || !!oauthBusy || (mode === 'signup' && !!signupGate) }}
               >
                 {busy
                   ? <ActivityIndicator color="#fff" />
-                  : <Text style={s.darkBtnText}>
-                      {mode === 'signup'          ? 'Create Account'
-                       : mode === 'forgot-password' ? 'Send reset email'
-                       : 'Find my username'}
-                    </Text>}
+                  : <Text style={s.darkBtnText}>{submitLabel}</Text>}
               </Pressable>
             )}
 
@@ -1027,8 +1070,10 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  backBtn: { padding: 2 },
+  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   forgotTitle: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '700',
     color: '#fff',

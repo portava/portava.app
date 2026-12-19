@@ -6,8 +6,18 @@ export interface OwnedApiContext {
   isCurrent?: () => boolean;
 }
 
+export function ownedApiEndpoint(path:string){
+  const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure API origin is required.');
+  const base = new URL(raw);
+  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid API endpoint.');
+  const endpoint = new URL(path, base);
+  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error('Invalid API endpoint.');
+  return endpoint;
+}
+
 /** One initiating session and deadline for token, headers and body decoding. */
-export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'> }> {
+export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
   const controller = new AbortController();
   const deadline = Date.now() + (options.timeoutMs ?? 10_000);
@@ -37,14 +47,12 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     }
   }
   current();
-  const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure API origin is required.');
-  const base = new URL(raw);
-  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid API endpoint.');
-  const endpoint = new URL(path, base);
-  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error('Invalid API endpoint.');
+  const endpoint = ownedApiEndpoint(path);
   const token = await bounded(() => messagingOwnerToken(owner!));
   if (!token) throw new Error('Sign in again to continue.');
+  // The deadline also covers session preparation. The network sample starts
+  // at dispatch and ends when fetch returns, before decoding the response.
+  const dispatchedAt = Date.now();
   const response = await bounded(() => fetch(endpoint.href, {
     method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
     headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -54,6 +62,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   // without a query. Re-parsing response.url rejects successful responses when
   // that implementation is installed. Compare the transport's final URL directly
   // with the exact URL we sent; a changed destination still fails closed.
+  const timeToHeadersMs = Date.now() - dispatchedAt;
   if (response.redirected || response.url && response.url !== endpoint.href) throw new Error('API request redirected.');
-  return { ok: response.ok, status: response.status, headers: response.headers, json: () => bounded(() => response.json()) };
+  return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

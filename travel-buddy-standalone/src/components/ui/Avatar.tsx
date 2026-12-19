@@ -20,15 +20,15 @@
  * `selected` is kept because the recipient pickers need it, and it deliberately
  * changes the border AND the fill, never colour alone.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { Globe, Users } from 'lucide-react-native';
 import { color, type as t } from '../../theme/tokens.ts';
+import { imageHydrationRef } from '../../lib/displayMedia.ts';
+import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): on this line so no cited line moves
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
-import type { MediaRequestSource } from '../../services/mediaRequestSource.ts';
-import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts';
 
 /** What the avatar stands for. Drives the fallback glyph, not just the tint. */
 export type AvatarKind = 'person' | 'trip' | 'circle' | 'group';
@@ -78,7 +78,8 @@ export function Avatar({
 }: AvatarProps) {
   // Screen readers get the kind as words, so "Trip chat" and "Maya" are never
   // ambiguous even though sighted users tell them apart by the glyph.
-  const uri = avatarImageUri(rawUri); const label = accessibilityLabel // PRIV-FIX-3 (census-telegraph §97): Portava storage or nothing — a host the person chose is never fetched by a viewer's device
+  const uri = avatarImageUri(rawUri);
+  const label = accessibilityLabel // PRIV-FIX-3 (census-telegraph §97): Portava storage or nothing — a host the person chose is never fetched by a viewer's device
     ?? (name ? `${name}, ${KIND_NOUN[kind]}` : KIND_NOUN[kind]);
 
   const box = { width: size, height: size, borderRadius: size / 2 };
@@ -88,40 +89,32 @@ export function Avatar({
   // private bucket) and neither loads in an <Image>. Hydration turns either
   // form into a signed URL; a null result means "not viewable", which lands on
   // the glyph/initials fallback below rather than an empty circle.
-  const { resolved: hydrated, sources } = useHydratedMedia(uri ? [uri] : []);
-  const scopeKey = useMediaScopeKey();
-  const [failed, setFailed] = useState(false);
+  const ref = imageHydrationRef(uri);
+  const isPrivate = !!ref && isPrivateMediaRefOf(ref);
+  const { resolved: hydrated, sources } = useHydratedMedia(ref ? [ref] : []);
+  // Derive directly from the current viewer's answer. Missing authorization,
+  // including during an account switch, immediately shows the initials. Only
+  // a public image paints before its answer arrives; an app relay source is
+  // used only with the request headers that answer resolved for it.
+  const answer = ref ? hydrated[ref] : null;
+  const url = answer !== undefined ? answer : isPrivate ? null : ref;
+  const source = useMemo(() => hydratedMediaSource(url, sources), [url, sources]);
+  const [failed, setFailed] = useState<typeof source>(null);
 
-  const identity = JSON.stringify([uri, scopeKey]);
-  const prevUri = useRef(identity);
-  if (prevUri.current !== identity) {
-    prevUri.current = identity;
-    setFailed(false);
-  }
-
-  const [source, setSource] = useState<MediaRequestSource | null>(hydratedMediaSource(uri));
-  useEffect(() => {
-    if (!uri) { setSource(null); return; }
-    const next = hydrated[uri];
-    if (typeof next === 'string') setSource(hydratedMediaSource(next, sources));
-    else if (next === null) { setSource(null); setFailed(true); }
-    else setSource(hydratedMediaSource(uri));
-    // undefined = still resolving; keep the plain URI so the common case paints
-    // immediately and component tests see a mounted image.
-  }, [uri, hydrated, sources, scopeKey]);
-
-  if (uri && !failed && source) {
+  if (source && source !== failed) {
     return (
       <ExpoImage
-        source={hydratedMediaSource(source?.uri, sources)}
+        source={source}
         // Layout-only by contract (see AvatarProps.style), so the ViewStyle /
         // ImageStyle split — which is only about `overflow: 'scroll'` — cannot
         // bite here. One prop has to serve both branches.
         style={[box, selected && s.selectedRing, style as StyleProp<ImageStyle>]}
         contentFit="cover"
-        cachePolicy={source?.headers ? 'none' : 'memory-disk'}
+        // Private avatars and authenticated relay sources never reach the disk cache.
+        cachePolicy={isPrivate || source.headers ? 'none' : 'memory-disk'}
+        recyclingKey={ref ?? undefined}
         transition={150}
-        onError={() => setFailed(true)}
+        onError={() => setFailed(source)}
         accessible
         accessibilityRole="image"
         accessibilityLabel={label}

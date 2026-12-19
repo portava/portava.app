@@ -1,26 +1,12 @@
 /**
- * usePassportProjection — fetch the §29 Passport aggregate for a given traveler
- * as the current viewer, for the §3 Passport Home previews (recent stamps,
- * Featured Journey, next Trip, memories) and the §17 "YOU TWO" summary.
- *
- * All privacy filtering happens server-side (§4/§21/§30); this hook is a thin
- * fetch wrapper with a §31 client cache in front of it. It FAILS SOFT: any
- * auth/network error sets `error` and leaves `data` at whatever the cache could
- * still serve (or null) so callers can render nothing (owner Home) or a quiet
- * empty state (viewer). A null/empty `userId` is a no-op — no fetch is issued —
- * which keeps the owner Passport tab and public-passport component tests
- * hermetic when they inject data via a hookOverride instead.
- *
- * §31 CACHE (passportProjectionCache):
- *   • In-memory first (instant on remount), then AsyncStorage (instant across
- *     app launches), then always a revalidation fetch.
- *   • Tiered TTLs: the static identity half is served for a long time; the
- *     volatile half (traveler state, availability, trust, shared context,
- *     capabilities) is BLANKED once past the short TTL so stale availability is
- *     never shown as current and capabilities fail closed until the fetch lands.
- *   • Expiry-on-read: the tier check runs at read time, never on a timer.
+ * §31 Passport Home. Warm reads belong to one viewer, observed session and
+ * scope. Only the owner's static half is persisted. A failed revalidation
+ * retires the preview even if storage or a previous request finishes later.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { currentSocialVersion, useSocialVersion } from './useSocialVersion.ts';
+import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getPassportProjection,
@@ -28,7 +14,7 @@ import {
 } from '../services/passportProjection.ts';
 import {
   projectionStorageKey,
-  readMemoryCache,
+  readMemoryCache, forgetProjection, scrubVolatile, volatileDeadline,
   resolveCached,
   writeMemoryCache,
   type CachedProjection,
@@ -64,85 +50,74 @@ async function writeStorage(userId: string, entry: CachedProjection): Promise<vo
 export function usePassportProjection(
   userId: string | null | undefined,
 ): UsePassportProjectionResult {
-  const [data, setData] = useState<PassportProjectionView | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  // Bumping this forces a refetch without changing userId.
+  const scope = usePrivateSurfaceKey();
+  const id = userId?.trim() ?? '';
+  const social = useSocialVersion();
+  const key = JSON.stringify([scope, id, social]);
+  const [state, setState] = useState<{ key: string; data: PassportProjectionView | null; loading: boolean; error: string | null }>();
   const [nonce, setNonce] = useState(0);
-  const aliveRef = useRef(true);
+  const reload = useCallback(() => setNonce(n => n + 1), []);
 
   useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const id = (userId ?? '').trim();
-    if (!id) {
-      setData(null);
-      setLoading(false);
-      setError(null);
+    const viewer = captureObservedOwnerSnapshot();
+    if (!id || !viewer) {
+      setState({ key, data: null, loading: false, error: id ? 'Sign in to see this Passport.' : null });
       return;
     }
     let cancelled = false;
-    const alive = () => !cancelled && aliveRef.current;
-
-    // 1. In-memory cache — synchronous, so a remount shows instantly.
-    const mem = resolveCached(readMemoryCache(id), Date.now());
-    if (mem) {
-      setData(mem.data);
-      // A fully-fresh in-memory hit still revalidates in the background, but
-      // does not need the spinner; a stale/absent one shows loading.
-      setLoading(!mem.fresh);
-    } else {
-      setData(null);
-      setLoading(true);
-    }
-    setError(null);
-
-    // 2. AsyncStorage cache — only when memory missed (memory is newer).
-    if (!mem) {
-      void readStorage(id).then((stored) => {
-        if (!alive()) return;
-        const resolved = resolveCached(stored, Date.now());
-        // Only fill from storage if the fetch has not already produced data.
-        if (resolved && !cancelled) {
-          setData((cur) => cur ?? resolved.data);
-        }
-      });
-    }
-
-    // 3. Always revalidate against the server.
-    getPassportProjection(id)
-      .then((res) => {
-        if (!alive()) return;
-        if (res.ok) {
-          const fetchedAt = Date.now();
-          writeMemoryCache(id, res.data, fetchedAt);
-          void writeStorage(id, { data: res.data, fetchedAt });
-          setData(res.data);
-          setError(null);
-        } else {
-          // Keep whatever the cache served; only report the error.
-          setError(res.message);
-        }
-      })
-      .catch((e) => {
-        if (!alive()) return;
-        setError(e instanceof Error ? e.message : 'Network error');
-      })
-      .finally(() => {
-        if (!alive()) return;
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
+    let settled = false;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const active = () => !cancelled && viewer.isCurrent() && currentSocialVersion() === social;
+    const own = viewer.ownerId === id;
+    const show = (entry: CachedProjection, loading: boolean) => {
+      if (!active()) return;
+      const resolved = resolveCached(entry, Date.now());
+      if (!resolved) return;
+      clearTimeout(expiry);
+      setState({ key, data: resolved.data, loading: loading && !resolved.fresh, error: null });
+      if (resolved.fresh) {
+        const at = volatileDeadline(entry);
+        expiry = setTimeout(() => {
+          if (active()) setState({ key, data: scrubVolatile(entry.data), loading: false, error: null });
+        }, Math.max(0, at - Date.now()));
+      }
     };
-  }, [userId, nonce]);
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
+    // No old target-only record is safe to display, including on a cold start.
+    void AsyncStorage.removeItem(`passport:projection:${id}`).catch(() => {});
+    const mem = readMemoryCache(id);
+    if (mem && resolveCached(mem, Date.now())) show(mem, true);
+    else {
+      setState({ key, data: null, loading: true, error: null });
+      if (own) void readStorage(id).then(stored => {
+        if (!settled && active() && stored?.data.userId === id && stored.data.identity?.userId === id
+          && stored.data.viewerContext === 'self' && !stored.data.restricted) {
+          show({ ...stored, data: scrubVolatile(stored.data) }, true);
+        }
+      });
+    }
+    const refuse = () => {
+      if (!active()) return;
+      settled = true;
+      clearTimeout(expiry);
+      forgetProjection(id);
+      if (own) void AsyncStorage.removeItem(projectionStorageKey(id)).catch(() => {});
+      setState({ key, data: null, loading: false, error: 'Could not verify this Passport. Try again.' });
+    };
+    void getPassportProjection(id).then(res => {
+      if (!active()) return;
+      settled = true;
+      if (!res.ok || res.data.restricted || res.data.userId !== id || res.data.identity?.userId !== id) return refuse();
+      const fetchedAt = Date.now();
+      writeMemoryCache(id, res.data, fetchedAt);
+      if (own && res.data.viewerContext === 'self') {
+        void writeStorage(id, { data: scrubVolatile(res.data), fetchedAt });
+      }
+      show({ data: res.data, fetchedAt }, false);
+    }).catch(refuse);
+    return () => { cancelled = true; clearTimeout(expiry); };
+  }, [id, key, nonce, social]);
 
-  return { data, loading, error, reload };
+  const visible = state?.key === key ? state : null;
+  return { data: visible?.data ?? null, error: visible?.error ?? null, loading: visible?.loading ?? !!id, reload };
 }

@@ -9,7 +9,7 @@
  */
 import { Share } from 'react-native';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken } from './apiToken.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 export type DataExportError = 'not_configured' | 'unauthenticated' | 'rate_limited' | 'network' | 'server' | 'share_failed';
 
@@ -20,31 +20,50 @@ export type DataExportResult =
 /** The device seams, injected so the flow runs under jest without native modules. */
 export interface DataExportDeps {
   fetch: typeof fetch;
-  token: () => Promise<string | null>;
+  owner: () => MessagingOwnerRequest | null;
+  token: (owner: MessagingOwnerRequest) => Promise<string | null>;
+  removeFile: (uri: string) => Promise<void>;
   apiBase: () => string;
   configured: () => boolean;
   /** Write `text` to a new file named `filename`; returns its uri. */
   writeFile: (filename: string, text: string) => Promise<string>;
   /** Open the share sheet for a file; false when this device has no file sharing. */
-  shareFile: (uri: string) => Promise<boolean>;
+  shareFile: (uri: string, current: () => boolean) => Promise<boolean>;
   /** Fallback where file sharing is unavailable (web). */
   shareText: (title: string, text: string) => Promise<void>;
 }
 
+let exportSequence = 0;
 const defaultDeps: DataExportDeps = {
   fetch: (input, init) => fetch(input, init),
-  token: freshToken,
+  owner: captureMessagingOwnerRequest,
+  token: messagingOwnerToken,
   apiBase: () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
   configured: () => isSupabaseConfigured,
   writeFile: async (filename, text) => {
     const fs = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
-    const uri = `${fs.cacheDirectory ?? ''}${filename}`;
-    await fs.writeAsStringAsync(uri, text);
-    return uri;
+    if (!fs.cacheDirectory) throw new Error('No private cache directory');
+    // Keep the human filename. Different requests must never share a path.
+    const directory = `${fs.cacheDirectory}export-${Date.now()}-${++exportSequence}/`;
+    await fs.makeDirectoryAsync(directory);
+    try {
+      await fs.writeAsStringAsync(directory + filename, text);
+      return directory + filename;
+    } catch (error) {
+      await fs.deleteAsync(directory, { idempotent: true }).catch(() => {});
+      throw error;
+    }
   },
-  shareFile: async (uri) => {
+  removeFile: async uri => {
+    const fs = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
+    const directory = uri.slice(0, uri.lastIndexOf('/') + 1);
+    if (!fs.cacheDirectory || !directory.startsWith(fs.cacheDirectory)
+      || !/^export-\d+-\d+\/$/.test(directory.slice(fs.cacheDirectory.length))) return;
+    await fs.deleteAsync(directory, { idempotent: true });
+  },
+  shareFile: async (uri, current) => {
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
-    if (!(await Sharing.isAvailableAsync())) return false;
+    if (!(await Sharing.isAvailableAsync()) || !current()) return false;
     await Sharing.shareAsync(uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Your Portava data' });
     return true;
   },
@@ -59,14 +78,23 @@ export function exportFilename(generatedAt: unknown): string {
   return `portava-data-${day}.json`;
 }
 
-export async function downloadMyData(deps: DataExportDeps = defaultDeps): Promise<DataExportResult> {
+export async function downloadMyData(
+  deps: DataExportDeps = defaultDeps,
+  owner: MessagingOwnerRequest | null = deps.owner(),
+): Promise<DataExportResult> {
   if (!deps.configured() || !deps.apiBase()) return { ok: false, error: 'not_configured' };
-  const token = await deps.token();
-  if (!token) return { ok: false, error: 'unauthenticated' };
+  const refused = { ok: false, error: 'unauthenticated' } as const;
+  if (!owner?.isCurrent()) return refused;
+  const token = await deps.token(owner);
+  if (!token || !owner.isCurrent()) return refused;
 
-  let body: { generatedAt?: unknown; sections?: unknown; complete?: unknown; format?: unknown };
+  let body: { userId?: unknown; version?: number; generatedAt?: unknown; sections?: unknown; complete?: unknown; format?: unknown };
   try {
-    const res = await deps.fetch(`${deps.apiBase()}/api/me/export`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await deps.fetch(`${deps.apiBase()}/api/me/export`, {
+      headers: { Authorization: `Bearer ${token}` }, redirect: 'error', credentials: 'omit', cache: 'no-store',
+    });
+    if (!owner.isCurrent()) return refused;
+    if (res.redirected) return { ok: false, error: 'server' };
     if (res.status === 401) return { ok: false, error: 'unauthenticated' };
     if (res.status === 429) return { ok: false, error: 'rate_limited' };
     if (!res.ok) return { ok: false, error: 'server' };
@@ -75,17 +103,25 @@ export async function downloadMyData(deps: DataExportDeps = defaultDeps): Promis
     return { ok: false, error: 'network' };
   }
   // A 200 that is not the export (a proxy page, a truncated body) is not a file to hand over.
-  if (body?.format !== 'portava.personal-data-export' || !Array.isArray(body.sections)) return { ok: false, error: 'server' };
+  if (!owner.isCurrent()) return refused;
+  if (body?.version !== 1 || body.format !== 'portava.personal-data-export' || !Array.isArray(body.sections)) return { ok: false, error: 'server' };
+  if (body.userId !== owner.ownerId) return refused;
 
   const filename = exportFilename(body.generatedAt);
   const pretty = JSON.stringify(body, null, 2);
+  let uri: string | undefined;
   try {
-    const uri = await deps.writeFile(filename, pretty);
-    const shared = await deps.shareFile(uri);
+    uri = await deps.writeFile(filename, pretty);
+    if (!owner.isCurrent()) return refused;
+    const shared = await deps.shareFile(uri, owner.isCurrent);
+    if (!owner.isCurrent()) return refused;
     if (!shared) await deps.shareText(filename, pretty);
   } catch {
     return { ok: false, error: 'share_failed' };
+  } finally {
+    if (uri) await deps.removeFile(uri).catch(() => {});
   }
+  if (!owner.isCurrent()) return refused;
   return { ok: true, sections: body.sections.length, complete: body.complete === true };
 }
 

@@ -22,6 +22,8 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import { EntityMapLayers } from '../EntityMarkers.tsx';
 import type { MapEntity, ToggleableEntityType } from '../../../types/mapTypes.ts';
+import {projectGemLocal} from '../../../features/map/projection/clientProjection.ts';
+import {mapObjectToEntity} from '../../../types/mapTypes.ts';
 import { buddyEntity, friendEntity } from '../../../__fixtures__/mapEntities.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
@@ -52,6 +54,17 @@ jest.mock('../../CachedImage.tsx', () => {
     ),
   };
 });
+
+// Capture the identities offered to the viewport observer; mounting a pin alone earns no credit.
+const mockObserve = jest.fn();
+// NOTE: Capture a viewport callback without native measurement in this component fixture.
+jest.mock('../../../features/eventMenu/useVisibleEvent.ts', () => ({
+  useVisibleEvent: (item: string, token?: string) => { mockObserve(item,token); return {current:null}; },
+}));
+// NOTE: Supply the fixture viewer independently of the native authentication observer.
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  captureMessagingOwnerRequest: () => null,
+}));
 
 // ── Harness ───────────────────────────────────────────────────────────────────
 
@@ -105,4 +118,16 @@ describe('EntityMarkers reads the projected payload', () => {
     await renderMarkers(entities);
     expect(screen.getAllByTestId('map-marker').length).toBeGreaterThanOrEqual(entities.length);
   });
+});
+
+it('preserves the original gem identity for a single pin and withholds individual identities in a cluster', async () => {
+  const token='m'.repeat(22);
+  const pin=(id:string)=>mapObjectToEntity(projectGemLocal({id,lat:40,lng:-73,recommendationId:token})!)!;
+  const first=pin('first');
+  const screen=await renderMarkers([first]);
+  expect(mockObserve).toHaveBeenCalledWith('first',token);
+  mockObserve.mockClear();
+  await screen.rerender(<EntityMapLayers entities={[first,pin('second'),pin('third')]} enabledLayers={LAYERS} zoom={5}
+    onSelectEntity={jest.fn()} onPressCluster={jest.fn()}/>);
+  expect(mockObserve).not.toHaveBeenCalled();
 });

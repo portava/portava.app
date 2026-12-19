@@ -8,14 +8,14 @@
  *
  * Optimistic UX: dismissing actions call onDismiss() IMMEDIATELY (before API)
  * so the card vanishes at once. If the API fails, onRestore?() is called to
- * put the card back. Toast appears after menu closes regardless of API result.
+ * put the card back. Only confirmed actions get success feedback.
  *
  * "Report" routes to the existing moderation endpoint (reportContent) AND
  * logs the action to the Compass feedback endpoint.
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, AccessibilityInfo,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
@@ -24,6 +24,7 @@ import {
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
+import { reportGem } from '../../services/hiddenGems.ts';
 import { reportContent } from '../../services/reports.ts';
 import type { CompassFeedbackAction } from '../../services/compass.ts';
 
@@ -33,7 +34,11 @@ const MORE_ICON_SIZE = 20;
 const MORE_HIT_PAD = 12;
 
 interface Props {
+  session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
+  canAct?: () => boolean;
   recommendationId: string;
+  /** Exact signed feed identity, including place: or gem: where applicable. */
+  servedItemId?: string;
   /** Underlying entity ID (place/event/user) for moderation reports.
    *  Distinct from the recommendation token; decoded from the token at
    *  the call site when available. Falls back to recommendationId if absent. */
@@ -91,6 +96,15 @@ const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
 
 function FeedbackToast({ message, onHide }: { message: string; onHide: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
+  // The toast is drawn, not focusable: say the same outcome to a screen reader.
+  // An announcement must never break the feedback itself.
+  useEffect(() => {
+    try {
+      AccessibilityInfo.announceForAccessibility(message);
+    } catch {
+      // best effort
+    }
+  }, [message]);
   useEffect(() => {
     Animated.sequence([
       Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
@@ -130,7 +144,10 @@ const toast = StyleSheet.create({
 // ── Menu component ────────────────────────────────────────────────────────────
 
 export function CompassFeedbackMenu({
+  session,
+  canAct,
   recommendationId,
+  servedItemId,
   itemId,
   itemType,
   category,
@@ -145,13 +162,16 @@ export function CompassFeedbackMenu({
 }: Props) {
   const [open,     setOpen]     = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const { sendFeedback } = useCompassFeedback();
+  const { sendFeedback } = useCompassFeedback(session);
+  const pending = useRef(false);
+  const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const visibleActions = ACTIONS.filter(
     (a) => a.key !== 'why' || onWhyPress !== undefined,
   );
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
+    if (!available()) return;
     setOpen(false);
 
     if (key === 'why') {
@@ -160,36 +180,44 @@ export function CompassFeedbackMenu({
     }
 
     const actionDef = visibleActions.find((a) => a.key === key);
-    const toastLabel = TOAST_LABELS[key];
-    if (toastLabel) setToastMsg(toastLabel);
-
-    // ── Optimistic dismiss BEFORE the API call ────────────────────────────────
-    if (actionDef?.dismisses) {
-      onDismiss?.();
-    } else if (actionDef?.tags) {
-      onTagShowMore?.();
-    }
-
-    // ── Background API call ───────────────────────────────────────────────────
-    const ok = await sendFeedback(key, {
-      recommendationId, itemType, category, topic, targetUserId,
-    });
-
-    // ── Rollback if the API failed for a dismiss action ───────────────────────
-    if (!ok && actionDef?.dismisses) {
-      onRestore?.();
-    }
-
-    // ── Report action also routes to the moderation endpoint ──────────────────
-    // Use the actual entity ID (itemId), not the recommendation token, so the
-    // moderation system can look up the underlying content correctly.
-    if (key === 'report') {
-      reportContent({
-        target_type:  itemType,
-        target_id:    itemId ?? recommendationId,
-        reason_code:  'inappropriate_content',
-        reason_detail: `Compass card report — section: ${sectionName ?? 'unknown'}`,
-      }).catch(() => {});
+    pending.current = true;
+    if (actionDef?.dismisses) onDismiss?.();
+    // Dismissal can unmount this menu. The parent owns the response and
+    // decides whether that specific card can still be restored.
+    try {
+      const ok = await sendFeedback(key, {
+        recommendationId, servedItemId, itemType, category, topic, targetUserId,
+      });
+      if (session?.isCurrent() === false) return;
+      if (key === 'report') {
+        const target = itemId ?? recommendationId;
+        const detail = `Compass card report — section ${sectionName ?? 'unknown'}`;
+        const confirmed = itemType === 'hidden_gem'
+          ? (await reportGem(target, 'other', detail, session)).ok
+          : await reportContent({
+              target_type: itemType === 'buddy' || itemType === 'traveler' ? 'user' : itemType,
+              target_id: target,
+              reason_code: 'other',
+              reason_detail: detail,
+            }, session).then(result => result.ok && Boolean(result.data?.reportId));
+        if (session?.isCurrent() === false) return;
+        if (!confirmed) {
+          onRestore?.();
+          return;
+        }
+      } else if (!ok) {
+        if (actionDef?.dismisses) onRestore?.();
+        else setToastMsg('Could not update your picks. Try again.');
+        return;
+      }
+      if (actionDef?.tags) onTagShowMore?.();
+      setToastMsg(TOAST_LABELS[key] ?? null);
+      if (!ok) return;
+    } catch {
+      if (actionDef?.dismisses && session?.isCurrent() !== false) onRestore?.();
+      return;
+    } finally {
+      pending.current = false;
     }
 
     // ── Analytics event ───────────────────────────────────────────────────────
@@ -200,16 +228,16 @@ export function CompassFeedbackMenu({
       section_name:           sectionName,
       city,
       metadata:               { action: key, category },
-    });
+    }, session);
   };
 
   return (
     <>
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={() => { if (available()) setOpen(true); }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
-        accessibilityLabel="More options"
+        accessibilityRole="button" accessibilityLabel="More options"
       >
         <MoreHorizontal size={MORE_ICON_SIZE} color={color.faint} />
       </Pressable>
@@ -220,15 +248,21 @@ export function CompassFeedbackMenu({
         animationType={Platform.OS === 'android' ? 'fade' : 'slide'}
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        {/* The iOS escape gesture closes the menu like system back does. */}
+        <Pressable
+          accessible={false}
+          style={styles.backdrop}
+          onPress={() => setOpen(false)}
+          onAccessibilityEscape={() => setOpen(false)}
+        >
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <Text style={styles.sheetTitle}>Feedback</Text>
             {visibleActions.map((a, i) => (
               <Pressable
-                key={a.key}
+                key={a.key} accessibilityRole="button"
                 style={[styles.row, i === visibleActions.length - 1 && styles.rowLast]}
-                onPress={() => handleAction(a.key)}
+                onPress={() => { void handleAction(a.key); }}
               >
                 <a.Icon size={18} color={a.iconColor ?? color.deep} />
                 <Text style={[styles.rowLabel, a.iconColor ? { color: a.iconColor } : undefined]}>
@@ -238,7 +272,7 @@ export function CompassFeedbackMenu({
                 </Text>
               </Pressable>
             ))}
-            <Pressable style={styles.cancel} onPress={() => setOpen(false)}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={() => setOpen(false)}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

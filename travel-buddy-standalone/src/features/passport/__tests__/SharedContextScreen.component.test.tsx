@@ -9,7 +9,7 @@
  *      (no percentage, no "/100", no "N% match").
  *   3. The "See What You Could Do" CTA is present and WIRED to the Compass
  *      handoff: pressing it hands the shared-context seed to the Compass ask
- *      surface (`/(tabs)/ai`) as a prefill message.
+ *      surface (`/(tabs)/ai`) through an opaque reference.
  *   4. Empty-overlap state — no facts, no CTA.
  *   5. (bonus) Error + retry state machine.
  *
@@ -19,22 +19,25 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SharedContextScreen from '../SharedContextScreen.tsx';
-import { getSharedContext } from '../../../services/passportSharedContext.ts';
 import { getPassportProjection } from '../../../services/passportProjection.ts';
 import { router } from 'expo-router';
+import { takePassportPlan, reviewPassportPlan } from '../passportPlanHandoff.ts';
 
-// NOTE: intentional stub — the real service reaches Supabase auth + the API
-// server, neither of which is available in the jest-expo env. getSharedContext
-// is the seam under test; _setTestAuthToken is a no-op so imports don't crash.
-jest.mock('../../../services/passportSharedContext', () => ({
-  getSharedContext: jest.fn(),
-  _setTestAuthToken: jest.fn(),
-}));
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
 
-// NOTE: intentional stub — useSharedContext now also reads the passport
-// projection for the server-owned can_make_plan capability (§30). The real
-// module reaches Supabase auth + the API server; getPassportProjection is the
-// only member the hook touches, so this exhaustive factory is complete.
+// NOTE: intentionally exhaustive — the §29 response carries both facts and permissions.
 jest.mock('../../../services/passportProjection', () => ({
   getPassportProjection: jest.fn(),
   _setTestAuthToken: jest.fn(),
@@ -43,6 +46,7 @@ jest.mock('../../../services/passportProjection', () => ({
 // NOTE: expo-router requires Expo native navigation modules unavailable in the
 // jest-expo env — exhaustive stub of the two members this screen touches.
 jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
 }));
 
@@ -53,13 +57,14 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
 
-const mockGetSharedContext = getSharedContext as jest.Mock;
 const mockGetPassportProjection = getPassportProjection as jest.Mock;
 const mockPush = router.push as jest.Mock;
 
-/** Minimal projection whose only field the hook reads is can_make_plan. */
-function projectionWithMakePlan(canMakePlan: boolean) {
-  return { ok: true, data: { actions: { can_make_plan: canMakePlan } } };
+/** Return a single owner-bound read with independent action eligibility. */
+function projectionWithMakePlan(canMakePlan: boolean, payload: ReturnType<typeof overlapPayload | typeof emptyPayload> = overlapPayload()) {
+  const overlap = payload.sharedContext;
+  const userId = overlap.ownerId;
+  return { ok: true, overlap, data: { userId, identity: { userId, name: 'Mai' }, actions: { can_make_plan: canMakePlan } } };
 }
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -108,7 +113,6 @@ function emptyPayload() {
 }
 
 beforeEach(() => {
-  mockGetSharedContext.mockReset();
   mockGetPassportProjection.mockReset();
   mockPush.mockReset();
   // Default: the server permits a make-plan (can_make_plan true). Individual
@@ -118,7 +122,6 @@ beforeEach(() => {
 
 describe('SharedContextScreen', () => {
   it('renders explainable overlap facts and the qualitative summary label', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
 
@@ -136,7 +139,6 @@ describe('SharedContextScreen', () => {
   });
 
   it('never renders a dating-style numeric match score (§18 / TABLE 18)', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
     await waitFor(() => expect(screen.getByText('Strong travel overlap')).toBeTruthy());
@@ -149,28 +151,27 @@ describe('SharedContextScreen', () => {
   });
 
   it('shows the "See What You Could Do" CTA wired to the Compass handoff (§18)', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
 
     const cta = await waitFor(() => screen.getByText('See What You Could Do'));
     fireEvent.press(cta);
 
-    // Hands the seed to the Compass ask surface as a prefill message.
+    // Hands the seed to the Compass ask surface through an opaque reference.
     expect(mockPush).toHaveBeenCalledTimes(1);
     const arg = mockPush.mock.calls[0][0];
     expect(arg.pathname).toBe('/(tabs)/ai');
-    expect(typeof arg.params.prefillMessage).toBe('string');
-    expect(arg.params.prefillMessage.length).toBeGreaterThan(0);
-    // The permitted seed (coarse city) flows into the Compass prompt.
-    expect(arg.params.prefillMessage).toContain('Da Nang');
+    expect(arg.params).toEqual({ passportPlan: expect.any(String) });
+    const plan = takePassportPlan(arg.params.passportPlan);
+    expect(plan).toBeTruthy();
+    expect(await reviewPassportPlan(plan!)).toContain('Da Nang');
+    expect(takePassportPlan(arg.params.passportPlan)).toBeNull();
   });
 
   it('withholds the make-plan CTA when the server capability can_make_plan is false (§30)', async () => {
     // Overlap is present AND the Compass handoff is eligible, but the SERVER
     // says this viewer may not make a plan. The action must NOT be offered — the
     // client never recreates the policy from the fact set (§30).
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: overlapPayload() });
     mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(false));
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
@@ -182,7 +183,7 @@ describe('SharedContextScreen', () => {
   });
 
   it('shows the empty-overlap state with no CTA when there are no shared facts', async () => {
-    mockGetSharedContext.mockResolvedValue({ ok: true, data: emptyPayload() });
+    mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(false, emptyPayload()));
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
 
@@ -193,7 +194,7 @@ describe('SharedContextScreen', () => {
   });
 
   it('shows an error card and recovers on retry', async () => {
-    mockGetSharedContext.mockResolvedValueOnce({ ok: false, message: 'Network error' });
+    mockGetPassportProjection.mockResolvedValueOnce({ ok: false, message: 'Network error' });
 
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
 
@@ -202,7 +203,7 @@ describe('SharedContextScreen', () => {
     );
 
     // Retry resolves with an empty (but valid) overlap → empty state.
-    mockGetSharedContext.mockResolvedValueOnce({ ok: true, data: emptyPayload() });
+    mockGetPassportProjection.mockResolvedValueOnce(projectionWithMakePlan(false, emptyPayload()));
     fireEvent.press(screen.getByText('Tap to retry'));
 
     await waitFor(() =>

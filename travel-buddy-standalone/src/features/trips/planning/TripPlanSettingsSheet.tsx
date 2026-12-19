@@ -138,7 +138,7 @@ export function TripPlanSettingsSheet({
 
         <View style={s.header}>
           <Text style={s.title}>Plan editing</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip plan settings" onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>

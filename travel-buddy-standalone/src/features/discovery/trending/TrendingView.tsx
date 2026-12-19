@@ -16,6 +16,7 @@ import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView } from 
 import { TrendingUp, MapPin, Route as RouteIcon } from 'lucide-react-native';
 
 import { color, space } from '../../../theme/tokens.ts';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import type { ApiRead } from '../shared/discoveryApi.ts';
 import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.ts';
@@ -31,7 +32,12 @@ interface Props {
   loadPlaceName?: typeof fetchPlaceName;
 }
 
-export function TrendingView({ initialDestination = null, onNavigate, load = fetchTrending, loadPlaceName = fetchPlaceName }: Props) {
+export function TrendingView(props: Props) {
+  const viewer = usePrivateSurfaceKey();
+  return <ViewerTrends key={viewer} {...props}/>;
+}
+
+function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrending, loadPlaceName = fetchPlaceName }: Props) {
   const [destination, setDestination] = useState(initialDestination ?? '');
   const [shown, setShown] = useState(initialDestination ?? '');
   const [action, setAction] = useState<TrendingAction>('places');

@@ -391,9 +391,9 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
 - **Where it is implemented.**
   - `artifacts/api-server/src/lib/discoveryOnePipeline.ts`
   - `artifacts/api-server/src/compass/CompassFeedBuilder.ts:938#export async function compassEligibleForDiscovery(`
-  - `artifacts/api-server/src/routes/discovery.ts:2079#const forYouM = await forYouCandidatesForServe(`
-  - `artifacts/api-server/src/routes/discovery.ts:2249#if (callerUserId) { const places = forYouM.places;`
-  - `artifacts/api-server/src/routes/discovery.ts:1811#const forYouA = await forYouCandidatesForServe(`
+  - `artifacts/api-server/src/routes/discovery.ts:2089#const forYouM = await forYouCandidatesForServe(`
+  - `artifacts/api-server/src/routes/discovery.ts:2266#if (callerUserId) { const places = forYouM.places;`
+  - `artifacts/api-server/src/routes/discovery.ts:1816#const forYouA = await forYouCandidatesForServe(`
   - migration 3455
   - Tests: `artifacts/api-server/src/test/discoveryOnePipeline.test.ts` P1–P4 and Z0.
 
@@ -417,7 +417,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
      - Read `discovery_shadow_serves` for serve points 1, 4 and 5: `overlap_count`, `top_changed` and `pde_stages->'phase9'`.
   3. **Gate 2**, after 14 days of shadow rows and the owner's reading of them:
      - `UPDATE public.feature_flags SET enabled = true WHERE flag IN ('discovery_for_you_pde_enabled','discovery_cache_a_ranked_enabled');`
-     - Then set `DISCOVERY_ENGINE_MODE` back to `{"mode":"legacy"}` or leave it in `shadow`. With both flags on, the shadow skips pages that PDE already served (`routes/discovery.ts:1933#shadowCohort`).
+     - Then set `DISCOVERY_ENGINE_MODE` back to `{"mode":"legacy"}` or leave it in `shadow`. With both flags on, the shadow skips pages that PDE already served (`routes/discovery.ts:1943#shadowCohort`).
 - **Consequence of approving.**
   - Signed-in `for_you` pages and every signed-in Cache A hit are ordered by the PDE pipeline.
   - `rank_events` gains a real impression row per served item on serve points 1, 2 and 3 (they wrote serve-log rows before).
@@ -469,7 +469,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
   - A ranker failure still serves the cached order, as the `pde` branch always has. It is recorded as a `cache_bypass` obligation by `recordRankObligation`, and the page is marked `rankedBy: "none"`.
 - **Reversibility.** Set the flag FALSE; it takes effect within 30 s.
 - **Where it is implemented.**
-  - `artifacts/api-server/src/routes/discovery.ts:1827#const cacheARanked = await cacheARankedEnabled(`
+  - `artifacts/api-server/src/routes/discovery.ts:1833#const cacheARanked = await cacheARankedEnabled(`
   - migration 3456
   - Tests: V1 and V2 (and Z0).
 
@@ -484,7 +484,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
   - With 3455 OFF the tab is exactly as before (O1c, O3).
 - **Reversibility.** It follows 3455.
 - **Where it is implemented.**
-  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:234#if (forYouPde || !compass.data`
+  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:129#const page = useCompassCards(compass, isAuthed && !forYouPde);`
   - Test: `travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.onePipeline.component.test.tsx`
 
 ### D-W10R4-6 — DC-14: the shadow covers the consolidated pipeline
@@ -498,8 +498,8 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
 - **Grounds.** `06` §10: *"compute old ranking, compute PDE ranking, compare overlap … Feature flag must keep old user-visible output unchanged."*
 - **Reversibility.** The shadow runs only in `shadow` mode for a cohort, and production is `legacy`.
 - **Where it is implemented.**
-  - `artifacts/api-server/src/routes/discovery.ts:4446#async function observeForYouShadow(`
-  - `artifacts/api-server/src/routes/discovery.ts:1944#const shadowCands =`
+  - `artifacts/api-server/src/routes/discovery.ts:4445#async function observeForYouShadow(`
+  - `artifacts/api-server/src/routes/discovery.ts:1954#const shadowCands =`
   - Tests: S1–S3.
 
 ### D-W10R4-7 — retiring the old `for_you` path — **APPROVAL REQUIRED**
@@ -1158,7 +1158,7 @@ Lane W10-S1, 2026-09-28, branch `disc-w10-s1-search`. Census section: census-dis
   - It also keeps the Map sheet's gateway page (D-W10-S1-5) identical to `/discovery/search`, which it could not be under (a), (c) or (d).
 - **Reversibility:** revert the two edited lines in `routes/discoverySearch.ts`. Nothing is stored, so nothing is lost.
 - **Where it is implemented:**
-  - Code: `artifacts/api-server/src/routes/discoverySearch.ts:140#let q = applyAliases(stripEmoji(qAfterHandle));` and `artifacts/api-server/src/routes/discoverySearch.ts:414#const q = sanitizeQuery(applyAliases(stripEmoji(`, which apply `stripEmoji` from `lib/inputAssistance/queryNormalizer.ts`. `lib/inputAssistance/searchPage.ts` `prepareSearchQuery` does the same.
+  - Code: `artifacts/api-server/src/routes/discoverySearch.ts:140#let q = applyAliases(stripEmoji(qAfterHandle));` and `artifacts/api-server/src/routes/discoverySearch.ts:416#const q = sanitizeQuery(applyAliases(stripEmoji(`, which apply `stripEmoji` from `lib/inputAssistance/queryNormalizer.ts`. `lib/inputAssistance/searchPage.ts` `prepareSearchQuery` does the same.
   - Tests: `src/test/discoverySearchQueryPolicy.test.ts` Q2–Q6, restated as the visible diff §46.5 said they would be; `src/test/inputAssistanceMapSearchPage.test.ts` "E: an emoji in the query".
 
 - **The follow-up (independent verification at `bc0ba4a94`, decided and built the same day).** Four gaps in the first strip were found:
@@ -1411,7 +1411,7 @@ Lane W10-S1, 2026-09-28, branch `disc-w10-s1-search`. Census section: census-dis
 
 ### AR-W11A-3 — APPROVAL REQUIRED: one production path that records the graph reading for debugging (DV-52; production activation and retention)
 
-- **The question:** DV-52, `05` §9: *"it remains explainable enough for debugging."* The code is complete. §63 records the reading on a served page under `discovery_ranking_modifiers_enabled` (2289), and the DRS debug sample lands under `RANKING_EXPERIMENT_ENABLED` (`artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts:1281#if (experimentEnabled && db) {`). 3421 makes it land on production's structure. No production deployment has either switch on. 2289 is a held-design flag that W10D-A4f keeps FALSE. `RANKING_EXPERIMENT_ENABLED`'s production value has never been read (§57.10 Q5).
+- **The question:** DV-52, `05` §9: *"it remains explainable enough for debugging."* The code is complete. §63 records the reading on a served page under `discovery_ranking_modifiers_enabled` (2289), and the DRS debug sample lands under `RANKING_EXPERIMENT_ENABLED` (`artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts:1292#if (experimentEnabled && db) {`). 3421 makes it land on production's structure. No production deployment has either switch on. 2289 is a held-design flag that W10D-A4f keeps FALSE. `RANKING_EXPERIMENT_ENABLED`'s production value has never been read (§57.10 Q5).
 - **Recommended action (exact):**
   1. Pre-flight, read-only: `SELECT flag, enabled FROM public.feature_flags WHERE flag IN ('RANKING_EXPERIMENT_ENABLED','discovery_ranking_modifiers_enabled');`.
   2. Apply 3421 with batch P1 (W10D-A1), then deploy the API (W10D-A3).
@@ -2016,7 +2016,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
 
 ### D-TMP-5 — `app/search.tsx` is not edited by this lane
 
-- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:235#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
+- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:253#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
 - **Decision.** Leave the file to the open branch `origin/claude/sensing-completion-20260925`, whose commit `c2221c48f` adds exactly that generation guard (D-W11X2-44) on lines this lane would have to rewrite. Editing them here would conflict with that branch and duplicate its fix.
 - **Consequence.** Until that branch lands, the race remains on `main`'s global search. Recorded in §106 as open.
 
@@ -2113,7 +2113,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
 
   > "Set the booking deposit to 0% for the first release. Remove the shipped 30% default."
 
-- **The 30 % is a hard-coded literal in the booking route, and it is still there.** `artifacts/api-server/src/routes/rentABuddy.ts:2174#const` computes the rate, the deposit is `totalUsd * 0.3` two lines on at `artifacts/api-server/src/routes/rentABuddy.ts:2181#const`, the cash balance derives from it at `artifacts/api-server/src/routes/rentABuddy.ts:2181#const`, and the value is persisted at `artifacts/api-server/src/routes/rentABuddy.ts:2232#deposit_usd:`. It reads no configuration.
+- **The 30 % is a hard-coded literal in the booking route, and it is still there.** `artifacts/api-server/src/routes/rentABuddy.ts:2307#const` computes the rate, the deposit is `totalUsd * 0.3` two lines on at `artifacts/api-server/src/routes/rentABuddy.ts:2319#const`, the cash balance derives from it at `artifacts/api-server/src/routes/rentABuddy.ts:2319#const`, and the value is persisted at `artifacts/api-server/src/routes/rentABuddy.ts:2433#deposit_usd:`. It reads no configuration.
 - **No open branch removes it.** Checked on `origin/claude/pay-a-boundaries-20261004`, `…/pay-b-ledger-20261004`, `…/pay-c-provider-contract-20261004`, `…/pay-d-rab-producers-20261004` and `…/dashboard-collected-zero-20261004`: the literal is unchanged on every one, including the branch whose header quotes the ruling.
 - **A SECOND shipped deposit default the decision's words do not reach.** `deposit_percent` columns exist on the Rent-a-Buddy tables with **`DEFAULT 20`** — `artifacts/api-server/migrations/0048_rent_buddy_marketplace.sql:32#ADD`, `artifacts/api-server/migrations/0134_rent_buddy_schema_rebuild.sql:824#ADD`, `artifacts/api-server/migrations/0134_rent_buddy_schema_rebuild.sql:885#ADD` — and **nothing on the booking path reads them** (`deposit_percent` has zero hits in `routes/rentABuddy.ts`). So the tree carries two shipped defaults: 30 % live in code, 20 % dormant in the schema. "Remove the shipped 30 % default" does not name the 20 %, and whether the decision intends it to go to 0 as well is **unknown**. Removing only the 30 % would leave the 20 % to surface the first time anything reads the column.
 - **Consequence.** Unreachable today because `rent_buddy_enabled` is FALSE — but the decision's own scope is *"the first release"*, which is exactly when it becomes reachable. The work is owed and no row moves on this record.
@@ -2140,7 +2140,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
   > "Keep payment processing in test mode. No live charges, payouts, or payment activation."
 
 - **This ratifies a built control rather than describing an intention, and the control is specific.** Live mode is permitted **only by the exact string `"true"`** on one environment variable, unset by default (`artifacts/api-server/src/lib/paymentsMode.ts:101#export` over `artifacts/api-server/src/lib/paymentsMode.ts:102#PAYMENTS_ALLOW_LIVE`). A live provider key **throws before any outbound call** (`artifacts/api-server/src/lib/paymentsMode.ts:161#export`), and an unrecognised prefix is refused rather than assumed to be a test key. A **signature-verified** webhook claiming `livemode` is refused on the same switch (`artifacts/api-server/src/lib/paymentsMode.ts:176#export`).
-- **Nothing executes a charge in any case.** `pay-deposit` (`artifacts/api-server/src/routes/rentABuddy.ts:2313#router.post(`) and `pay-full` (`artifacts/api-server/src/routes/rentABuddy.ts:2323#router.post(`) answer **503** with no side effects; `refund-eligibility` answers **501** (`artifacts/api-server/src/routes/rentABuddy.ts:4097#router.get(`). There is no payout execution to disable — no registered worker concerns payouts or earnings finalization.
+- **Nothing executes a charge in any case.** `pay-deposit` (`artifacts/api-server/src/routes/rentABuddy.ts:2537#router.post(`) and `pay-full` (`artifacts/api-server/src/routes/rentABuddy.ts:2547#router.post(`) answer **503** with no side effects; `refund-eligibility` answers **501** (`artifacts/api-server/src/routes/rentABuddy.ts:5066#router.get(`). There is no payout execution to disable — no registered worker concerns payouts or earnings finalization.
 - **What the decision therefore adds.** It turns a default into a ruling: `PAYMENTS_ALLOW_LIVE` must not be set, no live provider key may be installed, no payment activation step may be taken. It also bounds the implementation work `D-OWNER1004-5` … `-7` imply — an adapter may be exercised against a vendor **sandbox** only.
 - **What this entry does NOT establish.** Whether `PAYMENTS_ALLOW_LIVE` is set in the hosted environment is **unknown**: it is a deployment variable this repository cannot read, and `D-OWNER1004-10` records that nothing is deployed there. The repository default is unset; the hosted value is unverified.
 - **Reversibility.** Documentation; and the control it ratifies is one environment variable.

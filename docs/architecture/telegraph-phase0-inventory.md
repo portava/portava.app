@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-53 of 901 migration files reference at least one messaging table.
+67 of 1099 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -101,6 +101,20 @@ touch no messaging table.
 - `src/migrations/4022_telegraph_receipt_and_window_compatibility.sql`
 - `src/migrations/4025_higgsfield_generation_jobs.sql`
 - `src/migrations/4039_postcard_withdrawn_upload_cleanup.sql`
+- `src/migrations/4202_rab_quote_consent.sql`
+- `src/migrations/4207_rab_late_rescue.sql`
+- `src/migrations/4209_rab_service_plans.sql`
+- `src/migrations/4216_rab_market_offer_price.sql`
+- `src/migrations/4224_rab_trip_gap_and_introductions.sql`
+- `src/migrations/4259_rab_buddy_quote_revisions.sql`
+- `src/migrations/4316_rab_pilot_rescue_openings.sql`
+- `src/migrations/4324_telegraph_live_reference_visibility.sql`
+- `src/migrations/4329_trip_chat_departure.sql`
+- `src/migrations/4352_telegraph_direct_conversations.sql`
+- `src/migrations/4373_rab_quote_write_deadline.sql`
+- `src/migrations/4399_client_database_access.sql`
+- `src/migrations/4405_rab_booking_chat.sql`
+- `src/migrations/4406_rab_discreet_endings.sql`
 
 ### 3. Server routes that read or write a messaging table
 
@@ -109,16 +123,16 @@ touch no messaging table.
 | `src/routes/airport.ts` | 64 | message_threads |
 | `src/routes/blocks.ts` | 5 | message_requests |
 | `src/routes/circle.ts` | 24 | message_threads, messages |
-| `src/routes/compass.ts` | 42 | message_thread_members, message_threads |
-| `src/routes/events.ts` | 92 | message_thread_members, message_threads, messages |
+| `src/routes/compass.ts` | 46 | message_thread_members, message_threads |
+| `src/routes/events.ts` | 95 | message_thread_members, message_threads, messages |
 | `src/routes/follows.ts` | 12 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |
 | `src/routes/hiddenGems.ts` | 27 | messages |
-| `src/routes/highlights.ts` | 25 | message_thread_members, message_threads, messages |
+| `src/routes/highlights.ts` | 25 | message_threads, messages |
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
-| `src/routes/rentABuddy.ts` | 117 | message_thread_members, message_threads, messages |
-| `src/routes/telegraphChat.ts` | 7 | message_thread_members, message_threads, messages |
+| `src/routes/rentABuddy.ts` | 142 | messages |
+| `src/routes/telegraphChat.ts` | 8 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphCoordination.ts` | 9 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphForward.ts` | 3 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphGroups.ts` | 7 | message_thread_members, message_threads |
@@ -160,15 +174,19 @@ hook in `src/lib/telegraphBroadcast.ts`.
 
 - `src/services/notifications/NotificationDeduplicationService.ts`
 - `src/services/notifications/NotificationDigestService.ts`
+- `src/services/notifications/NotificationDispatch.ts`
 - `src/services/notifications/NotificationPreferenceService.ts`
 - `src/services/notifications/NotificationPrivacyGuard.ts`
 - `src/services/notifications/NotificationRouter.ts`
 - `src/services/notifications/NotificationService.ts`
 - `src/services/notifications/NotificationTemplateService.ts`
 - `src/services/notifications/RealtimeActivityService.ts`
+- `src/services/notifications/buddySafetyAlertNotifier.ts`
 - `src/services/notifications/causalEvents.ts`
 - `src/services/notifications/essentialAttemptBudget.ts`
 - `src/services/notifications/gemApprovalNotifier.ts`
+- `src/services/notifications/insertInAppNotice.ts`
+- `src/services/notifications/noticeAudience.ts`
 - `src/services/notifications/planNotifications.ts`
 - `src/services/notifications/socialActivityNotifier.ts`
 
@@ -199,7 +217,7 @@ Processing and EXIF policy: `src/lib/mediaProcessing.ts`. Access: `src/lib/media
 
 `msg_type`: `booking_card`, `card`, `circle_status_card`, `gif`, `highlight_reply`, `media`, `system`, `text`, `voice`
 
-`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`
+`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`
 
 30 site(s) COMPUTE a message type rather than writing a literal, so no
 fixed enumeration of `subtype` is complete. They are declared in

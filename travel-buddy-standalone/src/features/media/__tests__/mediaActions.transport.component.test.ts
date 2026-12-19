@@ -144,3 +144,21 @@ it('does not report success on an HTTP refusal, malformed body or late owner res
   expect(await deleteMedia('media-a')).toMatchObject({ ok: false, errorKind: 'server' });
   expect(await saveMedia('media-a')).toMatchObject({ ok: false, errorKind: 'unauthenticated' });
 });
+
+/** React Native installs the `abort-controller` package, whose signal never carries a reason. */
+async function onReactNative(run: () => Promise<void>) {
+  const Native = globalThis.AbortController;
+  globalThis.AbortController = class extends Native {
+    constructor() { super(); Object.defineProperty(this.signal, 'reason', { value: undefined }); }
+  };
+  try { await run(); } finally { globalThis.AbortController = Native; }
+}
+it('reports a timeout and a cancellation as network failures on React Native', () => onReactNative(async () => {
+  jest.useFakeTimers();
+  jest.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+  const late = fetchMediaActions('media-a');
+  await jest.advanceTimersByTimeAsync(10_001);
+  expect(await late).toMatchObject({ ok: false, errorKind: 'network' });
+  const before = new AbortController(); before.abort();
+  expect(await fetchMediaActions('media-a', { signal: before.signal })).toMatchObject({ ok: false, errorKind: 'network' });
+}));

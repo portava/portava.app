@@ -3,6 +3,8 @@ import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
+let mockRole: string | null = 'admin';
+let mockAdmin = 'operator-one';
 let mockParams: Record<string, string | string[] | undefined> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -31,12 +33,27 @@ jest.mock('../../../src/hooks/useRequireAdmin', () => ({
 }));
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ isAuthed: true, loading: false }),
+  useSession: () => ({ isAuthed: true, loading: false, roleLoaded: mockRole !== null, role: mockRole, userId: mockAdmin }),
 }));
 jest.mock('../../../src/services/apiToken', () => ({
   ...jest.requireActual('../../../src/services/apiToken'),
-  freshToken: jest.fn(async () => 'admin-token'),
+  freshToken: jest.fn(async () => require('../../../src/services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken(mockAdmin, 'initial')),
 }));
+
+// NOTE: intentionally exhaustive — synthetic SDK events, real request owner checks.
+jest.mock('../../../src/lib/supabase.ts', () => {
+  const listeners = new Set();
+  return { isSupabaseConfigured: true, supabase: { auth: {
+    listeners,
+    onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    },
+  } } };
+});
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { freshToken } from '../../../src/services/apiToken.ts';
 
 import ModerationReportsScreen from '../moderation-reports';
 import UserModerationScreen from '../user-moderation';
@@ -69,6 +86,7 @@ function report(overrides: Record<string, unknown> = {}) {
 function summary(userId: string) {
   return {
     profile: { id: userId, handle: userId === USER_ONE ? 'first' : 'second', display_name: userId === USER_ONE ? 'First User' : 'Second User', account_status: 'active', role: 'user', verified: false, created_at: '2026-01-01' },
+    accessSnapshot: { checkedAt: '2026-12-01T00:00:00Z', restriction: { kind: 'none' }, interactionsRestricted: false },
     accountStates: [], moderationActions: [], reportsReceived: [], reportsFiled: [], trustRestrictions: [],
     blockCount: 0, muteCount: 0, restrictCount: 0,
   };
@@ -84,7 +102,11 @@ function defaultReply(call: Call): Reply {
   for (const userId of [USER_ONE, USER_TWO]) {
     if (call.url.pathname === `/api/admin/users/${userId}/summary`) return { status: 200, body: summary(userId) };
     if (call.init?.method === 'POST' && ['warn', 'restrict', 'suspend', 'ban', 'restore'].some((slug) => call.url.pathname === `/api/admin/users/${userId}/${slug}`)) {
-      return { status: 200, body: { ok: true, action: { target_user_id: userId } } };
+      const slug = call.url.pathname.split('/').at(-1)!;
+      if (slug === 'warn') return { status: 201, body: { action: { target_user_id: userId, action_type: 'warn',
+        reason: body(call).reason, performed_by: mockAdmin, created_at: '2026-12-01T00:00:00Z' } } };
+      return { status: 200, body: { ok: true, [slug === 'ban' ? 'banned' : slug + (slug === 'restore' ? 'd' : 'ed')]: true,
+        sessionLock: slug === 'restore' ? 'unlocked' : 'locked' } };
     }
   }
   unexpected.push(`${call.init?.method ?? 'GET'} ${call.url}`);
@@ -92,7 +114,11 @@ function defaultReply(call: Call): Reply {
 }
 
 beforeEach(() => {
-  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+  mockRole = 'admin';
+  mockAdmin = 'operator-one';
+  setDiscoveryViewerFromSession(mockAdmin);
+  seedObservedOwnerSession(mockAdmin, 'initial');
   mockParams = {};
   calls = [];
   unexpected = [];
@@ -102,7 +128,7 @@ beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   globalThis.fetch = jest.fn(async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== 'http://api.test') {
+    if (url.origin !== 'https://api.test') {
       unexpected.push(String(url));
       throw new Error('External request denied');
     }
@@ -114,6 +140,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
   expect(unexpected).toEqual([]);
   expect(calls.some((call) => call.url.pathname.endsWith('/review'))).toBe(false);
   jest.restoreAllMocks();
@@ -410,8 +438,31 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
     expect(body(posts()[1])).toEqual({ reason: REASON });
   });
 
+  it('can display older history without inferring access from profile status', async () => {
+    const created_at = '2026-01-01T00:00:00Z';
+    const report = { id: 'report', reason_code: 'test_report', status: 'open', created_at };
+    respond = () => ({ status: 200, body: {
+      ...summary(USER_ONE), accessSnapshot: undefined,
+      accountStates: [{ state: 'restricted', created_at }],
+      moderationActions: [{ id: 'action', action_type: 'test_warning', created_at }],
+      reportsReceived: [report], reportsFiled: [report],
+      trustRestrictions: [{ id: 'trust', restriction_type: 'restricted_activity' }],
+    } });
+    mockParams = { reportId: REPORT_ONE, userId: USER_ONE };
+    await render(<UserModerationScreen />);
+    await screen.findByText('Access unknown');
+    expect(screen.getByText('test warning')).toBeTruthy();
+    expect(screen.getByText('test report · open')).toBeTruthy();
+    expect(screen.getByText('restricted_activity')).toBeTruthy();
+  });
+
   it.each([
     { status: 200, body: summary(USER_TWO) },
+    { status: 200, body: { ...summary(USER_ONE), accountStates: null } },
+    { status: 200, body: { ...summary(USER_ONE), moderationActions: [{ id: 'invalid' }] } },
+    { status: 200, body: { ...summary(USER_ONE), reportsReceived: [null] } },
+    { status: 200, body: { ...summary(USER_ONE), accessSnapshot: { restriction: { kind: 'none' } } } },
+    { status: 200, body: { ...summary(USER_ONE), muteCount: null } },
     { status: 503, body: { message: 'Summary unavailable' } },
   ])('a refused or wrong-user summary disables actions and preserves linkage on retry: %j', async (reply) => {
     respond = (call) => call.url.pathname.endsWith('/summary') ? reply : defaultReply(call);
@@ -479,6 +530,108 @@ describe('TV-4a action transport', () => {
   });
 });
 
+describe('account correction authority', () => {
+  it.each([null, 'member'])('withholds the form and does not issue a summary read with role %s', async role => {
+    mockRole = role;
+    mockParams = { userId: USER_ONE, reportId: REPORT_ONE };
+    await render(<UserModerationScreen />);
+    expect(calls.length).toBe(0);
+    expect(screen.queryByTestId('user-search-input')).toBeNull();
+  });
+
+  it('retires an open reason when the same operator changes session', async () => {
+    await linkedScreen();
+    await chooseAction();
+    await act(async () => { emitObservedAuthEvent('SIGNED_IN', observedOwnerSession(mockAdmin, 'replacement')); });
+    expect(screen.queryByTestId('reason-input')).toBeNull();
+    expect(screen.queryByText('First User')).toBeNull();
+    expect(posts().length).toBe(0);
+  });
+
+  it('will not dispatch a confirmation after operator replacement during token refresh', async () => {
+    await linkedScreen();
+    await chooseAction();
+    let finish!: (token: string) => void;
+    jest.mocked(freshToken).mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+    await confirmReason();
+    await waitFor(() => expect(finish).toBeDefined());
+    await act(async () => {
+      mockAdmin = 'operator-two';
+      setDiscoveryViewerFromSession(mockAdmin);
+      const session = seedObservedOwnerSession(mockAdmin, 'initial');
+      finish(session.access_token);
+    });
+    expect(posts().length).toBe(0);
+  });
+
+  it('shows the server restriction instead of an active profile badge', async () => {
+    respond = call => ({ status: 200, body: { ...summary(USER_ONE), accessSnapshot: {
+      ...summary(USER_ONE).accessSnapshot, restriction: { kind: 'suspended', until: null },
+    } } });
+    await linkedScreen();
+    expect(screen.getByText('suspended')).toBeTruthy();
+    expect(screen.queryByText('active')).toBeNull();
+  });
+
+  it.each([{ ok: true }, { action: { target_user_id: USER_TWO, performed_by: 'operator-one', action_type: 'warn' } }])(
+    'does not confirm or replay a warning with an incomplete receipt %j', async receipt => {
+      respond = call => call.init?.method === 'POST' ? { status: 201, body: receipt } : defaultReply(call);
+      await linkedScreen();
+      await chooseAction();
+      await confirmReason();
+      await screen.findByTestId('retry-user-summary');
+      expect(screen.queryByTestId('action-warn')).toBeNull();
+      await fireEvent.press(screen.getByTestId('retry-user-summary'));
+      await screen.findByTestId('action-warn');
+      expect(posts()).toHaveLength(1);
+    });
+
+  it('shows a partial result if a suspension landed but its sign-in lock failed', async () => {
+    respond = call => call.init?.method === 'POST'
+      ? { status: 200, body: { ok: true, suspended: true, sessionLock: 'failed', expiresAt: null } } : defaultReply(call);
+    await linkedScreen();
+    await chooseAction('suspend');
+    await confirmReason();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Sign-in lock not confirmed', expect.any(String)));
+    expect(posts()).toHaveLength(1);
+  });
+});
+
+it('removes the account after the API denies the operator admin access', async () => {
+  respond = call => call.init?.method === 'POST'
+    ? { status: 403, body: { error: 'forbidden', message: 'Admin role required' } } : defaultReply(call);
+  await linkedScreen();
+  await chooseAction();
+  await confirmReason();
+  await waitFor(() => expect(screen.queryByText('First User')).toBeNull());
+  expect(screen.queryByTestId('action-warn')).toBeNull();
+  expect(posts()).toHaveLength(1);
+});
+
+it('names a partial restore and reloads only the summary after a failed unlock', async () => {
+  respond = call => call.init?.method === 'POST'
+    ? { status: 502, body: { error: 'upstream_error', reason: 'restriction_lifted_unlock_failed' } } : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser();
+  await chooseAction('restore');
+  await confirmReason();
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Restriction lifted, sign-in still locked', expect.any(String)));
+  await waitFor(() => expect(calls.filter(c => c.url.pathname.endsWith('/summary'))).toHaveLength(2));
+  expect(posts()).toHaveLength(1);
+});
+
+it('requires a fresh summary before reusing a lost response', async () => {
+  respond = call => {
+    if (call.init?.method === 'POST') throw Error('fixture outage');
+    return defaultReply(call);
+  };
+  await linkedScreen();
+  await chooseAction();
+  await confirmReason();
+  await fireEvent.press(await screen.findByTestId('retry-user-summary'));
+  await screen.findByTestId('action-warn');
+  expect(posts()).toHaveLength(1);
+});
 
 describe('admin recovery of deactivated profiles', () => {
   const deactivationId = 'dddddddd-0000-4000-8000-000000000001';
@@ -510,5 +663,32 @@ describe('admin recovery of deactivated profiles', () => {
     await chooseAction('reactivate-profile'); await confirmReason(); await waitFor(() => expect(posts()).toHaveLength(1));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Reactivate profile failed', expect.any(String)));
     expect(screen.getByTestId('action-reactivate-profile')).toBeTruthy();
+  });
+});
+
+describe('the administrator reads their own account', () => {
+  it('says that reports about them are not shown, and neither "None" nor a number', async () => {
+    respond = (call) => call.url.pathname === `/api/admin/users/${USER_ONE}/summary` ? { status: 200, body: { ...summary(USER_ONE), ownAccount: true } } : defaultReply(call);
+    await render(<UserModerationScreen />);
+    await searchUser('first');
+    expect(await screen.findByText(/reports about you is only shown to other administrators/)).toBeTruthy();
+    expect(screen.queryByText(/Reports about this user \(/)).toBeNull();
+    await searchUser('second');
+    expect(await screen.findByText('Reports about this user (0)')).toBeTruthy();
+    expect(screen.queryByText(/This is your own account/)).toBeNull();
+    expect(screen.getByText('No moderation actions recorded.')).toBeTruthy();
+  });
+  it('says that the log leaves out why a measure was taken and how reports were answered', async () => {
+    const action = { id: 'a1', action_type: 'message_limit', reason: null, performed_by: null, created_at: '2026-12-18T10:00:00Z' };
+    const own = (moderationActions: object[]) => (call: Parameters<typeof defaultReply>[0]) => call.url.pathname === `/api/admin/users/${USER_ONE}/summary` ? { status: 200, body: { ...summary(USER_ONE), ownAccount: true, moderationActions } } : defaultReply(call);
+    respond = own([]);
+    await render(<UserModerationScreen />);
+    await searchUser('first');
+    expect(await screen.findByText(/Only measures are listed here\. Their reasons, and how reports about you were answered, are only shown to other administrators\./)).toBeTruthy();
+    expect(screen.getByText('No measures on this account.')).toBeTruthy();
+    respond = own([action]);
+    await searchUser('first');
+    expect(await screen.findByText('message limit')).toBeTruthy();
+    expect(screen.queryByText('No measures on this account.')).toBeNull();
   });
 });

@@ -225,6 +225,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
             <Text style={s.toggleDesc}>Compass will prioritise ID-verified profiles in buddy and people suggestions.</Text>
           </View>
           <Switch
+            accessibilityLabel="Verified users only"
             value={verifiedOnly}
             onValueChange={setVerifiedOnly}
             trackColor={{ false: color.haze, true: color.signal + 'AA' }}

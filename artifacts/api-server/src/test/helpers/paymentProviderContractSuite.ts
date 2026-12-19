@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 
 import {
   DECLINE_REASONS,
+  guardPaymentProvider,
   intentHandle,
   payoutHandle,
   type PaymentIntentSnapshot,
@@ -166,6 +167,39 @@ export function runPaymentProviderContract(label: string, make: () => ContractHa
       assert.equal(after.amountRefundedMinor, after.amountCapturedMinor);
       assert.equal(after.platformFeeRefundedMinor, after.platformFeeCollectedMinor);
       assert.equal(part.platformFeeRefundedMinor + rest.platformFeeRefundedMinor, after.platformFeeRefundedMinor);
+    });
+
+    it("K6b a STATED fee goes back beside a refund: a total, reached once, never above what was collected and never taken again", async () => {
+      const h = make();
+      const { created, conf } = await captured(h, "k6b");
+      assert.equal(h.provider.capabilities().exactPlatformFeeReturn, true);
+      const intent = intentHandle(created), collected = conf.platformFeeCollectedMinor;
+      const give = (totalReturnedMinor: number, key = "k6b-fee") => h.provider.returnPlatformFee({ idempotencyKey: key, intent, totalReturnedMinor });
+      const early = await give(10);
+      assert.deepEqual([early.status, early.status === "failed" && early.reason], ["failed", "illegal_state"], "no fee goes back without a refund");
+      const part = okValue(await h.provider.refundPayment({ idempotencyKey: "k6b-r1", intent, amountMinor: 2000, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false }), "partial refund");
+      const total = part.platformFeeRefundedMinor + 7;
+      assert.equal(okValue(await give(total, "k6b-fee-1"), "top up").platformFeeRefundedMinor, total);
+      assert.equal(okValue(await give(total, "k6b-fee-1"), "asked again").platformFeeRefundedMinor, total);
+      assert.equal(okValue(await give(total, "k6b-fee-2"), "asked under another key").platformFeeRefundedMinor, total);
+      assert.equal(okValue(await give(1, "k6b-fee-3"), "a smaller total").platformFeeRefundedMinor, total, "a fee that went back stays back");
+      const over = await give(collected + 1, "k6b-fee-4");
+      assert.deepEqual([over.status, over.status === "failed" && over.reason], ["failed", "amount_exceeds_refundable"]);
+      const after = okValue(await h.provider.getPaymentIntent(intent), "read");
+      assert.deepEqual([after.amountRefundedMinor, after.platformFeeRefundedMinor], [2000, total]);
+    });
+
+    it("K6c a refund repeated after its reply was lost answers with the first one, however little is left; a second one is refused", async () => {
+      const h = make(), guarded = guardPaymentProvider(h.provider, () => null);
+      const { created } = await captured(h, "k6c");
+      const intent = intentHandle(created), most = created.amount.amountMinor - 100;
+      const req = { idempotencyKey: "k6c-r1", intent, amountMinor: most, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+      const first = okValue(await guarded.refundPayment(req), "refund");
+      assert.equal(okValue(await guarded.refundPayment(req), "repeat").refundRef, first.refundRef);
+      assert.equal(first.requestKey, "k6c-r1", "the refund names the request it answers");
+      const second = await guarded.refundPayment({ ...req, idempotencyKey: "k6c-r2" });
+      assert.deepEqual([second.status, second.status === "failed" && second.reason], ["failed", "amount_exceeds_refundable"]);
+      assert.equal(okValue(await h.provider.getPaymentIntent(intent), "read").amountRefundedMinor, most);
     });
 
     it("K7 the same key and request replays; the same key with a different request is idempotency_conflict", async () => {

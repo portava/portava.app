@@ -57,9 +57,11 @@ export async function mintCallToken(opts: {
   allowVideo: boolean;
   /** Group rooms: listeners join subscribe-only until promoted. */
   canPublishAudio?: boolean;
+  joinId?: string;
 }): Promise<string> {
   const at = new AccessToken(opts.env.apiKey, opts.env.apiSecret, {
     identity: opts.userId,
+    ...(opts.joinId ? { attributes: { portavaJoin: opts.joinId } } : {}),
     name: opts.displayName ?? undefined,
     ttl: CALL_CONFIG.TOKEN_TTL_SECONDS,
   });
@@ -104,20 +106,26 @@ export function makeRoomAdmin(env: LivekitEnv): {
       }
     },
     async removeParticipant(roomName, userId) {
-      try { await svc.removeParticipant(roomName, userId); } catch (e: any) {
-        if (!String(e?.message ?? e).toLowerCase().includes('not found')) throw e;
+      try { await svc.removeParticipant(roomName, userId); } catch (error) {
+        // A lost reply can still mean the kick succeeded. Confirm absence,
+        // rather than interpreting arbitrary provider error text as success.
+        const participants = await svc.listParticipants(roomName);
+        if (participants.some(p => p.identity === userId)) throw error;
       }
     },
     async muteParticipantAudio(roomName, userId) {
       // Mute all published audio tracks for the participant (host moderation).
-      const parts = await svc.listParticipants(roomName).catch(() => []);
+      const parts = await svc.listParticipants(roomName);
       const p = parts.find((x: any) => x.identity === userId);
       if (!p) return;
-      for (const t of (p as any).tracks ?? []) {
-        if (t.type === 0 /* AUDIO */ || t.source === 2 /* MICROPHONE */) {
-          await svc.mutePublishedTrack(roomName, userId, t.sid, true).catch(() => {});
-        }
-      }
+      // An empty live roster/track list is safe. A failed lookup or partial
+      // acknowledgement cannot establish that the room audio is muted.
+      const audio = p.tracks.filter(t => t.type === 0 || t.source === TrackSource.MICROPHONE);
+      const results = await Promise.allSettled(audio.map(async t => {
+        const receipt = await svc.mutePublishedTrack(roomName, userId, t.sid, true);
+        if (!t.sid || receipt.sid !== t.sid || receipt.muted !== true) throw new Error('mute_unconfirmed');
+      }));
+      if (results.some(result => result.status === 'rejected')) throw new Error('mute_unconfirmed');
     },
   };
 }

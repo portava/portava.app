@@ -96,7 +96,7 @@ function makeFake(store: Record<string, Row[]>, opts: FakeOpts = {}): Fake {
         select: () => b,
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return b; },
         in: (c: string, vs: any[]) => { filters.push((r) => vs.includes(r[c])); return b; },
-        is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return b; },
+        is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return b; }, gte: (c: string, v: any) => { filters.push((r) => r[c] != null && r[c] >= v); return b; },
         neq: () => b, or: () => b, order: () => b, limit: () => b, range: () => b,
         update: (p: any) => { pending = { verb: "update", payload: p }; return b; },
         insert: (p: any) => { pending = { verb: "insert", payload: Array.isArray(p) ? p[0] : p }; return b; },

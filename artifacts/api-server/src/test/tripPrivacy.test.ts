@@ -250,10 +250,10 @@ describe("Trip Privacy — route integration", () => {
 
   after(() => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))));
 
-  function makeClient(opts: { memberRole?: string; visibility?: string } = {}) {
+  function makeClient(opts: { memberRole?: string; visibility?: string; trip?: Record<string, unknown>; rows?: Record<string, any[]>; unreadable?: string } = {}) {
     const visibility = opts.visibility ?? "private";
     const db: Record<string, any[]> = {
-      trips: [{ ...FULL_TRIP_ROW, visibility }],
+      trips: [{ ...FULL_TRIP_ROW, visibility, ...opts.trip }],
       trip_members: opts.memberRole
         ? [{ trip_id: TRIP_ID, user_id: MEMBER_ID, role: opts.memberRole }]
         : [],
@@ -268,7 +268,9 @@ describe("Trip Privacy — route integration", () => {
       user_account_states: [],
       user_restrictions: [],
       user_interaction_cooldowns: [],
+      ...opts.rows,
     };
+    const failed = { data: null, error: { code: "57014", message: "statement timeout" } };
 
     function chain(table: string) {
       const filters: Array<(r: any) => boolean> = [];
@@ -293,6 +295,8 @@ describe("Trip Privacy — route integration", () => {
         gte() { return obj; },
         gt() { return obj; },
         maybeSingle() {
+          // The session check of the caller reads profiles too: only the read of the host's row fails.
+          if (opts.unreadable === table && (table !== "profiles" || filters.every((f) => f({ id: OWNER_ID })))) return Promise.resolve(failed);
           const rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
           return Promise.resolve({ data: rows[0] ?? null, error: null });
         },
@@ -364,15 +368,67 @@ describe("Trip Privacy — route integration", () => {
     assert.equal(body.locked, true, "removed member should get locked sentinel");
   });
 
-  it("public trip — outsider receives stripped PrivateTripPreview (no tripNotes)", async () => {
+  it("public trip — a visitor receives the visitor view: an allowlist, and no other column of the row", async () => {
     _setTestClient(makeClient({ visibility: "public" }), true);
     const { status, body } = await apiReq("GET", `/api/trips/${TRIP_ID}`, OUTSIDER_TOKEN, server);
     assert.equal(status, 200);
     assert(!body.locked, "public trip should not return locked sentinel");
-    assert(!("tripNotes" in body), "tripNotes must be absent from public trip preview");
-    assert(!("ownerId" in body), "ownerId must be absent from public trip preview");
-    // Title is exposed in the stripped preview
-    assert("title" in body, "title must be present in public trip preview");
-    assert.equal(body.isPrivate, true, "isPrivate sentinel must be true on stripped preview");
+    assert.deepEqual(body, {
+      id: TRIP_ID, title: "Secret Alps Adventure", destinationCity: "Chamonix", destinationCountry: "France",
+      status: body.status, visibility: "public", coverUrl: null, coverMediaType: null, tripType: "adventure", openToMeet: false,
+      createdAt: FULL_TRIP_ROW.created_at, updatedAt: FULL_TRIP_ROW.updated_at, startDate: "2026-12-20", endDate: "2026-12-27",
+      myJoinRequestStatus: null, showHeaderPublicly: false, allowJoinRequests: false,
+      visitorView: true, ownerId: OWNER_ID, ownerHandle: "owner", ownerDisplayName: null,
+      isPrivate: true, // for apps installed before visitorView: they say "Trip not found" without it
+    });
+  });
+
+  const visit = async (opts: Parameters<typeof makeClient>[0], token: string | null = OUTSIDER_TOKEN) => {
+    _setTestClient(makeClient({ visibility: "public", ...opts }), true);
+    return apiReq("GET", `/api/trips/${TRIP_ID}`, token as string, server);
+  };
+
+  it("the visitor view follows the host's switches: dates, city, precise place, cover, join requests, real name", async () => {
+    const hidden = (await visit({ trip: { show_exact_dates: false, show_destination_city: false, precise_location_visible: true } })).body;
+    assert.deepEqual([hidden.startDate, hidden.endDate, hidden.destinationCity, "destinationLat" in hidden, "destinationLng" in hidden], [null, null, null, false, false]);
+    const open = (await visit({
+      trip: { precise_location_visible: true, show_header_publicly: true, allow_join_requests: true, cover_media_type: "video" },
+      rows: { profile_privacy_settings: [{ user_id: OWNER_ID, show_real_name: true }], trip_join_requests: [{ trip_id: TRIP_ID, user_id: OUTSIDER_ID, status: "pending" }] },
+    })).body;
+    assert.deepEqual(
+      [open.destinationLat, open.coverUrl, open.coverMediaType, open.allowJoinRequests, open.ownerDisplayName, open.myJoinRequestStatus],
+      [45.9237, FULL_TRIP_ROW.cover_url, "video", true, "Owner", "pending"]);
+  });
+
+  it("a visitor who is not signed in is not told who organises the trip", async () => {
+    const { status, body } = await visit({}, null);
+    assert.deepEqual([status, body.title, body.ownerId, body.ownerHandle, body.ownerDisplayName], [200, "Secret Alps Adventure", null, null, null]);
+  });
+
+  it("a public trip of a blocked, banned, suspended, deactivated or deleted person is not found", async () => {
+    const owner = (over: object) => ({ rows: { profiles: [{ id: OWNER_ID, handle: "owner", ...over }, { id: OUTSIDER_ID }] } });
+    for (const [what, opts] of [
+      ["blocked", { rows: { blocks: [{ blocker_id: OWNER_ID, blocked_id: OUTSIDER_ID }] } }],
+      ...["deactivated", "pending_deletion", "deleted"].map((account_status) => [account_status, owner({ account_status })] as const),
+      ...["banned", "suspended"].map((state) => [state, owner({ account_status: "active", user_account_states: [{ state, expires_at: null }] })] as const),
+    ] as const) {
+      const { status, body } = await visit(opts as any);
+      assert.equal(status, 404, `${what}: ${JSON.stringify(body)}`);
+      assert.doesNotMatch(JSON.stringify(body), /Alps|owner|block|suspend|banned/i, what);
+    }
+    // A suspension that has ended hides nothing.
+    assert.equal((await visit(owner({ user_account_states: [{ state: "suspended", expires_at: "2020-01-01T00:00:00Z" }] }) as any)).status, 200);
+  });
+
+  it("an account state that cannot be read is an error, not a trip and not \"not found\"", async () => {
+    const { status, body } = await visit({ unreadable: "profiles" });
+    assert.equal(status, 503, JSON.stringify(body));
+  });
+
+  it("buddies trip — a mutual follow gets the visitor view, a one-sided follow the locked answer", async () => {
+    const follow = (follower_id: string, following_id: string) => ({ follower_id, following_id });
+    const mutual = [follow(OUTSIDER_ID, OWNER_ID), follow(OWNER_ID, OUTSIDER_ID)];
+    assert.equal((await visit({ visibility: "buddies", rows: { user_follows: mutual } })).body.visitorView, true);
+    assert.deepEqual((await visit({ visibility: "buddies", rows: { user_follows: mutual.slice(0, 1) } })).body, { locked: true, tripId: TRIP_ID, reason: "TRIP_PRIVACY_BUDDIES_ONLY" });
   });
 });

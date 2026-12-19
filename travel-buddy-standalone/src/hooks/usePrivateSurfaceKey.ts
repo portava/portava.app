@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
@@ -24,4 +26,20 @@ export function usePrivateSurfaceKey(): string {
     return () => { mounted = false; subscription?.unsubscribe(); };
   }, []);
   return `${scope}:${revision}`;
+}
+
+/** Navigation focus can outlive a background transition. Retire the read
+ * while hidden and recheck authorization once on return. Ignore transient
+ * inactive states, including a system permission dialog. */
+export function usePrivateFocusEffect(start: () => (reason: 'background' | 'blur') => void) {
+  useFocusEffect(useCallback(() => {
+    let stop = AppState.currentState === 'background' ? undefined : start();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'background') {
+        stop?.('background');
+        stop = undefined;
+      } else if (state === 'active' && !stop) stop = start();
+    });
+    return () => { listener.remove(); stop?.('blur'); };
+  }, [start]));
 }

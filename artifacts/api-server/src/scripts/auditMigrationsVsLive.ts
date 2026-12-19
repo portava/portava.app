@@ -70,7 +70,7 @@ import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.j
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
-import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js";
+import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -566,6 +566,19 @@ const ALLOWLIST = new Set([
   // re-creates post_media_owner_write.
   "policy:post_media.post_media_owner_write",
 
+  // 0079_trip_sub_tables.sql creates both policies of trip_invite_links.
+  // 4396_trip_invite_access.sql DROPS them and REVOKEs every client right on
+  // the table: only the API's invite-link routes read or write it. 0079's two
+  // claims are superseded, as 2420's are by 3976 above; its other claims are
+  // still audited. trips_insert_test, the third policy 4396 drops, needs no
+  // entry: it is in the baseline only and no migration claims it.
+  // auditSchemaAuthzResolution.test.ts binds both entries to 0079's CREATE and
+  // to 4396's DROP/REVOKE.
+  //
+  // Delete these two if 4396 is ever reversed, in the same change.
+  "policy:trip_invite_links.trip_invite_links_owner",
+  "policy:trip_invite_links.trip_invite_links_public_read",
+  ...CLIENT_GRANTS_CLOSED_BY_4399, // lib/clientGrantsClosedBy4399.ts says why
 ]);
 
 // ── Environment ───────────────────────────────────────────────────────────────

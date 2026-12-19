@@ -24,6 +24,7 @@ import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/_
 // ── expo-router — intentionally exhaustive ───────────────────────────────────
 // moduleNameMapper redirects expo-router to src/__mocks__/expo-router.tsx, so
 // jest.requireActual is safe here (it resolves through the mapper, not native).
+let mockRequestedTab: string | undefined;
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: {
@@ -31,10 +32,11 @@ jest.mock('expo-router', () => ({
       replace:  jest.fn(),
       back:     jest.fn(),
       navigate: jest.fn(),
+      setParams: jest.fn(),
       dismiss:  jest.fn(),
     },
     useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => ({tab: mockRequestedTab}),
     usePathname:          () => '/',
     useSegments:          () => [],
     useFocusEffect: (cb: () => (() => void) | void) => {
@@ -156,11 +158,7 @@ jest.mock('../../../src/components/passport/passportSections', () => ({
 }));
 
 // Expose only the 'destinations' tab so we can assert its label in isolation.
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/passport/passportTabs', () => ({
-  resolveTabOrder: () => ['destinations'],
-  TAB_LABELS: { destinations: 'Destinations' },
-}));
+
 
 // ── Sub-component stubs (null renders) ────────────────────────────────────────
 // Each component below imports native modules (SVG, maps, camera) unavailable
@@ -234,6 +232,28 @@ const mockLastLoadedAt: { current: number } = { current: Date.now() };
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Passport — Destinations tab badge', () => {
+  // The page's native list batches layout after tab changes.
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(async () => {
+    try { await act(async () => { jest.advanceTimersByTime(60); }); }
+    finally { jest.useRealTimers(); }
+  });
+
+  it('consumes a requested tab on an already mounted Passport and maps legacy trips to plans', async () => {
+    const {router} = require('expo-router');
+    mockUsePassport.mockReturnValue(makePassportMock({profile: MINIMAL_OWN_PROFILE, lastLoadedAt: mockLastLoadedAt}));
+    const view = await render(<PassportScreen />);
+    try {
+      for (const [value,label] of [['stamps','Stamps'], ['plans','Trips'], ['memories','Memories'], ['trips','Trips'], ['bad','Trips']]) {
+        mockRequestedTab = value;
+        router.setParams.mockClear();
+        await view.rerender(<PassportScreen />);
+        expect(view.getByRole('tab', {name: label, selected: true})).toBeTruthy();
+        expect(router.setParams).toHaveBeenCalledWith({tab: undefined});
+      }
+    } finally { mockRequestedTab = undefined; }
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     // Stamp the ref to "just loaded" so the focus-TTL guard doesn't call reload.

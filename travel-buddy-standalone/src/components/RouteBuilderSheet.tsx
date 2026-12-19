@@ -195,7 +195,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
               <Route size={20} color={color.deep} />
               <Text style={styles.headerTitle}>Build Route</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
               <X size={22} color={color.mute} />
             </Pressable>
           </View>
@@ -296,7 +296,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                   >
                     <Text style={styles.arrowText}>▼</Text>
                   </Pressable>
-                  <Pressable onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove stop ${idx + 1}: ${stop.title}`} onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
                     <Trash2 size={14} color={color.signal} />
                   </Pressable>
                 </View>

@@ -163,6 +163,7 @@ jest.mock('../../../src/services/discovery', () => ({
 // NOTE: intentionally exhaustive — network service, not under test here. One
 // item, so the Live Pulse card mounts and its deep link can enter a mode.
 jest.mock('../../../src/services/livePulse', () => ({
+  ...jest.requireActual('../../../src/services/livePulse'),
   getLivePulseItems: jest.fn().mockResolvedValue({
     ok: true,
     items: [{ id: 'p1', item_type: 'event', title: 'Something is happening' }],
@@ -195,7 +196,13 @@ jest.mock('../../../src/services/locateFriends', () => ({
   ),
 }));
 
-// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/features/trips/crew/tripCrewLocation.ts', () => ({
+  ...jest.requireActual('../../../src/features/trips/crew/tripCrewLocation.ts'),
+  // This trip is readable without any grant to see other members' locations.
+  getCrewMap: async () => ({ ok: false, error: 'unavailable' }),
+}));
+
+// NOTE: intentional stub — location acquisition is exercised separately.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },

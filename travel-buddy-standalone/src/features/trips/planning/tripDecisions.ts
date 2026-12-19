@@ -27,6 +27,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { freshToken } from '../../../services/apiToken.ts';
+import { readTripPanel } from '../shared/tripPanelRead.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -187,11 +188,14 @@ export async function fetchTripDecisions(tripId: string): Promise<DecisionRead> 
 }
 
 export async function fetchTripStructure(tripId: string): Promise<StructureRead> {
-  const r = await readJson<TripStructure>(
-    `/api/trips/${tripId}/structure`,
-    (b) => Array.isArray(b.stages) && Array.isArray(b.legs) && Array.isArray(b.commitments),
-  );
-  return r.state === 'ok' ? { state: 'ok', structure: r.body } : r;
+  if (!isSupabaseConfigured) return { state: 'off' };
+  const r = await readTripPanel(tripId, 'structure');
+  if (r.state !== 'ok') return r;
+  const structure = r.data as TripStructure;
+  if (!Array.isArray(structure.stages) || !Array.isArray(structure.legs) || !Array.isArray(structure.commitments)) {
+    return { state: 'unavailable', detail: 'unreadable response' };
+  }
+  return { state: 'ok', structure };
 }
 
 // ── presentation helpers ────────────────────────────────────────────────────

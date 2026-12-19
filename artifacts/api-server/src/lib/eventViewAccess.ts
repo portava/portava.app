@@ -23,36 +23,88 @@ async function readAccessRow(query: PromiseLike<unknown>, field: string): Promis
   return row;
 }
 
+// The saved list has at most 50 items. The feed filter has already read
+// this viewer's roles, friendships and RSVPs in bulk. Load only scoped
+// memberships here, then run the same visibility decision as event detail.
+export async function savedEventIds(
+  client: SupabaseClient, events: EventAccessSubject[], viewerId: string,
+  roles: Map<string, string>, friends: Set<string>, rsvps: Map<string, string>,
+) {
+  const circles = new Set<string>();
+  const trips = new Map<string, { role: string; status: string }>();
+  const circleIds = new Set<string>(), tripIds = new Set<string>();
+  for (const event of events) {
+    if (event.host_id === viewerId) continue;
+    if (event.visibility === "circle" && event.circle_id && event.circle_id !== viewerId) circleIds.add(event.circle_id);
+    if (event.visibility === "trip" && event.trip_id) tripIds.add(event.trip_id);
+  }
+  if (circleIds.size) {
+    const { data, error } = await client.from("circle_memberships").select("user_id, other_id")
+      .eq("other_id", viewerId).in("user_id", [...circleIds]);
+    if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("circle_memberships", error);
+    for (const member of data) {
+      if (member.other_id !== viewerId || !circleIds.has(member.user_id)) throw new EventAccessUnavailableError("circle_memberships", "unexpected membership");
+      circles.add(member.user_id);
+    }
+  }
+  if (tripIds.size) {
+    const { data, error } = await client.from("trip_members").select("trip_id, role, status")
+      .eq("user_id", viewerId).in("trip_id", [...tripIds]);
+    if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("trip_members", error);
+    for (const member of data) {
+      if (!tripIds.has(member.trip_id) || trips.has(member.trip_id) || typeof member.role !== "string" || !member.role)
+        throw new EventAccessUnavailableError("trip_members", "ambiguous membership");
+      trips.set(member.trip_id, member);
+    }
+  }
+  const allowed = new Set<string>();
+  const page = { roles, friends, rsvps, circles, trips };
+  for (const event of events) {
+    const access = await resolveEventViewAccess(client, event, viewerId, page);
+    if (access === "unavailable") throw new EventAccessUnavailableError("event view", "incomplete saved event");
+    if (access === "allowed") allowed.add(event.id);
+  }
+  return allowed;
+}
+
 export async function readEventViewAccess(client: SupabaseClient, event: EventAccessSubject, viewerId: string): Promise<EventViewAccess> {
+  return resolveEventViewAccess(client, event, viewerId);
+}
+
+async function resolveEventViewAccess(client: SupabaseClient, event: EventAccessSubject, viewerId: string, page?: {
+  roles: Map<string, string>; friends: Set<string>; rsvps: Map<string, string>;
+  circles: Set<string>; trips: Map<string, { role: string; status: string }>;
+}): Promise<EventViewAccess> {
   if (!event || typeof event.id !== "string" || !event.id || typeof event.host_id !== "string" || !event.host_id || !viewerId) return "unavailable";
   if (event.host_id === viewerId) return "allowed";
   try {
-    const role = await readAccessRow(client.from("event_roles").select("role")
-      .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "role");
-    if (role && ["co_host", "moderator"].includes(String(role.role))) return "allowed";
+    const role = page ? page.roles.get(event.id) : (await readAccessRow(client.from("event_roles").select("role")
+      .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "role"))?.role;
+    if (role && ["co_host", "moderator"].includes(String(role))) return "allowed";
     if (["draft", "cancelled", "archived"].includes(event.state ?? "")) return "denied";
     if (event.visibility === "public") return "allowed";
     if (event.visibility === "circle") {
       if (!event.circle_id) return "denied";
       if (event.circle_id === viewerId) return "allowed";
+      if (page) return page.circles.has(event.circle_id) ? "allowed" : "denied";
       const member = await readAccessRow(client.from("circle_memberships").select("other_id")
         .eq("user_id", event.circle_id).eq("other_id", viewerId).maybeSingle(), "other_id");
       return member?.other_id === viewerId ? "allowed" : "denied";
     }
     if (event.visibility === "trip") {
       if (!event.trip_id) return "denied";
-      const member = await readAccessRow(client.from("trip_members").select("role, status")
+      const member = page ? page.trips.get(event.trip_id) : await readAccessRow(client.from("trip_members").select("role, status")
         .eq("trip_id", event.trip_id).eq("user_id", viewerId).maybeSingle(), "role");
       if (member && (typeof member.status !== "string" || member.status === "")) return "unavailable";
       return member?.status === "accepted" && ["owner", "co_host", "member", "viewer"].includes(String(member.role)) ? "allowed" : "denied";
     }
     if (event.visibility === "friends_only") {
-      const friendship = await readAccessRow(client.from("user_friendships").select("user_a")
+      const friendship = page ? page.friends.has(event.host_id) : await readAccessRow(client.from("user_friendships").select("user_a")
         .or(`and(user_a.eq.${viewerId},user_b.eq.${event.host_id}),and(user_b.eq.${viewerId},user_a.eq.${event.host_id})`)
         .maybeSingle(), "user_a");
       if (friendship) return "allowed";
     }
-    const rsvp = await readAccessRow(client.from("event_rsvps").select("status")
+    const rsvp = page ? page.rsvps.get(event.id) : await readAccessRow(client.from("event_rsvps").select("status")
       .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "status");
     return rsvp || role ? "allowed" : "denied";
   } catch {

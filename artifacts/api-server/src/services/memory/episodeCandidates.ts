@@ -858,7 +858,7 @@ export async function confirmCandidate(
       const url = m.public_url!;
       const itemId = candidateItemId(memoryId!, m.id);
       if (haveIds.has(itemId) || haveUrls.has(url)) continue;
-      if (classifyMemoryMediaUrl(url, input.ownerId).verdict === "foreign_storage") continue;
+      if (namesAnotherPersonsFile(url, input.ownerId)) continue;
       const item = { id: itemId, memory_id: memoryId, expected_asset_id: m.id, media_url: url, media_type: m.mime_type ?? "image/jpeg", caption: null, position };
       const added = await dispatchMemoryCommand<{ id: string }>({
         sc,
@@ -882,3 +882,5 @@ export async function confirmCandidate(
 
 import { MEMORY_CANDIDATE_ORIGIN } from "../../lib/capability/registry.js";
 import { probeSchemaReadiness } from "../../lib/capability/schemaCapability.js";
+
+import { namesAnotherPersonsFile } from "../../lib/mediaPathOwnership.js";

@@ -19,7 +19,7 @@ export function getServiceClient(fetchOverride?: typeof fetch): SupabaseClient |
   if (!isServiceClientReady) return null; if (builtServiceClient) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below)
   return auditedLayoverClient(createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
-    ...(fetchOverride ? { global: { fetch: fetchOverride } } : {}),
+    global: { fetch: withV2SchemaCapability(supabaseUrl, fetchOverride ?? globalThis.fetch) },
   }));
 }
 
@@ -49,7 +49,7 @@ function createClient(
   key: string,
   options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } },
 ): SupabaseClient {
-  const client: SupabaseClient = createSupabaseClient(url, key, options);
+  const client: SupabaseClient = guardStorageAddresses(createSupabaseClient(url, key, options)); // a storage path that does not name exactly one file is never sent
   postgrestBackedClients.add(client); markHotPathCacheableClient(client); builtServiceClient = client; // recorded, cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
   return client;
 }
@@ -106,3 +106,7 @@ import { auditedLayoverClient, originalLayoverAuditClient } from './layoverServi
 let builtServiceClient: SupabaseClient | null = null;
 
 import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPathCache.js";
+
+import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
+
+import { guardStorageAddresses } from "./media/storageAddressGuard.js";

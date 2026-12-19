@@ -247,6 +247,8 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     note: "Public event." },
   { literal: "hidden_gem", column: "subtype", family: "PUBLIC", sourceDomain: "discovery", authorizedBy: null,
     note: "Public gem." },
+  { literal: "live_reference", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "sensing", authorizedBy: null,
+    note: "The offline inbox renders a withheld label. Only the active thread member's dedicated reader can resolve the message after a current place check." },
   { literal: "meetup", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups", authorizedBy: null,
     note: "Meetup card written into the thread whose members are the invitees." },
   { literal: "meetup_confirmed", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups",
@@ -576,24 +578,15 @@ export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] 
   {
     file: "artifacts/api-server/src/lib/liveReferenceMessages.ts",
     expression: "msg_type: LIVE_REFERENCE_MSG_TYPE | subtype: LIVE_REFERENCE_MSG_SUBTYPE",
-    family: "PUBLIC",
+    family: "AUDIENCE_SCOPED",
     sourceDomain: "sensing",
     produces: ["card", "live_reference"],
     writesMessages: true,
     note:
-      "DECLARED BY THE INTEGRATOR, not by the lane that wrote this registry: the " +
-      "Sensing lane's §4 live references and this registry were built in separate " +
-      "worktrees, and the guard found the producer the moment they met — which is " +
-      "the guard doing its job, not a gap in either lane. Both values are module " +
-      "constants (`lib/liveReference.ts` LIVE_REFERENCE_MSG_TYPE = 'card', " +
-      "LIVE_REFERENCE_MSG_SUBTYPE = 'live_reference'), so the pair is bounded at " +
-      "exactly one, but they are read through identifiers and a literal scan " +
-      "cannot see them. PUBLIC because a live reference carries no copy of the " +
-      "source object: it carries a REFERENCE the recipient resolves against the " +
-      "current state through the one gated read path, and nothing person-shaped " +
-      "— no contributor, no count, no cohort. The recipient sees what they are " +
-      "already entitled to see when they resolve it, which is what makes the " +
-      "share itself disclose nothing new.",
+      "The stored reference includes the sender's note and an at-share snapshot. " +
+      "Sensing owns the claims. The active thread membership and current place " +
+      "checks in telegraphLiveReferences.ts govern the dedicated read. Ordinary " +
+      "previews withhold this content and catch-up carries only message metadata.",
   },
   {
     file: "artifacts/api-server/src/lib/calls/callStoreAdapter.ts",

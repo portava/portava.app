@@ -135,7 +135,7 @@ export interface Post {
   filterIntensity?: number;
   mediaType?: string;
   /** Saved @mention annotations from the `tags` table — positioned spans for RichText. */
-  tags?: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags?: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations from `hashtag_usage` — positioned spans for RichText. */
   hashtagUsages?: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -419,6 +419,8 @@ export interface PassportStamp {
   verification?: StampVerification;
   /** AI-generated universal stamp artwork image URL (from the stamp definition). */
   universalArtworkUrl?: string;
+  /** Same-version catalog rendition, valid only while full matches the definition. */
+  chipArtwork?: { full: string; thumb: string };
   /**
    * Source city name for city-kind stamps (from the v2 pipeline).
    * Destination grouping matches on this when present, so display labels
@@ -742,6 +744,7 @@ export type EventKind = 'plan' | 'event' | 'meetup';
 
 /** A city happening / open plan. Shared by Pulse and Discovery. */
 export interface CityEvent {
+  evidenceResponse?: string;
   id: ID;
   kind: EventKind;
   title: string;
@@ -946,7 +949,7 @@ export interface PulseFeedItem {
   /** Country name for display. */
   locationCountry?: string | null;
   /** Saved @mention annotations from `tags` table — positioned spans for RichText. */
-  spanTags?: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  spanTags?: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations from `hashtag_usage` — positioned spans for RichText. */
   spanHashtags?: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
   /**

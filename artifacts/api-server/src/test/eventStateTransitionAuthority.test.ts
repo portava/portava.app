@@ -381,6 +381,7 @@ function baseRows(state: string): Rows {
 
 let server: Server;
 let base = "";
+const warnings: any[][] = [];
 
 before(async () => {
   const app = express();
@@ -388,7 +389,7 @@ before(async () => {
   // Without this shim these routes CRASH on req.log and a 500-from-crash would
   // be indistinguishable from a deliberate refusal.
   app.use((req: any, _res, next) => {
-    req.log = { info() {}, warn() {}, error() {}, debug() {} };
+    req.log = { info() {}, warn(...a: any[]) { warnings.push(a); }, error() {}, debug() {} };
     next();
   });
   app.use(eventsRouter);
@@ -584,5 +585,49 @@ describe("the conditional UPDATE — a concurrent change wins", () => {
     const { status, body } = await call("PATCH", `/events/${EVENT}`, { state: "open" });
     assert.notEqual(status, 200, `a clobbered write must not report success: ${JSON.stringify(body)}`);
     assert.notEqual(rows.events[0]!.state, "open", "the concurrent cancel must win");
+  });
+});
+
+describe("completing an event — a review notice that is not stored is logged", () => {
+  // Two confirmed attendees, so one lost notice must not hide the other.
+  const attendees = ["cccccccc-9999-4000-a000-000000000003", "cccccccc-9999-4000-a000-000000000004"];
+  const refused = { message: "notifications insert failed", code: "57014" };
+
+  async function complete(storeFails: boolean) {
+    const rows = baseRows("started");
+    rows.event_attendee_states = attendees.map((user_id) => ({ event_id: EVENT, user_id, confirmed_at: "2026-01-01T00:00:00Z" }));
+    const c = makeClient(rows);
+    const inner = c.from;
+    const tried: string[] = [];
+    (c as any).from = (t: string) => {
+      // supabase-js RESOLVES a refused insert, so this does not reject.
+      if (t === "notifications") {
+        return { insert: async (row: any) => { tried.push(row.user_id); return { data: null, error: storeFails ? refused : null }; } };
+      }
+      // A read answers with a copy, as the database does. Otherwise the state the
+      // route read before the write would change with it, and nobody is prompted.
+      const b = inner(t);
+      const read = b.maybeSingle;
+      b.maybeSingle = async () => { const r = await read(); return { ...r, data: r.data && { ...r.data } }; };
+      return b;
+    };
+    _setTestClient(c as any, true);
+    _setTestServiceClient(c as any);
+    warnings.length = 0;
+    const { status, body } = await call("PATCH", `/events/${EVENT}`, { state: "completed" });
+    assert.equal(status, 200, JSON.stringify(body));
+    // The prompt is sent after the answer.
+    for (let i = 0; i < 200 && tried.length < attendees.length; i++) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(tried, attendees, "both attendees were prompted");
+    return warnings.filter(([, msg]) => msg === "review prompt: in-app notice not stored").map(([fields]) => fields);
+  }
+
+  it("warns once for each refused insert, with the event id", async () => {
+    assert.deepEqual(await complete(true), attendees.map(() => ({ err: refused, eventId: EVENT })));
+  });
+
+  it("says nothing when the notices are stored", async () => {
+    assert.deepEqual(await complete(false), []);
   });
 });

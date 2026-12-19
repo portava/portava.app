@@ -1,3 +1,4 @@
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 /**
  * ActiveCallPill — minimized-call bar: label + timer, mute shortcut,
  * end call, tap-to-restore, and reconnecting state.
@@ -23,11 +24,15 @@ test('label, timer, restore / mute / end wiring, and reconnecting state', async 
   expect(view.getByText('Call with Alex')).toBeTruthy();
   expect(view.getByText('04:23')).toBeTruthy();
 
-  fireEvent.press(view.getByLabelText('Mute'));
+  for (const name of ['Return to call. Call with Alex', 'Mute', 'End call']) {
+    expectSeparateAction(view.getByRole('button', { name }));
+  }
+  await fireEvent.press(view.getByLabelText('Mute'));
   expect(onToggleMute).toHaveBeenCalledTimes(1);
-  fireEvent.press(view.getByLabelText('End call'));
+  await fireEvent.press(view.getByLabelText('End call'));
   expect(onHangUp).toHaveBeenCalledTimes(1);
-  fireEvent.press(view.getByLabelText('Return to call. Call with Alex'));
+  expect(onPress).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByLabelText('Return to call. Call with Alex'));
   expect(onPress).toHaveBeenCalledTimes(1);
 
   // — Reconnecting replaces the timer; muted state flips the shortcut label —

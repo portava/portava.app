@@ -1,18 +1,19 @@
 /**
  * Passport Layout — Edit Profile & Settings sub-page.
  *
- * Inline (non-modal) drag-to-reorder of the owner's passport sections, with
- * per-section visibility toggles (eye / eye-off). Row / PanResponder logic is
- * duplicated from PassportSectionReorderSheet (that sheet is untouched and
- * keeps working). Saves via updateMyProfile({ passportSectionOrder,
- * passportHiddenSections }): canonical order / empty hidden set persists null.
+ * Shares per-section actions with the owner sheet. The inline editor keeps
+ * its preview and unsaved-changes guard. Classic order and no hidden rows
+ * are stored as explicit nulls.
  * The 'identity' row never shows an eye icon — it cannot be hidden.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator,
 } from 'react-native';
-import { GripVertical, RotateCcw, Eye, EyeOff } from 'lucide-react-native';
+import { markProfileStale } from '../../../src/hooks/usePassport';
+import { useSession } from '../../../src/context/SessionContext';
+import { PassportSectionControls } from '../../../src/components/passport/PassportSectionControls.tsx';
+import { RotateCcw } from 'lucide-react-native';
 import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
@@ -22,8 +23,8 @@ import { PassportReorderRowIndex } from '../../../src/components/passport/Passpo
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import {
-  CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, resolveSectionOrder,
-  NON_HIDEABLE_SECTIONS, resolveHiddenSections,
+  CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, moveSection, resolveSectionOrder,
+  resolveHiddenSections,
   type PassportSectionKey,
 } from '../../../src/components/passport/passportSections';
 
@@ -40,6 +41,17 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
 }
 
 export default function PassportLayoutScreen() {
+  const { userId } = useSession();
+  if (!userId) return (
+    <SettingsScreen title="Passport Layout">
+      <Text accessibilityRole="alert" style={sx.errorText}>Sign in to edit your passport.</Text>
+    </SettingsScreen>
+  );
+  return <PassportLayoutEditor key={userId} ownerId={userId} />;
+}
+
+function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<PassportSectionKey[]>(() => [...CANONICAL_SECTION_ORDER]);
@@ -51,7 +63,14 @@ export default function PassportLayoutScreen() {
   const savedThenBack = useSavedThenBack(setSaveState);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dragY = useRef(new Animated.Value(0)).current;
+  const submitting = useRef(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
+  const locked = saveState === 'saving' || saveState === 'saved';
   const dirty = !ordersEqual(order, baseline) || !setsEqual(hidden, baselineHidden);
   useUnsavedGuard(dirty);
 
@@ -62,7 +81,7 @@ export default function PassportLayoutScreen() {
       const res = await getMyProfile();
       if (!alive) return;
       setLoading(false);
-      if (res.ok && res.data) {
+      if (res.ok && res.data?.id === ownerId) {
         const resolved = resolveSectionOrder(res.data.passportSectionOrder);
         const resolvedHidden = resolveHiddenSections(res.data.passportHiddenSections);
         setBaseline(resolved);
@@ -74,7 +93,7 @@ export default function PassportLayoutScreen() {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [ownerId, attempt]);
 
   // Refs so PanResponder always sees fresh state (duplicated from the sheet).
   const orderRef = useRef(order);
@@ -143,6 +162,8 @@ export default function PassportLayoutScreen() {
   }, [saveState]);
 
   const handleSave = useCallback(async () => {
+    if (locked || submitting.current) return;
+    submitting.current = true;
     setSaveState('saving');
     setSaveError(null);
     const canonical = isCanonicalOrder(order);
@@ -150,7 +171,9 @@ export default function PassportLayoutScreen() {
     const res = await updateMyProfile({
       passportSectionOrder: canonical ? null : order,
       passportHiddenSections: hiddenArr.length === 0 ? null : hiddenArr,
-    });
+    }, ownerId);
+    if (!active.current) return;
+    submitting.current = false;
     const outcome = resolveProfileSaveOutcome(res, 'Please try again.');
     if (outcome.kind === 'error') {
       setSaveState('error');
@@ -161,8 +184,9 @@ export default function PassportLayoutScreen() {
     // previous screen (universal post-save behavior).
     setBaseline(order);
     setBaselineHidden(hidden);
+    markProfileStale();
     savedThenBack();
-  }, [order, hidden]);
+  }, [order, hidden, ownerId, locked, savedThenBack]);
 
   if (loading) {
     return (
@@ -175,7 +199,13 @@ export default function PassportLayoutScreen() {
   if (loadError) {
     return (
       <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
-        <View style={sx.loading}><Text style={sx.errorText}>{loadError}</Text></View>
+        <View style={sx.loading}>
+          <Text accessibilityRole="alert" style={sx.errorText}>{loadError}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading passport layout"
+            style={sx.resetBtn} onPress={() => { setLoading(true); setLoadError(null); setAttempt(n => n + 1); }}>
+            <Text style={sx.resetText}>Retry</Text>
+          </Pressable>
+        </View>
       </SettingsScreen>
     );
   }
@@ -186,13 +216,12 @@ export default function PassportLayoutScreen() {
     <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
       <SettingsSection
         title="Section Order & Visibility"
-        subtitle="Drag sections into the order that tells your travel story. Tap the eye to show or hide a section. Visitors always see the classic layout."
+        subtitle="Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout."
       >
         <View style={{ height: ROW_HEIGHT * order.length }}>
           {order.map((key, index) => {
             const isDragging = dragKey === key;
             const isHidden = hidden.has(key);
-            const canHide = !NON_HIDEABLE_SECTIONS.includes(key);
             return (
               <Animated.View
                 key={key}
@@ -212,28 +241,17 @@ export default function PassportLayoutScreen() {
                 <Text style={[sx.rowLabel, isHidden && sx.rowLabelHidden]}>
                   {SECTION_LABELS[key]}{isHidden ? ' (Hidden)' : ''}
                 </Text>
-                {canHide ? (
-                  <Pressable
-                    style={sx.eyeBtn}
-                    onPress={() => toggleHidden(key)}
-                    accessibilityLabel={isHidden ? `Show ${SECTION_LABELS[key]}` : `Hide ${SECTION_LABELS[key]}`}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                  >
-                    {isHidden
-                      ? <EyeOff size={18} color={PP.inkMuted} />
-                      : <Eye size={18} color={PP.inkMuted} />}
-                  </Pressable>
-                ) : (
-                  <View style={sx.eyeBtn} />
-                )}
-                <View
-                  {...makeResponder(key).panHandlers}
-                  style={sx.grip}
-                  accessibilityLabel={`Reorder ${SECTION_LABELS[key]}`}
-                >
-                  <GripVertical size={20} color={PP.inkMuted} />
-                </View>
+                <PassportSectionControls
+                  section={key}
+                  index={index}
+                  count={order.length}
+                  hidden={isHidden}
+                  locked={locked}
+                  dragging={dragKey !== null}
+                  onToggle={() => toggleHidden(key)}
+                  onMove={direction => setOrder(current => moveSection(current, key, direction))}
+                  panHandlers={makeResponder(key).panHandlers}
+                />
               </Animated.View>
             );
           })}
@@ -264,7 +282,7 @@ export default function PassportLayoutScreen() {
       <Pressable
         style={sx.resetBtn}
         onPress={handleReset}
-        disabled={saveState === 'saving' || isAtDefault}
+        disabled={locked || isAtDefault}
         accessibilityRole="button"
         accessibilityLabel="Reset to classic layout"
       >
@@ -289,8 +307,8 @@ const sx = StyleSheet.create({
 
   row: {
     position: 'absolute', left: 0, right: 0, height: ROW_HEIGHT,
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.md,
+    flexDirection: 'row', alignItems: 'center', gap: 2,
+    paddingHorizontal: 4,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PP.borderLight,
     backgroundColor: '#FFFDF7',
   },
@@ -298,8 +316,6 @@ const sx = StyleSheet.create({
 
   rowLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 15, flex: 1 },
   rowLabelHidden: { color: PP.inkMuted },
-  eyeBtn: { paddingVertical: 10, paddingHorizontal: 6, width: 34, alignItems: 'center' },
-  grip: { paddingVertical: 14, paddingLeft: 8, paddingRight: 4 },
 
   previewBlock: { gap: space.sm },
   previewLabel: {

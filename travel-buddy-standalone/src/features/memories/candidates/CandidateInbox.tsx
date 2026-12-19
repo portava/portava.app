@@ -19,10 +19,11 @@ import { router } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import { listMyTrips, type TripRow } from '../../../services/trips.ts';
 import {
   listMemoryCandidates, detectMemoryCandidates, confirmMemoryCandidate, rejectMemoryCandidate,
-  type MemoryCandidate,
+  type MemoryCandidate, type CandidatesFailure,
 } from './memoryCandidatesApi.ts';
 
 type State =
@@ -39,7 +40,7 @@ function range(c: MemoryCandidate): string {
   return c.endedAt ? `${d(c.startedAt)}, ${tm(c.startedAt)}–${tm(c.endedAt)}` : `${d(c.startedAt)}, ${tm(c.startedAt)}`;
 }
 
-export function CandidateInbox() {
+export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
   const [state, setState] = useState<State>({ s: 'loading' });
   const [busy, setBusy] = useState<string | null>(null);
   const [trips, setTrips] = useState<Trips>({ s: 'closed' });
@@ -49,61 +50,82 @@ export function CandidateInbox() {
   const inFlight = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!access.isCurrent()) return;
     setState({ s: 'loading' });
-    const r = await listMemoryCandidates();
+    const r = await listMemoryCandidates(access);
+    if (!access.isCurrent()) return;
     if (r.ok) setState({ s: 'ok', candidates: r.candidates });
     else if (r.kind === 'not_deployed') setState({ s: 'hidden' });
     else setState({ s: 'error', message: r.message });
-  }, []);
+  }, [access]);
 
   useEffect(() => { void load(); }, [load]);
 
   const openTrips = useCallback(async () => {
+    if (inFlight.current || !access.isCurrent()) return;
     setTrips({ s: 'loading' });
     try {
-      const all = await listMyTrips();
+      const all = await listMyTrips(access);
+      if (!access.isCurrent()) return;
       setTrips({ s: 'ok', trips: all.filter((tr) => tr.startDate && tr.endDate) });
     } catch {
+      if (!access.isCurrent()) return;
       setTrips({ s: 'error' });
+    }
+  }, [access]);
+
+  const retire = useCallback((failure: CandidatesFailure, id?: string) => {
+    if (failure.kind === 'not_deployed') setState({ s: 'hidden' });
+    else if (failure.kind === 'access_lost') {
+      setState({ s: 'error', message: failure.message });
+      setTrips({ s: 'closed' });
+      setFound(null);
+    } else if (failure.kind === 'not_found' || failure.kind === 'conflict') {
+      if (id) setState(prev => prev.s === 'ok' ? { ...prev, candidates: prev.candidates.filter(x => x.id !== id) } : prev);
+      else setTrips({ s: 'closed' });
     }
   }, []);
 
   const detect = useCallback(async (tripId: string) => {
-    if (inFlight.current) return;
+    if (inFlight.current || !access.isCurrent()) return;
     inFlight.current = `detect:${tripId}`;
     setBusy(`detect:${tripId}`);
-    const r = await detectMemoryCandidates(tripId);
+    const r = await detectMemoryCandidates(tripId, access);
+    if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { Alert.alert('Could not look through that trip', r.message); return; }
+    if (!r.ok) { retire(r); Alert.alert('Could not look through that trip', r.message); return; }
     setTrips({ s: 'closed' });
     const fresh = r.report.candidates.filter((c) => c.created).length;
     const undated = r.report.capturesWithoutTime;
     setFound(`${fresh === 0 ? 'No new suggestions' : `${fresh} new suggestion${fresh === 1 ? '' : 's'}`} from that trip.${undated > 0 ? ` ${undated} photo${undated === 1 ? ' has' : 's have'} no capture time and could not be placed.` : ''}`);
     await load();
-  }, [load]);
+  }, [load, access, retire]);
 
   const keep = useCallback(async (c: MemoryCandidate) => {
-    if (inFlight.current) return;
+    if (inFlight.current || !access.isCurrent()) return;
     inFlight.current = c.id;
     setBusy(c.id);
-    const r = await confirmMemoryCandidate(c.id, null);
+    const r = await confirmMemoryCandidate(c.id, null, undefined, access);
+    if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { Alert.alert('Could not keep this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert('Could not keep this', r.message); return; }
+    setState(prev => prev.s === 'ok' ? { ...prev, candidates: prev.candidates.filter(x => x.id !== c.id) } : prev);
     router.push(`/memory/${r.memoryId}` as never);
-  }, []);
+  }, [access, retire]);
 
   const dismiss = useCallback(async (c: MemoryCandidate) => {
-    if (inFlight.current) return;
+    if (inFlight.current || !access.isCurrent()) return;
     inFlight.current = c.id;
     setBusy(c.id);
-    const r = await rejectMemoryCandidate(c.id);
+    const r = await rejectMemoryCandidate(c.id, access);
+    if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { Alert.alert('Could not dismiss this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert('Could not dismiss this', r.message); return; }
     setState((prev) => (prev.s === 'ok' ? { s: 'ok', candidates: prev.candidates.filter((x) => x.id !== c.id) } : prev));
-  }, []);
+  }, [access, retire]);
 
   if (state.s === 'hidden') return null;
   if (state.s === 'loading') return <View style={s.wrap} testID="candidates-loading"><ActivityIndicator size="small" color={color.signal} /></View>;
@@ -147,7 +169,7 @@ export function CandidateInbox() {
       ))}
       {found ? <Text style={s.note} testID="candidates-found">{found}</Text> : null}
       {trips.s === 'closed' ? (
-        <Pressable onPress={() => { void openTrips(); }} testID="candidates-find" accessibilityRole="button">
+        <Pressable onPress={() => { void openTrips(); }} disabled={busy !== null} testID="candidates-find" accessibilityRole="button">
           <Text style={s.link}>Find memories from a trip</Text>
         </Pressable>
       ) : trips.s === 'loading' ? (

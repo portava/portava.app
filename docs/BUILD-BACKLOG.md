@@ -92,12 +92,12 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
 
   CORRECTED 2026-10-03, twice over. **The premise sentence "no embedding backend
   exists in this repository" is wrong as written**: an OpenAI client IS a
-  production dependency of this exact package — `artifacts/api-server/package.json:294`
+  production dependency of this exact package — `artifacts/api-server/package.json:302`
   (`"openai": "^6.44.0"`, under `dependencies`) — with a shared singleton at
   `artifacts/api-server/src/lib/openai.ts` (29 lines) and live callers at
-  `services/compass/CompassIntentClassifier.ts:26`,
+  `services/compass/CompassIntentClassifier.ts:23`,
   `services/airport/LayoverCompassService.ts:54` and
-  `server/trips/integrationAdapters/reservationExtract.ts:17`. The narrower
+  `server/trips/integrationAdapters/reservationExtract.ts:18`. The narrower
   truths, which are the ones to carry forward: no `.embeddings.create` call
   exists anywhere in the tree; the gateway named by
   `AI_INTEGRATIONS_OPENAI_BASE_URL` is documented as NOT OpenAI
@@ -127,7 +127,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   `NarrativeDerivative` at `:457`), NOT in
   `domain/telegraph/projections/projectionRegistry.ts`, which is a different
   180-line file.
-- [hm] `artifacts/api-server/src/routes/memories.ts:2707` — `GET
+- [hm] `artifacts/api-server/src/routes/memories.ts:2623` — `GET
   /memories/:id`'s sibling reads in `routes/highlights.ts` still discard
   `viewedRows`, `avatar_url` and `profileRows` on the two proactive feeds
   (census §O.4's own "what this did NOT find"). Engagement and identity, not
@@ -146,7 +146,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   lifecycle_state is WRITTEN here"; `highlights.lifecycle_state` is nullable
   with no DEFAULT (`2723_highlight_class_lifecycle_and_pin.sql:106`) and NULL on
   every row ever written; and the client toggle is wired at
-  `travel-buddy-standalone/src/components/HighlightViewer.tsx:356-380`, setting
+  `travel-buddy-standalone/src/components/HighlightViewer.tsx:357-381`, setting
   its local state from the SERVER's answer and never optimistically. So there is
   no contradiction to arbitrate — §5's missing `PINNED → ACTIVE` edge is
   correct, because nothing has to be undone when nothing was stored.
@@ -198,7 +198,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   tracks instead of from the `ftyp` brand.
 - [telegraph] `artifacts/api-server/src/domain/telegraph/projections/projectionRegistry.ts:143#id: "PRJ-06"`
   — PRJ-06's note says the content drawer is "dead-coded behind a literal
-  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1919`
+  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1945`
   mounts `onPress={() => setShowContentDrawer(true)}` on the header, and `GET
   /threads/:id/drawer` serves it. The registry's `status: "absent"` and
   census-telegraph T294's evidence are both stale on that clause.
@@ -262,7 +262,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   entry implied, and nothing is owed to §6.4 here. (2) "No speech-to-text
   provider configured in or reachable from this tree" is wrong as written, for
   the same reason as the `SearchEmbedding` entry above: an OpenAI client is a
-  production dependency (`artifacts/api-server/package.json:294`, singleton at
+  production dependency (`artifacts/api-server/package.json:302`, singleton at
   `src/lib/openai.ts`, three live callers). The narrower truths: no
   `.audio.transcriptions` call exists anywhere in the tree; the gateway named by
   `AI_INTEGRATIONS_OPENAI_BASE_URL` is documented as NOT OpenAI

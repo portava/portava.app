@@ -14,7 +14,9 @@
  * the brief is inside it, after the header and before the composer.
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
+import { AppState } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // The shared expo-router stub (moduleNameMapper), with the trip id param.
 jest.mock('expo-router', () => ({
@@ -38,20 +40,34 @@ jest.mock('../../../src/components/ui/KeyboardSafeView', () => {
   return { KeyboardSafeScrollView: Wrapper, KeyboardSafeView: Wrapper };
 });
 
-// NOTE: intentionally exhaustive — the brief's own content has its own suite (DailyBriefCard.tmLive).
+// NOTE: spreading requireActual — only the brief's two reads are answered here; the card and its access rules are real.
+const mockFetchBrief = jest.fn();
+const mockRefreshBrief = jest.fn();
+jest.mock('../../../src/services/intelligence.ts', () => ({
+  ...jest.requireActual('../../../src/services/intelligence.ts'),
+  fetchDailyBrief: (...args: unknown[]) => mockFetchBrief(...args),
+  refreshDailyBrief: (...args: unknown[]) => mockRefreshBrief(...args),
+}));
+let mockRealBrief = false;
+// NOTE: intentionally exhaustive — the brief's own content has its own suite (DailyBriefCard.tmLive). The last case here
+// mounts the real card.
 jest.mock('../../../src/components/DailyBriefCard', () => {
   const { View: V } = require('react-native');
-  return { DailyBriefCard: (p: { tripId: string; compact?: boolean }) => <V testID={`daily-brief:${p.tripId}:${p.compact ? 'compact' : 'full'}`} /> };
+  return { DailyBriefCard: (p: { tripId: string; compact?: boolean }) => {
+    const { DailyBriefCard: Real } = jest.requireActual('../../../src/components/DailyBriefCard');
+    return mockRealBrief ? <Real {...p} /> : <V testID={`daily-brief:${p.tripId}:${p.compact ? 'compact' : 'full'}`} />;
+  } };
 });
 
 // NOTE: intentionally exhaustive — a trip thread with no messages, in the state each test sets; the hook's transport
 // has its own suite.
+const mockMessages: Record<string, unknown>[] = [];
 let mockChatState: 'active' | 'loading' = 'active';
 jest.mock('../../../src/hooks/useGroupChat', () => ({
   useGroupChat: () => ({
     state: mockChatState,
     thread: mockChatState === 'active' ? { id: 'thread-1', title: null, memberAccess: 'member' } : null,
-    messages: [], sending: false, errorMessage: null, typingUserIds: [],
+    messages: mockMessages, sending: false, errorMessage: null, typingUserIds: [],
     reload: jest.fn(), send: jest.fn(), retrySend: jest.fn(), notifyTyping: jest.fn(), edit: jest.fn(),
     remove: jest.fn(), loadMore: jest.fn(),
   }),
@@ -119,5 +135,86 @@ it('while the chat loads, the brief is still drawn once, under the header', asyn
     expect(order.indexOf(briefs[0] as unknown as Node)).toBeGreaterThan(order.indexOf(screen.getByText('Trip Chat') as unknown as Node));
   } finally {
     mockChatState = 'active';
+  }
+});
+
+it('names the send button and keeps a structured quote out of the trip conversation', async () => {
+  mockMessages.push({ id: 'reply', createdAt: '2026-01-05T15:00:00Z', senderId: 'peer',
+    msgType: 'text', body: 'Thanks', replyToId: 'voice', replyToBody: JSON.stringify({
+      kind: 'VOICE', envelopeVersion: '1', payload: { url: 'private.m4a' },
+    }) });
+  try {
+    const view = await render(<TripChatScreen />);
+    const send = () => view.getByRole('button', { name: 'Send message' });
+    expectSeparateAction(send());
+    expect(send().props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(view.getByPlaceholderText('Write a Telegraph…'), 'Yes');
+    expect(send().props.accessibilityState.disabled).toBe(false);
+    expect(view.queryByText(/private.m4a/)).toBeNull();
+    expect(view.getByText('Voice message')).toBeTruthy();
+  } finally {
+    mockMessages.length = 0;
+  }
+});
+
+it('keeps translation separate from group message actions', async () => {
+  mockMessages.push({ id: 'translated', createdAt: '2026-01-05T15:00:00Z', senderId: 'peer',
+    msgType: 'text', body: 'Hola', displayBody: 'Hello', originalBody: 'Hola', canShowOriginal: true, translated: true });
+  try {
+    const view = await render(<TripChatScreen />);
+    const toggle = view.getByRole('button', { name: 'Show original' });
+    expectSeparateAction(toggle);
+    await fireEvent.press(toggle);
+    expect(view.getByRole('button', { name: 'Show translation' })).toBeTruthy();
+    expect(view.queryByText('Copy text')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: /Message actions/ }));
+    expectSeparateAction(view.getByRole('button', { name: 'Copy text' }));
+    await fireEvent.press(view.getByRole('button', { name: 'Close message actions' }));
+    expect(view.queryByText('Copy text')).toBeNull();
+  } finally {
+    mockMessages.length = 0;
+  }
+});
+
+it('keeps a voice payload out of group text, actions and reply drafts', async () => {
+  mockMessages.push({ id: 'voice', createdAt: '2026-01-05T15:00:00Z', senderId: 'peer',
+    msgType: 'voice', body: JSON.stringify({ kind: 'VOICE', envelopeVersion: '1', payload: { url: 'private.m4a' } }) });
+  try {
+    const view = await render(<TripChatScreen />);
+    expect(view.queryByText(/private.m4a/)).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: /Message actions/ }));
+    expect(view.queryByText(/private.m4a/)).toBeNull();
+    expect(view.queryByText('Copy text')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Reply' }));
+    expect(view.queryByText(/private.m4a/)).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Cancel reply' }));
+  } finally {
+    mockMessages.length = 0;
+  }
+});
+
+it('a refusal on returning to the app empties the compact brief and leaves the chat usable', async () => {
+  mockRealBrief = true;
+  const listeners: Array<(s: string) => void> = [];
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, cb: (s: string) => void) => {
+    listeners.push(cb);
+    return { remove: () => {} };
+  }) as any);
+  mockFetchBrief.mockResolvedValueOnce({ ok: true, data: { access: 'full', brief: {
+    briefType: 'trip_context', date: '2026-08-02', summaryText: 'A calm day',
+    planPreview: [{ id: 'p', title: 'Private dinner' }], suggestions: [{ id: 'rec_culture', title: 'Old Town walk' }],
+  } } });
+  mockFetchBrief.mockResolvedValue({ ok: true, data: { access: 'access_denied', denialReason: 'not_a_member', brief: null } });
+  try {
+    const view = await render(<TripChatScreen />);
+    expect(await view.findByText('Next: Private dinner')).toBeTruthy();
+    await act(async () => { for (const cb of listeners) { cb('background'); cb('active'); } });
+    expect(await view.findByText(/only available to accepted trip members/)).toBeTruthy();
+    expect(view.queryByText(/Private dinner/)).toBeNull();
+    expect(view.queryByText('Old Town walk')).toBeNull();
+    expect(view.getByPlaceholderText('Write a Telegraph…')).toBeTruthy();
+  } finally {
+    spy.mockRestore();
+    mockRealBrief = false;
   }
 });

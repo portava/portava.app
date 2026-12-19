@@ -15,7 +15,8 @@ import { Avatar } from '../../../src/components/ui/Avatar';
 import { ArrowLeft, Users, Settings, PauseCircle, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { supabase, isSupabaseConfigured } from '../../../src/lib/supabase';
+import { listMyTrips } from '../../../src/services/trips';
+import { listAllJoinedEvents } from '../../../src/services/events';
 import {
   getCircleSettings,
   getWhoCanSeeMe,
@@ -75,44 +76,26 @@ export default function WhoCanSeeMeScreen() {
       }
       setGlobalOff(false);
 
-      const [tripsRes, eventsRes] = await Promise.all([
-        isSupabaseConfigured
-          ? supabase
-              .from('trip_members')
-              .select('trip_id, trips:trip_id(id, title, destination, end_date)')
-              .eq('user_id', userId)
-              .in('role', ['owner', 'co_host', 'member', 'viewer'])
-          : Promise.resolve({ data: [], error: null }),
-        isSupabaseConfigured
-          ? supabase
-              .from('event_rsvps')
-              .select('event_id, events:event_id(id, name, ends_at)')
-              .eq('user_id', userId)
-              .eq('status', 'going')
-          : Promise.resolve({ data: [], error: null }),
-      ]);
+      // Through the API: the app has no right to read events or RSVPs in the database. Both throw or say
+      // that they failed, so a list that could not be read never looks like "no one can see you".
+      const [trips, joined] = await Promise.all([listMyTrips(), listAllJoinedEvents()]);
+      if (!joined.ok) { setLoadError(true); setLoading(false); return; }
 
       const now = new Date();
-      const tripContexts = ((tripsRes.data ?? []) as any[])
-        .filter((r) => {
-          const endDate = (r.trips as any)?.end_date;
-          return !endDate || new Date(endDate + 'T23:59:59Z') >= now;
-        })
-        .map((r) => ({
+      const tripContexts = trips
+        .filter((trip) => !trip.endDate || new Date(trip.endDate + 'T23:59:59Z') >= now)
+        .map((trip) => ({
           contextType: 'trip' as const,
-          contextId: r.trip_id as string,
-          label: ((r.trips as any)?.title as string) || ((r.trips as any)?.destination as string) || 'Trip',
+          contextId: trip.id,
+          label: trip.title || trip.destinationCity || 'Trip',
         }));
 
-      const eventContexts = ((eventsRes.data ?? []) as any[])
-        .filter((r) => {
-          const endsAt = (r.events as any)?.ends_at;
-          return !endsAt || new Date(endsAt) >= now;
-        })
-        .map((r) => ({
+      const eventContexts = joined.data!.events
+        .filter((event) => !event.endsAt || new Date(event.endsAt) >= now)
+        .map((event) => ({
           contextType: 'event' as const,
-          contextId: r.event_id as string,
-          label: ((r.events as any)?.name as string) || 'Event',
+          contextId: event.id,
+          label: event.title || 'Event',
         }));
 
       const allContexts = [...tripContexts, ...eventContexts];

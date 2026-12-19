@@ -45,6 +45,14 @@ export interface SeedTableSpec {
   table: string;
   /** Primary-key columns, in key order. */
   primaryKey: readonly string[];
+  /** The planner separately checks the baseline and chain for other unique/exclusion keys. */
+  verifySoleArbiterAfterScan?: boolean;
+  /**
+   * Other unique keys the planner has verified it can exclude by value (each a
+   * column list). An `ON CONFLICT` may target one of these as well as the primary
+   * key: the planner drops every snapshot row that carries a seeded value of it.
+   */
+  uniqueKeys?: ReadonlyArray<readonly string[]>;
 }
 
 export type ConflictAction = "none" | "nothing" | "update";
@@ -284,7 +292,9 @@ export function scanSeedsInSql(sql: string, file: string, specs: readonly SeedTa
     const tail = masked.slice(i, tailEnd);
     let onConflict: ConflictAction = "none";
     const oc = /^\s*ON\s+CONFLICT\b/i.exec(tail);
-    if (oc) {
+    if (spec.verifySoleArbiterAfterScan && /^\s*ON\s+CONFLICT\s+DO\s+NOTHING\s*$/i.test(tail)) {
+      onConflict = "nothing";
+    } else if (oc) {
       let j = skipWs(tail, oc[0].length);
       if (/^ON\s+CONSTRAINT\b/i.test(tail.slice(j))) { refuse("ON CONFLICT ON CONSTRAINT: the arbiter is not checked to be the primary key"); continue; }
       if (tail[j] !== "(") { refuse("ON CONFLICT without a conflict target: a collision on any unique key is skipped silently"); continue; }
@@ -293,8 +303,9 @@ export function scanSeedsInSql(sql: string, file: string, specs: readonly SeedTa
       const target = splitTopLevel(tail, tail, j + 1, close - 1).map((x) => x.trim());
       if (!target.every((x) => new RegExp(`^${IDENT}$`).test(x))) { refuse(`ON CONFLICT (${target.join(", ")}) is not a plain column list`); continue; }
       const cols = target.map(unquoteIdent).sort();
-      if (cols.join(",") !== [...spec.primaryKey].sort().join(",")) {
-        refuse(`ON CONFLICT (${cols.join(", ")}) is not the primary key (${spec.primaryKey.join(", ")})`);
+      const arbiters = [spec.primaryKey, ...(spec.uniqueKeys ?? [])].map((k) => [...k].sort().join(","));
+      if (!arbiters.includes(cols.join(","))) {
+        refuse(`ON CONFLICT (${cols.join(", ")}) is not the primary key (${spec.primaryKey.join(", ")})${spec.uniqueKeys?.length ? " or a verified unique key" : ""}`);
         continue;
       }
       j = skipWs(tail, close);
@@ -348,7 +359,7 @@ export function scanChainSeeds(
  */
 export function otherUniqueKeysInSql(sql: string, spec: SeedTableSpec): string[] {
   const masked = maskForSeedScan(sql);
-  const found: string[] = [];
+  const found = inlineUniqueConstraints(sql, masked, spec);
   const idx = new RegExp(
     `\\bCREATE\\s+UNIQUE\\s+INDEX\\b[^;]*?\\bON\\s+(?:ONLY\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})`,
     "gi",
@@ -373,7 +384,78 @@ export function otherUniqueKeysInSql(sql: string, spec: SeedTableSpec): string[]
   return found;
 }
 
+/**
+ * The unique keys besides the primary key that `sql` declares on the table, split
+ * into those the planner can exclude by value and those it cannot.
+ *
+ * `columns` holds a single plain column from `ALTER TABLE … ADD [CONSTRAINT n]
+ * UNIQUE (col)` or a non-partial `CREATE UNIQUE INDEX … ON t (col)`: a snapshot
+ * row collides with a seeded row on it exactly when the two carry the same value,
+ * so dropping the snapshot rows that carry a seeded value rules the collision out.
+ * Everything else `otherUniqueKeysInSql` reports — an expression index, a partial
+ * index, a multi-column key, EXCLUDE, a different primary key — goes to
+ * `unsupported`, and a caller refuses the plan on any of those. Pure.
+ */
+export function uniqueKeyColumnsInSql(sql: string, spec: SeedTableSpec): { columns: string[]; unsupported: string[] } {
+  const masked = maskForSeedScan(sql);
+  const columns: string[] = [];
+  const unsupported = inlineUniqueConstraints(sql, masked, spec);
+  const single = new RegExp(`^\\(\\s*(${IDENT})\\s*\\)`);
+  const idx = new RegExp(
+    `\\bCREATE\\s+UNIQUE\\s+INDEX\\b(?:\\s+CONCURRENTLY)?(?:\\s+IF\\s+NOT\\s+EXISTS)?[^;]*?\\bON\\s+(?:ONLY\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})`,
+    "gi",
+  );
+  for (const m of masked.matchAll(idx)) {
+    if (!namesSpec(m[1], m[2], spec)) continue;
+    const at = m.index ?? 0;
+    let end = masked.indexOf(";", at);
+    if (end === -1) end = masked.length;
+    const after = masked.slice(at + m[0].length, end).replace(/^\s*USING\s+\w+/i, "").trim();
+    const col = single.exec(after);
+    const rest = col ? after.slice(col[0].length).trim() : "";
+    if (col && rest === "") columns.push(unquoteIdent(col[1]));
+    else unsupported.push(`CREATE UNIQUE INDEX at line ${lineAt(sql, at)}`);
+  }
+  const alter = new RegExp(`\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})`, "gi");
+  for (const m of masked.matchAll(alter)) {
+    if (!namesSpec(m[1], m[2], spec)) continue;
+    const at = m.index ?? 0;
+    let end = masked.indexOf(";", at);
+    if (end === -1) end = masked.length;
+    const stmt = masked.slice(at, end);
+    const uniq = [...stmt.matchAll(/\bUNIQUE\b\s*/gi)];
+    for (const u of uniq) {
+      const col = single.exec(stmt.slice((u.index ?? 0) + u[0].length));
+      const tail = col ? stmt.slice((u.index ?? 0) + u[0].length + col[0].length).trim() : "";
+      // Only a bare `UNIQUE (col)` (optionally DEFERRABLE-free) is excludable by value.
+      if (col && (tail === "" || /^,/.test(tail))) columns.push(unquoteIdent(col[1]));
+      else unsupported.push(`ALTER TABLE … UNIQUE at line ${lineAt(sql, at)}`);
+    }
+    if (/\bEXCLUDE\b/i.test(stmt)) unsupported.push(`ALTER TABLE … EXCLUDE at line ${lineAt(sql, at)}`);
+    const pk = /\bPRIMARY\s+KEY\s*\(([^)]*)\)/i.exec(stmt);
+    if (pk) {
+      const cols = pk[1].split(",").map(unquoteIdent).sort().join(",");
+      if (cols !== [...spec.primaryKey].sort().join(",")) unsupported.push(`ALTER TABLE … PRIMARY KEY (${pk[1].trim()}) at line ${lineAt(sql, at)}`);
+    }
+  }
+  return { columns, unsupported };
+}
+
 /** The text form of a key, as stored in a plan: the value itself for a one-column key, a JSON array otherwise. */
 export function keyText(key: readonly string[]): string {
   return key.length === 1 ? key[0] : JSON.stringify(key);
+}
+
+function inlineUniqueConstraints(sql: string, masked: string, spec: SeedTableSpec): string[] {
+  const found: string[] = [];
+  const createTable = new RegExp(`\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})\\s*\\(`, "gi");
+  for (const m of masked.matchAll(createTable)) {
+    if (!namesSpec(m[1], m[2], spec)) continue;
+    const start = m.index! + m[0].length - 1;
+    const end = matchParen(masked, start);
+    if (end < 0 || /\b(?:UNIQUE|EXCLUDE)\b/i.test(masked.slice(start, end))) {
+      found.push(`CREATE TABLE constraint at line ${lineAt(sql, start)}`);
+    }
+  }
+  return found;
 }

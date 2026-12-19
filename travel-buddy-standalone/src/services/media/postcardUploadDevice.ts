@@ -7,8 +7,8 @@
  */
 import type { QueueRuntime } from './postcardUploadQueue.ts';
 import type { ApiResult, PipelineDeps, PostcardUploadInput } from './postcardUploadPipeline.ts';
-import type { FileLike } from './resumableUpload.ts';
-import { apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
+import type { FileLike, ResumableTransport } from './resumableUpload.ts';
+import { acknowledgedPostcard, apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
 import { backgroundFile, backgroundPartTransport, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { isResumableMediaUploadEnabled } from './uploadTransportFlag.ts';
@@ -38,9 +38,15 @@ async function call<T>(
   } catch (e) {
     return { ok: false, retryable: true, message: e instanceof Error ? e.message : 'Network error' };
   }
+  if (path.endsWith('/complete') && !acknowledgedPostcard(r.status, r.body)) {
+    const b = r.body as Record<string, unknown> | null;
+    return { ok: false, retryable: !(r.status === 400 && b?.error === 'invalid_payload' && b.ok !== true), message: messageOf(b, r.status) };
+  }
   if (r.status >= 200 && r.status < 300) {
     const data = map((r.body ?? {}) as Record<string, unknown>);
-    return data ? { ok: true, data } : { ok: false, message: 'Unexpected response from the server.' };
+    // A malformed 2xx from an idempotent step (the keyed shell, publication)
+    // may still have committed: retry it rather than fail and withdraw it.
+    return data ? { ok: true, data } : { ok: false, retryable: path === '/api/postcards' || path.endsWith('/publish'), message: 'Unexpected response from the server.' };
   }
   const retryable = r.status === 408 || r.status === 429 || r.status >= 500;
   return { ok: false, retryable, message: messageOf(r.body, r.status) };
@@ -98,7 +104,10 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
   catch (error) { data.subscription.unsubscribe(); lifetime.dispose(); throw error; }
   // A cancelled user's pending shell may be removed under its ORIGINAL session.
   const cleanupLifetime = { ...lifetime, signal: new AbortController().signal };
-  const transport = fs ? backgroundPartTransport((m, p, b) => apiCall(m, p, b, m === 'DELETE' ? cleanupLifetime : lifetime), fs) : deviceResumableTransport(lifetime);
+  const cleanupApi: ResumableTransport['api'] = (m, p, b) => apiCall(m, p, b, m === 'DELETE' ? cleanupLifetime : lifetime);
+  // Without the native transport (or when a native cancel receipt made loadExpoFs fall back), the
+  // abandon DELETE after a cancel must still leave the device; the aborted lifetime would drop it.
+  const transport = fs ? backgroundPartTransport(cleanupApi, fs) : { ...deviceResumableTransport(lifetime), api: cleanupApi };
   const slotPath = (postId: string, mediaId: string) =>
     `/api/postcards/${encodeURIComponent(postId)}/media/${encodeURIComponent(mediaId)}`;
   return {
@@ -106,8 +115,10 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
     isCancelled: () => lifetime.signal.aborted && lifetime.isCurrent(),
     cancel: lifetime.cancel,
     dispose: () => { data.subscription.unsubscribe(); lifetime.dispose(); },
+    // The job id travels as the shell's operationId: a replay after a lost
+    // reply returns the original private draft rather than a second post.
     createShell: (input, operationId) =>
-      call('POST', '/api/postcards', createShellBody(input, operationId), (b) => (typeof b.id === 'string' ? { id: b.id } : null), lifetime),
+      call('POST', '/api/postcards', createShellBody(input, operationId), (b) => (typeof b.id === 'string' && b.id.trim() ? { id: b.id } : null), lifetime),
     reserveSlot: (postId, params) =>
       call('POST', `/api/postcards/${encodeURIComponent(postId)}/media/upload-url`, params, (b) =>
         typeof b.mediaId === 'string' && typeof b.uploadUrl === 'string' ? { mediaId: b.mediaId, uploadUrl: b.uploadUrl } : null, lifetime,
@@ -161,6 +172,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
 export function deviceQueueRuntime(): QueueRuntime {
   const storage = async () => (await import('@react-native-async-storage/async-storage')).default;
   return {
+    captureAccount: captureObservedOwnerSnapshot,
     storage: {
       getItem: async (key) => (await storage()).getItem(key),
       setItem: async (key, value) => (await storage()).setItem(key, value), allKeys: async () => (await storage()).getAllKeys(), // §37.8: every account's jobs, for the staged-part sweep

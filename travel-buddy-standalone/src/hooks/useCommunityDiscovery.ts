@@ -56,6 +56,7 @@ function toByline(
 function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
   return {
     id:           item.id,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId} : {}),
     name:         item.name,
     category:     (item.category ?? 'hidden_gem') as DiscoveryItem['category'],
     neighborhood: item.neighborhood ?? '',
@@ -79,6 +80,7 @@ function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
 function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
   return {
     id:     item.id,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId} : {}),
     user:   toByline(item.submittedBy)
       ?? { name: 'Traveler', avatarUrl: 'https://i.pravatar.cc/120' },
     place:  item.name,
@@ -105,6 +107,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
 function toDiscoveryPlace(item: CommunityPlaceItem): DiscoveryPlace {
   return {
     id:           `comm/${item.id}`,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId,recommendationItemId:item.id} : {}),
     name:         item.name,
     category:     item.placeType === 'traveler_pick' ? 'for_you' : (item.category ?? 'for_you'),
     type:         item.tag ?? null,

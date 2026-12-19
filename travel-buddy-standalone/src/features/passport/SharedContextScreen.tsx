@@ -12,8 +12,8 @@
  * The "See What You Could Do" CTA (§18) is the identity→action bridge: it hands
  * the permission-checked Compass-handoff seed (coarse shared city, tonight's
  * overlap window, shared intents — never coordinates or private history) to the
- * Compass ask surface (`/(tabs)/ai`, the same prefill-message entry other
- * surfaces use), which combines both permitted passport projections with live
+ * Compass ask surface (`/(tabs)/ai`, using a one-use reference for the approved
+ * facts), which combines both permitted passport projections with live
  * Map intelligence to propose real experiences (§19 / TABLE 19 / §35).
  */
 import React, { useEffect, useRef } from 'react';
@@ -26,6 +26,9 @@ import {
   StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSocialVersion } from '../../hooks/useSocialVersion.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { offerPassportPlan } from './passportPlanHandoff.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -43,7 +46,6 @@ import {
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   useSharedContext,
-  buildCompassPrompt,
   type UseSharedContextResult,
 } from './useSharedContext.ts';
 import { trackSharedContextViewed, trackMakePlanStarted } from './passportTelemetry.ts';
@@ -53,7 +55,7 @@ import type {
   SharedContextFactKey,
 } from '../../services/passportSharedContext.ts';
 
-// The canonical Compass ask surface. Handing a prefillMessage grounds the reply
+// The canonical Compass ask surface. The one-use reference grounds the reply
 // in the shared-context seed — the same handoff pattern MediaActionRail and the
 // Layover screen use to reach Compass.
 const COMPASS_ROUTE = '/(tabs)/ai';
@@ -169,15 +171,20 @@ function EmptyView() {
 export interface SharedContextScreenProps {
   /** The OTHER traveler's id (the passport being viewed). */
   userId?: string;
-  /** Optional display name of the other traveler, for the CTA prompt + header. */
+  /** Legacy input ignored. Only the current projection can supply a name. */
   otherName?: string;
   /** Test seam: inject the hook result to bypass the network. */
   hookOverride?: UseSharedContextResult;
 }
 
-export default function SharedContextScreen({
+export default function SharedContextScreen(props: SharedContextScreenProps) {
+  const scope = usePrivateSurfaceKey();
+  const social = useSocialVersion();
+  return <SharedContextView key={JSON.stringify([scope, props.userId, social])} {...props} />;
+}
+
+function SharedContextView({
   userId,
-  otherName,
   hookOverride,
 }: SharedContextScreenProps) {
   const insets = useSafeAreaInsets();
@@ -189,14 +196,14 @@ export default function SharedContextScreen({
   // §18 make-plan CTA requires BOTH server signals: the Compass handoff is
   // eligible AND the viewer holds the server-projected can_make_plan capability
   // (§30). The client never infers the action from the fact set or a score.
-  const canHandoff = !!data && data.compassHandoff.eligible && hook.canMakePlan;
+  const canHandoff = hasOverlap && data.compassHandoff.eligible && hook.canMakePlan;
 
   // §32 shared_context_viewed — fire once the overlap is shown for this viewer
   // relationship. Ids/enum/count only: the other traveler's id, the number of
   // facts, and the qualitative label — never the fact text and never a score.
   const viewedRef = useRef(false);
   useEffect(() => {
-    if (viewedRef.current || !data) return;
+    if (viewedRef.current || !data || !hook.current?.()) return;
     viewedRef.current = true;
     trackSharedContextViewed({
       // The SERVER-RESOLVED owner uuid, never the raw route param — `userId` may
@@ -210,18 +217,20 @@ export default function SharedContextScreen({
   }, [data]);
 
   function openCompass(): void {
-    if (!data) return;
+    if (!data || !canHandoff || !hook.operator || !hook.current?.()) return;
+    const passportPlan = offerPassportPlan(hook.operator, data.ownerId, hook.name ?? null, data);
+    if (!passportPlan) { void hook.reload(); return; }
     // §32 make_plan_started — the identity→action bridge (§18/§35). Use the
     // server-resolved owner uuid, not the raw (possibly @handle) route param.
     trackMakePlanStarted(data.ownerId, 'shared_context');
     router.push({
       pathname: COMPASS_ROUTE,
-      params: { prefillMessage: buildCompassPrompt(data, otherName) },
+      params: { passportPlan },
     } as never);
   }
 
-  const headerTitle = otherName?.trim()
-    ? `You & ${otherName.trim()}`
+  const headerTitle = hook.name?.trim()
+    ? `You & ${hook.name.trim()}`
     : 'Shared Context';
 
   return (

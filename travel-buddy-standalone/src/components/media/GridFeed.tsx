@@ -27,12 +27,15 @@
 
 import React, {
   useCallback,
+  useLayoutEffect,
   useEffect,
   useRef,
   useState,
 } from 'react';
 import {
   View,
+  Pressable,
+  Text,
   StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -42,13 +45,20 @@ import { GridFilterBar } from './GridFilterBar.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { useGridFeed } from '../../hooks/useGridFeed.ts';
 import { useMediaStore } from '../../stores/mediaStore.ts';
-import { setViewerContext } from '../../lib/viewerContext.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { captureGridAudience, setViewerContext } from '../../lib/viewerContext.ts';
 import type { MediaGridItem, GridFilter } from '../../types/media.ts';
-import { color } from '../../theme/tokens.ts';
+import { color, typography } from '../../theme/tokens.ts';
 
 // ── GridFeed ──────────────────────────────────────────────────────────────────
 
 export function GridFeed() {
+  const scope = usePrivateSurfaceKey();
+  return <GridForViewer key={scope} />;
+}
+
+function GridForViewer() {
+  const [current] = useState(captureGridAudience);
   const { getModeState, setModeState } = useMediaStore();
 
   const {
@@ -59,39 +69,52 @@ export function GridFeed() {
     error,
     loadFeed,
     loadMore,
+    continuePage,
   } = useGridFeed();
 
   // ── Pull-to-refresh ─────────────────────────────────────────────────────────
   const [refreshing, setRefreshing] = useState(false);
+  const masonryRef = useRef<MasonryGridHandle>(null);
+  const hasRestored = useRef(false);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelRestore = useCallback(() => {
+    if (restoreTimer.current !== null) clearTimeout(restoreTimer.current);
+    restoreTimer.current = null;
+  }, []);
+  useEffect(() => () => {
+    cancelRestore();
+    hasRestored.current = false;
+  }, [cancelRestore]);
 
   const handleRefresh = useCallback(async () => {
+    // Refresh replaces the pages and their ScrollView. Retire any saved
+    // position and reset the current view before the first page takes over.
+    cancelRestore();
+    hasRestored.current = true;
+    setModeState('grid', { scrollOffset: 0 });
+    masonryRef.current?.scrollToOffset(0);
     setRefreshing(true);
     try {
       await loadFeed();
     } finally {
       setRefreshing(false);
     }
-  }, [loadFeed]);
+  }, [cancelRestore, loadFeed, setModeState]);
 
   // ── Initial load ────────────────────────────────────────────────────────────
-  const hasFetched = useRef(false);
   useEffect(() => {
-    if (!hasFetched.current) {
-      hasFetched.current = true;
-      loadFeed();
-    }
+    void loadFeed();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Scroll restoration ──────────────────────────────────────────────────────
-  const masonryRef = useRef<MasonryGridHandle>(null);
-  const hasRestored = useRef(false);
 
   useEffect(() => {
     if (items.length > 0 && !hasRestored.current) {
       hasRestored.current = true;
       const savedOffset = getModeState('grid').scrollOffset;
       if (savedOffset > 0) {
-        setTimeout(() => {
+        restoreTimer.current = setTimeout(() => {
+          restoreTimer.current = null;
           masonryRef.current?.scrollToOffset(savedOffset);
         }, 60);
       }
@@ -100,17 +123,28 @@ export function GridFeed() {
 
   const handleScrollOffsetChange = useCallback(
     (offset: number) => {
+      if (!current()) return;
+      cancelRestore();
       setModeState('grid', { scrollOffset: offset });
     },
-    [setModeState],
+    [cancelRestore, setModeState, current],
   );
 
   // ── Tile press → fullscreen viewer ──────────────────────────────────────────
+  const displayed = useRef<MediaGridItem[] | null>(null);
+  useLayoutEffect(() => {
+    displayed.current = items;
+    return () => { displayed.current = null; };
+  }, [items]);
+
   const handleTilePress = useCallback(
-    (item: MediaGridItem, _index: number) => {
-      // Store the full items list so the viewer can page between them.
+    (item: MediaGridItem, index: number) => {
+      const list = displayed.current;
+      if (!current() || !list || list[index] !== item) return;
+      // Keep the Pressable stable when pages append. Read the committed
+      // list at press time so a queued tap can page through the new rows.
       setViewerContext(
-        items.map((i) => ({
+        list.map((i) => ({
           id: i.id,
           posterUrl: i.posterUrl,
           thumbnailUrl: i.thumbnailUrl,
@@ -122,18 +156,25 @@ export function GridFeed() {
       );
       router.push(`/media-viewer/${item.id}` as any);
     },
-    [items],
+    [current],
   );
 
   // ── Filter change ───────────────────────────────────────────────────────────
   const handleFilterChange = useCallback(
     (f: GridFilter, coords?: { lat: number; lng: number }) => {
+      cancelRestore();
       hasRestored.current = false;
       setModeState('grid', { scrollOffset: 0 });
       setFilter(f, coords);
     },
-    [setFilter, setModeState],
+    [cancelRestore, setFilter, setModeState],
   );
+
+  const handlePageAction = () => {
+    if (!current() || displayed.current !== items || loading) return;
+    if (continuePage) void continuePage();
+    else void handleRefresh();
+  };
 
   // ── States ──────────────────────────────────────────────────────────────────
 
@@ -158,7 +199,7 @@ export function GridFeed() {
             description={isNetworkError
               ? 'Check your connection and try again.'
               : 'Something went wrong on our end.'}
-            primaryAction={{ label: 'Try again', onPress: loadFeed, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
+            primaryAction={{ label: 'Try again', onPress: handlePageAction, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
           />
         </View>
       </View>
@@ -179,11 +220,23 @@ export function GridFeed() {
       <View style={styles.container}>
         <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
         <View style={styles.center}>
-          <EmptyState icon={Film} title={msg.title} description={msg.sub} />
+          {continuePage ? (
+            <EmptyState
+              icon={Film}
+              title="No matches in this batch"
+              description="Check the next posts for this filter."
+              primaryAction={{ label: 'Show more posts', onPress: handlePageAction, fill: '#C43B23' }}
+            />
+          ) : <EmptyState icon={Film} title={msg.title} description={msg.sub} />}
         </View>
       </View>
     );
   }
+
+  // Short pages may not scroll at all. Keep an explicit path to the next
+  // window and a retry after transient failure without discarding earlier rows.
+  const pageLabel = loading ? 'Loading more posts…'
+    : error ? (continuePage ? 'Try again' : 'Refresh posts') : 'Show more posts';
 
   // ── Main masonry grid ────────────────────────────────────────────────────────
 
@@ -193,10 +246,28 @@ export function GridFeed() {
       <MasonryGrid
         ref={masonryRef}
         items={items}
+        restoreOffset={getModeState('grid').scrollOffset}
         loading={loading}
         refreshing={refreshing}
         onRefresh={handleRefresh}
         onLoadMore={loadMore}
+        footer={continuePage || error ? (
+          <View>
+            {error ? <Text accessibilityLiveRegion="polite" style={styles.notice}>
+              {continuePage ? 'Couldn’t load more posts.' : 'Refresh posts to continue.'}
+            </Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={pageLabel}
+              accessibilityState={{ busy: loading, disabled: loading }}
+              disabled={loading}
+              style={styles.more}
+              onPress={handlePageAction}
+            >
+              <Text style={styles.moreLabel}>{pageLabel}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         onTilePress={handleTilePress}
         onScrollOffsetChange={handleScrollOffsetChange}
       />
@@ -211,6 +282,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.paper,
   },
+  more: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  moreLabel: { ...typography.button, color: color.ink, textAlign: 'center' },
+  notice: { ...typography.body, color: color.ink, textAlign: 'center' },
   center: {
     flex: 1,
     alignItems: 'center',

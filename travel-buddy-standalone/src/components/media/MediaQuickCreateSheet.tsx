@@ -144,7 +144,7 @@ export function MediaQuickCreateSheet({
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Create</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

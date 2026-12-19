@@ -14,7 +14,9 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput, Alert, StyleSheet } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
+import { MemoryCollection } from '../memories/social/MemoryCollection.tsx';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brain, History } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -30,6 +32,10 @@ type Load =
   | { state: 'ready'; surface: RememberedSurface };
 
 export function CompassRemembersScreen() {
+  return <MemoryCollection>{access => <RememberedVisit access={access} />}</MemoryCollection>;
+}
+
+function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
   const insets = useSafeAreaInsets();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [editing, setEditing] = useState<string | null>(null);
@@ -38,51 +44,66 @@ export function CompassRemembersScreen() {
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const seq = useRef(0);
 
+  const writing = useRef(false);
   const reload = useCallback(async () => {
+    if (!access.isCurrent() || writing.current) return;
     const mine = ++seq.current;
     setLoad({ state: 'loading' });
-    const r = await fetchRemembered();
-    if (mine !== seq.current) return;
+    setEditing(null);
+    setDraft('');
+    setConfirmation(null);
+    const r = await fetchRemembered(access);
+    if (mine !== seq.current || !access.isCurrent()) return;
     setLoad(r.ok ? { state: 'ready', surface: r.data } : { state: 'error', error: r.error, message: r.message });
-  }, []);
+  }, [access]);
 
-  useFocusEffect(useCallback(() => { void reload(); return () => { seq.current += 1; }; }, [reload]));
+  React.useEffect(() => { void reload(); return () => { seq.current += 1; }; }, [reload]);
 
-  const dropItem = (id: string) => setLoad((prev) => (prev.state !== 'ready' ? prev : {
-    state: 'ready',
-    surface: { ...prev.surface, groups: prev.surface.groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== id) })) },
-  }));
+  // A native alert can outlive its list, even when the same item returns.
+  const version = seq.current;
+  const current = () => access.isCurrent() && seq.current === version && !writing.current;
+  const submit = async (item: RememberedItem, correction?: string) => {
+    if (!current() || load.state !== 'ready' || !load.surface.groups.some(group => group.items.includes(item))) return;
+    writing.current = true;
+    setBusy(item.id);
+    setConfirmation(null);
+    try {
+      const r = correction === undefined
+        ? await forgetRemembered(item, access)
+        : await correctRemembered(item, correction, access);
+      if (!access.isCurrent() || seq.current !== version) return;
+      seq.current += 1;
+      if (!r.ok) {
+        Alert.alert(correction === undefined ? 'Could not forget this' : 'Could not save your correction', errorCopy(r.error, r.message));
+        return;
+      }
+      if (editing === item.id) { setEditing(null); setDraft(''); }
+      setLoad(prev => prev.state !== 'ready' ? prev : {
+        state: 'ready',
+        surface: { ...prev.surface, groups: prev.surface.groups.map(group => ({
+          ...group, items: group.items.filter(row => row !== item),
+        })) },
+      });
+      setConfirmation(r.data.message);
+    } finally {
+      writing.current = false;
+      if (access.isCurrent()) setBusy(null);
+    }
+  };
 
   const forget = (item: RememberedItem) => {
+    if (!current() || !item.canForget) return;
     Alert.alert('Forget this?', item.group === 'derived_memory'
       ? 'Portava will stop showing this and will not work it out again.'
       : 'This hides it from this view. The original you created is not deleted.', [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Forget', style: 'destructive', onPress: async () => {
-          setBusy(item.id);
-          const r = await forgetRemembered(item);
-          setBusy(null);
-          if (!r.ok) { Alert.alert('Could not forget this', errorCopy(r.error, r.message)); return; }
-          dropItem(item.id);
-          setConfirmation(r.data.message);
-        },
-      },
+      { text: 'Forget', style: 'destructive', onPress: () => submit(item) },
     ]);
   };
 
-  const saveCorrection = async (item: RememberedItem) => {
+  const saveCorrection = (item: RememberedItem) => {
     const value = draft.trim();
-    if (!value) return;
-    setBusy(item.id);
-    const r = await correctRemembered(item, value);
-    setBusy(null);
-    if (!r.ok) { Alert.alert('Could not save your correction', errorCopy(r.error, r.message)); return; }
-    setEditing(null);
-    setDraft('');
-    // The server suppresses the wrong value, so it leaves this view.
-    dropItem(item.id);
-    setConfirmation(r.data.message);
+    if (item.canCorrect && editing === item.id && value) return submit(item, value);
   };
 
   let body: React.ReactNode;
@@ -99,6 +120,7 @@ export function CompassRemembersScreen() {
         {surface.unavailable.length > 0 ? (
           <UnavailableNotice testID="remembers-partial" text="Some sections couldn't be loaded right now. They're marked below — they are not empty." onRetry={reload} />
         ) : null}
+        {busy ? <Text accessibilityLiveRegion="polite" style={ms.note}>Saving change…</Text> : null}
         {confirmation ? <Text style={s.confirmation} testID="remembers-confirmation">{confirmation}</Text> : null}
         {surface.groups.map((g) => (
           <View key={g.group} style={ms.card} testID={`remembers-group-${g.group}`}>
@@ -116,6 +138,7 @@ export function CompassRemembersScreen() {
                 {editing === item.id ? (
                   <View style={s.editor}>
                     <TextInput
+                      editable={busy === null}
                       value={draft}
                       onChangeText={setDraft}
                       placeholder="What is right?"
@@ -126,21 +149,21 @@ export function CompassRemembersScreen() {
                       testID="remembers-correct-input"
                     />
                     <View style={s.actions}>
-                      <Pressable onPress={() => { setEditing(null); setDraft(''); }} accessibilityRole="button"><Text style={s.action}>Cancel</Text></Pressable>
-                      <Pressable onPress={() => void saveCorrection(item)} disabled={busy === item.id || !draft.trim()} accessibilityRole="button" testID="remembers-correct-save">
-                        <Text style={[s.action, (busy === item.id || !draft.trim()) && s.disabled]}>Save correction</Text>
+                      <Pressable disabled={busy !== null} onPress={() => { setEditing(null); setDraft(''); }} accessibilityRole="button"><Text style={s.action}>Cancel</Text></Pressable>
+                      <Pressable onPress={() => void saveCorrection(item)} disabled={busy !== null || !draft.trim()} accessibilityRole="button" testID="remembers-correct-save">
+                        <Text style={[s.action, (busy !== null || !draft.trim()) && s.disabled]}>Save correction</Text>
                       </Pressable>
                     </View>
                   </View>
                 ) : (
                   <View style={s.actions}>
                     {item.canCorrect ? (
-                      <Pressable onPress={() => { setEditing(item.id); setDraft(''); }} disabled={busy === item.id} accessibilityRole="button" testID={`remembers-correct-${item.id}`}>
+                      <Pressable onPress={() => { setEditing(item.id); setDraft(''); }} disabled={busy !== null} accessibilityRole="button" testID={`remembers-correct-${item.id}`}>
                         <Text style={s.action}>Correct</Text>
                       </Pressable>
                     ) : item.correctNote ? <Text style={s.hint}>{item.correctNote}</Text> : null}
                     {item.canForget ? (
-                      <Pressable onPress={() => forget(item)} disabled={busy === item.id} accessibilityRole="button" testID={`remembers-forget-${item.id}`}>
+                      <Pressable onPress={() => forget(item)} disabled={busy !== null} accessibilityRole="button" testID={`remembers-forget-${item.id}`}>
                         <Text style={[s.action, s.destructive]}>Forget</Text>
                       </Pressable>
                     ) : null}
@@ -150,7 +173,7 @@ export function CompassRemembersScreen() {
             ))}
           </View>
         ))}
-        <Pressable style={[ms.card, s.link]} onPress={() => router.push('/passport/recaps' as never)} accessibilityRole="button" testID="remembers-open-recaps">
+        <Pressable style={[ms.card, s.link]} onPress={() => current() && router.push('/passport/recaps' as never)} accessibilityRole="button" testID="remembers-open-recaps">
           <History size={icon.s18} color={color.deep} />
           <Text style={ms.sectionTitle}>Recaps & On this day</Text>
         </Pressable>

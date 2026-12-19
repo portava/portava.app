@@ -246,6 +246,12 @@ function tryEntityRow(s: InputSuggestion): { group: string; result: UnifiedSearc
   r.subtitle = s.subtitle?.trim() || null;
   r.matchedReason = s.reason?.trim() || null;
   r.destinationRoute = route;
+  // A country row keeps the server's authoritative ISO code so the guide can
+  // tell it from a same-named city. Absent / malformed → no key (never guessed).
+  const cc = typeForResult === 'countries' ? s.destination?.countryCode : undefined;
+  if (typeof cc === 'string' && /^[A-Za-z]{2}$/.test(cc)) {
+    r.metadata = { source: 'registry', countryCode: cc.toUpperCase() };
+  }
   return { group: typeForResult, result: r };
 }
 

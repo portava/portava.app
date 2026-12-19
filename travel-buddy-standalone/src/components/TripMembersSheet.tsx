@@ -19,10 +19,11 @@ import { Avatar } from './ui/Avatar.tsx';
 import { UserPlus, X, Search, Check, Crown } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
 import {
-  getTripMembers, getCircleMembers, getTripInvitableUsers, sendTripInvite,
+  getCircleMembers, getTripInvitableUsers,
   type FriendUser,
 } from '../services/friends.ts';
-import { getTrip } from '../services/trips.ts';
+import { useNotificationScope, type NotificationScope } from '../hooks/useNotificationScope.ts';
+import { useTripGuestList } from '../features/trips/shared/useTripGuestList.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
@@ -85,13 +86,35 @@ function MemberRow({
   );
 }
 
-export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
+export function TripMembersSheet(props: Props) {
   const { userId } = useSession();
+  const scope = useNotificationScope(JSON.stringify([props.type, props.id, userId]));
+  if (!scope.isCurrent() || scope.owner?.ownerId !== userId) return null;
+  return <Members key={scope.key} {...props} scope={scope} />;
+}
 
-  const [loading, setLoading] = useState(true);
-  const [members, setMembers] = useState<FriendUser[]>([]);
-  const [ownerId, setOwnerId] = useState<string | null>(null);
-  const [canInvite, setCanInvite] = useState(false);
+function Members({ type, id, title, onDismiss, scope }: Props & { scope: NotificationScope }) {
+  const guests = useTripGuestList(type === 'trip' ? id : undefined, scope);
+  const [circleLoading, setCircleLoading] = useState(true);
+  const [circle, setCircle] = useState<FriendUser[] | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const loading = type === 'trip' ? guests.loading : circleLoading;
+  const members = type === 'trip' ? guests.members : circle ?? [];
+  const membersError = type === 'trip' ? guests.failed : !circle;
+  const ownerId = guests.trip?.ownerId;
+  const { canInvite, invited, sending: invitingId } = guests;
+  useEffect(() => {
+    if (type !== 'circle') return;
+    let cancelled = false;
+    setCircleLoading(true);
+    const isCurrent = () => !cancelled && scope.isCurrent();
+    void getCircleMembers(id, {isCurrent}).then(result => {
+      if (!isCurrent()) return;
+      setCircle(result.ok && Array.isArray(result.data?.members) ? result.data.members : null);
+      setCircleLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [type, id, scope, reloadKey]);
 
   // Invite picker state
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -99,109 +122,46 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
   const [candidatesLoading, setCandidatesLoading] = useState(false);
   const [candidatesLoaded, setCandidatesLoaded] = useState(false);
   const [search, setSearch] = useState('');
-  const [invitingId, setInvitingId] = useState<string | null>(null);
-  const invitingRef = useRef(false);
-  const [invited, setInvited] = useState<FriendUser[]>([]);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  // A read that did not answer is not an empty roster (census-trips §79): the
-  // sheet used to say "1 member · No members yet." and "No friends left to
-  // invite." out of failed requests. `reloadKey` drives "Try again".
-  const [membersError, setMembersError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const [candidatesError, setCandidatesError] = useState(false);
-
-  // ── Load members (+ ownership for trips) ──
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      // Reset all context-sensitive state so a circle context can never
-      // inherit a stale trip's members, pending invites, or permissions.
-      setLoading(true);
-      setMembers([]);
-      setInvited([]);
-      setOwnerId(null);
-      setCanInvite(false);
-      setPickerOpen(false);
-      setCandidates([]);
-      setCandidatesLoaded(false);
-      setInviteError(null);
-      setSearch('');
-      setInvitingId(null);
-      setCandidatesLoading(false);
-      setCandidatesError(false);
-      setMembersError(false);
-
-      try {
-        if (type === 'trip') {
-          const res = await getTripMembers(id);
-          if (cancelled) return;
-          if (res.ok && res.data) {
-            setMembers(res.data.members);
-            setInvited(res.data.invited ?? []);
-          } else {
-            setMembersError(true);
-          }
-          // getTrip throws on a failed read (null = no trip this viewer sees).
-          const trip = await getTrip(id);
-          if (cancelled) return;
-          if (trip) {
-            setOwnerId(trip.ownerId);
-            setCanInvite(!!userId && trip.ownerId === userId);
-          }
-        } else {
-          const res = await getCircleMembers(id);
-          if (cancelled) return;
-          if (res.ok && res.data) setMembers(res.data.members);
-          else setMembersError(true);
-        }
-      } catch {
-        if (!cancelled) { setMembersError(true); setCanInvite(false); }
-      }
-      if (!cancelled) setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [type, id, userId, reloadKey]);
+  const generation = useRef(0);
+  const ticket = generation.current;
+  function closePicker() {
+    generation.current++;
+    setPickerOpen(false);
+    setCandidates([]);
+    setCandidatesLoaded(false);
+    setCandidatesLoading(false);
+    setCandidatesError(false);
+    setSearch('');
+  }
 
   // ── Load invite candidates (trip owners only) ──
   const loadCandidates = useCallback(async () => {
-    if (candidatesLoaded || candidatesLoading) return;
+    if (!canInvite || !scope.isCurrent() || candidatesLoaded || candidatesLoading) return;
     setCandidatesLoading(true);
-    const res = await getTripInvitableUsers(id);
-    if (res.ok && res.data) setCandidates(res.data.otherFollowers);
+    const isCurrent = () => scope.isCurrent() && ticket === generation.current;
+    const res = await getTripInvitableUsers(id, {isCurrent});
+    if (!isCurrent()) return;
+    if (res.ok && Array.isArray(res.data?.otherFollowers) && Array.isArray(res.data.groupMembers)) {
+      const crew = new Set(res.data.groupMembers.map(person => person.id));
+      const fresh = res.data.otherFollowers.filter(person => person?.id && !crew.has(person.id));
+      setCandidates([...new Map(fresh.map(person => [person.id, person])).values()]);
+    }
     else setCandidatesError(true);
     setCandidatesLoading(false);
     setCandidatesLoaded(true);
-  }, [candidatesLoaded, candidatesLoading, id]);
+  }, [candidatesLoaded, candidatesLoading, id, canInvite, scope, ticket]);
 
   useEffect(() => {
     if (pickerOpen) loadCandidates();
   }, [pickerOpen, loadCandidates]);
 
-  async function handleInvite(user: FriendUser) {
-    if (invitingRef.current) return;
-    invitingRef.current = true;
-    setInvitingId(user.id);
-    setInviteError(null);
-    try {
-      const res = await sendTripInvite(id, user.id);
-      if (!res.ok) {
-        setInviteError(res.message ?? 'Could not send invite. Try again.');
-        return;
-      }
-      // Move from picker into the Invited section
-      setCandidates((prev) => prev.filter((c) => c.id !== user.id));
-      setInvited((prev) => (prev.some((u) => u.id === user.id) ? prev : [...prev, user]));
-    } finally {
-      invitingRef.current = false;
-      setInvitingId(null);
-    }
-  }
-
+  const available = candidates.filter(c => guests.canSelect(c.id));
   const q = search.trim().toLowerCase();
   const filteredCandidates = q
-    ? candidates.filter((c) =>
+    ? available.filter((c) =>
         (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false)
-    : candidates;
+    : available;
 
   const sheetTitle = title ?? (type === 'trip' ? 'Trip members' : 'Circle members');
   // Backend excludes the caller from `members`, so add 1 for the current user.
@@ -220,7 +180,7 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
             <Text style={s.count}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
           )}
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         {loading ? (
@@ -228,7 +188,7 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
         ) : membersError ? (
           <View style={s.center}>
             <Text style={s.errorText}>Couldn't load the members.</Text>
-            <Pressable style={s.inviteBtn} onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button">
+            <Pressable style={s.inviteBtn} onPress={() => type === 'trip' ? void guests.reload() : setReloadKey(k => k + 1)} accessibilityRole="button">
               <Text style={s.inviteBtnText}>Try again</Text>
             </Pressable>
           </View>
@@ -257,14 +217,22 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
             )}
 
             {/* ── Invite action (trip owners only) ── */}
-            {canInvite && !pickerOpen && (
+            {guests.uncertain && (
+              <View>
+                <Text accessibilityRole="alert" style={s.errorText}>Invitation not confirmed.</Text>
+                <Pressable accessibilityRole="button" onPress={() => { closePicker(); void guests.reload(); }}>
+                  <Text style={s.rowName}>Check guest list</Text>
+                </Pressable>
+              </View>
+            )}
+            {canInvite && !pickerOpen && !guests.uncertain && (
               <Pressable style={s.inviteBtn} onPress={() => setPickerOpen(true)}>
                 <UserPlus size={16} color={color.onInk} />
                 <Text style={s.inviteBtnText}>Invite a friend</Text>
               </Pressable>
             )}
 
-            {canInvite && pickerOpen && (
+            {canInvite && pickerOpen && !guests.uncertain && (
               <View style={s.picker}>
                 <View style={s.searchRow}>
                   <Search size={14} color={color.mute} />
@@ -276,12 +244,10 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
                     onChangeText={setSearch}
                     autoCorrect={false}
                   />
-                  <Pressable onPress={() => { setPickerOpen(false); setSearch(''); }} hitSlop={8}>
+                  <Pressable onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={8}>
                     <X size={16} color={color.mute} />
                   </Pressable>
                 </View>
-
-                {inviteError ? <Text style={s.errorText}>{inviteError}</Text> : null}
 
                 {candidatesLoading ? (
                   <View style={s.center}><ActivityIndicator color={color.signal} /></View>
@@ -303,7 +269,8 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
                     <Pressable
                       key={c.id}
                       style={s.candidateRow}
-                      onPress={() => handleInvite(c)}
+                      onPress={() => void guests.invite(c, () => ticket === generation.current)}
+                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`}
                       disabled={!!invitingId}
                     >
                       <PersonAvatar user={c} size={32} />

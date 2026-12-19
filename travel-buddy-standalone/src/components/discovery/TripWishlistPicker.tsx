@@ -15,7 +15,7 @@
  * works for all source types.  Callers are responsible for omitting exact
  * lat/lng for protected or approximate-location sources.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -25,7 +25,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { X, MapPin, Check, ListPlus, AlertCircle, Plus } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import {
@@ -111,20 +111,20 @@ export function TripWishlistPicker({
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving]       = useState<string | null>(null);
   const [savedIds, setSavedIds]   = useState<Set<string>>(new Set());
-  const [errorIds, setErrorIds]   = useState<Set<string>>(new Set());
+  const [errorIds, setErrorIds]   = useState<Set<string>>(new Set()); const { card, read, openFor, account } = usePickerCard(() => { setSavedIds(new Set()); setSaving(null); }, () => setTrips([]));
 
   const load = useCallback(() => {
-    if (!payload) return;
+    if (!payload) return; openFor(payload.id); const ticket = ++read.current;
     setLoading(true);
     setLoadError(false);
     Promise.all([listMyTrips(), getSavedListIds(payload.id)])
-      .then(([rows, alreadySaved]) => {
+      .then(([rows, alreadySaved]) => { if (ticket !== read.current) return;
         setTrips(rows);
         setSavedIds(alreadySaved);
         setLoading(false);
       })
-      .catch(() => { setLoadError(true); setLoading(false); });
-  }, [payload]);
+      .catch(() => { if (ticket === read.current) { setLoadError(true); setLoading(false); } });
+  }, [payload, account, openFor, read]);
 
   useEffect(() => {
     if (visible) {
@@ -137,7 +137,7 @@ export function TripWishlistPicker({
   }, [visible, load]);
 
   const handlePick = useCallback(async (trip: TripRow) => {
-    if (!payload || saving) return;
+    if (!payload || saving) return; const ticket = card.current, viewer = currentDiscoveryScope().viewer;
     setSaving(trip.id);
     setErrorIds((prev) => {
       const next = new Set(prev);
@@ -146,8 +146,8 @@ export function TripWishlistPicker({
     });
     try {
       const bookmark = payloadToBookmark(payload);
-      const { added: nowSaved } = await toggleSave(bookmark, trip.id); const shared = await applyTripSaveToggle(trip.id, bookmark, nowSaved); if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
-      setSavedIds((prev) => {
+      const { added: nowSaved } = await toggleSave(bookmark, trip.id); if (viewer !== undefined && viewer !== currentDiscoveryScope().viewer) return; /* the second write would go out as somebody else */ const shared = await applyTripSaveToggle(trip.id, bookmark, nowSaved); if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
+      if (ticket === card.current) setSavedIds((prev) => {
         const next = new Set(prev);
         if (nowSaved) {
           next.add(trip.id);
@@ -160,12 +160,12 @@ export function TripWishlistPicker({
         onSaved?.(trip);
       }
     } catch {
-      setErrorIds((prev) => new Set(prev).add(trip.id));
+      if (ticket === card.current) setErrorIds((prev) => new Set(prev).add(trip.id));
       onSaveFailed?.(trip);
     } finally {
-      setSaving(null);
+      if (ticket === card.current) setSaving(null);
     }
-  }, [payload, saving, onSaved, onSaveFailed]);
+  }, [payload, saving, onSaved, onSaveFailed, card]);
 
   const renderTrip = ({ item }: { item: TripRow }) => {
     const isSaved  = savedIds.has(item.id);
@@ -237,7 +237,7 @@ export function TripWishlistPicker({
               <Text style={styles.placeName} numberOfLines={1}>{payload.name}</Text>
             )}
           </View>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Save to Trip" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -461,3 +461,37 @@ const styles = StyleSheet.create({
 });
 
 export default TripWishlistPicker;
+
+/**
+ * `card` numbers one place for one account. A save started under an earlier card
+ * may finish, but it no longer describes the rows on screen. `read` numbers list
+ * loads, so a re-render for the same place replaces the read and keeps the save.
+ */
+function usePickerCard(onRetire: () => void, onAccountChange: () => void) {
+  const card = useRef(0);
+  const read = useRef(0);
+  const shownFor = useRef<string | null>(null);
+  const [account, setAccount] = useState(0);
+  const callbacks = useRef({ onRetire, onAccountChange });
+  useEffect(() => { callbacks.current = { onRetire, onAccountChange }; });
+  const retire = useCallback(() => { card.current++; read.current++; callbacks.current.onRetire(); }, []);
+  const openFor = useCallback((id: string) => {
+    if (shownFor.current === id) return;
+    shownFor.current = id;
+    retire();
+  }, [retire]);
+  useEffect(() => {
+    let viewer = currentDiscoveryScope().viewer;
+    return onDiscoveryScopeChange(() => {
+      const next = currentDiscoveryScope().viewer;
+      // The first request of a cold start only names the traveler already here.
+      const changed = viewer !== undefined && viewer !== next;
+      viewer = next;
+      if (!changed) return;
+      retire();
+      callbacks.current.onAccountChange();
+      setAccount((n) => n + 1);
+    });
+  }, [retire]);
+  return { card, read, openFor, account };
+}

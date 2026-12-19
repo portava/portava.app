@@ -27,29 +27,38 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, psql } from "./localDb.js";
-import { amendBlock, postconditionBlocks, type PostconditionAmendment } from "../../scripts/lib/migrationSqlBlocks.js";
+import { amendBlock, planPostconditionAmendments, postconditionBlocks, type PostconditionAmendment } from "../../scripts/lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "../../scripts/lib/postconditionAmendments.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIG = resolve(__dir, "../../migrations");
-const sqlOf = (f: string) => readFileSync(join(MIG, f), "utf8");
+// The disposable crosswalk runner completes both histories before launching
+// the release tests. Only the named PR 827 successors are additional inputs.
+// The production planner checks each file digest before amending any assertion.
+const extraRoot = process.env["CROSSWALK_PR827_MIGRATIONS"];
+const successors = new Set(extraRoot ? [
+  "4047_post_media_owner_descriptions.sql",
+  "4059_discovery_request_event_retention.sql",
+  "4079_verified_booking_commission.sql",
+] : []);
+const installed = new Set([...readdirSync(MIG).filter(f => f.endsWith(".sql")), ...successors]);
+const sqlOf = (f: string) => readFileSync(join(extraRoot && successors.has(f) ? extraRoot : MIG, f), "utf8");
 const run = (block: string) => psql(`BEGIN;\n${block}\nROLLBACK;\n`);
 const declOf = (file: string, line: number) => POSTCONDITION_AMENDMENTS.find((a) => a.file === file && a.blockLine === line);
 
 /** A file's postconditions as certify sends them on a whole-chain run: amended by their own declarations. */
 function amendedPostconditions(file: string): string[] {
-  const sql = sqlOf(file);
-  return postconditionBlocks(sql).map((b) => {
-    const d = declOf(file, b.firstLine);
-    if (!d) return b.text;
-    const r = amendBlock(sql, b, d.drops);
-    if (!r.ok) throw new Error(`${file}:${b.firstLine}: ${r.reason}`);
-    return r.text;
+  const plan = planPostconditionAmendments({
+    files: [file], applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });
+  assert.deepEqual(plan.refused, []);
+  const blocks = plan.blocks.filter(b => b.file === file);
+  assert.equal(blocks.length, postconditionBlocks(sqlOf(file)).length);
+  return blocks.map(b => b.text);
 }
 
 function blockOf(a: PostconditionAmendment) {
@@ -102,6 +111,47 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     });
   }
 
+  it("2401 re-pins the four, five and six policy states and rejects substituted restrictions", () => {
+    const a = declOf("2401_telegraph_messages_rls_latent_disclosure.sql", 127)!;
+    const membership = "2402_telegraph_membership_rls_recursion.sql";
+    const restrictions = [
+      ["4324_telegraph_live_reference_visibility.sql", "messages_live_reference_service_read"],
+      ["4329_trip_chat_departure.sql", "trip_chat_return_history"],
+    ] as const;
+    const { sql, b } = blockOf(a);
+    for (const mask of [0, 1, 2, 3]) {
+      const applied = new Set([membership]);
+      const fixture: string[] = [];
+      restrictions.forEach(([file, name], i) => {
+        if (mask & (1 << i)) applied.add(file);
+        else fixture.push(`DROP POLICY ${name} ON public.messages;`);
+      });
+      const variant = a.forApplied!(applied);
+      const amended = amendBlock(sql, b, variant.drops);
+      assert.ok(amended.ok);
+      const r = run([...fixture, amended.text, variant.reassert ?? ""].join("\n"));
+      assert.equal(r.status, 0, r.stderr);
+    }
+    for (const table of ["message_thread_members", "message_threads"]) {
+      const r = run(`CREATE POLICY unexpected ON public.${table} AS RESTRICTIVE FOR SELECT USING (false);\n${a.reassert}`);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /expected two member policies and one thread policy/);
+    }
+    for (const change of [
+      "CREATE POLICY unexpected ON public.messages AS RESTRICTIVE FOR SELECT USING (false)",
+      "ALTER POLICY trip_chat_return_history ON public.messages TO service_role",
+      ...restrictions.flatMap(([, name]) => [
+        `DROP POLICY ${name} ON public.messages`,
+        `ALTER POLICY ${name} ON public.messages RENAME TO other_restriction`,
+        `ALTER POLICY ${name} ON public.messages USING (false)`,
+      ]),
+    ]) {
+      const r = run(`${change};\n${a.reassert}`);
+      assert.notEqual(r.status, 0, change);
+      assert.match(r.stderr, /public.messages requires RLS and exactly 6 matching policies/);
+    }
+  });
+
   it("the 2274/3002 re-assertion fails when intel_observations_select_own is widened", () => {
     const a = declOf("2274_intel_claim_observation_model.sql", 223)!;
     const r = psql(`BEGIN;\nALTER POLICY intel_observations_select_own ON public.intel_observations USING (true);\n${a.reassert}\nROLLBACK;\n`);
@@ -129,7 +179,7 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     const text = a.reassert!;
     const variants: string[] = [];
     for (const m of text.matchAll(/'([a-z_]+):(\d+)'/g)) variants.push(text.replace(m[0], `'${m[1]}:${Number(m[2]) + 1}'`));
-    for (const n of ["3", "5", "73"]) {
+    for (const n of ["3", "5", "74"]) {
       const needle = `IF n <> ${n} THEN`;
       assert.equal(text.split(needle).length, 2, `exactly one "${needle}"`);
       variants.push(text.replace(needle, `IF n <> ${Number(n) + 1} THEN`));
@@ -150,4 +200,168 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     const trigger = psql(`BEGIN;\nGRANT EXECUTE ON FUNCTION public.memory_relations_owner_matches_source() TO anon;\n${a.reassert}\nROLLBACK;\n`);
     assert.equal(trigger.status, 0, `a trigger function's EXECUTE grant is not an exposure:\n${trigger.stderr}`);
   });
+});
+
+describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384|4391)_/.test(f)),
+    applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  it("runs all ten committed checks at the end of the chain", () => {
+    assert.deepEqual(plan.refused, []);
+    assert.equal(plan.blocks.length, 10);
+    for (const b of plan.blocks) {
+      const result = run(b.text);
+      assert.equal(result.status, 0, b.file + ": " + result.stderr);
+    }
+  });
+  const probes = [
+    ["4323", "REVOKE EXECUTE ON FUNCTION public.roam_coordinate(uuid,uuid,text,jsonb) FROM service_role;", "Unexpected committed definition"],
+    ["4336", "GRANT EXECUTE ON FUNCTION public.event_menu_current_sources(uuid,uuid[]) TO anon;", "Unexpected committed definition"],
+    ["4341", "ALTER FUNCTION public.publish_event_menu(text,uuid,uuid,uuid,jsonb) SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4364", "ALTER FUNCTION public.event_withdraw_excess_offers() SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4373", "REVOKE EXECUTE ON FUNCTION public.rab_quote_action(uuid,uuid,uuid,integer,integer,text,text,bigint,bigint,bigint,jsonb) FROM service_role;", "Unexpected committed definition"],
+    ["4374", "ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER rab_use_cash_response;", "Unexpected cash response trigger"],
+    ["4376", "ALTER FUNCTION public.account_deletion_terminal_ready(integer) SET work_mem='8MB';", "Unexpected committed definition"],
+    ["4384", "DROP INDEX public.roam_current_trip_review; CREATE UNIQUE INDEX roam_current_trip_review ON public.roam_trip_links(id);", "Unexpected committed Roam review index"],
+    ...[
+      "trip_action(uuid,uuid,text,jsonb)", "admission_command(uuid,uuid,uuid,jsonb)", "coordinate(uuid,uuid,text,jsonb)",
+      "calendar(uuid,text,uuid)", "resolve_interruption(uuid,uuid,uuid)", "host_invites(uuid,uuid,jsonb)", "my_withdrawals(uuid)",
+      "party_view(roam_parties,roam_occurrences,timestamptz)", "party_conflict(roam_occurrences,uuid,uuid)",
+      "transition_guard(roam_occurrences,text,uuid,jsonb,uuid)", "recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)",
+      "retire_competing_reviews(uuid,uuid,uuid)", "record_withdrawal(roam_trip_links,roam_occurrences,uuid)",
+      "person_freed(uuid,uuid)", "block_ends_delegation()", "command_access(roam_occurrences,uuid,text,uuid)", "trip_scope(roam_trip_links)", "store_review_endings(uuid[])", "settle_withdrawal()",
+      "block_reach(roam_trip_links,uuid,uuid)", "apply_block_endings(roam_trip_links)",
+    ].map(owner => ["4391", `ALTER FUNCTION public.roam_${owner} SET work_mem='8MB';`, `grants: public.roam_${owner.split("(")[0]}(`] as const),
+    ...["mixed_native(trail_mixed_recoveries)", "retire_unsubmitted(trail_mixed_recoveries,jsonb)"]
+      .map(owner => ["4391", `ALTER FUNCTION public.trail_${owner} SET work_mem='8MB';`, `grants: public.trail_${owner.split("(")[0]}(`] as const),
+    ...["ADD FOREIGN KEY (review) REFERENCES public.roam_trip_links", "ADD UNIQUE (review)", "ADD PRIMARY KEY (review)"]
+      .map(key => ["4391", `ALTER TABLE public.roam_review_endings ${key};`, "A key would make a withdrawal or a block wait"] as const),
+    ["4391", "ALTER TABLE public.roam_block_endings ADD FOREIGN KEY (link) REFERENCES public.roam_trip_links;", "A key would make a withdrawal or a block wait"],
+    ["4391", "CREATE UNIQUE INDEX ON public.roam_block_endings(link);", "A key would make a withdrawal or a block wait"],
+    ...["roam_review_endings_review", "roam_review_endings_ended_by", "roam_block_endings_link", "roam_unsent_review_people"]
+      .map(index => ["4391", `DROP INDEX public.${index};`, "A lookup of ended reviews has no valid index"] as const),
+    ["4391", "UPDATE pg_index SET indisvalid=false WHERE indexrelid='public.roam_unsent_review_people'::regclass;", "A lookup of ended reviews has no valid index"],
+    ["4391", "GRANT EXECUTE ON FUNCTION public.roam_person_freed(uuid,uuid) TO service_role;", "Unexpected committed definition"],
+    ["4391", "ALTER TABLE public.blocks DISABLE TRIGGER roam_block_ends_delegation;", "Unexpected committed block trigger"],
+    ["4391", `CREATE OR REPLACE TRIGGER roam_retire_alternates AFTER UPDATE OF state ON public.roam_parties
+      FOR EACH ROW WHEN (NEW.state IN ('withdrawn','closed') AND OLD.state NOT IN ('withdrawn','closed'))
+      EXECUTE FUNCTION public.roam_release_review_authority();`, "Unexpected committed review retirement trigger"],
+    ["4391", "GRANT SELECT ON public.roam_block_endings TO service_role;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "ALTER TABLE public.roam_consent_withdrawals DISABLE ROW LEVEL SECURITY;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "GRANT TRUNCATE ON public.roam_consent_withdrawals TO authenticated;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "GRANT SELECT(review) ON public.roam_review_endings TO anon;", "Unexpected access to a committed withdrawal table"],
+    ["4391", "ALTER TABLE public.roam_parties DISABLE TRIGGER roam_settle_withdrawal;", "Unexpected committed withdrawal trigger"],
+    ["4391", "ALTER TABLE public.roam_consent_withdrawals DROP CONSTRAINT roam_consent_withdrawals_person_fkey;", "A withdrawal would outlive its review or its person"],
+    ["4391", `ALTER TABLE public.roam_consent_withdrawals DROP CONSTRAINT roam_consent_withdrawals_link_fkey,
+      ADD CONSTRAINT roam_consent_withdrawals_link_fkey FOREIGN KEY(link) REFERENCES public.roam_trip_links;`, "A withdrawal would outlive its review or its person"],
+    ["4391", "DROP FUNCTION public.roam_withdrawal_hold_seconds();", "Unexpected definition or grants of the hold length"],
+    ["4391", "GRANT EXECUTE ON FUNCTION public.roam_withdrawal_hold_seconds() TO PUBLIC;", "Unexpected definition or grants of the hold length"],
+    ...["NULL::integer", "0", "86401"].map(length => ["4391", `CREATE OR REPLACE FUNCTION public.roam_withdrawal_hold_seconds() RETURNS integer
+      LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$ SELECT ${length} $$;`, "The hold length is not a number of seconds up to a day"] as const),
+  ] as const;
+  for (const [prefix, change, reason] of probes) {
+    it(prefix + " rejects drift and accepts the restored owner: " + change.slice(0, 90), () => {
+      const blocks = plan.blocks.filter(b => b.file.startsWith(prefix));
+      assert.equal(blocks.length, prefix === "4323" ? 2 : 1);
+      for (const b of blocks) {
+        const result = run(change + "\n" + b.text);
+        assert.notEqual(result.status, 0);
+        assert.ok(result.stderr.includes(reason), result.stderr);
+        assert.equal(run(b.text).status, 0);
+      }
+    });
+  }
+});
+
+describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f)),
+    applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  const changed = plan.blocks.filter(b => !sqlOf(b.file).includes(b.text));
+  it("finds all ten replacements", () => {
+    assert.deepEqual(plan.refused, []);
+    assert.equal(changed.length, 10);
+  });
+  for (const b of changed) {
+    it(b.file + ":" + b.line + " verifies the installed definition and rejects drift", () => {
+      const good = run(b.text);
+      assert.equal(good.status, 0, good.stderr);
+      const change = b.file.startsWith("34")
+        ? "ALTER FUNCTION public.rebuild_place_momentum(timestamptz) RENAME TO hidden_momentum;"
+        : b.file.startsWith("391")
+        ? "GRANT EXECUTE ON FUNCTION public.insert_memory_media_item(uuid,uuid,jsonb) TO anon;"
+        : b.file.startsWith("3935")
+          ? "ALTER FUNCTION public.telegraph_backfill_message_sequences(uuid) SET work_mem='8MB';"
+          : "ALTER FUNCTION public.trip_kernel_execute(jsonb) RENAME TO hidden_trip_kernel;";
+      assert.equal(run(change).status, 0);
+      const bad = run(change + "\n" + b.text);
+      assert.notEqual(bad.status, 0);
+      assert.equal(run(b.text).status, 0);
+    });
+  }
+});
+
+describe("3932 against the retired booking override", { skip: !HAVE_DB }, () => {
+  it("3932 rejects a restored KYC override even if disabled and still checks the five boosts", () => {
+    const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+    const plan = planPostconditionAmendments({
+      files: files.filter(f => f.startsWith("2085_")), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+    });
+    assert.deepEqual(plan.refused, []);
+    assert.equal(plan.blocks.length, 3);
+    const checks = plan.blocks.map(b => b.text).join("\n");
+    const good = run(checks);
+    assert.equal(good.status, 0, good.stderr);
+    for (const enabled of [true, false]) {
+      const result = run(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('rent_buddy_allow_bookings_without_kyc', ${enabled});\n` + checks);
+      assert.match(result.stderr, /retired booking override is present/);
+    }
+    assert.match(run("DELETE FROM public.feature_flags WHERE flag='MEDIA_ACTIVE_CREATOR_BOOST_ENABLED';\n" + checks).stderr, /expected 5 surviving/);
+  });
+});
+
+describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
+  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const plan = planPostconditionAmendments({
+    files: files.filter(f => /^(2190|2973|4385)_/.test(f)), applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+  });
+  for (const [prefix, change, failure] of [
+    ["2190", "ALTER TABLE public.memory_relations DISABLE TRIGGER trg_memory_relations_owner_matches;", "ownership trigger"],
+    ["2190", "ALTER FUNCTION public.memory_relations_owner_matches_source() SECURITY DEFINER;", "ownership trigger"],
+    ["2190", "GRANT EXECUTE ON FUNCTION public.memory_import_batches_enabled() TO anon;", "memory function"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.rab_open_pilot_rescue(uuid,text) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.roam_activity_rows(uuid,text,integer,uuid[]) TO authenticated;", "2973"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_over(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_payment_ended(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_ended(uuid,uuid,integer) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_returned(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_terms_changed(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_end_withdrawn() TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_activity(uuid,integer,uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_earlier(uuid,uuid,jsonb) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_waiting(uuid,uuid,integer) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_others_unpaid(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_blocks_new(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_news(uuid) TO service_role;", "private helper"],
+    ["4385", "ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) SECURITY INVOKER;", "not the reviewed definition"],
+    ["4385", "GRANT EXECUTE ON FUNCTION public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb) TO authenticated;", "wrong access"],
+    ["2973", `CREATE FUNCTION public.test_required_service_rpc() RETURNS integer
+        LANGUAGE SQL VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS 'SELECT 1';
+      REVOKE ALL ON FUNCTION public.test_required_service_rpc() FROM PUBLIC, anon, authenticated, service_role;`, "postcondition 3"],
+  ] as const) {
+    it(prefix + " rejects " + change, () => {
+      const block = plan.blocks.find(b => b.file.startsWith(prefix) && [318, 419, 165].includes(b.line))!;
+      assert.equal(run(block.text).status, 0);
+      const result = run(change + "\n" + block.text);
+      assert.notEqual(result.status, 0);
+      assert.ok(result.stderr.includes(failure), result.stderr);
+      assert.equal(run(block.text).status, 0);
+    });
+  }
 });

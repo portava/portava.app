@@ -171,9 +171,11 @@ export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly
   const before = JSON.stringify([...acked].sort());
   const mine = new Set(rows.filter((r) => r.user_id === account && r.place_id).map((r) => r.place_id as string));
   const pending: BookmarkedPlace[] = [];
+  const myGems = new Set<string>();
 
   for (const p of localForTrip) {
     if ((p.listId ?? tripId) !== tripId) continue;
+    if (p.type === 'hidden_gem' && p.listId === tripId) myGems.add(p.id);
     if (mine.has(p.id)) { acked.add(p.id); continue; }              // rule 3: only my rows acknowledge
     if (acked.has(p.id)) {                                          // rule 2: removed on the server
       acked.delete(p.id);
@@ -197,6 +199,9 @@ export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly
   const byPlace = new Map<string, TripSavedPlace>();
   for (const r of rows) {
     const t = fromServer(r, tripId, account);
+    // The shared row stores category in place_type. Keep the local page
+    // kind only for my own matching save, never a crewmate's row.
+    if (t.mine && r.place_id && myGems.has(r.place_id)) t.type = 'hidden_gem';
     const prev = byPlace.get(t.id);
     if (!prev || (!prev.mine && t.mine)) byPlace.set(t.id, t);
   }

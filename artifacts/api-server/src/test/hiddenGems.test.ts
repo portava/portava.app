@@ -229,7 +229,7 @@ function makeFakeClient(state: FakeState, userId: string) {
       },
     },
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
     _inserted: inserted,
     _updated:  updated,
   };

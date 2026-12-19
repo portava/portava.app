@@ -51,7 +51,13 @@ const PAID_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_ref
 const OPEN_STATES: readonly BookingPaymentState[] = ["creating", "awaiting_payment", "processing"];
 
 const UNAVAILABLE = () => refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.");
-const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't load this booking's payment details. Please try again. No charge was made.");
+const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't verify the current payment status. Check this booking again before starting another payment.");
+
+const awaitingReconciliation = (paymentId: string) => refusal(
+  503, "payment_reconciliation_pending",
+  "The payment outcome is being checked. Reopen this booking to check its status before trying another payment method.",
+  { paymentId },
+);
 
 /** The intent's provider state, as the slice's own lifecycle. */
 export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
@@ -109,7 +115,8 @@ async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment
 const isRecipient = (v: SliceOutcome | RecipientRecord): v is RecipientRecord => "recipientRef" in v;
 
 function payableNow(booking: BookingForPayment): boolean {
-  return PAYABLE_BOOKING_STATUSES.includes(booking.status);
+  return !booking.settlementHold && (PAYABLE_BOOKING_STATUSES.includes(booking.status) ||
+    booking.status === "in_progress" && booking.handoffVerified === true);
 }
 
 export interface QuoteRequest {
@@ -119,12 +126,15 @@ export interface QuoteRequest {
   readonly tipMinor?: number;
 }
 
-async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, tipMinor: number): Promise<SliceOutcome | BookingQuote> {
+async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, requestedTip?: number): Promise<SliceOutcome | BookingQuote> {
   if (booking.serviceMinor === null) return READ_FAILED();
   // Place of supply: an in-person service is supplied where it is performed, so
   // the buyer market is the booking's service country. Which jurisdiction taxes
   // what is the TaxProvider's answer per market; this only states the facts.
   const buyerMarket = booking.serviceCountry ?? recipient.country;
+  if (booking.reviewedTipMinor !== undefined && requestedTip !== undefined && booking.reviewedTipMinor !== requestedTip)
+    return refusal(409, "fresh_payer_approval_required", "Review a new booking offer to change the designated tip.");
+  const tipMinor = booking.reviewedTipMinor ?? requestedTip ?? 0;
   const q = await quoteBookingCharge(
     { serviceMinor: booking.serviceMinor, tipMinor, currency: booking.currency, buyerMarket, sellerMarket: recipient.country },
     deps.tax,
@@ -146,7 +156,7 @@ export async function quoteBookingPayment(deps: PaymentSliceDeps, req: QuoteRequ
   if (!payableNow(loaded.booking)) return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); if (loaded.booking.paymentMode !== "full_in_app") return NOT_IN_APP();
   const recipient = await readyRecipient(deps, loaded.booking);
   if (!isRecipient(recipient)) return recipient;
-  const q = await buildQuote(deps, loaded.booking, recipient, req.tipMinor ?? 0);
+  const q = await buildQuote(deps, loaded.booking, recipient, req.tipMinor);
   if (!isQuote(q)) return q;
   return outcome(200, { quote: quoteBody(q) });
 }
@@ -175,6 +185,10 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   if (isOutcome(loaded)) return loaded;
   const { booking, payments } = loaded;
   if (payments.some((p) => PAID_STATES.includes(p.state))) return refusal(409, "already_paid", "This booking has already been paid for.");
+  // A retryable label cannot undo a recorded capture. Wait for reconciliation
+  // before creating another intent or handing an existing intent to the payer.
+  const captured = payments.find((p) => p.amountCapturedMinor > 0);
+  if (captured) return awaitingReconciliation(captured.id);
   if (!payableNow(booking)) return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); if (booking.paymentMode !== "full_in_app") return NOT_IN_APP(); const owed = await settleOwedCancels(deps, payments); if (owed) return owed; // Step 5(b): an earlier declined intent is closed first
 
   const parties = await deps.bookingParties(booking);
@@ -183,9 +197,9 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   const recipient = await readyRecipient(deps, booking);
   if (!isRecipient(recipient)) return recipient;
 
-  const quote = await buildQuote(deps, booking, recipient, req.tipMinor ?? 0);
+  const quote = await buildQuote(deps, booking, recipient, req.tipMinor);
   if (!isQuote(quote)) return quote;
-  if (req.expectedTotalMinor !== undefined && req.expectedTotalMinor !== quote.amount.amountMinor) {
+  if ((booking.reviewedTipMinor !== undefined || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
     return refusal(422, "quote_changed", "The price changed since it was shown. Please review the new total. No charge was made.", { quote: quoteBody(quote) });
   }
 
@@ -202,7 +216,9 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
 
   let record: BookingPaymentRecord;
   if (open) {
-    if (open.amount.amountMinor !== quote.amount.amountMinor || open.amount.currency !== quote.amount.currency) {
+    if (open.amount.amountMinor !== quote.amount.amountMinor || open.amount.currency !== quote.amount.currency ||
+        open.recipientPartyId !== recipient.partyId || open.components.tipMinor !== quote.components.tipMinor ||
+        open.components.taxMinor !== quote.components.taxMinor || open.components.serviceMinor !== quote.components.serviceMinor) {
       // An open attempt was created for a different total. It must not be confirmed for an amount nobody sees now.
       return refusal(409, "payment_in_progress", "A payment for a different amount is already in progress for this booking. Please contact support.");
     }
@@ -249,6 +265,9 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
     // will see: a crash between the two is resumed by re-sending the same key.
     const ins = await deps.store.insertPayment(record);
     if (!ins.ok) {
+      if (ins.detail === "fresh_payer_approval_required") {
+        return refusal(409, ins.detail, "The payer must approve these payment terms before collection.");
+      }
       return ins.conflict
         ? refusal(409, "payment_in_progress", "A payment for this booking is already being set up. Please try again in a moment.")
         : READ_FAILED();
@@ -276,7 +295,7 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   const opened = created.status === "ok" || created.status === "requires_action";
   const ended = created.status === "declined" || ((created.status === "failed" || created.status === "unavailable") && !created.retriable);
   if (opened || ended) {
-    const statusWrite = await deps.store.setBookingPaymentStatus(booking.bookingId, opened ? "pending" : "failed");
+    const statusWrite = await deps.store.setBookingPaymentStatus(booking.bookingId, opened ? "pending" : "failed", booking.paymentStatus);
     if (!statusWrite.ok) return READ_FAILED();
   }
   return answerIntent(deps, record, created, quote);
@@ -292,18 +311,25 @@ async function answerIntent(
   const now = deps.now().toISOString();
   if (r.status === "ok" || r.status === "requires_action" || (r.status === "declined" && r.value)) {
     const snap = r.value as PaymentIntentSnapshot;
-    const state: BookingPaymentState = r.status === "declined" ? "failed" : stateFromIntent(snap);
-    const write = await deps.store.updatePayment(record.id, {
+    const state: BookingPaymentState = r.status === "declined" ? "failed" : snap.state === "succeeded" ? "processing" : stateFromIntent(snap);
+    const patch = {
       intentRef: snap.intentRef,
       intentState: snap.state,
       state: record.state === "creating" || OPEN_STATES.includes(record.state) ? state : record.state,
       failureReason: r.status === "declined" ? r.reason : null,
+      ...(r.status === "declined" ? { providerCancelOwed: true } : {}),
       updatedAt: now,
-    });
+    };
+    const write = await deps.store.updatePaymentIfUnchanged(record.id, record, patch);
     if (!write.ok) return READ_FAILED();
     if (r.status === "declined") {
-      const cancelled = await cancelDeclinedIntent(deps, { ...record, intentRef: snap.intentRef }); const cw = await deps.store.updatePayment(record.id, { intentState: cancelled ? "canceled" : snap.state, providerCancelOwed: !cancelled, updatedAt: now }); if (!cw.ok) return READ_FAILED();
-      return refusal(402, "payment_declined", "Your payment was declined. No charge was made. You can try another payment method.", { paymentId: record.id });
+      const held = { ...record, ...patch };
+      const cancelled = await cancelDeclinedIntent(deps, held);
+      if (cancelled) {
+        const closed = await deps.store.updatePaymentIfUnchanged(record.id, held, { intentState: "canceled", providerCancelOwed: false, updatedAt: now });
+        if (!closed.ok) return READ_FAILED();
+      }
+      return declineOutcome(record.id, cancelled);
     }
     return outcome(r.status === "requires_action" ? 202 : 201, {
       paymentId: record.id,
@@ -315,18 +341,18 @@ async function answerIntent(
     });
   }
   if (r.status === "declined") {
-    const write = await deps.store.updatePayment(record.id, { state: "failed", failureReason: r.reason, updatedAt: now });
+    const write = await deps.store.updatePaymentIfUnchanged(record.id, record, { state: "failed", failureReason: r.reason, updatedAt: now });
     if (!write.ok) return READ_FAILED();
     return refusal(402, "payment_declined", "Your payment was declined. No charge was made.", { paymentId: record.id });
   }
-  // failed / unavailable. A retriable answer keeps the row `creating` so the same key is re-sent next time.
-  if (!r.retriable) {
-    const write = await deps.store.updatePayment(record.id, { state: "failed", failureReason: `${r.status}:${r.reason}`, updatedAt: now });
-    if (!write.ok) return READ_FAILED();
-  }
+  if (r.retriable) return awaitingReconciliation(record.id);
+  const write = await deps.store.updatePaymentIfUnchanged(record.id, record, {
+    state: "failed", failureReason: `${r.status}:${r.reason}`, updatedAt: now,
+  });
+  if (!write.ok) return READ_FAILED();
   return r.status === "unavailable"
     ? refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.", { reason: r.reason })
-    : refusal(r.retriable ? 503 : 422, "payment_failed", "The payment could not be set up. No charge was made.", { reason: r.reason });
+    : refusal(422, "payment_failed", "The payment could not be set up. No charge was made.", { reason: r.reason });
 }
 
 export interface ConfirmRequest {
@@ -351,8 +377,13 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   }
   const loaded = await loadForTraveller(deps, req.bookingId, req.actorUserId);
   if (isOutcome(loaded)) return loaded;
+  if (loaded.booking.settlementHold) return refusal(409, "segment_settlement_review", "Payment is on hold while Finance reviews the served segment.");
+  if (!payableNow(loaded.booking)) return refusal(409, "booking_not_payable", "This booking can no longer accept a payment confirmation.");
   const open = loaded.payments.find((p) => p.state === "awaiting_payment" && p.intentRef);
   if (!open || !open.intentRef) return refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
+  // A late capture can arrive between opening this attempt and confirming it.
+  const captured = loaded.payments.find((p) => p.amountCapturedMinor > 0 || PAID_STATES.includes(p.state));
+  if (captured) return awaitingReconciliation(captured.id);
   const r = await deps.provider.confirmPaymentIntent({
     idempotencyKey: `${open.idempotencyKey}:confirm:${req.requestKey ?? req.paymentMethodRef}`,
     intent: intentHandle({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef }),
@@ -364,7 +395,7 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     // NOT 'succeeded' here, even if the snapshot says so: money is recognised by the signed webhook only.
     const snap = r.value;
     const state: BookingPaymentState = snap.state === "succeeded" ? "processing" : stateFromIntent(snap);
-    const w = await deps.store.updatePayment(open.id, { intentState: snap.state, state, updatedAt: now });
+    const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { intentState: snap.state, state, updatedAt: now });
     if (!w.ok) return READ_FAILED();
     return outcome(r.status === "requires_action" ? 202 : 200, {
       paymentId: open.id,
@@ -375,15 +406,16 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     });
   }
   if (r.status === "declined") {
-    const cancelled = await cancelDeclinedIntent(deps, open); const w = await deps.store.updatePayment(open.id, { state: "failed", failureReason: r.reason, intentState: cancelled ? "canceled" : (r.value?.state ?? open.intentState), providerCancelOwed: !cancelled, updatedAt: now });
+    const cancelled = await cancelDeclinedIntent(deps, open); const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { state: "failed", failureReason: r.reason, intentState: cancelled ? "canceled" : (r.value?.state ?? open.intentState), providerCancelOwed: !cancelled, updatedAt: now });
     if (!w.ok) return READ_FAILED();
-    const s = await deps.store.setBookingPaymentStatus(open.bookingId, "failed");
+    const s = await deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus);
     if (!s.ok) return READ_FAILED();
-    return refusal(402, "payment_declined", "Your payment was declined. No charge was made. You can try another payment method.", { paymentId: open.id });
+    return declineOutcome(open.id, cancelled);
   }
+  if (r.retriable) return awaitingReconciliation(open.id);
   return r.status === "unavailable"
     ? refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.", { reason: r.reason })
-    : refusal(r.retriable ? 503 : 422, "payment_failed", "The payment could not be confirmed. No charge was made.", { reason: r.reason });
+    : refusal(422, "payment_failed", "The payment could not be confirmed. No charge was made.", { reason: r.reason });
 }
 
 // ── Step 5(b): a declined attempt's intent is cancelled through the contract ──
@@ -396,18 +428,23 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
 // the booking, which opens no new intent while one is still owed: at most one
 // open intent per booking.
 
-/** True when the intent is closed (cancelled now, or no longer cancellable because it already ended). */
+function declineOutcome(paymentId: string, cancelled: boolean): SliceOutcome {
+  const message = cancelled
+    ? "Your payment was declined. You can try another payment method."
+    : "Your payment method was declined. The provider is checking the earlier attempt. Check this booking before trying another payment.";
+  return refusal(402, "payment_declined", message, { paymentId });
+}
+
+/** Only a confirmed, uncaptured cancellation makes a replacement intent safe. */
 async function cancelDeclinedIntent(deps: PaymentSliceDeps, p: Pick<BookingPaymentRecord, "idempotencyKey" | "intentRef" | "chargeModel" | "recipientRef">): Promise<boolean> {
-  if (!p.intentRef) return true;
-  const r = await deps.provider.cancelPaymentIntent({
-    idempotencyKey: `${p.idempotencyKey}:cancel`,
-    intent: intentHandle({ intentRef: p.intentRef, chargeModel: p.chargeModel, recipientRef: p.recipientRef }),
-    reason: "abandoned",
-  });
-  if (r.status === "ok") return true;
-  // illegal_state: the intent already ended (cancelled, or captured — which the
-  // signed webhook reconciles as money). Nothing is left to cancel.
-  return r.status === "failed" && r.reason === "illegal_state";
+  if (!p.intentRef) return false;
+  const intent = intentHandle({ intentRef: p.intentRef, chargeModel: p.chargeModel, recipientRef: p.recipientRef });
+  const result = await deps.provider.cancelPaymentIntent({ idempotencyKey: `${p.idempotencyKey}:cancel`, intent, reason: "abandoned" });
+  const receipt = result.status === "failed" && result.reason === "illegal_state"
+    ? await deps.provider.getPaymentIntent(intent)
+    : result;
+  return receipt.status === "ok" && receipt.value.intentRef === p.intentRef &&
+    receipt.value.state === "canceled" && receipt.value.amountCapturedMinor === 0;
 }
 
 /** Retry every owed cancellation for the booking; a refusal while one is still owed, else null. */
@@ -416,9 +453,9 @@ async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly Book
     if (!p.providerCancelOwed) continue;
     const done = await cancelDeclinedIntent(deps, p);
     if (!done) {
-      return refusal(503, "payments_unavailable", "A previous payment attempt for this booking is still being closed. No charge was made. Please try again shortly.", { reason: "provider_cancel_owed" });
+      return refusal(503, "payments_unavailable", "The provider is checking an earlier payment attempt. Check this booking again shortly.", { reason: "provider_cancel_owed" });
     }
-    const w = await deps.store.updatePayment(p.id, { providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
+    const w = await deps.store.updatePaymentIfUnchanged(p.id, p, { providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
     if (!w.ok) return READ_FAILED();
   }
   return null;

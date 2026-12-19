@@ -22,12 +22,13 @@
  *  - Location privacy: show_exact_location gate
  */
 
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
-import { _setTestClient } from "../lib/http.js";
+import { _setTestClient } from "../lib/http.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── Fake Supabase builder (same pattern as events.test.ts) ────────────────────
 
@@ -61,7 +62,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     event_posts:           tables.event_posts            ?? { rows: [] },
     event_media:           tables.event_media            ?? { rows: [] },
     event_reports:         tables.event_reports          ?? { rows: [] },
-    event_activity_log:    tables.event_activity_log     ?? { rows: [] },
+    event_activity_log:    tables.event_activity_log     ?? { rows: (tables.event_invites?.rows ?? []).map(invitationRecord) }, // honest invitations, as the route leaves them
     event_reminders:       tables.event_reminders        ?? { rows: [] },
     event_drafts:          tables.event_drafts           ?? { rows: [] },
     event_attendees:       tables.event_attendees        ?? { rows: [] },
@@ -85,11 +86,12 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
   function chain(tableName: string, filtered: Row[]) {
     let limitCount: number | null = null;
     let singleMode = false;
+    let returningDelete = false;
     let pendingOp: null | { type: "delete" } | { type: "update"; data: Row } = null;
     let isNullCols: string[] = [];
 
     const obj: any = {
-      select()  { return obj; },
+      select()  { returningDelete = pendingOp?.type === "delete"; return obj; },
       insert(data: Row | Row[]) {
         const table = db[tableName] ?? (db[tableName] = { rows: [] });
         if (table.nextInsertError) {
@@ -182,7 +184,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.map((row) => {
@@ -209,7 +211,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.reduce<Row[]>((acc, row) => {
@@ -235,7 +237,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     return obj;
   }
 
-  return {
+  const client = {
     from(tableName: string) {
       const table = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...table.rows]);
@@ -249,6 +251,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     },
     _db: db,
   };
+  installEventManagerRpc(client, ID.host1);
+  return client;
 }
 
 // ── UUID constants ─────────────────────────────────────────────────────────────
@@ -1589,8 +1593,8 @@ describe("POST /api/events/:id/add-to-trip — membership gates", () => {
       trip_members:     { rows: opts.tripMember
         ? [{ trip_id: TRIP_ID, user_id: ID.user1, role: "member" }]
         : [] },
-      // The door's Trust gate reads the trip (census-trips §85); user1 alone on it is a solo trip, not gated.
-      trips:            { rows: [{ id: TRIP_ID, owner_id: ID.user1 }] },
+      // A non-member must also be a non-owner. Older trip owners can lack a crew row.
+      trips:            { rows: [{ id: TRIP_ID, owner_id: opts.tripMember ? ID.user1 : ID.host1 }] },
       trip_plan_items:  { rows: opts.alreadyAdded
         ? [{ id: "existing-plan-item", trip_id: TRIP_ID, source_type: "event", source_id: ID.ev1, removed_at: null, creator_id: ID.user1, location_is_private: true }] // census-trips §87.3 (D-65): the caller's own
         : [] },

@@ -36,7 +36,9 @@ test('orphan pending dubbing retains retry identity', async () => {
 for (const table of ['media_assets', 'media_caption_translation_artifacts', 'media_dubbing_artifacts', 'feature_flags']) {
   for (const kind of ['null', 'error', 'object', 'undefined']) test(`${table} ${kind} inventory never becomes known empty`, async () => {
     const fixture = accountMediaFixture();
-    fixture.state.before = operation => operation.table === table && operation.action === 'select'
+    // The check for records of other people's files reads by one column, before the
+    // claim. The inventory that this is about reads by either.
+    fixture.state.before = operation => operation.table === table && operation.action === 'select' && (table !== 'media_assets' || operation.filters.some(([kind]) => kind === 'or'))
       ? { data: kind === 'object' ? {} : kind === 'undefined' ? undefined : null, error: kind === 'error' ? new Error('Unavailable') : null } : undefined;
     if (table === 'feature_flags' && kind === 'null') return assert.equal((await execute(fixture)).ok, true);
     assert.equal((await execute(fixture)).ok, false); pending(fixture);

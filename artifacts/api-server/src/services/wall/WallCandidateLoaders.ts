@@ -41,7 +41,9 @@ import { isPostPublished, decidePostReadable } from "../../lib/postVisibility.js
 import { loadViewerTripIds } from "../../lib/mediaEligibility.js";
 import {
   resolveViewer,
+  type ViewerResolved,
   loadEligibleCandidates,
+  loadEligibleCandidatesOrRefuse,
   projectCandidatesProtected,
 } from "../media/MediaProjectionService.js";
 import { type MediaCandidateRow } from "../../lib/media/mediaProjection.js";
@@ -124,6 +126,7 @@ export interface LoaderOptions {
    * exclusive with `snapshotAtIso`: For You sets the snapshot, Following sets this.
    */
   followingCursorPublishedAt?: string;
+  wanted?: string[];
 }
 
 /** The effective created-at ceiling for a loader: the For You snapshot freeze, or
@@ -381,7 +384,7 @@ export async function loadPostcardCandidates(
   opts: LoaderOptions = {},
 ): Promise<LoadedWallCandidates> {
   const followed = [...viewer.followedCreatorIds];
-  if (followed.length === 0) return emptyLoaded(); // no in-graph postcards to show
+  if (!opts.wanted && followed.length === 0) return emptyLoaded();
 
   const horizon = loaderHorizon(opts);
 
@@ -392,10 +395,10 @@ export async function loadPostcardCandidates(
   // keyed by the postcard entity id, not the post id (spec §16).
   const postcardIdByPostId = new Map<string, string>();
   try {
-    const pages = await Promise.all(chunks(followed).map(async (authors) => {
+    const pages = await Promise.all((opts.wanted ? [opts.wanted] : chunks(followed)).map(async (keys) => {
       let dq = sc.from("passport_postcards")
         .select("id, post_id, user_id, status, deleted_at, created_at")
-        .in("user_id", authors).eq("status", "active")
+        .in(opts.wanted ? "post_id" : "user_id", keys).eq("status", "active")
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(LOADER_FETCH);
       if (horizon) dq = dq.lte("created_at", horizon);
       return rowsOrThrow(await dq);
@@ -437,7 +440,7 @@ export async function loadPostcardCandidates(
     // In-memory guards, independent of the query filters: the row must be one
     // a live postcard points at (the discriminator) and must be published.
     rows = rowsOrThrow(await q).filter(
-      (r) => r && postcardPostIds.has(String(r.id)) && viewer.followedCreatorIds.has(String(r.author_id)) && isPostPublished(r),
+      (r) => r && postcardPostIds.has(String(r.id)) && ((mode === "following" && opts.wanted?.includes(String(r.id))) || viewer.followedCreatorIds.has(String(r.author_id))) && isPostPublished(r),
     );
   } catch (err) {
     logger.warn({ err }, "postcard candidate read failed — degrading to no postcards");
@@ -547,13 +550,19 @@ export async function loadVideoMediaCandidates(
   sc: any,
   viewerId: string,
   opts: LoaderOptions = {},
+  scanViewer?: ViewerResolved,
 ): Promise<LoadedWallCandidates> {
   try {
-    const resolved = await resolveViewer(sc, viewerId, { needFollows: true });
-    if (resolved.followedCreatorIds.size === 0) return emptyLoaded();
+    const resolved = scanViewer?.viewerId === viewerId
+      ? { ...scanViewer }
+      : await resolveViewer(sc, viewerId, { needFollows: true });
+    if (!opts.wanted && resolved.followedCreatorIds.size === 0) return emptyLoaded();
 
-    const fetched: MediaCandidateRow[] = await loadEligibleCandidates(sc, resolved, {
-      feedType: "following",
+    // A catalog read must distinguish an unavailable source from an empty one
+    // before it can freeze a ranking or advance a cursor.
+    const load = opts.wanted ? loadEligibleCandidatesOrRefuse : loadEligibleCandidates;
+    const fetched: MediaCandidateRow[] = await load(sc, resolved, {
+      feedType: "following", postIds: opts.wanted, catalog: Boolean(opts.wanted),
       limit: LOADER_FETCH,
     });
     // Apply the loader horizon (For You freeze or Following slide): drop media
@@ -681,15 +690,15 @@ export async function loadSharedMomentCandidates(
 
   let memberships: any[] = [];
   try {
-    memberships = rowsOrThrow(
-      await sc
+    let membershipQuery = sc
         .from("shared_moment_memberships")
         .select("role, status, shared_moments(*)")
         .eq("user_id", viewerId)
         .eq("status", "accepted")
         .order("updated_at", { ascending: false })
-        .limit(LOADER_FETCH),
-    );
+        .limit(LOADER_FETCH);
+    if (opts.wanted) membershipQuery = membershipQuery.in("moment_id", opts.wanted);
+    memberships = rowsOrThrow(await membershipQuery);
   } catch (err) {
     logger.warn({ err }, "shared moment membership read failed — degrading to no moments");
     return failedLoad();

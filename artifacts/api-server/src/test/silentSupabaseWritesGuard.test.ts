@@ -138,6 +138,47 @@ describe("findSilentSupabaseWrites — promise .catch shape", () => {
   });
 });
 
+describe("findSilentSupabaseWrites — dropped insertInAppNotice error", () => {
+  const shapes = (body: string) =>
+    findSilentSupabaseWrites(`async function f(sc: any) {\n${body}\n}`, F).map((v) => v.shape);
+
+  it("flags every way of calling it without reading the error", () => {
+    for (const body of [
+      `await insertInAppNotice(sc, { a: 1 });`,
+      `void insertInAppNotice(sc, { a: 1 });`,
+      // The exact form 20a200819 left in routes/events.ts.
+      `await Promise.allSettled(rows.map((r: any) => insertInAppNotice(sc, { a: r.id })));`,
+      `await insertInAppNotice(sc, { a: 1 }).then(() => {});`,
+      `await insertInAppNotice(sc, { a: 1 }).then(({ error }) => {});`,
+      `const { error } = await insertInAppNotice(sc, { a: 1 });`,
+      `const { error: lost } = await insertInAppNotice(sc, { a: 1 }); log({ error: 1 });`,
+      `{ const { error } = await insertInAppNotice(sc, { a: 1 }); } const { error } = await other(); if (error) log(error);`,
+    ]) assert.deepEqual(shapes(body), ["dropped-notice"], body);
+  });
+
+  it("does NOT flag a call whose error is read, or one with the escape hatch", () => {
+    for (const body of [
+      `const { error } = await insertInAppNotice(sc, { a: 1 }); if (error) logger.warn({ err: error }, "x");`,
+      `const { error: notifyErr } = await insertInAppNotice(sc, { a: 1 }); if (notifyErr) logger.warn({ err: notifyErr }, "x");`,
+      `await insertInAppNotice(sc, { a: 1 }).then(({ error }) => { if (error) logger.warn({ err: error }, "x"); });`,
+      `// ${ESCAPE_HATCH}: a test double\n await insertInAppNotice(sc, { a: 1 });`,
+    ]) assert.deepEqual(shapes(body), [], body);
+  });
+
+  it("does NOT flag the helper's own declaration", () => {
+    assert.deepEqual(findSilentSupabaseWrites(
+      `export async function insertInAppNotice(db: any, row: any) { return db.from("notifications").insert(row); }`, F), []);
+  });
+
+  it("the review prompt in routes/events.ts fails the guard again if its log line goes", () => {
+    const src = readFileSync(new URL("../routes/events.ts", import.meta.url), "utf8");
+    const dropped = (s: string) => findSilentSupabaseWrites(s, F).filter((v) => v.shape === "dropped-notice").length;
+    const cut = src.replace(/\.then\(\(\{ error \}\) => \{ if \(error\) req\.log\?\.warn\([^\n]*review prompt: in-app notice not stored"\); \}\)/, "");
+    assert.notEqual(cut, src, "the log line is gone from routes/events.ts");
+    assert.deepEqual([dropped(src), dropped(cut)], [0, 1]);
+  });
+});
+
 describe("compareToBaseline — ratchet semantics", () => {
   const v = (file: string, line: number) =>
     ({ file, line, shape: "try-catch" as const, call: "await sc.from(t).insert(" });
@@ -216,9 +257,9 @@ describe("the guard is enforced, not merely tested", () => {
     );
   });
 
-  it("the subject has not vanished — 15 file entries, 18 sites", () => {
+  it("the subject has not vanished — 13 file entries, 15 sites", () => {
     // A scan that finds nothing passes `newViolations: []` trivially. The stale
-    // check already catches a fully broken walk (all 15 entries would read as
+    // check already catches a fully broken walk (all 13 entries would read as
     // stale), but not a walk that silently loses SOME of the tree. Pinning both
     // totals means a scanner that quietly stops seeing files fails here rather
     // than reporting a clean repository.
@@ -227,8 +268,8 @@ describe("the guard is enforced, not merely tested", () => {
     // baseline count because a site was genuinely fixed is expected — update
     // both numbers in the same commit, and never raise either.
     const b = baseline();
-    assert.equal(Object.keys(b).length, 15, "baseline file entries");
-    assert.equal(Object.values(b).reduce((a, n) => a + n, 0), 18, "baselined sites");
-    assert.equal(scanTree().length, 18, "sites actually found in the tree");
+    assert.equal(Object.keys(b).length, 13, "baseline file entries");
+    assert.equal(Object.values(b).reduce((a, n) => a + n, 0), 15, "baselined sites");
+    assert.equal(scanTree().length, 15, "sites actually found in the tree");
   });
 });

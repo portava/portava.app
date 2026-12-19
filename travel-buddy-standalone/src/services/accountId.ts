@@ -13,6 +13,8 @@
  * safely callable from a background task, not just component code.
  */
 
+import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
+
 // undefined = use the real lazy-imported auth.ts (default)
 // null      = force "no account" (signed out / unresolvable)
 // '<id>'    = force this account id
@@ -23,7 +25,18 @@ let _testAccountId: string | null | undefined = undefined;
  * the real lookup.
  */
 export function _setTestAccountId(id: string | null | undefined): void {
+  testRevision++;
   _testAccountId = id;
+}
+
+let testRevision = 0;
+
+/** Capture synchronously before queued device I/O. SDK session replacement,
+ * including a new sign-in to the same account, invalidates outstanding work. */
+export function captureLocalAccount(): { ownerId: string; isCurrent: () => boolean } | null {
+  if (_testAccountId === undefined) return captureObservedOwnerSnapshot();
+  const revision = testRevision;
+  return _testAccountId ? { ownerId: _testAccountId, isCurrent: () => revision === testRevision } : null;
 }
 
 /**

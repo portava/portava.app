@@ -1508,7 +1508,7 @@ router.get(
       ? client
           .from("message_thread_members")
           .select("thread_id, user_id, left_at, visible_from_at")
-      : client.from("message_thread_members").select("thread_id, user_id, left_at");
+      : client.from("message_thread_members").select("thread_id, user_id, left_at, trip_return_from_at");
     const { data: memberships, error: memberErr } = await membershipQuery
       .eq("user_id", user.id)
       .is("left_at", null)

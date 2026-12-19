@@ -14,6 +14,8 @@
  */
 
 import React from 'react';
+import { Alert } from 'react-native';
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
 import { render, screen, act, fireEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
@@ -230,4 +232,29 @@ describe('Public profile screen — follow lists', () => {
     await fireEvent.press(screen.getByTestId('following-pill'));
     expect(router.push).toHaveBeenLastCalledWith('/following?userId=user-pub-1&title=Traveler%2042');
   });
+});
+
+it('opens separate profile actions and dismisses without confirming Block', async () => {
+  mockGetPublicShowcase.mockResolvedValue([]);
+  mockGetProfileByHandle.mockResolvedValue({ ok: true, data: SOCIAL });
+  mockUsePublicPassport.mockReturnValue(hookState(profile({})));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    await render(<PublicPassportScreen />);
+    const button = (name: string) => screen.getByRole('button', { name });
+    await fireEvent.press(await screen.findByRole('button', { name: 'More options' }));
+    for (const name of ['Save profile', 'Mute', 'Report', 'Block user', 'Close profile menu']) expectSeparateAction(button(name));
+    await fireEvent.press(button('Close profile menu'));
+    expect(screen.queryByText('Report')).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+    expect(button('More options').props.accessibilityState.expanded).toBe(false);
+    await fireEvent.press(button('More options'));
+    await fireEvent.press(button('Block user'));
+    expect(alert).toHaveBeenCalledWith('Block user', expect.any(String), expect.arrayContaining([
+      expect.objectContaining({ text: 'Cancel', style: 'cancel' }),
+      expect.objectContaining({ text: 'Block', style: 'destructive' }),
+    ]));
+  } finally {
+    alert.mockRestore();
+  }
 });

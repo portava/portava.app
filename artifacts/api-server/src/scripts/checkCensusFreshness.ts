@@ -59,7 +59,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-
+import { changedReviews } from "./lib/censusReviewedBlobs.js";
 import { readHeadCommit, HEAD_COMMIT_ROW_SHAPE } from "./lib/censusHeadCommit.js";
 
 const REPO = new URL("../../../../", import.meta.url).pathname.replace(/\/$/, "");
@@ -1687,6 +1687,11 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // above exists to avoid.
     "travel-buddy-standalone/src/features/media/",
     "travel-buddy-standalone/src/components/media/",
+    "travel-buddy-standalone/src/hooks/useGridFeed.ts",
+    "travel-buddy-standalone/src/hooks/useWatchFeed.ts",
+    "travel-buddy-standalone/src/hooks/useGemsFeed.ts",
+    "travel-buddy-standalone/src/services/mediaFeed.ts",
+    "travel-buddy-standalone/src/lib/viewerContext.ts",
     // WIDENED 2026-09-11: cited 126 files, watched 89. Same exclusions as
     // the other censuses — package.json and check* machinery are named as tools,
     // not graded. See check:census-scope-coverage for why the ratio matters.
@@ -2231,7 +2236,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
   // stale on every commit gets switched off, and then the real staleness comes
   // back. A census is a measurement of a SURFACE, not of the tools used to read
   // it, so only the surface is scoped.
-  "census-telegraph.md": [ "artifacts/api-server/src/migrations/4022_telegraph_receipt_and_window_compatibility.sql", "artifacts/api-server/src/test/db/telegraphMemberPrivateStateColumnPrivileges.db.test.ts", "artifacts/api-server/src/migrations/3934_telegraph_member_removed_at.sql", "artifacts/api-server/src/migrations/3935_telegraph_member_window_sequence.sql", "artifacts/api-server/src/migrations/3936_telegraph_message_content_ref.sql", "artifacts/api-server/src/migrations/3937_telegraph_slo_duplicate_canonical.sql", "artifacts/api-server/src/migrations/3938_telegraph_conversation_action_refs_writer.sql", "artifacts/api-server/src/migrations/3939_telegraph_member_window_sequence_definer.sql", "artifacts/api-server/src/migrations/3940_telegraph_member_cursor_column_privileges.sql", "artifacts/api-server/src/services/telegraph/objectReference.ts", "artifacts/api-server/src/services/sharedPostSource.ts", /* 2026-11-09: current shared post authorization and preview. */ /* ADDED 2026-10-23 lane TELEGRAPH batch 1 (production-activation row moves), line-neutral */ "artifacts/api-server/src/test/db/tripMembershipThreadAtomic.db.test.ts", "artifacts/api-server/src/test/telegraphMessageKernelMigration.test.ts", "artifacts/api-server/src/test/telegraphHistoryBound.test.ts", "artifacts/api-server/src/routes/telegraphNotificationPolicy.ts", "artifacts/api-server/src/migrations/3763_trip_membership_thread_atomic.sql", "artifacts/api-server/src/test/telegraphSearch.test.ts", "artifacts/api-server/src/migrations/3901_telegraph_safety_notification_once_per_member.sql", "artifacts/api-server/src/migrations/3903_project_user_memory_block_check_of_record.sql", "artifacts/api-server/src/migrations/3904_memory_public_feed_block_check_of_record.sql", "artifacts/api-server/src/migrations/3905_post_media_public_select_block_check_of_record.sql", "artifacts/api-server/src/test/telegraphSafetyOncePerMember.test.ts", "artifacts/api-server/src/test/db/telegraphSafetyOncePerMember.db.test.ts", "artifacts/api-server/src/test/sqlBlockChecksOfRecordMigrations.test.ts", /* ADDED 2026-10-18 wave 5 migration lane (3901-3905), line-neutral */ "artifacts/api-server/src/test/exclusionReadsT220d.test.ts", "artifacts/api-server/src/test/blockWholeListPagingT220c.test.ts", "artifacts/api-server/src/test/muteReadEdgesT220c.test.ts", "artifacts/api-server/src/test/blockStatusExistenceT220c.test.ts", "artifacts/api-server/src/test/blockReadCatchGuard.test.ts", "artifacts/api-server/src/test/blockDirectionReaders.test.ts", "artifacts/api-server/src/test/blockReaderMigrationsT220.test.ts", "artifacts/api-server/src/test/blockReadNonListEdgesT220.test.ts", "artifacts/api-server/src/routes/telegraphArchive.ts", "artifacts/api-server/src/test/telegraphUnarchive.test.ts", "artifacts/api-server/src/services/telegraph/threadArchive.ts", "artifacts/api-server/src/test/telegraphSafetySignalRedrive.test.ts", "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts", "artifacts/api-server/src/routes/airport.ts", "artifacts/api-server/src/lib/mediaEligibility.ts", "artifacts/api-server/src/test/privateBlockReadRatchet.test.ts", "artifacts/api-server/src/routes/mediaFeed.ts", "artifacts/api-server/src/services/memory/memoryReadPolicy.ts", "artifacts/api-server/src/test/p0SafetyCompassRouting.test.ts", "artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts", "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts", "artifacts/api-server/src/services/telegraph/safetyNotifications.ts", "artifacts/api-server/src/routes/trips.ts", "artifacts/api-server/src/routes/meetups.ts", "artifacts/api-server/src/compass/CompassLiveEngine.ts", "artifacts/api-server/src/routes/trips-expansion.ts", "artifacts/api-server/src/test/telegraphStampCardPresence.test.ts", "artifacts/api-server/src/test/notificationCausalProducers.test.ts", "artifacts/api-server/src/test/telegraphMessageNotifications.test.ts", "artifacts/api-server/src/services/notifications/causalEvents.ts", "artifacts/api-server/src/services/notifications/planNotifications.ts", "artifacts/api-server/src/compass/CompassSenseEngine.ts", "artifacts/api-server/src/test/telegraphClientNegotiation.test.ts", "artifacts/api-server/src/test/telegraphCoordinationNotifications.test.ts", "artifacts/api-server/src/test/telegraphMessageTreeMediaMirror.test.ts", "travel-buddy-standalone/app/messages/[id].tsx", "travel-buddy-standalone/src/features/telegraph/composer/composerMenu.ts", "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx", "travel-buddy-standalone/src/features/telegraph/composer/PortavaTripShareSheet.tsx", "travel-buddy-standalone/src/features/telegraph/composer/portavaTripPickerApi.ts", "travel-buddy-standalone/src/features/telegraph/__tests__/composerMenu.component.test.tsx", "travel-buddy-standalone/src/features/telegraph/__tests__/PortavaTripShareSheet.component.test.tsx", "travel-buddy-standalone/src/features/telegraph/__tests__/portavaTripPickerApi.component.test.ts", "travel-buddy-standalone/src/features/telegraph/__tests__/portavaTripComposerConnection.component.test.tsx", "travel-buddy-standalone/src/services/messagingOwnerRequest.ts", "travel-buddy-standalone/src/services/__tests__/messagingOwnerRequest.component.test.ts", "travel-buddy-standalone/src/services/__tests__/messagingNativeOwnerBoundary.component.test.ts", "travel-buddy-standalone/src/lib/e2ee/realPort.ts", "travel-buddy-standalone/src/lib/mlsSession.ts", "travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx", "travel-buddy-standalone/src/services/__tests__/follows.searchUsersFence.component.test.ts", "artifacts/api-server/src/lib/eventViewAccess.ts", "artifacts/api-server/src/test/eventViewAccessHonesty.test.ts",
+  "census-telegraph.md": [ "artifacts/api-server/src/migrations/4352_telegraph_direct_conversations.sql", "artifacts/api-server/src/services/telegraph/directConversation.ts", "artifacts/api-server/src/test/messagingAcceptRaces.test.ts", "artifacts/api-server/src/test/messagingAcceptInterruption.test.ts", "artifacts/api-server/src/migrations/4022_telegraph_receipt_and_window_compatibility.sql", "artifacts/api-server/src/test/db/telegraphMemberPrivateStateColumnPrivileges.db.test.ts", "artifacts/api-server/src/migrations/3934_telegraph_member_removed_at.sql", "artifacts/api-server/src/migrations/3935_telegraph_member_window_sequence.sql", "artifacts/api-server/src/migrations/3936_telegraph_message_content_ref.sql", "artifacts/api-server/src/migrations/3937_telegraph_slo_duplicate_canonical.sql", "artifacts/api-server/src/migrations/3938_telegraph_conversation_action_refs_writer.sql", "artifacts/api-server/src/migrations/3939_telegraph_member_window_sequence_definer.sql", "artifacts/api-server/src/migrations/3940_telegraph_member_cursor_column_privileges.sql", "artifacts/api-server/src/services/telegraph/objectReference.ts", "artifacts/api-server/src/services/sharedPostSource.ts", /* 2026-11-09: current shared post authorization and preview. */ /* ADDED 2026-10-23 lane TELEGRAPH batch 1 (production-activation row moves), line-neutral */ "artifacts/api-server/src/test/db/tripMembershipThreadAtomic.db.test.ts", "artifacts/api-server/src/test/telegraphMessageKernelMigration.test.ts", "artifacts/api-server/src/test/telegraphHistoryBound.test.ts", "artifacts/api-server/src/routes/telegraphNotificationPolicy.ts", "artifacts/api-server/src/migrations/3763_trip_membership_thread_atomic.sql", "artifacts/api-server/src/test/telegraphSearch.test.ts", "artifacts/api-server/src/migrations/3901_telegraph_safety_notification_once_per_member.sql", "artifacts/api-server/src/migrations/3903_project_user_memory_block_check_of_record.sql", "artifacts/api-server/src/migrations/3904_memory_public_feed_block_check_of_record.sql", "artifacts/api-server/src/migrations/3905_post_media_public_select_block_check_of_record.sql", "artifacts/api-server/src/test/telegraphSafetyOncePerMember.test.ts", "artifacts/api-server/src/test/db/telegraphSafetyOncePerMember.db.test.ts", "artifacts/api-server/src/test/sqlBlockChecksOfRecordMigrations.test.ts", /* ADDED 2026-10-18 wave 5 migration lane (3901-3905), line-neutral */ "artifacts/api-server/src/test/exclusionReadsT220d.test.ts", "artifacts/api-server/src/test/blockWholeListPagingT220c.test.ts", "artifacts/api-server/src/test/muteReadEdgesT220c.test.ts", "artifacts/api-server/src/test/blockStatusExistenceT220c.test.ts", "artifacts/api-server/src/test/blockReadCatchGuard.test.ts", "artifacts/api-server/src/test/blockDirectionReaders.test.ts", "artifacts/api-server/src/test/blockReaderMigrationsT220.test.ts", "artifacts/api-server/src/test/blockReadNonListEdgesT220.test.ts", "artifacts/api-server/src/routes/telegraphArchive.ts", "artifacts/api-server/src/test/telegraphUnarchive.test.ts", "artifacts/api-server/src/services/telegraph/threadArchive.ts", "artifacts/api-server/src/test/telegraphSafetySignalRedrive.test.ts", "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts", "artifacts/api-server/src/routes/airport.ts", "artifacts/api-server/src/lib/mediaEligibility.ts", "artifacts/api-server/src/test/privateBlockReadRatchet.test.ts", "artifacts/api-server/src/routes/mediaFeed.ts", "artifacts/api-server/src/services/memory/memoryReadPolicy.ts", "artifacts/api-server/src/test/p0SafetyCompassRouting.test.ts", "artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts", "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts", "artifacts/api-server/src/services/telegraph/safetyNotifications.ts", "artifacts/api-server/src/routes/trips.ts", "artifacts/api-server/src/routes/meetups.ts", "artifacts/api-server/src/compass/CompassLiveEngine.ts", "artifacts/api-server/src/routes/trips-expansion.ts", "artifacts/api-server/src/test/telegraphStampCardPresence.test.ts", "artifacts/api-server/src/test/notificationCausalProducers.test.ts", "artifacts/api-server/src/test/telegraphMessageNotifications.test.ts", "artifacts/api-server/src/services/notifications/causalEvents.ts", "artifacts/api-server/src/services/notifications/planNotifications.ts", "artifacts/api-server/src/compass/CompassSenseEngine.ts", "artifacts/api-server/src/test/telegraphClientNegotiation.test.ts", "artifacts/api-server/src/test/telegraphCoordinationNotifications.test.ts", "artifacts/api-server/src/test/telegraphMessageTreeMediaMirror.test.ts", "travel-buddy-standalone/app/messages/[id].tsx", "travel-buddy-standalone/src/features/telegraph/composer/composerMenu.ts", "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx", "travel-buddy-standalone/src/features/telegraph/composer/PortavaTripShareSheet.tsx", "travel-buddy-standalone/src/features/telegraph/composer/portavaTripPickerApi.ts", "travel-buddy-standalone/src/features/telegraph/__tests__/composerMenu.component.test.tsx", "travel-buddy-standalone/src/features/telegraph/__tests__/PortavaTripShareSheet.component.test.tsx", "travel-buddy-standalone/src/features/telegraph/__tests__/portavaTripPickerApi.component.test.ts", "travel-buddy-standalone/src/features/telegraph/__tests__/portavaTripComposerConnection.component.test.tsx", "travel-buddy-standalone/src/services/messagingOwnerRequest.ts", "travel-buddy-standalone/src/services/__tests__/messagingOwnerRequest.component.test.ts", "travel-buddy-standalone/src/services/__tests__/messagingNativeOwnerBoundary.component.test.ts", "travel-buddy-standalone/src/lib/e2ee/realPort.ts", "travel-buddy-standalone/src/lib/mlsSession.ts", "travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx", "travel-buddy-standalone/src/services/__tests__/follows.searchUsersFence.component.test.ts", "artifacts/api-server/src/lib/eventViewAccess.ts", "artifacts/api-server/src/test/eventViewAccessHonesty.test.ts",
     // ADDED 2026-10-11 with census §80 (wave W lane tg-devices): §30A.7 device
     // revocation — the revoke service, the revoked-session gate at every getUser
     // site, the push-token link, and the client half that sends the device header.
@@ -2878,7 +2883,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/constants/mapTransportStyle.test.ts",
     "travel-buddy-standalone/src/components/discovery/__tests__/DiscoveryMapView.transportLayer.component.test.tsx",
   ],
-  "census-sensing.md": [ "travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx", "travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx", "travel-buddy-standalone/src/services/sensing/deviceSensorSources.ts", "travel-buddy-standalone/src/services/sensing/installSensingCapture.ts", "travel-buddy-standalone/src/services/sensing/sensingCapture.ts", "travel-buddy-standalone/src/services/sensing/sensingTransport.ts", "travel-buddy-standalone/src/services/sensing/sensingZoneHint.ts", "travel-buddy-standalone/src/services/sensing/sensingRequest.ts", "artifacts/api-server/src/lib/sensingAtomicAdmission.ts", "artifacts/api-server/src/routes/sensingRevocation.ts", /* 2026-11-05: atomic admission and revocation are graded sensing boundaries. */
+  "census-sensing.md": [ "artifacts/api-server/src/migrations/4324_telegraph_live_reference_visibility.sql", "travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx", "travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx", "travel-buddy-standalone/src/services/sensing/deviceSensorSources.ts", "travel-buddy-standalone/src/services/sensing/installSensingCapture.ts", "travel-buddy-standalone/src/services/sensing/sensingCapture.ts", "travel-buddy-standalone/src/services/sensing/sensingTransport.ts", "travel-buddy-standalone/src/services/sensing/sensingZoneHint.ts", "travel-buddy-standalone/src/services/sensing/sensingRequest.ts", "artifacts/api-server/src/lib/sensingAtomicAdmission.ts", "artifacts/api-server/src/routes/sensingRevocation.ts", /* 2026-11-05: atomic admission and revocation are graded sensing boundaries. */
     "artifacts/api-server/src/scripts/lib/sensingPostureOnDisk.ts",
     // ADDED 2026-09-14 on the Sensing lane's standing request. The scope covered
     // `services/intel/` and `routes/intel.ts` but not `routes/intelReadModels.ts`,
@@ -4860,6 +4865,18 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.cachedPartial.component.test.tsx",
     // census-discovery §127 (wave W, lane w-trust-modlink): DV-83 C rests on the shared Overpass rule discovery.ts now delegates to (#689).
     "artifacts/api-server/src/lib/overpassAnswer.ts",
+    "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts",
+    "artifacts/api-server/src/test/livePulseImpressions.test.ts",
+    "travel-buddy-standalone/src/components/LivePulseCard.tsx",
+    "travel-buddy-standalone/src/components/LivePulseRail.tsx",
+    "travel-buddy-standalone/src/components/__tests__/LivePulseCard.buttons.component.test.tsx",
+    "travel-buddy-standalone/src/components/__tests__/LivePulseCard.planHandoff.component.test.tsx",
+    "travel-buddy-standalone/src/components/discovery/VisibleRecommendation.tsx",
+    "travel-buddy-standalone/src/features/eventMenu/__tests__/visibilityOwner.component.test.tsx",
+    "travel-buddy-standalone/src/hooks/useLivePulse.ts",
+    "travel-buddy-standalone/src/services/livePulse.ts",
+    "travel-buddy-standalone/src/services/pendingVisibleEvidence.ts",
+    "travel-buddy-standalone/src/components/discovery/__tests__/audienceLab.cardTransport.component.test.tsx",
   ],
   // ── ADDED 2026-09-15: census-passport joins the CHECKABLE set ──────────────
   //
@@ -4908,6 +4925,8 @@ const CENSUS_SCOPE: Record<string, string[]> = {
   // any verdict more likely to be right. It makes a change to a graded file
   // AUDIBLE. §18.4 of the census records what is still not certified.
   "census-passport.md": [
+    "travel-buddy-standalone/src/features/passport/passportPlanHandoff.ts",
+    "travel-buddy-standalone/src/hooks/passportProjectionCache.ts",
     "artifacts/api-server/src/lib/discoveryRankIntent.ts",
     "artifacts/api-server/src/lib/portavaRank.ts",
     "artifacts/api-server/src/test/discoveryIntegrationHooks.test.ts",
@@ -4967,6 +4986,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // Migrations a row cites as the storage its verdict turns on.
     "artifacts/api-server/src/migrations/0166_feature_flags_reconcile.sql",
     "artifacts/api-server/src/migrations/0198_place_contributor_stamps.sql",
+    "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql",
     "artifacts/api-server/src/migrations/20260730_compass_intelligence_graph.sql",
     "artifacts/api-server/src/migrations/2290_intelligence_graph_node_kinds.sql",
     "artifacts/api-server/src/migrations/2309_passport_stamp_type_vocabulary.sql",
@@ -5098,6 +5118,9 @@ interface Ack {
    * that changed and is NOT named makes the census stale again.
    */
   files?: readonly string[];
+  // Older entries name paths only. A reviewed blob narrows that permission,
+  // including when a later edit keeps exactly the same pathname.
+  reviewedBlobs?: Record<string, string>;
 }
 
 function git(args: string[]): string {
@@ -5269,12 +5292,21 @@ for (const f of files) {
     continue;
   }
 
+  const ack = acks.find((a) => a.census === f);
+  // Check reviewed versions even on a complete revert to the original tree.
+  if (ack?.since === commit && ack.reviewedBlobs !== undefined) {
+    const moved = changedReviews(ack.files ?? [], ack.reviewedBlobs, git);
+    if (moved.length) {
+      stale++;
+      problems.push(`::error::${f} is STALE. Review the changed or missing source before renewing its acknowledgement:\n    ${moved.join("\n    ")}`);
+      continue;
+    }
+  }
   if (changed.length === 0) {
     rows.push(`  ${f.padEnd(34)} FRESH at ${commit.slice(0, 8)} (0 counted files changed)`);
     continue;
   }
 
-  const ack = acks.find((a) => a.census === f);
   if (ack && ack.since === commit) {
     // An acknowledgement covers the paths it NAMES and nothing else. An entry
     // with no `files` covers nothing, which is the honest reading of a ledger
@@ -5348,7 +5380,7 @@ console.log(
 console.log(
   `NOTE: DOES NOT COVER — (1) whether a census's verdicts are RIGHT; this checks age, not accuracy, and ` +
     `check:census-integrity checks only that a census agrees with itself. Neither checks a census against the code. ` +
-    `(2) Renames: git reports the new path, so a file moved out of a counted directory stops ageing its census.`,
+    `(2) Legacy acknowledgements without reviewedBlobs cover names only. A rename out of scope may escape those older entries.`,
 );
 
 if (problems.length > 0) {

@@ -16,13 +16,15 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview } from "../routes/rentABuddy.js";
+import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview, applyReleasedBuddyReviews } from "../routes/rentABuddy.js";
 import { toLedgerEntryView } from "../routes/rentABuddyMarketplace.js";
 import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
+import { withAnswerOwner } from "./helpers/answerOwnerFake.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -240,10 +242,14 @@ function makeClient(userId: string, role = "user") {
 
           const data = Array.isArray(this._insertData) ? this._insertData : [this._insertData];
           const generatedRows: any[] = [];
+          observedInserts.push({table:t});
           for (const row of data) {
             const r = { id: `gen-${Math.random().toString(36).slice(2)}`, ...row };
             generatedRows.push(r);
             inserted.push({ table: t, row: r });
+            if (t === "rent_buddy_bookings" && r.rab_open_key) {
+              (state.bookings ??= {})[r.id] = r;
+            }
             if (t === "trust_events") {
               if (!state.trustEvents) state.trustEvents = [];
               state.trustEvents.push(r);
@@ -460,6 +466,13 @@ function makeClient(userId: string, role = "user") {
           return { data: Object.values(profiles), error: null, count: Object.values(profiles).length };
         }
 
+        if (t === "rent_buddy_packages") {
+          const packages = (state.packages ?? []).filter(pkg => this._filters.every(
+            ([op, column, value]) => op !== "eq" || pkg[column] === value,
+          ));
+          return { data: this._maybeSingle ? packages[0] ?? null : packages, error: null };
+        }
+
         if (t === "rent_buddy_profiles") {
           const bps = state.buddyProfiles ?? {};
           const eqId   = this._filters.find(([op, col]) => op === "eq" && col === "id");
@@ -513,6 +526,8 @@ function makeClient(userId: string, role = "user") {
           const reviews = state.reviews ?? [];
           let rows = [...reviews];
           for (const [op, col, val] of this._filters) {
+            if (op === "lte") rows = rows.filter((r: any) => r[col] != null && r[col] <= val);
+            if (op === "in") rows = rows.filter((r: any) => (val as any[]).includes(r[col]));
             if (op === "eq") rows = rows.filter((r: any) => r[col] === val);
           }
           if (this._maybeSingle) return { data: rows[0] ?? null, error: null };
@@ -738,7 +753,7 @@ function makeClient(userId: string, role = "user") {
     };
   }
 
-  return {
+  return withAnswerOwner({ // RAB-05: Accept/Decline/Suggest write through SQL owners; see helpers/answerOwnerFake.ts
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -748,7 +763,7 @@ function makeClient(userId: string, role = "user") {
         return { data: { user: null }, error: { message: "invalid token" } };
       },
     },
-  };
+  });
 }
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
@@ -774,7 +789,9 @@ after(() => {
   _setTestServiceClient(null);
 });
 
-function setupState(extra: Partial<FakeState> = {}) {
+const observedInserts: {table:string}[] = [];
+function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>) {
+  observedInserts.length = 0;
   const { featureFlags: extraFlags, ...restExtra } = extra;
   state = {
     featureFlags: {
@@ -835,7 +852,7 @@ function setupState(extra: Partial<FakeState> = {}) {
     ...restExtra,
   };
 
-  const client = withVerifiedBookingParties(makeClient(USER_ID), "everyone");
+  const client = withVerifiedBookingParties(withAnswerOwner(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {})), "everyone");
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
 }
@@ -1317,10 +1334,13 @@ describe("double-blind reviews", () => {
       rating: 5, body: "Great Buddy!",
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual((state as any).notifications ?? [], [], "blind submission must not alert its subject");
+    assert.ok(!observedInserts.some(({table}) => ["compass_active_user_events","notifications","user_notifications","push_notifications"].includes(table)), "blind review generated a visible activity or notification");
     assert.equal(r.body.unblinded, false, "Should not unblind after only first review");
   });
 
-  it("reveals both reviews after second side submits", async () => {
+  it("keeps submissions private until policy and moderation allow release", async () => {
     setupState({
       bookings: {
         [BOOKING_ID]: {
@@ -1341,7 +1361,7 @@ describe("double-blind reviews", () => {
       rating: 5, body: "Wonderful experience",
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(r.body.unblinded, true, "Should unblind after both sides submit");
+    assert.equal(r.body.unblinded, false, "Submitting both reviews does not approve publication");
   });
 });
 
@@ -1497,8 +1517,10 @@ describe("review display (ID domain regression)", () => {
     // Seed reviews stored with reviewee_id = BUDDY_USER (user_id) — not BUDDY_PROF (profile id)
     setupState({
       reviews: [
+        { id: "rev-blind", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER,
+          role: "traveler", rating: 1, body: "Still sealed", is_public: true, moderation_status:"approved", blind_until:"2099-01-01T00:00:00Z" },
         { id: "rev-1", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER,
-          role: "traveler", rating: 5, body: "Excellent!", is_public: true,
+          role: "traveler", rating: 5, body: "Excellent!", is_public: true, moderation_status: "approved", blind_until: "2020-01-01T00:00:00Z",
           created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       ],
     });
@@ -2424,7 +2446,126 @@ describe("Rent a Buddy — admin: review approve and reject", () => {
     _setTestServiceClient(client as any);
   }
 
-  it("admin approve sets is_public=true and moderation_status=approved", async () => {
+  // Disclosure gating lives in rab_claim_review_effects (executed in
+  // db/rabReviewReleaseEffects.db.test.ts). Here: what one claim produces.
+  function effectsDb(
+    claims: any[], summary: { data: unknown; error: unknown }, due: { data: unknown; error: unknown } = { data: true, error: null },
+    // Overrides one maybeSingle read (by table and `.eq` filters); undefined keeps the default.
+    read?: (table: string, eqs: Record<string, unknown>) => { data: unknown; error: unknown } | undefined,
+  ) {
+    const calls: Array<[string, any]> = [];
+    const inserted: any[] = [];
+    const chain = (table: string) => {
+      let insert: any = null;
+      const eqs: Record<string, unknown> = {};
+      const q: any = {
+        select: () => q, eq: (c: string, v: unknown) => { eqs[c] = v; return q; }, in: () => q, gt: () => q, lte: () => q, limit: () => q,
+        insert: (row: any) => { insert = row; return q; },
+        maybeSingle: async () => read?.(table, eqs) ?? ({ data: table === "feature_flags" ? { enabled: true } : null, error: null }),
+        single: async () => { if (insert) inserted.push({ table, ...insert }); return { data: { id: "event-1" }, error: null }; },
+        then: (ok: any, ko: any) => Promise.resolve({ data: [], error: null }).then(ok, ko),
+      };
+      return q;
+    };
+    const db = {
+      from: chain,
+      rpc: async (name: string, args: any) => {
+        calls.push([name, args]);
+        if (name === "rab_claim_review_effects") return { data: claims.shift() ?? null, error: null };
+        if (name === "rab_settle_review_effect") return { data: true, error: null };
+        if (name === "rab_review_effect_due") return due;
+        if (name === "rab_passport_service_reviews") return summary;
+        throw new Error("unexpected rpc " + name);
+      },
+    };
+    return { db, calls, inserted };
+  }
+  const claim = (over: Record<string, unknown> = {}) => ({
+    reviewId: REVIEW_ID, bookingId: BOOKING_ID, role: "traveler", reviewerId: USER_ID, revieweeId: BUDDY_USER,
+    rating: 5, submittedAt: new Date(Date.now() - 9 * 86_400_000).toISOString(), trustDone: false, passportDone: false, ...over,
+  });
+  const settles = (calls: Array<[string, any]>) =>
+    calls.filter(([n]) => n === "rab_settle_review_effect").map(([, a]) => `${a.p_stage}:${a.p_outcome}`);
+
+  it("applies nothing when no released review is owed effects", async () => {
+    const t = effectsDb([], { data: null, error: null });
+    assert.deepEqual(await applyReleasedBuddyReviews(t.db as any, BOOKING_ID), { settled: 0, deferred: 0 });
+    assert.deepEqual(t.calls.map(([n]) => n), ["rab_claim_review_effects"]);
+    assert.equal(t.inserted.length, 0);
+  });
+
+  it("credits the reviewer, then checks the reviewee's stamp threshold, acknowledging each stage", async () => {
+    const t = effectsDb([claim()], { data: { averageAsBuddy: 5, asBuddy: 2 }, error: null });
+    assert.deepEqual(await applyReleasedBuddyReviews(t.db as any, BOOKING_ID), { settled: 1, deferred: 0 });
+    assert.equal(t.inserted.length, 1);
+    assert.equal(t.inserted[0].user_id, USER_ID, "the reviewer earns, as the approved policy says");
+    assert.equal(t.inserted[0].source_id, REVIEW_ID);
+    assert.equal(t.inserted[0].delta, 4);
+    assert.deepEqual(t.calls.find(([n]) => n === "rab_passport_service_reviews")?.[1], { p_subject: BUDDY_USER });
+    assert.deepEqual(settles(t.calls), ["trust:trust_applied", "passport:passport_below_threshold"]);
+  });
+
+  it("re-reads publication just before crediting and withholds a review withdrawn since its claim", async () => {
+    const withdrawn = effectsDb([claim()], { data: null, error: null }, { data: false, error: null });
+    assert.deepEqual(await applyReleasedBuddyReviews(withdrawn.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.equal(withdrawn.inserted.length, 0);
+    assert.deepEqual(settles(withdrawn.calls), ["retry:trust_withdrawn"]);
+    const unreadable = effectsDb([claim()], { data: null, error: null }, { data: null, error: { message: "down" } });
+    await applyReleasedBuddyReviews(unreadable.db as any, BOOKING_ID);
+    assert.equal(unreadable.inserted.length, 0);
+    assert.deepEqual(settles(unreadable.calls), ["retry:eligibility_unavailable"]);
+  });
+
+  it("defers, without losing the acknowledged trust stage, when the Passport summary is unavailable", async () => {
+    const t = effectsDb([claim()], { data: null, error: { message: "unavailable" } });
+    assert.deepEqual(await applyReleasedBuddyReviews(t.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(t.calls), ["trust:trust_applied", "retry:passport_summary_unavailable"]);
+  });
+
+  it("labels an intentional off switch apart from an unreadable one; both stay owed", async () => {
+    const DOWN = { data: null, error: { message: "server closed the connection unexpectedly" } };
+    const flag = (name: string, r: { data: unknown; error: unknown }) =>
+      (table: string, eqs: Record<string, unknown>) => (table === "feature_flags" && eqs.flag === name ? r : undefined);
+
+    const trustOff = effectsDb([claim()], { data: null, error: null }, undefined, flag("trust_engine_enabled", { data: { enabled: false }, error: null }));
+    assert.deepEqual(await applyReleasedBuddyReviews(trustOff.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(trustOff.calls), ["retry:trust_flag_off"]);
+    const trustDown = effectsDb([claim()], { data: null, error: null }, undefined, flag("trust_engine_enabled", DOWN));
+    assert.deepEqual(await applyReleasedBuddyReviews(trustDown.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(trustDown.calls), ["retry:trust_flag_unreadable"]);
+    assert.equal(trustOff.inserted.length + trustDown.inserted.length, 0);
+
+    const due = { data: { averageAsBuddy: 5, asBuddy: 3 }, error: null };
+    const stampOff = effectsDb([claim({ trustDone: true })], due, undefined, flag("stamp_system_v2_enabled", { data: { enabled: false }, error: null }));
+    assert.deepEqual(await applyReleasedBuddyReviews(stampOff.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(stampOff.calls), ["retry:passport_feature_disabled"]);
+    const stampDown = effectsDb([claim({ trustDone: true })], due, undefined, flag("stamp_system_v2_enabled", DOWN));
+    await applyReleasedBuddyReviews(stampDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(stampDown.calls), ["retry:passport_switch_unreadable"]);
+    const killDown = effectsDb([claim({ trustDone: true })], due, undefined, flag("passport_stamps_enabled", DOWN));
+    await applyReleasedBuddyReviews(killDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(killDown.calls), ["retry:passport_switch_unreadable"]);
+    const missing = effectsDb([claim({ trustDone: true })], due);
+    await applyReleasedBuddyReviews(missing.db as any, BOOKING_ID);
+    assert.deepEqual(settles(missing.calls), ["retry:passport_definition_not_found"]);
+    const catalogDown = effectsDb([claim({ trustDone: true })], due, undefined, (t) => (t === "stamp_definitions" ? DOWN : undefined));
+    await applyReleasedBuddyReviews(catalogDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(catalogDown.calls), ["retry:passport_definition_unavailable"]);
+  });
+
+  it("resumes at the Passport stage and skips it for a review of the traveler", async () => {
+    const resumed = effectsDb([claim({ trustDone: true })], { data: { averageAsBuddy: 4, asBuddy: 9 }, error: null });
+    await applyReleasedBuddyReviews(resumed.db as any, null);
+    assert.equal(resumed.inserted.length, 0, "an acknowledged trust credit is not replayed");
+    assert.deepEqual(settles(resumed.calls), ["passport:passport_below_threshold"]);
+    const ofTraveler = effectsDb([claim({ role: "buddy", reviewerId: BUDDY_USER, revieweeId: USER_ID })], { data: null, error: null });
+    await applyReleasedBuddyReviews(ofTraveler.db as any, null);
+    assert.equal(ofTraveler.inserted[0].user_id, BUDDY_USER);
+    assert.equal(ofTraveler.calls.some(([n]) => n === "rab_passport_service_reviews"), false);
+    assert.deepEqual(settles(ofTraveler.calls), ["trust:trust_applied", "passport:passport_not_applicable"]);
+  });
+
+  it("admin approval records the moderation action and leaves disclosure to the database", async () => {
     setupAdminReviewState();
     const r = await req("POST", `/api/rent-a-buddy/admin/reviews/${REVIEW_ID}/approve`, {}, ADMIN_TOKEN);
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -3999,12 +4140,10 @@ describe("Rent a Buddy — grace-period sweep: no_show_pending → disputed", ()
     );
   });
 
-  it("still sends the TRAVELER's auto-completion notification when the buddy-profile lookup errors", async () => {
-    // The auto-complete step resolves buddy_id -> user_id via a batch lookup
-    // against rent_buddy_profiles purely to notify the BUDDY side. If that
-    // lookup itself returns a DB error, the traveler's own notification must
-    // still fire — a buddy-ID resolution failure must never silence the
-    // traveler side.
+  it("auto-completes when the buddy profile cannot be read, and tells nobody at that moment", async () => {
+    // The sweep no longer needs the profile: both people are told 15 minutes
+    // later from the row the database writes with the completion (4406), and a
+    // failed read there is tried again (lib/rentBuddyEndingNotices.ts).
     const client = withVerifiedBookingParties(makeClient(USER_ID), "everyone");
     _setTestClient(client as any, false);
     _setTestServiceClient(client as any);
@@ -4043,24 +4182,8 @@ describe("Rent a Buddy — grace-period sweep: no_show_pending → disputed", ()
       "booking must still be promoted to completed when the buddy-profile lookup errors",
     );
 
-    // The traveler's notification must still have fired. notifyBookingParty
-    // is fire-and-forget (a void async IIFE that starts with dynamic imports),
-    // so poll with a bounded deadline instead of a single setImmediate flush —
-    // under full-suite CPU load the dynamic import can straddle one tick.
-    const deadline = Date.now() + 5000;
-    let travelerNotified = false;
-    while (!travelerNotified && Date.now() < deadline) {
-      const notifications = (state as any).notifications ?? [];
-      travelerNotified = notifications.some(
-        (n: any) => n.user_id === USER_ID && n.event_type === "rent_buddy.booking_completed",
-      );
-      if (!travelerNotified) await new Promise((r) => setTimeout(r, 25));
-    }
-    assert.equal(
-      travelerNotified,
-      true,
-      "traveler auto-completion notification must fire even when the buddy-profile lookup errors",
-    );
+    await new Promise((ok) => setTimeout(ok, 100));
+    assert.deepEqual((state as any).notifications ?? [], []);
   });
 });
 
@@ -4352,50 +4475,20 @@ describe("Rent a Buddy — message payload: booking_id and sender_id correctness
     assert.equal(cardBody.status, "in_progress");
   });
 
-  it("complete (traveler path): milestone and card carry traveler sender_id and correct booking_id", async () => {
-    setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
-    // Traveler completes (no buddy profile for USER_ID) → isBuddyCompleting = false
-    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`);
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-
-    const msgs: any[] = (state as any).messages ?? [];
-
-    const milestone = msgs.find((m: any) => m.subtype === "rent_buddy_completed");
-    assert.ok(milestone, "expected rent_buddy_completed milestone in state.messages");
-    assert.equal(milestone.sender_id, USER_ID, "complete milestone sender_id must be the traveler (actor), not blank or swapped");
-    assert.equal(milestone.msg_type, "system");
-    assert.equal(milestone.body, "Booking completed — hope you had a great time!");
-
-    const card = msgs.find((m: any) => m.subtype === "booking_status_completed");
-    assert.ok(card, "expected booking_status_completed card in state.messages");
-    assert.equal(card.sender_id, USER_ID, "complete card sender_id must be the traveler (actor)");
-    assert.equal(card.msg_type, "booking_card");
-    const cardBody = JSON.parse(card.body);
-    assert.equal(cardBody.booking_id, BOOKING_ID, "card body booking_id must match the booking");
-    assert.equal(cardBody.status, "completed");
-  });
-
-  it("complete (buddy path): milestone and card carry buddy sender_id and pending-confirmation subtypes", async () => {
-    setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
-    // Buddy (BUDDY_USER) completes — buddy_id on the booking matches their profile → isBuddyCompleting = true
-    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`, undefined, BUDDY_TOKEN);
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-
-    const msgs: any[] = (state as any).messages ?? [];
-
-    const milestone = msgs.find((m: any) => m.subtype === "rent_buddy_pending_confirmation");
-    assert.ok(milestone, "expected rent_buddy_pending_confirmation milestone in state.messages — not rent_buddy_completed");
-    assert.equal(milestone.sender_id, BUDDY_USER, "pending-confirmation milestone sender_id must be the buddy (actor), not blank or swapped");
-    assert.equal(milestone.msg_type, "system");
-
-    const card = msgs.find((m: any) => m.subtype === "booking_status_completed_pending_traveler_confirmation");
-    assert.ok(card, "expected booking_status_completed_pending_traveler_confirmation card in state.messages — not booking_status_completed");
-    assert.equal(card.sender_id, BUDDY_USER, "pending-confirmation card sender_id must be the buddy (actor)");
-    assert.equal(card.msg_type, "booking_card");
-    const cardBody = JSON.parse(card.body);
-    assert.equal(cardBody.booking_id, BOOKING_ID, "card body booking_id must match the booking");
-    assert.equal(cardBody.status, "completed_pending_traveler_confirmation", "card body status must be completed_pending_traveler_confirmation — not completed");
-  });
+  // Who completes decides the status. The message, the card, their sender and the
+  // notice come 15 minutes later (lib/rentBuddyEndingNotices.ts) and are checked on
+  // the real schema in src/test/db/rentBuddySafetyExitParity.db.test.ts.
+  for (const [name, token, status] of [["traveler", undefined, "completed"], ["buddy", BUDDY_TOKEN, "completed_pending_traveler_confirmation"]] as const) {
+    it(`complete (${name} path): the booking is ${status}, and nobody is told at that moment`, async () => {
+      setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
+      const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`, undefined, ...(token ? [token] : []));
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.status, status);
+      await new Promise((ok) => setTimeout(ok, 100));
+      assert.deepEqual((state as any).messages ?? [], []);
+      assert.deepEqual((state as any).notifications ?? [], []);
+    });
+  }
 
   it("dispute: milestone and card carry traveler sender_id and correct booking_id", async () => {
     setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
@@ -4589,6 +4682,16 @@ describe("Rent a Buddy — notifications: recipient is the other party", () => {
       `notification recipient must be the traveler (${USER_ID}), got: ${note.user_id}`);
     assert.notEqual(note.user_id, BUDDY_USER,
       "notification must not target the buddy who performed the action");
+  });
+
+  it("refuses decline and thread access when appointment state cannot be read", async () => {
+    for (const action of ["decline", "thread"]) {
+      setupState();
+      state.selectErrorOverrides = { rent_buddy_bookings: { error: { code: "42703", message: "column unavailable" } } };
+      const response = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/${action}`, {}, BUDDY_TOKEN);
+      assert.equal(response.status, 503, JSON.stringify(response.body));
+      assert.equal(state.selectErrorOverrides.rent_buddy_bookings, undefined);
+    }
   });
 
   it("decline: traveler (not the buddy actor) receives booking_declined notification", async () => {
@@ -5212,7 +5315,7 @@ describe("D-B-RESNOTE: the buddy profile's reviews never carry the moderator's n
     setupState({
       reviews: [
         { id: "rev-n", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER, role: "traveler",
-          rating: 4, body: "Good", is_public: true, moderation_status: "approved", private_admin_note: MODERATOR_ONLY,
+          rating: 4, body: "Good", is_public: true, moderation_status: "approved", blind_until: "2020-01-01T00:00:00Z", private_admin_note: MODERATOR_ONLY,
           punctuality_score: 2, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       ],
     } as any);
@@ -5272,5 +5375,557 @@ describe("D-B-RESNOTE: the support-report response never carries admin_notes", (
     const v = toPartySupportReport({ id: "s1", booking_id: "b", reporter_id: "u", category: "other", details: null, status: "open",
       admin_notes: MODERATOR_ONLY, template_id: null, resolved_at: null, created_at: "t", updated_at: "t", some_future_column: "x" });
     assert.deepEqual(Object.keys(v).sort(), ["booking_id", "category", "created_at", "details", "id", "reporter_id", "resolved_at", "status", "template_id", "updated_at"]);
+  });
+});
+
+describe("ordinary checkout package terms", () => {
+  const pkg = {
+    id: PACKAGE_ID, buddy_id: BUDDY_PROF, category: "city", duration_h: 2,
+    price_usd: 80, max_group: 4, is_active: true, admin_review_status: "approved",
+  };
+  const body = {
+    buddyId: BUDDY_PROF, packageId: PACKAGE_ID, bookingDate: "2030-12-10",
+    startTime: "13:00", durationH: 2, groupSize: 1, city: "Tokyo", category: "city",
+    meetupLocation: "Central station", reviewedTotalMinor: 8000,
+  };
+  it("returns the selected package price and appointment on the receipt", async () => {
+    setupState({ packages: [pkg] });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.booking.totalUsd, 80);
+    assert.equal(r.body.booking.packageId, PACKAGE_ID);
+    assert.equal(r.body.booking.startTime, "13:00");
+  });
+  it("requires review after a price change", async () => {
+    setupState({ packages: [{ ...pkg, price_usd: 85 }] });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "booking_terms_changed");
+  });
+  it("answers a refused party with a conflict, not a server error, and does not say why", async () => {
+    setupState({ packages: [pkg], insertErrorOverrides: { rent_buddy_bookings: { message: "booking_party_unavailable", code: "P0001" } } });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, "booking_party_unavailable"); assert.doesNotMatch(JSON.stringify(r.body), /delet/i);
+  });
+  it("retains the two-hour hourly total for hourly checkout", async () => {
+    setupState();
+    const r = await req("POST", "/api/rent-a-buddy/bookings", { ...body, packageId: undefined, reviewedTotalMinor: 5000 });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.booking.totalUsd, 50);
+  });
+});
+
+describe("ordinary exact appointment checkout", () => {
+  it("accepts only a party-owned agenda and rejects price or assignment edits in its payload",async()=>{
+    const id="00000000-0000-4000-8000-000000008151";
+    const calls:Record<string,unknown>[]=[];
+    setupState({},async(name,args)=>{
+      if(name==="rab_session_agenda"){calls.push(args);return {data:null,error:{message:"agenda_not_found"}};}
+      return {data:null,error:{message:"unavailable"}};
+    });
+    const path="/api/rent-a-buddy/bookings/"+id+"/agenda";
+    assert.equal((await req("POST",path,{action:"propose",revision:1,generation:1,stops:[{name:"Garden",price:1}]})).status,400);
+    assert.equal((await req("POST",path,{action:"read",buddyId:BUDDY_PROF})).status,400);
+    assert.equal((await req("POST",path,{action:"read"})).status,404);
+    assert.deepEqual(calls.map(x=>[x.p_actor,x.p_booking,x.p_action]),[[USER_ID,id,"read"]]);
+  });
+  const buddyId = "00000000-0000-4000-8000-000000008152";
+  const start = Date.parse("2030-12-10T13:00:00Z") / 1000;
+  const terms = appointmentTerms.parse({
+    market: "Tokyo", service: "city", place_id: "station", start, end: start + 7200,
+    party: 1, radius_m: 500, currency: "USD",
+  });
+  const digest = requestDigest(terms);
+  const body = {
+    buddyId, bookingDate: "2030-12-10", startTime: "13:00", durationH: 2, groupSize: 1,
+    city: "Tokyo", category: "city", meetupLocation: "Station", placeId: "station", reviewedTotalMinor: 5000,
+    appointmentProtocol: 1, timeZone: "UTC", termsDigest: digest, sourceVersion: 4, openKey: "checkout-1",
+  };
+  function setupOffer(onDecision?: (args: Record<string, unknown>) => void, conflict = false) {
+    const calls: string[] = [];
+    setupState({ feeRules: { new: { buddy_level: "new", platform_fee_basis_points: 1000, traveler_service_fee_usd: 0, traveler_service_fee_pct: 0 } } }, async (name, args) => {
+      calls.push(name);
+      if (name === "rab_replay_quote_action") return { data: null, error: null };
+      if (name === "rab_claim_appointment_notices") return { data: [], error: null };
+      if (name === "rab_quote_action" && onDecision) {
+        onDecision(args);
+        if (conflict) return { data: null, error: { code: "23P01", message: "private booking details" } };
+        return { data: { receipt: { action: args.p_action }, replayed: false }, error: null };
+      }
+      if (name === "rab_read_party_fence" && args.p_viewer === USER_ID && args.p_buddy === buddyId)
+        return { data: [0, 0], error: null };
+      if (name === "rab_read_inventory" && args.p_digest === digest && args.p_viewer === USER_ID) {
+        return { data: { terms, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [{
+          id: buddyId, provider_version: 3, provider_expires: start, market: "Tokyo", services: ["city"],
+          place_label: "Station", time_zone: "UTC", place_id: "station", market_open: true, account_ok: true,
+          pair_ok: true, verified: true, covers_place: true, capacity: 2, distance_m: 500,
+          availability_layers: [[[start, start + 7200]]], busy: [], quote_minor: 5000, currency: "USD",
+        }] }, error: null };
+      }
+      return { data: null, error: { message: "unavailable" } };
+    });
+    buddyProfiles()[buddyId] = { ...buddyProfiles()[BUDDY_PROF], id: buddyId, verified: true };
+    return calls;
+  }
+  if(process.env.RAB_COMPASS_REPLAY==="1") it("receives the exact checkout command from the running Compass handset test",async()=>{
+    setupOffer();
+    const {execFile}=await import("node:child_process");
+    const {promisify}=await import("node:util");
+    const {fileURLToPath}=await import("node:url");
+    const mobile=fileURLToPath(new URL("../../../../travel-buddy-standalone/",import.meta.url));
+    const {stderr}=await promisify(execFile)(process.execPath,["node_modules/jest/bin/jest.js","--runInBand","--watchman=false",
+      "--detectOpenHandles","--testNamePattern=carries a Compass choice","--runTestsByPath",
+      "app/(rent-a-buddy)/__tests__/checkout.ageRefusal.component.test.tsx"],{
+      cwd:mobile,env:{...process.env,RAB_COMPASS_FIXTURE:JSON.stringify({base,token:FAKE_TOKEN,digest,buddyId})},
+    });
+    assert.match(stderr,/1 passed/);
+    const opened=Object.values(state.bookings??{}).filter(row=>row.rab_terms_digest===digest);
+    assert.equal(opened.length,1);
+    assert.equal(opened[0]!.traveler_id,USER_ID);
+    assert.equal(opened[0]!.buddy_id,buddyId);
+    assert.equal(opened[0]!.reviewed_total_minor,5000);
+    assert.equal(opened[0]!.rab_source_version,4);
+    assert.ok(opened[0]!.rab_open_key);
+    assert.equal(opened[0]!.status,"requested");
+  });
+  it("returns only public replacement options for the traveler and detects stale inventory", async () => {
+    const id = "00000000-0000-4000-8000-000000001010";
+    const inventory = { terms, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [{
+          id: buddyId, provider_version: 3, provider_expires: start, market: "Tokyo", services: ["city"],
+          place_label: "Station", time_zone: "UTC", place_id: "station", market_open: true, account_ok: true,
+          pair_ok: true, verified: true, covers_place: true, capacity: 2, distance_m: 500,
+          availability_layers: [[[start, start + 7200]]], busy: [], quote_minor: 5000, currency: "USD",
+        }] };
+    const current = { currentOfferId: id, mode: "preview", termsDigest: digest, quoteVersion: 1,
+      generation: 1, zone: "UTC", meetingLabel: "Station", inventory };
+    setupState({}, async (name, args) => {
+      assert.equal(name, "rab_recovery_snapshot");
+      assert.equal(args.p_offer, id);
+      return { data: args.p_viewer === USER_ID ? current : null, error: null };
+    });
+    const path = "/api/rent-a-buddy/bookings/" + id + "/recovery";
+    assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
+    const preview = await req("GET", path);
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(preview.body, { currentOfferId: id, mode: "preview", termsDigest: digest, quoteVersion: 1,
+      generation: 1, options: [{ buddyId, name: "Buddy", totalMinor: 5000, scoreBp: preview.body.options[0].scoreBp }] });
+    inventory.expiresAt = 1;
+    assert.equal((await req("GET", path)).body.error, "inventory_refresh_required");
+    inventory.expiresAt = start;
+    current.mode = "review";
+    current.generation++;
+    const released = await req("GET", path);
+    assert.equal(released.body.mode, "review");
+    assert.equal(released.body.generation, 2);
+    current.mode = "closed";
+    assert.equal((await req("GET", path)).status, 409);
+    current.currentOfferId = buddyId;
+    assert.deepEqual((await req("GET", path)).body, { currentOfferId: buddyId, options: [] });
+  });
+  it("binds series creation and outgoing consent to the authenticated parties", async () => {
+    const date = "00000000-0000-4000-8000-000000001011";
+    const extra = "00000000-0000-4000-8000-000000001012";
+    const path = "/api/rent-a-buddy/service-plans";
+    const token = "a".repeat(64);
+    let plan: unknown;
+    setupState({}, async (name, args) => {
+      if (name === "rab_plan_create") {
+        assert.equal(args.p_actor, USER_ID);
+        assert.equal(args.p_retained, null);
+        if (plan) assert.equal(args.p_id, plan);
+        plan = args.p_id;
+        return { data: plan, error: null };
+      }
+      if (name === "rab_plan_list") {
+        assert.equal(args.p_booking, buddyId);
+        return { data: args.p_actor === USER_ID ? [{ id: plan }] : [], error: null };
+      }
+      assert.equal(name, "rab_plan_outgoing_agree");
+      assert.deepEqual(args, { p_id: plan, p_actor: BUDDY_USER, p_token: token });
+      return { data: null, error: null };
+    });
+    for (const others of [
+      [date, extra],
+      [extra, date],
+    ]) {
+      const result = await req("POST", path, {
+        kind: "series",
+        anchor: buddyId,
+        others,
+        p_actor: BUDDY_USER,
+      });
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+    }
+    const list = "/api/rent-a-buddy/bookings/" + buddyId + "/service-plans";
+    assert.deepEqual((await req("GET", list)).body, [{ id: plan }]);
+    assert.deepEqual((await req("GET", list, undefined, ADMIN_TOKEN)).body, []);
+    assert.equal(
+      (
+        await req(
+          "POST",
+          path + "/" + plan + "/decisions",
+          { action: "agreeOutgoing", token, p_actor: USER_ID },
+          BUDDY_TOKEN,
+        )
+      ).status,
+      200,
+    );
+  });
+
+  it("fences stale group decisions and refuses a traveler acting as the incoming Buddy", async () => {
+    const path = "/api/rent-a-buddy/service-plans/" + buddyId + "/decisions";
+    const token = "a".repeat(64);
+    setupState({}, async (name, args) => {
+      if (name === "rab_plan_view")
+        return {
+          data: { traveler: args.p_actor === USER_ID, token: "b".repeat(64), occurrences: [] },
+          error: null,
+        };
+      assert.equal(name, "rab_plan_confirm");
+      assert.deepEqual(args.p_proofs, {});
+      assert.deepEqual(args.p_keep, [buddyId]);
+      return { data: null, error: { code: "P0001", message: "plan_changed" } };
+    });
+    const body = {
+      action: "confirm",
+      token,
+      keep: [buddyId],
+      totalMinor: 4000,
+      p_proofs: { injected: true },
+    };
+    assert.equal((await req("POST", path, body)).status, 409);
+    assert.equal((await req("POST", path, body, BUDDY_TOKEN)).status, 403);
+    assert.equal((await req("POST", path, { action: "acceptRemainder", token })).status, 403);
+  });
+
+  const rescueCandidate = {
+      id: buddyId,
+      display_name: "Maria",
+      provider_version: 1,
+      provider_expires: start,
+      market: "Tokyo",
+      services: ["city"],
+      place_label: "Station",
+      time_zone: "UTC",
+      place_id: "station",
+      market_open: true,
+      account_ok: true,
+      pair_ok: true,
+      verified: true,
+      covers_place: true,
+      capacity: 2,
+      distance_m: 10,
+      availability_layers: [[[start, start + 7200]]],
+      busy: [],
+      quote_minor: 5000,
+      currency: "USD",
+    };
+  it("compares revised windows privately and fences a stale delay report", async () => {
+    const id = "00000000-0000-4000-8000-000000001010";
+    const previousBuddy = "00000000-0000-4000-8000-000000008199";
+    const path = "/api/rent-a-buddy/bookings/" + id + "/late-rescue";
+    const candidate=rescueCandidate;
+    setupState({}, async (name, args) => {
+      if (name === "rab_report_delay") return { data: null, error: { message: "rescue_changed" } };
+      if (name === "rab_meetup_summary") return { data: { available: true }, error: null };
+      assert.equal(name, "rab_late_rescue_view");
+      assert.equal(args.p_offer, id);
+      if (args.p_actor !== USER_ID) return { data: null, error: null };
+      return {
+        data: {
+          outcome: "waiting",
+          revision: 2,
+          generation: 1,
+          asOf: new Date((start - 300) * 1000).toISOString(),
+          zone: "UTC",
+          meetingLabel: "Station",
+          served: [previousBuddy],
+          pools: [
+            {
+              terms,
+              sourceVersion: 1,
+              issuedAt: 1,
+              expiresAt: start,
+              candidates: [candidate, { ...candidate, id: previousBuddy }],
+            },
+          ],
+        },
+        error: null,
+      };
+    });
+    assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
+    const preview = await req("GET", path);
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(
+      preview.body.options.map((o: { buddyId: string }) => o.buddyId),
+      [buddyId],
+    );
+    assert.equal(preview.body.options[0].totalMinor, 5000);
+    assert.equal(preview.body.pools, undefined);
+    assert.equal(preview.body.served, undefined);
+    assert.equal(
+      (await req("POST", path, { action: "report", generation: 1, revision: 1, eta: null }, BUDDY_TOKEN))
+        .status,
+      409,
+    );
+    assert.equal(
+      (
+        await req(
+          "POST",
+          path,
+          { action: "report", generation: 1, revision: 2, eta: "tomorrow" },
+          BUDDY_TOKEN,
+        )
+      ).status,
+      400,
+    );
+  });
+  it("signals every immediately eligible skilled Buddy and shows only current acceptances",async()=>{
+    const now=start-300;
+    const skilled={...rescueCandidate,attributes:{"skill:food":4},eta_as_of:now,eta_s:300};
+    const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+    const eligible=[skilled,{...skilled,id:id(2)}];
+    let replied=false;
+    setupState({},async(name,args)=>{
+      if(name==="rab_meetup_summary") return {data:{available:true},error:null};
+      if(name==="rab_late_rescue_view") return {data:{outcome:"waiting",revision:1,generation:1,served:[],travelerView:true,
+        asOf:new Date(now*1000).toISOString(),arrivalBy:new Date(start*1000).toISOString(),zone:"UTC",meetingLabel:"Station",
+        pools:[{terms:{...terms,required:{"skill:food":3}},sourceVersion:1,issuedAt:1,expiresAt:start,candidates:[
+          ...eligible,{...skilled,id:id(3),attributes:{"skill:food":2}},{...skilled,id:id(4),eta_s:301},
+          {...skilled,id:id(5),eta_as_of:now-901},{...skilled,id:id(6),eta_s:null}]}]},error:null};
+      assert.equal(name,"rab_publish_rescue_signals");assert.equal(args.p_actor,USER_ID);
+      const rows=args.options as {buddyId:string;proof:string}[];
+      assert.deepEqual(rows.map(r=>r.buddyId).sort(),eligible.map(c=>c.id).sort());
+      return {data:replied?[rows.find(r=>r.buddyId===buddyId)!.proof]:[],error:null};
+    });
+    const path="/api/rent-a-buddy/bookings/"+id(7)+"/late-rescue";
+    const before=await req("GET",path);assert.equal(before.status,200,JSON.stringify(before.body));
+    assert.deepEqual(before.body.options,[]);replied=true;
+    const after=await req("GET",path);assert.deepEqual(after.body.options.map((o:{buddyId:string})=>o.buddyId),[buddyId]);
+  });
+  it("passes the signed-in traveler's replacement election to the booking owner",async()=>{
+    const receipt:Record<string,unknown>[]=[];
+    setupState({},async(name,args)=>{
+      if(name==="rab_elect_replacement") receipt.push(args);
+      return {data:null,error:null};
+    });
+    const booking="00000000-0000-4000-8000-000000000019";
+    const result=await req("POST","/api/rent-a-buddy/bookings/"+booking+"/late-rescue",{action:"elect",generation:2,revision:0,p_actor:"another-traveler"});
+    assert.equal(result.status,200);
+    assert.deepEqual(receipt,[{p_actor:USER_ID,p_offer:booking,p_generation:2,p_revision:0}]);
+  });
+  it("opens the reviewed offer, replays its receipt, and detects conflicting key reuse", async () => {
+    const calls = setupOffer();
+    const path = "/api/rent-a-buddy/bookings";
+    const opened = await req("POST", path, body);
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const id = opened.body.booking.id;
+    assert.equal(state.bookings?.[id]?.rab_terms_digest, digest);
+    assert.equal(state.bookings?.[id]?.rab_provider_version, 3);
+    const before = calls.length;
+    const same = await req("POST", path, body);
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    assert.equal(same.body.booking.id, id);
+    assert.equal(same.body.replayed, true);
+    const changed = await req("POST", path, { ...body, groupSize: 2 });
+    assert.equal(changed.status, 409);
+    assert.equal(changed.body.error, "action_key_conflict");
+    assert.equal(calls.length, before);
+  });
+  it("binds the requested tip and beneficiary to the appointment receipt and retry key",async()=>{
+    setupOffer();
+    const path="/api/rent-a-buddy/bookings";
+    const terms={buddyId:body.buddyId,currency:"USD",serviceMinor:body.reviewedTotalMinor,tipMinor:225,milestones:[]};
+    const offer={...body,settlementTerms:terms};
+    const rejected=await req("POST",path,{...offer,settlementTerms:{...terms,buddyId:USER_ID}});
+    assert.equal(rejected.status,400);
+    const opened=await req("POST",path,offer);
+    assert.equal(opened.status,201,JSON.stringify(opened.body));
+    assert.deepEqual(opened.body.booking.settlementTerms,terms);
+    assert.deepEqual((await req("POST",path,offer)).body.booking.settlementTerms,terms);
+    const changed=await req("POST",path,{...offer,settlementTerms:{...terms,tipMinor:250}});
+    assert.equal(changed.body.error,"action_key_conflict");
+  });
+  it("returns a schedule conflict without sending notices when a concurrent appointment wins", async () => {
+    const calls = setupOffer(() => {}, true);
+    const opened = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(opened.status, 201);
+    const id = "00000000-0000-4000-8000-000000008153";
+    state.bookings![id] = { ...state.bookings![opened.body.booking.id], id, rab_request_id: id, rab_generation: 0 };
+    calls.length = 0;
+    const response = await req("POST", "/api/rent-a-buddy/bookings/" + id + "/appointment-actions",
+      { action: "accept", actionKey: "key-conflict", buddyId, quoteVersion: 1, generation: 0 }, BUDDY_TOKEN);
+    assert.equal(response.status, 409);
+    assert.deepEqual(response.body, { error: "schedule_conflict" });
+    assert.equal(calls.filter(name => name === "rab_quote_action").length, 1);
+    assert.ok(!calls.includes("rab_claim_appointment_notices"));
+  });
+
+  it("reports the plan confirmation race without exposing the conflicting reservation", async () => {
+    const token = "a".repeat(64);
+    const calls: string[] = [];
+    setupState({}, async (name) => {
+      calls.push(name);
+      if (name === "rab_plan_view") return { data: { traveler: true, token, occurrences: [] }, error: null };
+      assert.equal(name, "rab_plan_confirm");
+      return { data: null, error: { code: "23P01", message: "private booking details" } };
+    });
+    const response = await req("POST", "/api/rent-a-buddy/service-plans/" + buddyId + "/decisions",
+      { action: "confirm", token, keep: [buddyId], totalMinor: 4000 });
+    assert.equal(response.status, 409);
+    assert.deepEqual(response.body, { error: "schedule_conflict" });
+    assert.equal(calls.filter(name => name === "rab_plan_confirm").length, 1);
+  });
+
+  it("refreshes evidence for Buddy acceptance and traveler confirmation and refuses a swapped actor", async () => {
+    const writes: Record<string, unknown>[] = [];
+    const calls = setupOffer((args) => writes.push(args));
+    const opened = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const id = "00000000-0000-4000-8000-000000008153";
+    state.bookings![id] = {
+      ...state.bookings![opened.body.booking.id],
+      id,
+      rab_request_id: id,
+      rab_generation: 0,
+    };
+    const path = "/api/rent-a-buddy/bookings/" + id + "/appointment-actions";
+    const command = (action: string) => ({
+      action,
+      actionKey: "key-" + action,
+      buddyId,
+      quoteVersion: 1,
+      generation: 0,
+    });
+    assert.equal((await req("POST", path, command("accept"))).status, 403);
+    const accepted = await req("POST", path, command("accept"), BUDDY_TOKEN);
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    const confirmed = await req("POST", path, command("confirm"));
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.deepEqual(
+      writes.map((r) => [r.p_actor, r.p_action, r.p_version, r.p_provider, r.p_party]),
+      [
+        [BUDDY_USER, "accept", 4, 3, [0, 0]],
+        [USER_ID, "confirm", 4, 3, [0, 0]],
+      ],
+    );
+    assert.equal(calls.filter((name) => name === "rab_read_inventory").length, 3);
+  });
+  it("rejects missing proof, changed source revision and a different meeting-place identity", async () => {
+    setupOffer();
+    for (const [override, status] of [
+      [{ termsDigest: undefined }, 400],
+      [{ sourceVersion: 3 }, 409],
+      [{ placeId: "different-station" }, 409],
+    ] as const) {
+      const result = await req("POST", "/api/rent-a-buddy/bookings", { ...body, ...override });
+      assert.equal(result.status, status, JSON.stringify(result.body));
+    }
+    assert.ok(!Object.values(state.bookings ?? {}).some(r => r.rab_open_key));
+  });
+});
+
+// ── The answer window: what the dashboard lists and counts, and what an answer may still change ──
+// lib/rentBuddyAnswerWindow.ts. The reader withholds a request whose window has
+// closed before the sweeper changes its status; accept and decline refuse it.
+import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+
+describe("Rent a Buddy — the answer window (lib)", () => {
+  const at = Date.parse("2026-12-17T10:00:00.000Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  it("is half-open at the deadline, for both waiting statuses", () => {
+    for (const status of ["pending", "requested"]) {
+      const row = { status, expires_at: iso(at), booking_date: "2026-12-30" };
+      assert.equal(answerWindowOpen(row, at - 1), true, status + " before");
+      assert.equal(answerWindowOpen(row, at), false, status + " at the deadline");
+      assert.equal(answerWindowOpen(row, at + 1), false, status + " after");
+    }
+  });
+  it("closes when a service date has ended everywhere (midnight after it at UTC-12), if that comes first", () => {
+    const row = { status: "pending", expires_at: "2026-12-25T00:00:00.000Z", booking_date: "2026-12-20" };
+    const limit = Date.parse("2026-12-21T12:00:00.000Z");
+    assert.equal(answerWindowClosesAt(row), iso(limit));
+    assert.equal(answerWindowOpen(row, limit - 1), true);
+    assert.equal(answerWindowOpen(row, limit), false);
+    assert.equal(answerWindowOpen({ status: "pending", booking_date: "2026-12-20", expires_at: null }, limit), false, "no deadline: the service limit still closes it");
+  });
+  it("closes a quote at the earlier of its deadline and its start; retired and answered rows are not waiting", () => {
+    const quote = { status: "requested", rab_quote_version: 2, rab_accepted_version: 1, expires_at: iso(at + 3_600_000), rab_starts_at: iso(at), booking_date: "2026-12-17" };
+    assert.equal(answerWindowClosesAt(quote), iso(at));
+    assert.equal(awaitingBuddyAnswer(quote, at - 1), true, "a reissued quote waits for the Buddy again");
+    assert.equal(awaitingBuddyAnswer({ ...quote, rab_accepted_version: 2 }, at - 1), false, "accepted: waits for the traveller");
+    assert.equal(answerWindowOpen({ ...quote, rab_accepted_version: 2 }, at - 1), true, "still open for the traveller");
+    assert.equal(answerWindowOpen({ ...quote, rab_quote_retired: true }, at - 1), false);
+    assert.equal(answerWindowOpen({ ...quote, status: "scheduled" }, at - 1), false);
+  });
+});
+
+describe("Rent a Buddy — the answer window (dashboard, count, accept, decline)", () => {
+  const H = 3_600_000;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const row = (id: string, over: Record<string, unknown>) => ({
+    id, buddy_id: BUDDY_PROF, traveler_id: USER_ID, booking_date: day(3), duration_h: 2, group_size: 1,
+    city: "Tokyo", category: "city", status: "pending", payment_mode: "full_in_app", total_usd: 50,
+    deposit_usd: 50, cash_balance_usd: 0, safety_status: "normal", route_plan: [],
+    updated_at: new Date().toISOString(), created_at: new Date().toISOString(), ...over,
+  });
+  function seed() {
+    const now = Date.now();
+    setupState({ bookings: {
+      currentPending:   row("currentPending",   { status: "pending",   expires_at: new Date(now + 2 * H).toISOString() }),
+      currentRequested: row("currentRequested", { status: "requested", expires_at: new Date(now + 2 * H).toISOString(), booking_date: day(4) }),
+      lapsedPending:    row("lapsedPending",    { status: "pending",   expires_at: new Date(now - 60_000).toISOString() }),
+      lapsedRequested:  row("lapsedRequested",  { status: "requested", expires_at: new Date(now - 60_000).toISOString() }),
+      pastDay:          row("pastDay",          { status: "pending",   expires_at: null, booking_date: day(-3) }),
+      acceptedQuote:    row("acceptedQuote",    { status: "requested", rab_quote_version: 1, rab_accepted_version: 1, expires_at: new Date(now + 2 * H).toISOString(), rab_starts_at: new Date(now + 24 * H).toISOString() }),
+      retired:          row("retired",          { status: "requested", rab_quote_retired: true, expires_at: new Date(now + 2 * H).toISOString() }),
+    } } as any);
+  }
+
+  it("lists both waiting statuses inside their window, withholds closed ones, and gives each its close", async () => {
+    seed();
+    const r = await req("GET", "/api/rent-a-buddy/dashboard/requests", undefined, BUDDY_TOKEN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const ids = r.body.requests.map((x: any) => x.id).sort();
+    assert.deepEqual(ids, ["acceptedQuote", "currentPending", "currentRequested"]);
+    for (const x of r.body.requests) assert.equal(typeof x.answerBy, "string", x.id);
+  });
+
+  it("counts only what the Buddy can answer now", async () => {
+    seed();
+    const r = await req("GET", "/api/rent-a-buddy/dashboard", undefined, BUDDY_TOKEN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.pendingRequests, 2);
+  });
+
+  it("refuses an accept or decline once the window has closed, before any sweep, and changes nothing", async () => {
+    for (const [id, action] of [["lapsedPending", "accept"], ["lapsedRequested", "decline"], ["pastDay", "accept"], ["pastDay", "decline"]] as const) {
+      seed();
+      const r = await req("POST", `/api/rent-a-buddy/bookings/${id}/${action}`, {}, BUDDY_TOKEN);
+      assert.equal(r.status, 422, `${action} ${id}: ${JSON.stringify(r.body)}`);
+      assert.equal(r.body.error, "request_expired");
+      assert.equal(state.bookings?.[id]?.status, id === "lapsedRequested" ? "requested" : "pending", "no write");
+    }
+  });
+
+  it("still answers a current request of either status", async () => {
+    seed();
+    const a = await req("POST", "/api/rent-a-buddy/bookings/currentPending/accept", {}, BUDDY_TOKEN);
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.equal(state.bookings?.currentPending?.status, "scheduled");
+    const d = await req("POST", "/api/rent-a-buddy/bookings/currentRequested/decline", {}, BUDDY_TOKEN);
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    assert.equal(state.bookings?.currentRequested?.status, "declined");
+  });
+
+  it("refuses a suggestion once the window has closed (a suggestion answers too), and takes one inside it", async () => {
+    seed();
+    const late = await req("POST", "/api/rent-a-buddy/bookings/lapsedPending/suggest", { proposedDate: day(5) }, BUDDY_TOKEN);
+    assert.equal(late.status, 422, JSON.stringify(late.body));
+    assert.equal(late.body.error, "request_expired");
+    assert.equal(((state as any).bookingChangeRequests ?? []).length, 0, "no change request written");
+    const ok = await req("POST", "/api/rent-a-buddy/bookings/currentPending/suggest", { proposedDate: day(5) }, BUDDY_TOKEN);
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(((state as any).bookingChangeRequests ?? []).length, 1);
   });
 });

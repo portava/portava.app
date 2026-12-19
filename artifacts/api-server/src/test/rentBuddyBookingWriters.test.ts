@@ -73,7 +73,7 @@ describe("PAY-002 — every booking write is the API's service client", () => {
       "requireUser no longer returns the service client as `client`; `sc() ?? auth.client` could then be a user-scoped client");
   });
 
-  it("B. exactly five places INSERT a booking, each on the service client", () => {
+  it("B. exactly four places INSERT a booking, each on the service client", () => {
     const sites: string[] = [];
     for (const file of walk(SRC, [".ts"])) {
       if (file.includes(`${join("src", "test")}`) || file.endsWith(".test.ts")) continue;
@@ -86,7 +86,6 @@ describe("PAY-002 — every booking write is the API's service client", () => {
     assert.deepEqual(sites.sort(), [
       "routes/rentABuddy.ts serviceClient.insert(rent_buddy_bookings)",
       "routes/rentABuddy.ts serviceClient.insert(rent_buddy_bookings)",
-      "routes/rentABuddyMarketplace.ts svc.insert(rent_buddy_bookings)",
       "routes/rentABuddyMarketplace.ts svc.insert(rent_buddy_bookings)",
       "routes/rentABuddySpec.ts serviceClient.insert(rent_buddy_bookings)",
     ], "the set of booking INSERT sites changed. A new one must write through the service client and pass the gates the route applies (requireBookingKyc, the kill switches, the launch controls).");

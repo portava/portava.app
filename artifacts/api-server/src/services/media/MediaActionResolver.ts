@@ -34,8 +34,9 @@
  *     reveal-gated gem gets no ref at all — not its id, not its name.
  */
 
+import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { canEditPlan, isAcceptedTripMember } from "../../lib/http.js";
+import { canEditPlan } from "../../lib/http.js";
 import { isKillSwitchEngaged, isFlagEnabled } from "../../lib/featureFlags.js";
 import { isCompassEnabled } from "../../compass/flags.js";
 import {
@@ -44,7 +45,7 @@ import {
   loadProjectionGemContext,
   type ViewerResolved,
 } from "./MediaProjectionService.js";
-import { resolveExperience } from "./MediaExperienceResolver.js";
+import { readVisibleMediaTrip, resolveExperience } from "./MediaExperienceResolver.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
 import type { MediaCandidateRow } from "../../lib/media/mediaProjection.js";
@@ -221,9 +222,6 @@ export async function loadEligibleMediaRow(
   return rows[0] ?? null;
 }
 
-/** Trip roles that count as "the viewer may see this trip" (read eligibility). */
-const TRIP_MEMBER_ROLES = ["owner", "co_host", "member", "viewer"];
-
 /**
  * Resolve the entity refs a media row points at, applying VIEWER eligibility to
  * every ref that carries one. Coarse only — labels never coordinates.
@@ -237,7 +235,7 @@ export async function resolveMediaEntities(
   const mediaId = String((row as any).id);
   const rawPlaceId =
     typeof (row as any).canonical_place_id === "string" ? (row as any).canonical_place_id : null;
-  const rawTripId = typeof (row as any).trip_id === "string" ? (row as any).trip_id : null;
+  const rawTripId: string | null = typeof (row as any).trip_id === "string" ? (row as any).trip_id : null;
 
   // The SAME location/gem choke point every other media surface runs through
   // (lib/mediaLocationVisibility). The rail's labels are the venue name and the
@@ -286,36 +284,10 @@ export async function resolveMediaEntities(
   // member). A trip the viewer cannot see is NOT exposed as a ref.
   let tripId: string | null = null;
   if (rawTripId) {
-    try {
-      const { data: trip } = await (sc as any)
-        .from("trips")
-        .select("id, title, owner_id, visibility")
-        .eq("id", rawTripId)
-        .maybeSingle();
-      if (trip) {
-        const visibility = ((trip as any).visibility as string | null) ?? "members";
-        let mayView = visibility === "public" || (trip as any).owner_id === viewer.viewerId;
-        if (!mayView) {
-          const { data: member } = await (sc as any)
-            .from("trip_members")
-            .select("role")
-            .eq("trip_id", rawTripId)
-            .eq("user_id", viewer.viewerId)
-            .in("role", TRIP_MEMBER_ROLES)
-            .maybeSingle();
-          mayView = Boolean(member);
-        }
-        if (mayView) {
-          tripId = rawTripId;
-          refs.push({
-            kind: "trip",
-            id: rawTripId,
-            label: typeof (trip as any).title === "string" ? (trip as any).title : null,
-          });
-        }
-      }
-    } catch {
-      /* non-fatal — no trip ref */
+    const trip = await readVisibleMediaTrip(sc, viewer, rawTripId);
+    if (trip) {
+      tripId = rawTripId;
+      refs.push({ kind: "trip", id: tripId, label: typeof trip.title === "string" ? trip.title : null });
     }
   }
 
@@ -403,11 +375,13 @@ export async function loadPlanEditableTripIds(
   try {
     const { data, error } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, role")
+      .select("trip_id, role, status, permissions")
       .eq("user_id", userId)
       .neq("role", "invited");
     if (error || !Array.isArray(data)) return null; // the read did not run — not "no trips"
-    candidateTripIds = (data as any[]).map((r) => String(r.trip_id)).slice(0, max);
+    candidateTripIds = (data as any[])
+      .filter(r => (r.status == null || r.status === "accepted") && retainedAccessOf(r) !== "retained_record_only")
+      .map(r => String(r.trip_id)).slice(0, max);
   } catch {
     return null;
   }

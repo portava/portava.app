@@ -28,6 +28,7 @@ const TRIP_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const CMD_ID_STORE = new Map<string, any>();
 
 interface FakeState {
+  membershipFailure?: "db_error" | "unexpected_error";
   users: Record<string, { id: string } | null>;
   members: Array<{ trip_id: string; user_id: string; role: string }>;
   preferenceProfiles: Record<string, any>;
@@ -94,6 +95,10 @@ function makeClient(state: FakeState) {
     }
 
     async function resolveSingle(maybe: boolean) {
+      if (table === "trip_members" && state.membershipFailure) {
+        if (state.membershipFailure === "unexpected_error") throw new Error("fixture read unavailable");
+        return { data: null, error: { message: "fixture read error" } };
+      }
       if (pendingInsert) {
         if (table === "user_preference_profiles") {
           const row = { id: "pref-1", updated_at: new Date().toISOString(), ...pendingInsert };
@@ -413,6 +418,24 @@ describe("E — Telegraph Trip Intelligence Pack", () => {
     const r = await req(app, "GET", `/api/trips/${TRIP_ID}/daily-brief`, { token: OWNER_TOKEN });
     assert.ok(!isNaN(new Date(r.body.brief?.generatedAt).getTime()));
   });
+
+  for (const [token, reason] of [
+    [STRANGER_TOKEN, "not_a_member"],
+    [INVITED_TOKEN, "pending_invite"],
+    [MEMBER_TOKEN, "db_error"],
+    [MEMBER_TOKEN, "unexpected_error"],
+  ] as const) {
+    test(`Daily Brief refresh preserves the GET verdict for ${reason}`, async () => {
+      if (reason === "db_error" || reason === "unexpected_error") state.membershipFailure = reason;
+      const path = `/api/trips/${TRIP_ID}/daily-brief`;
+      const load = await req(app, "GET", path, { token });
+      const refresh = await req(app, "POST", path + "/refresh", { token, body: {} });
+      assert.equal(load.status, 200);
+      assert.deepEqual(load.body, { access: "access_denied", denialReason: reason, brief: null });
+      assert.equal(refresh.status, load.status);
+      assert.deepEqual(refresh.body, load.body);
+    });
+  }
 
   test("E25: refresh route for non-member returns access_denied brief:null", async () => {
     const r = await req(app, "POST", `/api/trips/${TRIP_ID}/daily-brief/refresh`, { token: STRANGER_TOKEN, body: {} });

@@ -17,7 +17,7 @@
  * The server says so in its own response (`indexOnly: true`) and this sheet
  * shows the count it was given rather than keeping its own.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -67,11 +67,24 @@ export function ContentDrawerSheet({
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
 
+  const latestLoad = useRef(0);
+  const latestSearch = useRef(0);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const resetSearch = () => {
+    latestSearch.current++;
+    setSearchFailed(false);
+    setSearching(false);
+    setResults(null);
+  };
+
   const load = useCallback(
     async (nextTab: DrawerTab | null) => {
+      const request = ++latestLoad.current;
       setLoading(true);
+      setDrawer(null);
       const r = await fetchDrawer(threadId, nextTab);
-      if (r.ok) {
+      if (request !== latestLoad.current) return;
+      if (r.ok && r.data?.threadId === threadId && r.data.tab === nextTab) {
         setDrawer(r.data);
         setFailed(false);
       } else {
@@ -84,8 +97,12 @@ export function ContentDrawerSheet({
   );
 
   useEffect(() => {
-    if (!visible || initialDrawer !== null) return;
-    void load(tab);
+    resetSearch();
+    if (visible && initialDrawer === null) void load(tab);
+    return () => {
+      latestLoad.current++;
+      latestSearch.current++;
+    };
   }, [visible, tab, load, initialDrawer]);
 
   const runSearch = useCallback(async () => {
@@ -94,9 +111,16 @@ export function ContentDrawerSheet({
       setResults(null);
       return;
     }
+    resetSearch();
+    const request = latestSearch.current;
     setSearching(true);
     const r = await searchThread(threadId, q, tab);
-    setResults(r.ok ? r.data.results : []);
+    if (request !== latestSearch.current) return;
+    if (r.ok && r.data?.threadId === threadId && r.data.query === q && r.data.tab === tab && Array.isArray(r.data.results)) {
+      setResults(r.data.results);
+    } else {
+      setSearchFailed(true);
+    }
     setSearching(false);
   }, [query, tab, threadId]);
 
@@ -115,7 +139,7 @@ export function ContentDrawerSheet({
 
           <TextInput
             value={query}
-            onChangeText={setQuery}
+            onChangeText={value => { resetSearch(); setQuery(value); }}
             onSubmitEditing={runSearch}
             placeholder="Search this conversation"
             placeholderTextColor={palette.mute}
@@ -141,7 +165,7 @@ export function ContentDrawerSheet({
               label="ALL"
               active={tab === null}
               count={null}
-              onPress={() => { setTab(null); setResults(null); }}
+              onPress={() => { setTab(null); resetSearch(); }}
               styles={styles}
             />
             {DRAWER_TABS.map((name) => (
@@ -150,7 +174,7 @@ export function ContentDrawerSheet({
                 label={name}
                 active={tab === name}
                 count={counts ? counts[name] : null}
-                onPress={() => { setTab(name); setResults(null); }}
+                onPress={() => { setTab(name); resetSearch(); }}
                 styles={styles}
               />
             ))}
@@ -162,13 +186,13 @@ export function ContentDrawerSheet({
             </View>
           ) : null}
 
-          {failed ? (
+          {failed || searchFailed ? (
             <Text style={styles.empty} testID="telegraph-drawer-failed">
               We could not read this conversation’s content. Try again.
             </Text>
           ) : null}
 
-          {!failed && results !== null ? (
+          {!failed && !searchFailed && !searching && results !== null ? (
             <FlatList
               testID="telegraph-drawer-results"
               data={results}
@@ -188,7 +212,7 @@ export function ContentDrawerSheet({
             />
           ) : null}
 
-          {!failed && results === null ? (
+          {!failed && !searchFailed && !searching && results === null ? (
             <FlatList
               testID="telegraph-drawer-items"
               data={drawer?.items ?? []}

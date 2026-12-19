@@ -17,6 +17,7 @@ import { pendingMessage } from '../features/telegraph/outbox/pendingMessages.ts'
 import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
@@ -424,7 +425,9 @@ export async function updateMyLanguageSettings(
 export async function getMessagePermission(
   userId: string,
 ): Promise<MsgResult<MessagePermissionResult>> {
-  return apiGet(`/api/users/${userId}/message-permission`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiGet(`/api/users/${encodeURIComponent(userId)}/message-permission`, owner);
 }
 
 // ── Message requests ──────────────────────────────────────────────────────────
@@ -433,49 +436,62 @@ export async function sendMessageRequest(
   userId: string,
   previewText?: string,
 ): Promise<MsgResult<{ requestId: string; status: string }>> {
-  return apiPost(`/api/users/${userId}/message-request`, previewText ? { previewText } : undefined);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiPost(`/api/users/${encodeURIComponent(userId)}/message-request`, previewText ? { previewText } : undefined, owner);
 }
 
 export async function getIncomingMessageRequests(): Promise<MsgResult<{ requests: MessageRequest[] }>> {
-  return apiGet('/api/me/message-requests');
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiGet('/api/me/message-requests', owner);
 }
 
 export async function getOutgoingRequestStatus(
   userId: string,
 ): Promise<MsgResult<{ pending: boolean; requestId: string | null }>> {
-  return apiGet(`/api/users/${userId}/outgoing-request`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return deadlineRequest(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner, 'GET');
 }
 
-export async function acceptMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string; threadId: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/accept`);
+type RequestReceipt = { requestId: string; status: string };
+async function respondToRequest<T extends RequestReceipt>(id: string, action: 'accept' | 'decline' | 'cancel'): Promise<MsgResult<T>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const path = `/api/message-requests/${encodeURIComponent(id)}/${action}`;
+  return action === 'cancel' ? deadlineRequest(path, owner, 'POST') : apiPost(path, undefined, owner);
 }
 
-export async function declineMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/decline`);
+export function acceptMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt & { threadId: string }>(requestId, 'accept');
 }
 
-export async function cancelMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/cancel`);
+export function declineMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'decline');
+}
+
+export function cancelMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'cancel');
 }
 
 // ── Threads ───────────────────────────────────────────────────────────────────
 
 export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[] }>> {
-  return apiGet('/api/me/threads', owner, undefined, telegraphIndexHeaders());
+  const reader = owner ?? captureMessagingOwnerRequest();
+  if (!reader?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const result = await apiGet<{ threads: ThreadSummary[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
+  if (!reader.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!result.ok || !result.data?.threads) return result;
+  return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
 
-export async function getUnreadCounts(): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
-  return apiGet('/api/me/unread-counts');
+export async function getUnreadCounts(owner?: MessagingOwnerRequest): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
+  return apiGet('/api/me/unread-counts', owner);
 }
 
-export async function markNotificationsRead(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
-  return apiPost('/api/me/messaging/inbox-viewed');
+export async function markNotificationsRead(owner?: MessagingOwnerRequest): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
+  return apiPost('/api/me/messaging/inbox-viewed', undefined, owner);
 }
 
 export async function markHighlightsViewed(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
@@ -536,13 +552,13 @@ export async function syncCircleChat(
 export async function getThreadMessages(
   threadId: string,
   before?: string, surface: TelegraphReadSurface = 'conversation', beforeSequence?: number | null, // T431: the screen that draws this page decides what the client can render
-): Promise<MsgResult<{ messages: Message[]; threadId: string }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string }>> {
   // T233: `withSequence=1` asks the server to label each message with its conversation sequence (the resume
   // cursor). A server without the capability ignores it and answers exactly as before.
   const owner = captureMessagingOwnerRequest();
   if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
   const qs = (before ? `?before=${encodeURIComponent(before)}&withSequence=1` : '?withSequence=1') + (Number.isSafeInteger(beforeSequence) && beforeSequence! >= 0 ? `&beforeSequence=${beforeSequence}` : '');
-  const res = await apiGet<{ messages: Message[]; threadId: string }>(
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages${qs}`, owner, undefined, telegraphReadHeaders(surface),
   );
   if (!res.ok || !res.data?.messages) return res;
@@ -563,10 +579,10 @@ export async function getThreadMessages(
 export async function resumeThreadMessages(
   threadId: string,
   afterSequence: number,
-): Promise<MsgResult<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  const res = await apiGet<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages?afterSequence=${encodeURIComponent(String(afterSequence))}`, owner, undefined, telegraphReadHeaders('conversation'), // resume is the conversation screen's (useMessaging)
   );
   if (!res.ok || !res.data?.messages) return res;
@@ -594,7 +610,7 @@ export async function resumeThreadMessages(
 async function hydrateMessages(threadId: string, messages: Message[], owner: MessagingOwnerRequest): Promise<Message[]> {
   assertMessagingOwnerRequest(owner);
   const port = ownerCryptoPort(owner);
-  messages = messages.map((message) => message.deleted ? { ...message, body: '', displayBody: '', originalBody: '', e2eeFailed: false } : message);
+  messages = messages.map(safeHistoryRow);
   for (const message of messages) if (message.deleted && port.isNative()) {
     try { await port.reconcileMessage?.(threadId, message.id, message.ciphertext ?? null, true); }
     catch { assertMessagingOwnerRequest(owner); }
@@ -769,7 +785,11 @@ export async function muteThread(
 export async function leaveThread(
   threadId: string,
 ): Promise<MsgResult<{ ok: boolean }>> {
-  return apiPost(`/api/threads/${threadId}/leave`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const result = await apiPost<{ ok: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/leave`, undefined, owner);
+  if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error' };
+  return result;
 }
 
 export async function sendDiscoveryCard(
@@ -791,8 +811,13 @@ export async function sendDiscoveryCard(
 
 export async function retryTranslation(
   messageId: string,
+  viewerId: string,
 ): Promise<MsgResult<{ status: string; messageId: string }>> {
-  return apiPost(`/api/messages/${messageId}/translate/retry`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner?.isCurrent() || owner.ownerId !== viewerId) {
+    return { ok: false, data: null, errorKind: 'unauthenticated' };
+  }
+  return apiPost(`/api/messages/${encodeURIComponent(messageId)}/translate/retry`, undefined, owner);
 }
 
 export async function editMessage(
@@ -1181,4 +1206,39 @@ export async function getPendingThreadMessages(threadId: string): Promise<Messag
   const owner = captureMessagingOwnerRequest();
   if (!owner) return [];
   return (await messageOutbox.pending(owner, threadId)).map(pendingMessage);
+}
+
+// A timed-out cancel has an unknown outcome. The control reconciles by
+// reading status and never sends another write without a fresh confirmation.
+async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST'): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) {
+    return method === 'GET' ? { ok: true, data: null } : { ok: false, data: null, errorKind: 'config_error' };
+  }
+  const signedOut: MsgResult<T> = { ok: false, data: null, errorKind: 'unauthenticated' };
+  try {
+    const res = await fetchOwnedApi(path, {
+      owner, method, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}),
+    });
+    if (!owner.isCurrent()) return signedOut;
+    const result: MsgResult<T> = res.ok
+      ? { ok: true, data: await res.json() as T }
+      : mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+    if (!owner.isCurrent()) return signedOut;
+
+    // A stalled success body is a single failed operation. Publish one sample
+    // only after decoding, using the original dispatch-to-headers duration.
+    const outcome = res.status >= 500 ? 'server' : 'ok';
+    if (method === 'GET' && typeof res.timeToHeadersMs === 'number') {
+      noteTelegraphRequest(outcome, networkDurationMs(res.timeToHeadersMs, res.headers?.get?.('server-timing') ?? null));
+    } else {
+      noteTelegraphRequest(outcome);
+    }
+    return result;
+  } catch (e) {
+    if (!owner.isCurrent()) return signedOut;
+    const offline = isNetworkError(e);
+    noteTelegraphRequest(offline ? 'network' : 'server');
+    if (offline) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
 }

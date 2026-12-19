@@ -15,10 +15,30 @@ test('erasure pages explicitly, requires a complete receipt, and bounds one dele
  let count=0;await assert.rejects(eraseAccountMediaEvents({rpc:async()=>{count++;return{data:{deleted:500,more:true},error:null};}},actor),/backlog/);assert.equal(count,40);
 });
 test('account deletion stops before destroying canonical creator links when erasure is uncertain',async()=>{
- let queried=false;
- const authorize=accountDeletionAuthorizationFixture({},actor);
- const result=await executeAccountDeletion({rpc:async(name:string,args:any)=>authorize(name,args)??({error:{code:'PGRST202'},data:null}),from:()=>{queried=true;throw new Error('must not destroy content');}},actor,PERMANENT_DELETION_TEST_OPTIONS);
- assert.equal(result.ok,false);assert.equal(queried,false);assert.equal(result.steps[0].step,'erase_account_media_events');assert.equal(result.steps[0].ok,false);
+ const rows: Record<string, any[]> = {};
+ const authorize=accountDeletionAuthorizationFixture(rows,actor);
+ const tables:string[]=[];
+ let failedErasure=false;
+ const result=await executeAccountDeletion({
+   async rpc(name:string,args:any){
+     if(name==='erase_media_events_for_actor'){
+       failedErasure=true;
+       return {error:{code:'PGRST202'},data:null};
+     }
+     return authorize(name,args);
+   },
+   from(table:string){
+     // Holds are read before the claim and once after it, and find nothing; only reads are answered.
+     if(!failedErasure&&(table!=='user_deletion_requests'||!rows.user_deletion_requests?.[0]?.execution_token)){const none:any={};for(const step of ['select','eq','is','not','in','order','limit'])none[step]=()=>none;none.then=(done:any)=>done({data:[],error:null});return none;}
+     tables.push(table);
+     if(table!=='user_deletion_requests') throw new Error('must not destroy content');
+     return {select:()=>({eq:()=>({maybeSingle:async()=>({data:rows[table]![0],error:null})})})};
+   },
+ },actor,PERMANENT_DELETION_TEST_OPTIONS);
+ assert.equal(failedErasure,true);
+ assert.deepEqual(tables,['user_deletion_requests']);
+ assert.equal(result.ok,false);
+ assert.deepEqual(result.steps.map(s=>[s.step,s.ok]),[['check_erasure_holds',true],['erase_account_media_events',false]]);
 });
 test('retention distinguishes disabled policy, complete cleanup, failure and bounded backlog',async()=>{
  const client=(data:any)=>({rpc:async()=>({data,error:null})});

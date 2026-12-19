@@ -140,9 +140,9 @@ export async function listMyTrails(): Promise<ApiRead<Trail[]>> {
   return r.state === 'ok' ? { state: 'ok', data: r.data.trails } : r;
 }
 
-export function getTrail(id: string): Promise<ApiRead<TrailDetail>> {
+export function getTrail(id: string, detailOpen = false): Promise<ApiRead<TrailDetail>> {
   return readDiscoveryJson<TrailDetail>(
-    `/api/v1/discovery/trails/${enc(id)}`,
+    `/api/v1/discovery/trails/${enc(id)}${detailOpen ? '?planningOpen=1' : ''}`,
     (b) => isTrail(b?.trail) && typeof b?.memberCount === 'number' && (b.status === null || isStr(b.status)),
   );
 }

@@ -236,8 +236,8 @@ permanent. It is also harmless: the two files touch entirely unrelated objects
 `stamp_artwork_versions`), neither reads or depends on the other, so their
 relative order is immaterial on a fresh replay.
 
-Prefix `2059` is therefore recorded in `DOCUMENTED_COLLISIONS` in
-`src/scripts/checkMigrationPrefixes.ts`. That allowlist matches on the **exact
+Prefix `2059` is therefore recorded in `src/migrations/SHARED_PREFIXES.json`,
+which `src/scripts/checkMigrationPrefixes.ts` reads. That allowlist matches on the **exact
 file set**: a third file taking prefix `2059` fails the check like any other
 collision (proven, not assumed — see below). It excuses only the pair that was
 investigated.
@@ -267,8 +267,8 @@ objects — an RLS policy on `storage.objects` versus a `CHECK` constraint on
 `public.media_assets` — and neither reads or depends on the other, so their
 relative order is immaterial.
 
-Prefix `2089` is recorded in `DOCUMENTED_COLLISIONS` in
-`src/scripts/checkMigrationPrefixes.ts`, which matches on the exact file set: a
+Prefix `2089` is recorded in `src/migrations/SHARED_PREFIXES.json`, which
+`src/scripts/checkMigrationPrefixes.ts` matches on the exact file set: a
 third file taking `2089` fails the check like any other collision.
 
 **The general lesson, since this is the second documented collision:** numeric
@@ -276,6 +276,25 @@ prefixes allocated by two writers who cannot see each other's uncommitted work
 will collide, and no amount of care by either writer prevents it. The check
 catches it after the fact, which is the correct place to catch it — but a repo
 with concurrent agents should expect this class of entry to keep accumulating.
+
+### `4075` and `4076`: one file of each pair is PR 827's, and all four keep their names
+
+| PR 827, recorded on shared CI | Release |
+|---|---|
+| `4075_discovery_shadow_event_retention.sql` | `4075_distribution_stats_classify_enum.sql` |
+| `4076_creator_booking_rate_publication.sql` | `4076_place_contributor_stamp_tiers.sql` |
+
+The two histories were written on separate branches, and the files of a pair touch different objects. On
+2026-12-19 the owner decided to keep every name (decision D2 in
+`docs/qualification/migration-crosswalk-dec18/README.md`). PR 827's files are not in this tree yet.
+
+These are the only numbers the planner may apply twice in one batch. `SHARED_PREFIXES.json` marks them
+`apply_together`, and `assertUnambiguousOrder()` in `scripts/src/apply-migrations.ts` accepts exactly these four
+names, in filename order. It refuses a third file with either number, also when that file is only on disk or only
+in the ledger. `2059` and `2089` are not marked, so the planner would still refuse them if both were pending.
+
+Adding a pair with `apply_together` needs an owner decision, a replay that runs both files in filename order, and
+a change to the test that pins the four names (`scripts/src/migration-order-overrides.test.ts`).
 
 ### The gate
 
@@ -2336,7 +2355,7 @@ Getting to that proof took an extra CI round for a reason nothing warns about,
 and it will catch the next surgery migration too.
 
 `certify:migrations` **stage 4 re-runs every `DO` block** of the migrations that
-run applied (`stagePostconditions`, `certifyMigrations.ts:805#stagePostconditions`). Its model is
+run applied (`stagePostconditions`, `certifyMigrations.ts:815#stagePostconditions`). Its model is
 that every `DO` block in a migration is a *postcondition*. A surgery-pattern
 migration breaks that model twice over:
 
@@ -4842,7 +4861,7 @@ telegraph inventory, `check:frozen-dir`'s `MIGRATION_SHAPED_RE`) filters on `.sq
 below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-local-db`), chain from
 2093 onto the 2026-08-19 baseline.
 
-**The entries (four).**
+**The entries (five).**
 
 1. **`2136_profiles_auth_users_convergence.sql` AFTER `2139_shared_content_tombstones.sql`.** 2136 has
    two preconditions that only later-sorting files satisfy. Its second refuses while any FK to
@@ -4922,6 +4941,27 @@ below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-loc
    - End state unchanged: the same kernel definition (md5 equal) whether 3974 or 3979 installed the
      command; in byte order (the auditors) 3979 runs after 3974 and is a verified no-op.
 
+5. **SKIP `4383_restore_service_grants.sql`, superseded by 2093, 2920, 3376 and 3486.** The only entry that
+   rests on an owner decision as well as a measurement. On 2026-12-18 the owner kept PR 827's limits on four
+   `service_role` privileges (decision D1): SELECT on `discovery_admin_audit_events`, `recommendations` and
+   `discovery_shadow_serves`, and INSERT on `creator_rule_versions`.
+   - 4383 only repeats the four grants those earlier files make. After the release history alone it changes no
+     catalog fact. After PR 827's 4053, 4059, 4075 and 4076 it gives back exactly the four privileges they
+     took away, and the final checks of 4059 and 4075 then fail.
+   - Provenance: portava-ci holds receipts for those four PR 827 files and lists 4383 as pending
+     (run 50255175040). The first real planner run there records 4383 as `backfill` and runs none of it. The
+     row's note gives the owner decision as the reason.
+   - Where 4383 already ran, the entry undoes nothing. The planner says so, and warns when the four files are
+     recorded too. `certify:migrations` fails in stage 3 while one of the four privileges is open.
+   - The planner still refuses a batch that would run 4383 beside any of the four files. That guard stays, in
+     case this entry is ever removed. It cannot fire while the entry is here, so `releaseHold()` now says openly
+     what that refusal did by accident: no pending file reaches a database with PR 827's history until a person
+     lifts the hold. A merged tree is held everywhere, beta included. Steps 7 and 11 under "Rollback" in the README
+     below say when and how to lift it. The commit that lifts it must also update this paragraph.
+   - Do not remove the entry to get a privilege back. 4383 would not become pending again. Get a new owner
+     decision and write a forward migration with its own number.
+   - Evidence: `docs/qualification/migration-crosswalk-dec18/README.md`.
+
 **Measured with all three in place:** run 37450105833 (job 112224419923, head `fff4e5bf6`) — 411 files
 applied in order, 2 known-unreplayable of 413, 0 applied on the post-chain retry, database suites
 580/580 with 0 skipped. `KNOWN_UNREPLAYABLE.json` now holds only `2490_destructive_privilege_boundary.sql`
@@ -4942,7 +4982,8 @@ until you do.
 **Not yet honoured:** `.github/scripts/clean-build-proof.sh` (workflow_dispatch only, destructive,
 targets portava-ci) still replays `>= "2100"` in plain byte order. It would run 2136, 2137 and 2140
 exactly as the harness did before these entries; it was left untouched here, and is the third replayer
-that should read `resolve-order.mjs`.
+that should read `resolve-order.mjs`. It would run 4383 too. Since 2026-12-18 it refuses before its DROP
+while `releaseHold()` exists, and on any database with a table or receipt of PR 827 (GATE 3).
 
 ## 2026-10-07 — `3670_memory_deletion_dead_letters.sql`, written and NOT applied anywhere (lane H)
 
@@ -6189,15 +6230,15 @@ a comment. No table, column, row, policy, grant on a table or flag.
 
 The code half calls them only after a side-effect-free probe has seen them answer: the function itself, called with a
 nil event id, answers `no_event` and writes nothing
-(`artifacts/api-server/src/routes/events.ts:7416#async function lockedSeatFunctionVerdict`).
-- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7403#function isLockedSeatFunctionAbsent`),
+(`artifacts/api-server/src/routes/events.ts:7435#async function lockedSeatFunctionVerdict`).
+- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7422#function isLockedSeatFunctionAbsent`),
   or an unclear probe: today's statements run unchanged.
-- Present: the claim (`artifacts/api-server/src/routes/events.ts:7446#async function claimWaitlistSeatLocked`) and the
-  accept (`artifacts/api-server/src/routes/events.ts:7466#async function acceptWaitlistSeatLocked`) go through the
+- Present: the claim (`artifacts/api-server/src/routes/events.ts:7465#async function claimWaitlistSeatLocked`) and the
+  accept (`artifacts/api-server/src/routes/events.ts:7485#async function acceptWaitlistSeatLocked`) go through the
   functions. A failed locked call holds the seat or answers 503, and never falls back to the unlocked statements,
   because a lost answer may already have committed.
 - The verdict is memoised per process and per database URL
-  (`artifacts/api-server/src/routes/events.ts:7505#function lockedSeatMemoFor`), with schemaCapability's TTLs
+  (`artifacts/api-server/src/routes/events.ts:7524#function lockedSeatMemoFor`), with schemaCapability's TTLs
   (`artifacts/api-server/src/lib/capability/schemaCapability.ts:64#export const READY_TTL_MS` and
   `artifacts/api-server/src/lib/capability/schemaCapability.ts:65#export const ABSENT_TTL_MS`).
 - **The probe's cost on production.** Until 3906 is applied, each API process sends at most one probe per function every
@@ -6381,7 +6422,7 @@ and the triggers write only the new tables.
 - Deletes now cascade into the new tables from the crew-expiry sweep
   (`artifacts/api-server/src/lib/layoverCrewExpiryScheduler.ts:300#const del = await db.from(CREW_TABLE).delete().in("id", ids);`)
   and from account deletion's membership step
-  (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1402#step(steps, "delete_layover_crew_memberships"`).
+  (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1413#step(steps, "delete_layover_crew_memberships"`).
 - Only `routes/layoverCrewLocation.ts`, through `services/layover/LayoverCrewLocationStore.ts`, reads or writes the new
   tables, and only behind the flag, except the owner's stop.
 
@@ -6735,7 +6776,7 @@ once, and the FK validates trivially.
 - Hard-deleting a post, as account erasure does, now also deletes the items made from it. A soft delete keeps them.
   Whether it should withdraw them is owner question MD385-Q1.
 - The from-post route supplies the source link to the existing command writer
-  (`artifacts/api-server/src/routes/memories.ts:3792#write: { memory_id: id`). The local recovery candidate also
+  (`artifacts/api-server/src/routes/memories.ts:3805#write: { memory_id: id`). The local recovery candidate also
   reads source links when resolving retained media bindings; the earlier route-only reference claim is obsolete.
 
 **Without it.** With the flag off, the route refuses `feature_disabled` and reads nothing. With the flag on and the

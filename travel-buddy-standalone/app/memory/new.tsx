@@ -287,23 +287,23 @@ export default function NewMemoryScreen() {
         {/* Location */}
         <View style={s.section}>
           <Text style={s.sectionLabel}>Location</Text>
-          <Pressable
-            style={s.locationRow}
-            onPress={() => setPlacePickerOpen(true)}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
-            testID="memory-create-location-row"
-          >
-            <View style={s.locationValue}>
+          <View style={s.locationRow}>
+            <Pressable style={s.locationValue}
+              onPress={() => setPlacePickerOpen(true)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
+              testID="memory-create-location-row"
+            >
               <MapPin size={16} color={place ? color.signal : color.mute} />
               <Text style={[s.locationText, !place && s.locationPlaceholder]} numberOfLines={1}>
                 {place ? place.displayName : 'Add a location (optional)'}
               </Text>
-            </View>
-            {place ? (
+              {!place && <ChevronDown size={16} color={color.mute} />}
+            </Pressable>
+            {place && (
               <Pressable
-                onPress={(e) => { e.stopPropagation(); setPlace(null); setPrecision(null); }}
+                onPress={() => { setPlace(null); setPrecision(null); }} disabled={busy}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Clear location"
@@ -311,10 +311,8 @@ export default function NewMemoryScreen() {
               >
                 <X size={16} color={color.mute} />
               </Pressable>
-            ) : (
-              <ChevronDown size={16} color={color.mute} />
             )}
-          </Pressable>
+          </View>
 
           {place ? (
             <View style={s.precisionBlock}>

@@ -11,7 +11,6 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
-  FlatList,
   ScrollView,
   Pressable,
   TouchableOpacity,
@@ -21,10 +20,13 @@ import {
 import { router } from 'expo-router';
 import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
+import { EventMenuFlatList } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import { LivePulseCard } from './LivePulseCard.tsx';
 import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
-import type { LivePulseItem } from '../services/livePulse.ts';
+import { livePulseItemKey, type LivePulseItem } from '../services/livePulse.ts';
+import { useLocationContext } from '../context/LocationContext.tsx';
 
 // Re-export so the test file can import from the component barrel if needed
 export { buildSummaryText } from './LivePulseRail.machine.ts';
@@ -32,22 +34,25 @@ export { buildSummaryText } from './LivePulseRail.machine.ts';
 // ── Empty state actions ────────────────────────────────────────────────────────
 
 function EmptyState() {
+  // "Choose City" opens the city picker (mounted by the Pulse tab), not
+  // traveler search: /discover is a people search with no city in it.
+  const { openCityPicker } = useLocationContext();
   return (
     <View style={styles.emptyState}>
       <Text style={styles.emptyTitle}>No live plans right now</Text>
       <Text style={styles.emptySub}>Create an event, start a trip, or explore what's near you.</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
         {/* Routes match actual Expo Router file structure */}
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
           <Text style={styles.emptyBtnText}>Create Event</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
           <Text style={styles.emptyBtnText}>New Trip</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
           <Text style={styles.emptyBtnText}>Find Your Circle</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/discover' as any)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={openCityPicker}>
           <Text style={styles.emptyBtnText}>Choose City</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -94,7 +99,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   if (!loading && !error && items.length === 0) {
     return (
       <View style={styles.container}>
-        <Pressable style={styles.headerRow} onPress={() => setExpanded((e) => !e)}>
+        <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </Pressable>
@@ -106,7 +111,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
-      <Pressable style={styles.headerRow} onPress={() => setExpanded((e) => !e)}>
+      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {!expanded && items.length > 0 && (
@@ -127,6 +132,8 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
             {RAIL_FILTERS.map((chip) => (
               <Pressable
                 key={chip}
+                accessibilityRole="button"
+                accessibilityState={{ selected: activeFilter === chip }}
                 style={[styles.chip, activeFilter === chip && styles.chipActive]}
                 onPress={() => setActiveFilter(chip)}
               >
@@ -145,7 +152,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
           ) : error ? (
             <View style={styles.errorState}>
               <Text style={styles.errorText}>Couldn't load live plans.</Text>
-              <Pressable style={styles.retryBtn} onPress={refresh}>
+              <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={refresh}>
                 <RefreshCw size={14} color={color.signal} />
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>
@@ -153,26 +160,29 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
           ) : filteredItems.length === 0 ? (
             <View style={styles.filterEmpty}>
               <Text style={styles.filterEmptyText}>Nothing matches this filter.</Text>
-              <Pressable onPress={() => setActiveFilter('All')}>
+              <Pressable accessibilityRole="button" onPress={() => setActiveFilter('All')}>
                 <Text style={styles.filterEmptyClear}>Show all</Text>
               </Pressable>
             </View>
           ) : (
-            <FlatList
+            <EventMenuFlatList
               data={filteredItems}
               horizontal
               showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
+              keyExtractor={livePulseItemKey}
               contentContainerStyle={styles.cardRow}
               ItemSeparatorComponent={() => <View style={{ width: space.md }} />}
-              renderItem={({ item }) => (
-                <LivePulseCard
-                  item={item}
-                  sessionId={sessionId}
-                  onDismiss={dismiss}
-                  onActionDone={refresh}
-                />
-              )}
+              renderItem={({ item }) => {
+                const card = <LivePulseCard item={item} sessionId={sessionId} onDismiss={(id) => dismiss(id, item)} onActionDone={refresh} />;
+                if (!item.recommendationId || !['event', 'trip', 'trip_request', 'hidden_gem', 'available_buddy'].includes(item.item_type)) {
+                  return card;
+                }
+                return (
+                  <VisibleRecommendation surface="live_pulse" item={item.item_id} token={item.recommendationId} session={sessionId}>
+                    {card}
+                  </VisibleRecommendation>
+                );
+              }}
             />
           )}
         </>

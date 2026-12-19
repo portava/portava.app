@@ -14,9 +14,9 @@
  * node:test). viewedHighlightIds/markViewed are re-exported here so every
  * existing import site keeps working unchanged.
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { fetchUserHighlights, type Highlight } from '../services/highlights.ts';
-import { viewedHighlightIds, markViewed, initViewedIds } from '../services/highlightViewedStorage.ts';
+import { viewedHighlightIds, markViewed, initViewedIds } from '../services/highlightViewedStorage.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 
 export { viewedHighlightIds, markViewed };
 
@@ -58,6 +58,7 @@ const inFlight = new Map<string, Promise<HighlightRingState>>();
 function readRingState(userId: string): Promise<HighlightRingState> {
   const existing = inFlight.get(userId);
   if (existing) return existing;
+  const scope = currentDiscoveryScope();
   const p = (async () => {
     try {
       const r = await fetchUserHighlights(userId);
@@ -67,17 +68,26 @@ function readRingState(userId: string): Promise<HighlightRingState> {
       // asks about this user.
       if (!r.ok || !r.data) return unreadableState();
       const computed = computeState(r.data);
-      cache.set(userId, { state: computed, fetchedAt: Date.now() });
+      // A reply that started before access changed must not answer later cards.
+      if (isCurrentDiscoveryScope(scope)) cache.set(userId, { state: computed, fetchedAt: Date.now() });
       return computed;
     } catch {
       return unreadableState();
     } finally {
-      inFlight.delete(userId);
+      // After a scope change this slot may hold the next viewer's read.
+      if (isCurrentDiscoveryScope(scope)) inFlight.delete(userId);
     }
   })();
   inFlight.set(userId, p);
   return p;
 }
+
+// The Highlights in a ring are what the server let THIS viewer see at that
+// moment: `circle_only` needs the follow, and a block hides all of them. Both
+// maps are keyed by the person looked at, so they are emptied whenever the
+// viewer changes or does something that changes their access.
+onDiscoveryScopeChange(() => { cache.clear(); inFlight.clear(); });
+const currentEpoch = () => currentDiscoveryScope().epoch;
 
 function getCached(userId: string): HighlightRingState | null {
   const entry = cache.get(userId);
@@ -86,10 +96,14 @@ function getCached(userId: string): HighlightRingState | null {
     cache.delete(userId);
     return null;
   }
-  return entry.state;
+  // A warm entry may outlive one of its items. Check before the first paint.
+  return computeState(entry.state.highlights);
 }
 
-function computeState(highlights: Highlight[]): HighlightRingState {
+function computeState(items: Highlight[]): HighlightRingState {
+  const now = Date.now();
+  const highlights = items.filter(h => h.deletedAt == null && h.archivedAt == null
+    && (h.expiresAt === null || Date.parse(h.expiresAt) > now));
   const hasActive = highlights.length > 0;
   const allViewed = hasActive && highlights.every((h) => viewedHighlightIds.has(h.id));
   return { hasActive, allViewed, highlights, unreadable: false };
@@ -118,13 +132,15 @@ export function invalidateHighlightCache(userId: string): void {
  * so the ring activates without waiting for the 60-second TTL to expire.
  */
 export function useHighlightRingState(userId: string | null, refreshKey = 0): HighlightRingState | null {
-  const [state, setState] = useState<HighlightRingState | null>(() =>
-    userId ? getCached(userId) : null,
-  );
+  const epoch = useSyncExternalStore(onDiscoveryScopeChange, currentEpoch, currentEpoch);
+  const [held, setHeld] = useState<{ userId: string | null; epoch: number; state: HighlightRingState | null }>(() => ({
+    userId, epoch, state: userId ? getCached(userId) : null,
+  }));
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
 
   useEffect(() => {
+    const setState = (state: HighlightRingState | null) => setHeld({ userId, epoch, state });
     if (!userId) {
       setState(null);
       return;
@@ -148,6 +164,7 @@ export function useHighlightRingState(userId: string | null, refreshKey = 0): Hi
     let cancelled = false;
     const run = async () => {
       await initViewedIds();
+      if (cancelled || userIdRef.current !== userId || currentEpoch() !== epoch) return;
       const next = await readRingState(userId);
       if (cancelled || userIdRef.current !== userId) return;
       // allViewed is recomputed per asker: the viewed set may have grown while
@@ -157,7 +174,23 @@ export function useHighlightRingState(userId: string | null, refreshKey = 0): Hi
 
     run();
     return () => { cancelled = true; };
-  }, [userId, refreshKey]);
+  }, [userId, refreshKey, epoch]);
 
-  return state;
+  // A mounted card may never remount or request another page. Wake at the
+  // earliest expiry and only replace the snapshot that scheduled the timer.
+  useEffect(() => {
+    if (!held.state?.hasActive || held.userId !== userId || held.epoch !== epoch) return;
+    const items = held.state.highlights;
+    const nextExpiry = items.reduce((first, h) => h.expiresAt === null
+      ? first : Math.min(first, Date.parse(h.expiresAt)), Infinity);
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => {
+      setHeld(previous => previous === held ? { ...held, state: computeState(items) } : previous);
+    }, Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
+    return () => clearTimeout(timer);
+  }, [held, userId, epoch]);
+
+  // Checked while rendering, so a recycled row or a revoked viewer never gets a
+  // frame of the previous answer while the effect above reads again.
+  return held.userId === userId && held.epoch === epoch ? held.state : null;
 }

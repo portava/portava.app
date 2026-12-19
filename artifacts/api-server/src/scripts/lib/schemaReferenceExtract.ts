@@ -585,17 +585,23 @@ function scanFile(
         if (arg === undefined) {
           // `.select()` → `*` — nothing to check.
         } else {
-          const resolved = resolveSelectString(arg, sf, node.getStart(sf));
+          // Only split whole projections. Combining branches inside a string
+          // concatenation could invent a column or lose a suffix. Keep an
+          // unknown arm on the unresolved ledger, even for a wildcard peer.
+          const arms = ts.isConditionalExpression(arg) ? [arg.whenTrue, arg.whenFalse] : [arg];
+          const projections = arms.map(arm => resolveSelectString(arm, sf, node.getStart(sf)));
+          const resolved = projections.every(p => p !== null);
           if (resolved) {
-            const { columns } = parseSelectList(resolved.text);
-            if (columns.length > 0 || !resolved.unresolved) {
+            const columns = projections.flatMap(p => parseSelectList(p!.text).columns);
+            const unresolved = projections.some(p => p!.unresolved);
+            if (columns.length > 0 || !unresolved) {
               sites.push({
                 file: rel,
                 line,
                 table,
                 method: "select",
                 columns: [...new Set(columns)],
-                unresolved: resolved.unresolved,
+                unresolved,
               });
             } else {
               // Resolved to something but extracted 0 columns (e.g. pure `*`

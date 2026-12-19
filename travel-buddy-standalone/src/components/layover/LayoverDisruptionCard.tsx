@@ -137,6 +137,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
   const [minutesText, setMinutesText] = useState('');
   const [departureText, setDepartureText] = useState(departureLocal ?? '');
   const mounted = useRef(true);
+  const account = useRef(layoverAccountRevision());
   const pressed = useRef(false);
 
   useEffect(() => {
@@ -149,7 +150,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
   useEffect(() => {
     let live = true;
     void readRememberedDisruption(sessionId).then((rec) => {
-      if (!live || !mounted.current || !rec || pressed.current) return;
+      if (!live || !mounted.current || !rec || pressed.current || account.current !== layoverAccountRevision()) return;
       setAnswer(rec.answer);
       setRememberedAt(rec.reportedAt);
     });
@@ -163,7 +164,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
     setError(null);
     try {
       const out = await reportLayoverDisruption(sessionId, report);
-      if (!mounted.current) return;
+      if (!mounted.current || account.current !== layoverAccountRevision()) return;
       if (out.ok) {
         setAnswer(out.answer);
         setRememberedAt(null);
@@ -171,7 +172,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
         setDelayOpen(false);
         setConfirmCancel(false);
         await rememberDisruption(sessionId, out.answer);
-        onReported();
+        if (mounted.current && account.current === layoverAccountRevision()) onReported();
       } else if (out.reason === 'not_recorded') {
         // Applied and not remembered: shown, said, and the screen still
         // re-reads, because the schedule may have moved.
@@ -455,3 +456,5 @@ function ServerDisruptionStatus({ member, timezone }: { member: KnownLedgerDisru
     </View>
   );
 }
+
+import { layoverAccountRevision } from '../../lib/layoverOfflineStorage.ts';

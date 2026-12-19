@@ -123,7 +123,7 @@ export async function executePlannedDeletion(
 
   if (reasons.length > 0) {
     logger.warn(
-      { userId: input.userId, policyVersion: plan.policyVersion, unresolved: plan.summary.unresolvedCount, ownerRequired: plan.summary.ownerRequiredUnresolved },
+      { policyVersion: plan.policyVersion, unresolved: plan.summary.unresolvedCount, ownerRequired: plan.summary.ownerRequiredUnresolved },
       "executePlannedDeletion: REFUSED - the plan is not complete; nothing was written",
     );
     return { ok: false, refused: true, refusalReasons: reasons, blockingTables: blocking, plan };

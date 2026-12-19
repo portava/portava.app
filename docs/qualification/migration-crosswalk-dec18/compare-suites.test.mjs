@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const script = name => fileURLToPath(new URL(name, import.meta.url));
+const file = 'example.db.test.mjs';
+const fixture = "import { test, describe } from 'node:test'; describe('group', () => { test('a', () => {}); test('a', () => {}); });";
+for (const scenario of ['pass', 'missing inventory', 'lost shard everywhere', 'lost duplicate on control',
+  'lost duplicate on hybrid', 'skip', 'todo', 'failed suite', 'missing arm', 'failed test',
+  'listed failure', 'listed failure on another order', 'listed failure that passes',
+  'listed failure with another error', 'listed failure and a killed runner', 'listed failure and no exit recorded',
+  'listed failure that needs a withheld privilege', 'lost test beside the grants',
+  'listed todo', 'listed todo that is finished', 'listed todo with another reason']) {
+  test(scenario, t => {
+    const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, file), fixture);
+    const run = args => spawnSync(process.execPath, args, { cwd: root, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' });
+    const sample = run(['--test', '--test-reporter=' + script('suite-reporter.mjs'), file]);
+    assert.equal(sample.status, 0, sample.stderr);
+    const records = sample.stdout.trim().split('\n').map(JSON.parse);
+    assert.equal(records.length, 3);
+    for (const tree of ['release', 'pr827']) for (const arm of [tree, 'shared-ci', 'pr827-first', 'shared-ci+cdef', ...(tree === 'release' ? ['shared-ci-4383'] : [])]) {
+      const target = tree === 'release' && arm === 'shared-ci';
+      if (target && scenario === 'missing arm') continue;
+      const dir = join(root, 'suites', tree, arm);
+      mkdirSync(dir, { recursive: true });
+      if (!(target && scenario === 'missing inventory')) {
+        writeFileSync(join(dir, 'expected-files.txt'), file + '\n' + (scenario === 'lost shard everywhere' ? 'lost.db.test.ts\n' : ''));
+      }
+      const rows = structuredClone(records);
+      if ((target && scenario === 'lost duplicate on hybrid') ||
+          (arm === 'release' && scenario === 'lost duplicate on control') ||
+          (arm === 'shared-ci-4383' && scenario === 'lost test beside the grants')) rows.shift();
+      if (target && ['skip', 'todo'].includes(scenario)) rows[0].status = scenario;
+      if (target && scenario.startsWith('listed todo') && !scenario.endsWith('finished')) Object.assign(rows[0], { status: 'todo', reason: scenario.endsWith('another reason') ? 'flaky' : 'waits for the other team' });
+      if (target && scenario === 'failed suite') rows.find(r => r.kind === 'suite').status = 'fail';
+      // A failure with any cause but the four privileges is there with and without them.
+      if (arm === 'shared-ci-4383' && scenario.startsWith('listed failure') && !/passes$|withheld privilege$/.test(scenario)) Object.assign(rows[0], { status: 'fail', error: 'the recorded reason, line 3' });
+      if (target && (scenario === 'failed test' || (scenario.startsWith('listed failure') && !scenario.endsWith('passes')))) {
+        Object.assign(rows[0], { status: 'fail', error: scenario.endsWith('another error') ? 'connection refused' : 'ERROR:  the recorded\nreason, line 3' });
+      }
+      writeFileSync(join(dir, 'shard-0.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
+      const exit = target && scenario.endsWith('killed runner') ? '137' : rows.some(r => r.status === 'fail') ? '1' : '0';
+      if (!(target && scenario.endsWith('no exit recorded'))) writeFileSync(join(dir, 'shard-0.exit'), exit + '\n');
+    }
+    const known = join(root, 'known.csv');
+    const order = scenario === 'listed failure on another order' ? 'pr827-first' : 'shared-ci';
+    writeFileSync(known, 'suites,order,file,test,finding,error\n' + (scenario.startsWith('listed failure') ? [order, 'shared-ci-4383'].map((o) => `release,${o},${file},"${records[0].name}",N1,"the recorded reason, line 3"\n`).join('')
+      : scenario.startsWith('listed todo') ? `release,shared-ci,${file},"${records[0].name}",todo,waits for the other team\n` : ''));
+    const result = run([script('compare-suites.mjs'), '--in', root, '--known', known]);
+    // A listed failure is explained, and still not a pass.
+    assert.equal(result.status, { pass: 0, 'listed todo': 0, 'listed failure': 3 }[scenario] ?? 1, result.stdout + result.stderr);
+    const report = JSON.parse(readFileSync(join(root, 'suites', 'comparison.json'), 'utf8'));
+    assert.equal(report.findings.length === 0, ['pass', 'listed failure', 'listed todo'].includes(scenario));
+    assert.deepEqual(report.stillTodo, scenario === 'listed todo' ? [`release/shared-ci: ${file} > ${records[0].name} (waits for the other team) :: its checks pass`] : []);
+    assert.equal(report.knownFailures.filter((k) => k.startsWith('release/shared-ci:')).length, /^listed failure( and .*| that needs .*)?$/.test(scenario) ? 1 : 0);
+    // Only a test that the four privileges turn green is a dependency on them.
+    assert.equal(report.findings.some((f) => f.startsWith('release depends on a privilege')), ['failed test', 'listed failure that needs a withheld privilege'].includes(scenario));
+  });
+}
+
+// One job on its own, as run-suites.sh judges it.
+for (const [scenario, change, expected] of [
+  ['every test passed', {}, 0],
+  ['only a listed failure', { fail: 'the recorded reason', exit: '1' }, 3],
+  ['a listed test fails with another error', { fail: 'connection refused', exit: '1' }, 1],
+  ['a listed failure, and the runner was killed', { fail: 'the recorded reason', exit: '137' }, 1],
+  ['a listed failure, and no exit was recorded', { fail: 'the recorded reason' }, 1],
+  ['the runner failed and named no test', { exit: '1' }, 1],
+  ['the runner ended 0 although a test failed', { fail: 'the recorded reason', exit: '0' }, 1],
+  ['a required suite is missing', { exit: '0', required: 'src/test/db/other.db.test.ts' }, 1],
+]) test(`one job: ${scenario}`, t => {
+  const root = mkdtempSync(join(tmpdir(), 'crosswalk-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rows = [{ file, name: 'a', status: 'pass' }, { file, name: 'b', status: change.fail ? 'fail' : 'pass', error: change.fail }];
+  writeFileSync(join(root, 'expected-files.txt'), file + '\n');
+  writeFileSync(join(root, 'shard-0.jsonl'), rows.map(r => JSON.stringify({ kind: 'test', ...r })).join('\n'));
+  if (change.exit ?? (change.fail ? null : '0')) writeFileSync(join(root, 'shard-0.exit'), (change.exit ?? '0') + '\n');
+  writeFileSync(join(root, 'run-tests.sh'), change.required ?? '');
+  writeFileSync(join(root, 'known.csv'), 'suites,order,file,test,finding,error\n' + (change.fail ? `release,shared-ci,${file},b,N1,the recorded reason\n` : ''));
+  const result = spawnSync(process.execPath, [script('check-suites.mjs'), '--dir', root, '--tree', 'release', '--order', 'shared-ci',
+    '--required', join(root, 'run-tests.sh'), '--known', join(root, 'known.csv')], { encoding: 'utf8' });
+  assert.equal(result.status, expected, result.stdout + result.stderr);
+  assert.equal(result.stdout.includes('::error::'), expected === 1, result.stdout);
+});

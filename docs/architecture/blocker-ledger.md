@@ -51,14 +51,14 @@ Measured on production 2026-09-07:
 | `started` | **0** | — |
 
 **Eight code paths depend on the state that is never reached**, and one of them
-is a hard block: `routes/events.ts:4563-4565` refuses `POST .../complete` unless
+is a hard block: `routes/events.ts:5144-5146` refuses `POST .../complete` unless
 `state === 'started'`, so **no event can be completed through the API at all**.
 Production nonetheless holds 7 completed events, which means a second,
 undocumented path put them there — itself worth establishing.
 
 The others: two gates at `events.ts:3491,:3552` permanently closed;
 `BROWSE_STATES`; `pulse.ts:1224,1271,1757`; Passport's `LIVE_EVENT_STATES` in
-two services; and `TrustEventService.ts:612 EVENT_HOST_CANCEL_TRIGGER_STATES`.
+two services; and `TrustEventService.ts:632 EVENT_HOST_CANCEL_TRIGGER_STATES`.
 Downstream, the Trust type `event_attendee_no_show` has an emitter that is
 unreachable for exactly this reason — so it is not "unwired", it is wired to a
 state the product never enters.
@@ -940,7 +940,7 @@ used everywhere and is not the problem. The RESOLUTION is copied.
 | `lib/mapTravelers.ts` | canonical | was inline, order correct | **fixed** — now requests `buildMapPresenceProjections` (P98) |
 | `services/passport/PassportConsumerProjections.ts` | canonical | **a FIFTH copy, added by the fix above** | **fixed** — see below |
 | `lib/inputAssistance/searchCandidates.ts:614` | canonical | `p.name` ALONE, and `display_name` was not even in the SELECT | **fixed** — adopts `presentedName`; a user with a display name was shown the other one |
-| `routes/compass.ts:3786` | canonical | `display_name ?? name ?? username` inline | **NOT fixed — see below** |
+| `routes/compass.ts:3850` | canonical | `display_name ?? name ?? username` inline | **NOT fixed — see below** |
 | `services/passport/PassportProjectionService.ts` | canonical | canonical | fine |
 
 ### The fifth copy, written by the commit that removed the first

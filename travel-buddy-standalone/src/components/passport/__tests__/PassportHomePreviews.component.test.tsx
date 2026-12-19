@@ -112,6 +112,20 @@ function hook(data: PassportProjectionView | null): UsePassportProjectionResult 
   return { data, loading: false, error: null, reload: jest.fn() };
 }
 
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 beforeEach(() => jest.clearAllMocks());
 
 // ── Previews render from the projection ───────────────────────────────────────
@@ -183,7 +197,7 @@ describe('PassportHomePreviews — Make a Plan capability gate', () => {
 // ── Shared Context entry — reachability (F1) ──────────────────────────────────
 
 describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
-  it('routes to /passport/shared-context with the viewed user id and name', async () => {
+  it('routes to /passport/shared-context with the user id and no private name', async () => {
     await render(
       <PassportHomePreviews
         userId="them-1"
@@ -198,7 +212,7 @@ describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
     const arg = mockPush.mock.calls[0][0] as string;
     expect(typeof arg).toBe('string');
     expect(arg).toContain('/passport/shared-context?userId=them-1');
-    expect(arg).toContain('name=Mai%20Tran');
+    expect(arg).toBe('/passport/shared-context?userId=them-1');
   });
 
   it('shows the qualitative summary label (never a numeric score)', async () => {

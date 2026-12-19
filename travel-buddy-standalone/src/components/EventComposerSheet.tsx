@@ -117,10 +117,11 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   const [coverMediaType, setCoverMediaType] = useState<'image' | 'video' | null>(
     initialEvent?.coverMediaType ?? null,
   );
-  const [coverLocalUri, setCoverLocalUri] = useState<string | null>(null);
+  const [pendingCover, setPendingCover] = useState<{ uri: string; type: 'image' | 'video' } | null>(null);
+  const coverRun = React.useRef(0);
   const [coverImageWidth, setCoverImageWidth] = useState<number | null>(null);
   const [coverImageHeight, setCoverImageHeight] = useState<number | null>(null);
-  const [uploadingCover, setUploadingCover] = useState(false);
+  const uploadingCover = pendingCover !== null;
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [coverSheetOpen, setCoverSheetOpen] = useState(false);
 
@@ -175,13 +176,9 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     const isVideo = asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/');
     const pickedMediaType: 'image' | 'video' = isVideo ? 'video' : 'image';
 
-    // Show local preview immediately
-    setCoverLocalUri(asset.uri);
-    setCoverMediaType(pickedMediaType);
-    setCoverUrl(null);
-
-    // Upload — pass the 'event' surface so the 120 s duration limit applies
-    setUploadingCover(true);
+    // A local preview must never replace the saved cover until its upload succeeds.
+    const run = ++coverRun.current;
+    setPendingCover({ uri: asset.uri, type: pickedMediaType });
     const uploadResult = await uploadMedia(
       {
         uri: asset.uri,
@@ -192,8 +189,13 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         duration: asset.duration != null ? asset.duration / 1000 : null,
       },
       { surface: 'event' },
-    );
-    setUploadingCover(false);
+    ).catch(() => null);
+    if (run !== coverRun.current) return;
+    setPendingCover(null);
+    if (!uploadResult) {
+      setUploadError('Upload failed. Try again.');
+      return;
+    }
 
     // HEIC fail-soft guard: the server stored the raw bytes but could not decode
     // the image (libvips without HEIF support). processed=false on a successful
@@ -201,8 +203,6 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     // Videos always return processed=false (no server transcode), so scope to images.
     if (uploadResult.ok && uploadResult.processed === false && pickedMediaType === 'image') {
       setUploadError("This photo format isn't supported — please re-upload as JPEG or PNG");
-      setCoverLocalUri(null);
-      setCoverMediaType(null);
       return;
     }
 
@@ -212,11 +212,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         uploadResult.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
         (uploadResult.message ?? 'Upload failed. Try again.');
       setUploadError(uploadMsg);
-      setCoverLocalUri(null);
-      setCoverMediaType(null);
       return;
     }
     setCoverUrl(uploadResult.url);
+    setCoverMediaType(pickedMediaType);
     setCoverImageWidth(uploadResult.width ?? null);
     setCoverImageHeight(uploadResult.height ?? null);
   }
@@ -224,7 +223,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   function handleRemoveCover() {
     setCoverUrl(null);
     setCoverMediaType(null);
-    setCoverLocalUri(null);
+    ++coverRun.current;
+    setPendingCover(null);
     setCoverImageWidth(null);
     setCoverImageHeight(null);
     setUploadError(null);
@@ -256,7 +256,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     if (autoSuggestFiredRef.current) return;
     if (!isEnabled('ai_event_auto_suggest_enabled')) return;
     if (!title.trim() || !startDateStr) return;
-    if (coverUrl || coverLocalUri) return;           // user already uploaded
+    if (coverUrl || pendingCover) return;           // user already uploaded
 
     autoSuggestFiredRef.current = true;
 
@@ -274,7 +274,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, startDateStr, coverUrl, coverLocalUri]);
+  }, [title, startDateStr, coverUrl, pendingCover]);
 
   // ── Edit-mode change detection for the "update header?" banner ────────────
 
@@ -371,6 +371,13 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         setError(res.message ?? 'Failed to save event'); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
         return;
       }
+      if (res.data.id !== initialEvent.id ||
+          (updateInput.coverUrl === null && (res.data.coverUrl !== null || res.data.coverMediaType !== null))) {
+        setError(updateInput.coverUrl === null
+          ? 'Could not confirm removal of the cover. Refresh the event or try again.'
+          : 'Could not confirm the event update. Refresh the event or try again.');
+        return;
+      }
       onUpdated?.(res.data);
       return;
     }
@@ -406,7 +413,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   const todayISO = new Date().toISOString().slice(0, 10);
 
   // Resolved local URI for preview (before upload completes, use local; after, use remote)
-  const previewUri = coverUrl ?? coverLocalUri;
+  const previewUri = pendingCover?.uri ?? coverUrl;
 
   return (
     <KeyboardSafeScrollView style={s.kav}>
@@ -420,7 +427,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <View key={st} style={[s.stepDot, i <= stepIndex && s.stepDotActive]} />
               ))}
             </View>
-            <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel={isEditMode ? 'Close event editor' : 'Close new event'}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
@@ -468,7 +475,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Cover image or video (optional)</Text>
                 {previewUri ? (
                   <View style={s.coverPreviewWrap}>
-                    {coverMediaType === 'video' ? (
+                    {(pendingCover?.type ?? coverMediaType) === 'video' ? (
                       <VideoThumbnail
                         posterUri={previewUri}
                         style={s.coverPreview}
@@ -485,7 +492,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     )}
                     {/* Remove button */}
                     {!uploadingCover && (
-                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8}>
+                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8} accessibilityRole="button" accessibilityLabel={coverMediaType === 'video' ? 'Remove cover video' : 'Remove cover image'}>
                         <X size={14} color="#fff" />
                       </Pressable>
                     )}
@@ -543,6 +550,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Pressable
                       onPress={() => setHeaderUpdateDismissed(true)}
                       hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Dismiss header update suggestion"
                     >
                       <X size={14} color={color.mute} />
                     </Pressable>
@@ -725,7 +734,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Verified users only</Text>
                     <Text style={s.toggleSub}>Only users with verified identity can join</Text>
                   </View>
-                  <Switch value={verifiedOnly} onValueChange={setVerifiedOnly} />
+                  <Switch accessibilityLabel="Verified users only" value={verifiedOnly} onValueChange={setVerifiedOnly} />
                 </View>
 
                 <View style={s.toggleRow}>
@@ -733,7 +742,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Enable chat</Text>
                     <Text style={s.toggleSub}>Creates a group chat for attendees</Text>
                   </View>
-                  <Switch value={chatEnabled} onValueChange={setChatEnabled} />
+                  <Switch accessibilityLabel="Enable chat" value={chatEnabled} onValueChange={setChatEnabled} />
                 </View>
 
                 <View style={s.toggleRow}>
@@ -741,7 +750,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Enable waitlist</Text>
                     <Text style={s.toggleSub}>Allow people to queue when full</Text>
                   </View>
-                  <Switch value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
+                  <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
                 </View>
 
                 <Text style={s.label}>Visibility</Text>

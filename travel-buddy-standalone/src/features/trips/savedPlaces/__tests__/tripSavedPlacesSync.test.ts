@@ -71,6 +71,22 @@ describe('trip saved places sync', () => {
   });
   beforeEach(() => { calls = []; server = []; store.clear(); failPostFor = new Set(); failGet = false; failDelete = false; getOverride = null; removedLocal = []; readdedLocal = []; });
 
+  it('preserves a gem hint only on my exact acknowledged trip save, without overriding server details', async () => {
+    server = [row('e1', 'b', 'me'), row('e2', 'x', 'crew'), row('e3', 'y', 'me')];
+    const r = await mod.syncTripSavedPlaces('t1', [
+      local('b', { type: 'hidden_gem', name: 'Old label' }),
+      local('x', { type: 'hidden_gem', listId: 'another' }),
+      local('y', { type: 'hidden_gem', listId: 'another' }),
+    ]);
+    assert.equal(r.state, 'ok');
+    if (r.state !== 'ok') return;
+    assert.equal(r.places.find(p => p.id === 'b')?.type, 'hidden_gem');
+    assert.equal(r.places.find(p => p.id === 'b')?.name, 'Place b');
+    assert.equal(r.places.find(p => p.id === 'x')?.type, null);
+    assert.equal(r.places.find(p => p.id === 'y')?.type, null);
+    assert.equal(calls.filter(c => c.method === 'POST').length, 0);
+  });
+
   it('FIRST SYNC: every device-only save is pushed to the trip (union) and none is lost', async () => {
     server = [row('e1', 'b', 'me'), row('e2', 'x', 'crew')];
     const r = await mod.syncTripSavedPlaces('t1', [local('a'), local('b')]);

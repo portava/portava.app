@@ -18,6 +18,7 @@
  *     public to.
  */
 
+import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -72,7 +73,7 @@ router.post("/stamps/:userStampId/admire", asyncHandler(async (req, res) => {
   if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid stamp id"); return; }
 
   const stamp = await loadStamp(sc, id);
-  if (!stamp || !canSee(stamp, user.id)) {
+  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !await mayShowCollectedStamps(sc, stamp.user_id))) {
     sendError(res, "not_found", "Stamp not found");
     return;
   }
@@ -174,7 +175,7 @@ router.get("/stamps/:userStampId/admirers", asyncHandler(async (req, res) => {
   if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid stamp id"); return; }
 
   const stamp = await loadStamp(sc, id);
-  if (!stamp || !canSee(stamp, user.id)) {
+  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !await mayShowCollectedStamps(sc, stamp.user_id))) {
     sendError(res, "not_found", "Stamp not found");
     return;
   }

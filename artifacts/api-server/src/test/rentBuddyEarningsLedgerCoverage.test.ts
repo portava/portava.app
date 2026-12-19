@@ -59,11 +59,11 @@ describe("every rent_buddy_bookings INSERT is accompanied by a ledger write", ()
     return { f, inserts: count(src, BOOKING_INSERT_RE), ledgers: count(src, LEDGER_CALL_RE) };
   });
 
-  it("finds the five known booking-creation sites, so the scan is not vacuous", () => {
+  it("finds the four known booking-creation sites, so the scan is not vacuous", () => {
     const total = perFile.reduce((n, r) => n + r.inserts, 0);
     assert.equal(
-      total, 5,
-      `expected 5 booking-creation sites across ${BOOKING_CREATION_ROUTERS.join(", ")}, ` +
+      total, 4,
+      `expected 4 booking-creation sites across ${BOOKING_CREATION_ROUTERS.join(", ")}, ` +
       `found ${total}: ${JSON.stringify(perFile)}. A changed count means a creation ` +
       "path was added or removed — check it writes a ledger row, then update this number.",
     );

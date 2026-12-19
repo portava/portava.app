@@ -51,7 +51,7 @@ Board: `docs/verification/main-architecture-correction-board-20261016.md`.
   `travel-buddy-standalone/src/platform/input-assistance/services/prefetch.ts:53#export const FIELD_DEPENDENTS`.
   `travel-buddy-standalone/src/platform/input-assistance/services/prefetch.ts:60#export function zeroStateCacheKey(` has no Trip/session identity.
 - `trip.stop.place` remains registered/unmounted:
-  `travel-buddy-standalone/src/platform/input-assistance/contexts/fieldInventory.ts:293`.
+  `travel-buddy-standalone/src/platform/input-assistance/contexts/fieldInventory.ts:291`.
 - **Return trigger:** resolve proposed W-IF-1 / A-3's mounted Trip-stop flow and Trip-scoped cache contract.
   Do not prefetch before a Trip exists or call another generic helper a closure.
 - **Then scope:** Trip-stop mount, dependent-field declaration, matching cache read/write identity and
@@ -101,7 +101,7 @@ Board: `docs/verification/main-architecture-correction-board-20261016.md`.
   Its existing picker declares `event_location` and the registered field ID:
   `travel-buddy-standalone/app/events/create/index.tsx:1001#assistContext="event_location"`.
   Only that inventory record changed:
-  `travel-buddy-standalone/src/platform/input-assistance/contexts/fieldInventory.ts:305#fieldId: 'event.location',`.
+  `travel-buddy-standalone/src/platform/input-assistance/contexts/fieldInventory.ts:303#fieldId: 'event.location',`.
   The separate EventComposerSheet remains outside this connection.
 - The existing server venue binding now survives the client adapter, including known city/country,
   venue coordinates and timezone. No subtitle inference or city-ID/centroid substitution; missing facts

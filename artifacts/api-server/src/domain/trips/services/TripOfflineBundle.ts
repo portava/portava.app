@@ -77,6 +77,8 @@ export interface BundleFreeWindow {
 }
 
 export interface TripOfflineBundle {
+  /** Signed audience. Historical copies may predate this binding. */
+  viewerId?: string;
   bundleSchemaVersion: number;
   tripId: string;
   /** §18.4: the aggregate version the contents were read at. */

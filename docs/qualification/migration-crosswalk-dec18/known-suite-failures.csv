@@ -1,0 +1,64 @@
+suites,order,file,test,finding,error
+pr827,shared-ci,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,pr827-first,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,pr827-first,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+cdef,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+cdef,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+release,shared-ci,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
+release,shared-ci,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
+release,shared-ci,discoveryTrailOpen.db.test.ts,"W1. the written row satisfies every CHECK, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci,discoveryVerifyExplain.db.test.ts,"X1. FLIPPED (§62): the DRS debug sample carries content_type, a content_id only for a uuid item, and LANDS — the admin read returns it",F01,permission denied for table ranking_debug_samples
+release,shared-ci,discoveryVerifyExplain.db.test.ts,X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer,F01,A database error occurred
+release,shared-ci,discoveryVerifyExplain.db.test.ts,"X5. a Discovery serve to a signed-in non-admin carries no score, component or feature vector, and no other viewer's id",F01,one landed per candidate
+release,shared-ci,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were never written, and every request was modelled",F01,permission denied for table ranking_debug_samples
+release,shared-ci,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
+release,shared-ci,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
+release,shared-ci,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,shared-ci,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
+release,shared-ci,trailPaidChangeTerms.db.test.ts,V5 renaming the trip leaves unpaid approvals usable,todo,needs the Trips itinerary binding to ignore a title
+release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
+release,pr827-first,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
+release,pr827-first,discoveryTrailOpen.db.test.ts,"W1. the written row satisfies every CHECK, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,pr827-first,discoveryVerifyExplain.db.test.ts,"X1. FLIPPED (§62): the DRS debug sample carries content_type, a content_id only for a uuid item, and LANDS — the admin read returns it",F01,permission denied for table ranking_debug_samples
+release,pr827-first,discoveryVerifyExplain.db.test.ts,X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer,F01,A database error occurred
+release,pr827-first,discoveryVerifyExplain.db.test.ts,"X5. a Discovery serve to a signed-in non-admin carries no score, component or feature vector, and no other viewer's id",F01,one landed per candidate
+release,pr827-first,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were never written, and every request was modelled",F01,permission denied for table ranking_debug_samples
+release,pr827-first,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
+release,pr827-first,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
+release,pr827-first,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,pr827-first,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
+release,pr827-first,trailPaidChangeTerms.db.test.ts,V5 renaming the trip leaves unpaid approvals usable,todo,needs the Trips itinerary binding to ignore a title
+release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
+release,shared-ci-4383,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
+release,shared-ci-4383,discoveryRlsExplicitPolicies.db.test.ts,"R6. the server's path (service_role) performs every operation its privileges allow, on every table",N7,4075 forbids even column-level raw service reads
+release,shared-ci-4383,discoveryTrailOpen.db.test.ts,"W1. the written row satisfies every CHECK, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci-4383,discoveryVerifyExplain.db.test.ts,"X1. FLIPPED (§62): the DRS debug sample carries content_type, a content_id only for a uuid item, and LANDS — the admin read returns it",F01,permission denied for table ranking_debug_samples
+release,shared-ci-4383,discoveryVerifyExplain.db.test.ts,X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer,F01,A database error occurred
+release,shared-ci-4383,discoveryVerifyExplain.db.test.ts,"X5. a Discovery serve to a signed-in non-admin carries no score, component or feature vector, and no other viewer's id",F01,one landed per candidate
+release,shared-ci-4383,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were never written, and every request was modelled",F01,permission denied for table ranking_debug_samples
+release,shared-ci-4383,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
+release,shared-ci-4383,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
+release,shared-ci-4383,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,shared-ci-4383,serviceGrantRepair.db.test.ts,"the server role holds all four privileges on the release history, and none beside PR 827's limits",N7,Expected values to be strictly deep-equal
+release,shared-ci-4383,serviceGrantRepair.db.test.ts,4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay,N7,missing grants mask 0
+release,shared-ci-4383,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
+release,shared-ci-4383,trailPaidChangeTerms.db.test.ts,V5 renaming the trip leaves unpaid approvals usable,todo,needs the Trips itinerary binding to ignore a title
+release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,"B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,"B3. the reports' read returns what was written, on the real schema — the outcome event reached by id",N16,Expected values to be strictly equal: 0 !== 3
+release,shared-ci+cdef,discoveryOutcomeMeasurement.db.test.ts,B5. both report scripts run end to end against the database they are given,N16,read the suite's rows
+release,shared-ci+cdef,discoveryTrailOpen.db.test.ts,"W1. the written row satisfies every CHECK, and a retry lands nothing",N16,private viewing telemetry cannot be written here
+release,shared-ci+cdef,discoveryVerifyExplain.db.test.ts,"X1. FLIPPED (§62): the DRS debug sample carries content_type, a content_id only for a uuid item, and LANDS — the admin read returns it",F01,permission denied for table ranking_debug_samples
+release,shared-ci+cdef,discoveryVerifyExplain.db.test.ts,X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer,F01,A database error occurred
+release,shared-ci+cdef,discoveryVerifyExplain.db.test.ts,"X5. a Discovery serve to a signed-in non-admin carries no score, component or feature vector, and no other viewer's id",F01,one landed per candidate
+release,shared-ci+cdef,discoveryVerifyExplain.db.test.ts,"X0. the flag rows were never written, and every request was modelled",F01,permission denied for table ranking_debug_samples
+release,shared-ci+cdef,discoveryVerifyPhase03.db.test.ts,"P2. what holds: parties-only reads of a pending tag, no client promotion of it, and no anonymous insert",N16,Recipient does not allow tagging
+release,shared-ci+cdef,postMediaModerationDesign3909.db.test.ts,M3 — a rejected key is in the ledger and cannot be re-attached; a fresh key is admitted as pending,N16,permission denied for table post_media
+release,shared-ci+cdef,postMediaModerationDesign3909.db.test.ts,a client upload waiting behind cancellation cannot resurrect draft media,N16,the upload must wait on the cancellation lock
+release,shared-ci+cdef,notificationCutover.db.test.ts,W3a in-app writes still use the two-argument writer without starting dispatch,N16,503 !== 200
+release,shared-ci+cdef,rabAppointmentBridge.db.test.ts,projects a real RAB receipt through the Trips kernel and reuses its plan item on recovery,F28,segment_settlement_review
+release,shared-ci+cdef,trailPaidChangeTerms.db.test.ts,V5 renaming the trip leaves unpaid approvals usable,todo,needs the Trips itinerary binding to ignore a title
+release,release,trailPaidChangeTerms.db.test.ts,V5 renaming the trip leaves unpaid approvals usable,todo,needs the Trips itinerary binding to ignore a title

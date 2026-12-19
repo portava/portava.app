@@ -52,7 +52,7 @@ import {
   type ConversationCapabilityName,
   type ResolvedConversationCapabilities,
 } from "../contracts/conversationCapabilities.js";
-import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js";
+import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js"; import { PRIVATE_THREAD_TYPES } from "./transportClass.js";
 
 const log = rootLogger.child({ mod: "telegraphCapabilities" });
 
@@ -64,6 +64,11 @@ export interface ResolveCapabilitiesInput {
   conversationId: string;
   nowMs?: number;
   /** Server-only request reuse: context receives the same read, never a wire field. */
+  /** When serving a page, reuse this membership read to check the window used to select rows. */
+  historyCheck?: {
+    sequence: boolean;
+    observe: (from: string | null, member: import("../../../services/telegraph/sequenceState.js").SequenceMembership | null) => void;
+  };
   onRelationshipRead?: (counterpartId: string | null, reading: ConversationRelationshipReading) => void;
 }
 
@@ -137,7 +142,9 @@ export async function resolveConversationCapabilities(
   const boundOn = await historyBoundEnabled(sc);
   const { data: membership, error: membershipErr } = await sc
     .from("message_thread_members")
-    .select(membershipSelect("user_id, role, left_at", boundOn))
+    .select(membershipSelect(input.historyCheck?.sequence
+      ? "user_id, role, left_at, visible_from_sequence, visible_until_sequence"
+      : "user_id, role, left_at", boundOn))
     .eq("thread_id", conversationId)
     .eq("user_id", viewerId)
     .maybeSingle();
@@ -147,6 +154,8 @@ export async function resolveConversationCapabilities(
     return refuse("TELEGRAPH_DEGRADED_MEMBERSHIP_UNREADABLE", conversationType);
   }
   inputsRead.push("membership");
+  input.historyCheck?.observe(visibleFromOf(membership as any, boundOn),
+    membership && (membership as any).left_at === null ? membership as any : null);
   if (!membership) return refuse("TELEGRAPH_AUTH_NOT_MEMBER", conversationType);
   if ((membership as any).left_at != null) return refuse("TELEGRAPH_AUTH_LEFT_THREAD", conversationType);
   const role = String((membership as any).role ?? "member");
@@ -366,7 +375,7 @@ export async function resolveConversationCapabilities(
   // canSeeGroupReadReceipts — group threads only. Lead ruling D-24: no Trust
   // restriction's sentence names seen state, so none refuses it. (It used to be
   // refused under ANY restriction, for a reciprocity nothing implemented.)
-  if (conversationType === "direct") deny(d, "canSeeGroupReadReceipts", "TELEGRAPH_POLICY_MEMBERSHIP_DERIVED");
+  if (PRIVATE_THREAD_TYPES.includes(conversationType)) deny(d, "canSeeGroupReadReceipts", "TELEGRAPH_POLICY_MEMBERSHIP_DERIVED");
   // D-24: the restriction term that stood here is removed; see the comment above.
   else grant(d, "canSeeGroupReadReceipts");
 

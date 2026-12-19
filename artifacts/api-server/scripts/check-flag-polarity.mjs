@@ -1402,7 +1402,7 @@ const DIRECT_READS = [
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'stamp_system_v2_enabled',
-    reason: `Read directly, error branch ${V}: catch → \`{ awarded: false, reason: "feature_disabled" }\`. Fail-closed, and documented as such in situ.`,
+    reason: `Read directly, error branch ${V}: error or catch → \`{ awarded: false, reason: "switch_unreadable" }\` (an off switch is \`feature_disabled\`). Fail-closed, and documented as such in situ.`,
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'passport_stamps_enabled',
@@ -1880,6 +1880,13 @@ function stripSqlComments(sql) {
 
 /** flag name -> "file:line" of its first seeding row. */
 const seeded = new Map();
+// R6 also has two SQL-owned gates. Check their current named function bodies
+// during the migration walk. A seed, comment or superseded definition is insufficient.
+const sqlGateOwners = new Map([
+  ['rab_apply_quote_guard', 'rent_buddy_exact_appointments_required'],
+  ['roam_watch_selection', 'roam_watch_exploration_enabled'],
+]);
+const sqlGateReads = new Set();
 let migrationFileCount = 0;
 let seedStatementCount = 0;
 
@@ -1903,6 +1910,15 @@ if (!existsSync(MIGRATIONS_DIR)) {
     // English. Stripped before matching, quote-aware so a `--` inside a
     // description literal is not mistaken for a comment.
     text = stripSqlComments(text);
+    const functions = /\b(create(?:\s+or\s+replace)?|drop)\s+function\s+(?:if\s+exists\s+)?public\.(rab_apply_quote_guard|roam_watch_selection)\s*\(/gi;
+    for (const match of text.matchAll(functions)) {
+      const flag = sqlGateOwners.get(match[2].toLowerCase());
+      sqlGateReads.delete(flag);
+      if (match[1].toLowerCase() === 'drop') continue;
+      const definition = text.slice(match.index).match(/^[\s\S]*?\bas\s+(\$[a-z0-9_]*\$)([\s\S]*?)\1/i);
+      const read = new RegExp(`\\bfrom\\s+public\\.feature_flags\\s+where\\s+flag\\s*=\\s*'${flag}'\\s+and\\s+(?:feature_flags\\.)?enabled\\b`,'i');
+      if (definition && read.test(definition[2])) sqlGateReads.add(flag);
+    }
 
     // The schema qualifier is OPTIONAL. This matcher used to be
     // /INSERT\s+INTO\s+feature_flags\b/gi, which silently skipped every
@@ -2224,6 +2240,7 @@ for (const e of [...UNRESOLVABLE, ...DIRECT_READS]) {
 const appTreeRead = new Set(APP_TREE_READS.map((e) => e.flag));
 
 for (const [flag, where] of seeded) {
+  if (sqlGateReads.has(flag)) continue;
   if (inventory.has(flag)) continue;          // read somewhere — first population covers it
   if (coveredByDeclaration.has(flag)) continue; // read through a declared unresolvable name
   if (appTreeRead.has(flag)) continue;        // read in the app tree — declared and verified by R8

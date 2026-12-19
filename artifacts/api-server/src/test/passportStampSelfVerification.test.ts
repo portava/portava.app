@@ -102,22 +102,16 @@ describe("passport_stamps verification boundary", { skip: !CREDS_AVAILABLE }, ()
     assert.equal(s?.verification_level, "unverified");
     assert.equal(s?.city, "Cebu", "content change must not apply either");
   });
-  it("owner CAN edit stamp content (visibility, city)", async () => {
+  it("owner cannot edit stamp content directly either: the API does (4399)", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).update({ visibility: "public", city: "Manila" }).eq("id", stampId);
-    assert.ifError(error);
-    const s = await readStamp(stampId);
-    assert.equal(s?.visibility, "public");
-    assert.equal(s?.city, "Manila");
+    assertDenied(error, "update-content");
+    assert.notEqual((await readStamp(stampId))?.city, "Manila");
   });
-  it("owner CAN create own stamp content, but it is unverified and cannot forge verification", async () => {
-    const uc = userClient(ownerToken);
-    const { data, error } = await uc.from(TABLE).insert({ user_id: ownerId, stamp_type: "event", city: "Baguio", visibility: "private" }).select("id, verification_level").single();
-    assert.ifError(error);
-    assert.equal((data as any)?.verification_level, "unverified", "a self-inserted stamp must be unverified");
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
-    // forging verification at insert is denied
-    const { error: fErr } = await uc.from(TABLE).insert({ user_id: ownerId, stamp_type: "event", verification_level: "verified" });
-    assertDenied(fErr, "insert-forge verification_level");
+  it("owner cannot create a stamp directly, with a forged verification or without (4399)", async () => {
+    for (const forged of [{}, { verification_level: "verified" }]) {
+      const { error } = await userClient(ownerToken).from(TABLE).insert({ user_id: ownerId, stamp_type: "event", city: "Baguio", visibility: "private", ...forged });
+      assertDenied(error, "insert");
+    }
   });
   it("owner cannot mutate a stranger's stamp", async () => {
     const { data: other } = await adminClient().from(TABLE).insert({ user_id: strangerId, stamp_type: "destination", city: "theirs" }).select("id").single();
@@ -132,10 +126,10 @@ describe("passport_stamps verification boundary", { skip: !CREDS_AVAILABLE }, ()
     const s = await readStamp(stampId);
     assert.equal(s?.verification_level, "verified");
   });
-  it("anon can read public stamps but cannot write", async () => {
+  it("anon neither reads nor writes stamps (4399)", async () => {
     const { error: rErr } = await anonClient().from(TABLE).select("id").eq("visibility", "public").limit(1);
-    assert.ifError(rErr);
+    assertDenied(rErr, "anon-select");
     const { error: wErr } = await anonClient().from(TABLE).update({ verification_level: "verified" }).eq("id", stampId);
-    assert.ok(wErr, "anon must not write");
+    assertDenied(wErr, "anon-update");
   });
 });

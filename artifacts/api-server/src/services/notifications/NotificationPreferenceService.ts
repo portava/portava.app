@@ -182,14 +182,17 @@ export class NotificationPreferenceService {
    * Batch variant of getPreferences for fan-out sends (e.g. notifying many
    * buddies about one request). Users without a stored row get the defaults.
    */
-  async getPreferencesForUsers(userIds: string[]): Promise<Map<string, NotificationPreferences>> {
+  async getPreferencesForUsers(userIds: string[], requireComplete = false): Promise<Map<string, NotificationPreferences>> {
     const map = new Map<string, NotificationPreferences>();
     for (const id of userIds) map.set(id, rowToPrefs(id, null));
     if (userIds.length === 0) return map;
-    const { data, error } = await this.db
+    const { data, error, count } = await this.db
       .from('notification_preferences')
-      .select('*')
+      .select('*', requireComplete ? { count: 'exact' } : {})
       .in('user_id', userIds);
+    if (requireComplete && (error || !Array.isArray(data) || count !== data.length)) {
+      throw new Error('Incomplete notification preferences');
+    }
     if (error) {
       // Same assume-consent hazard as the single-user read, multiplied by the
       // size of the fan-out: every candidate falls back to DEFAULTS, which
@@ -212,14 +215,18 @@ export class NotificationPreferenceService {
   async getCategoryPreferenceForUsers(
     userIds: string[],
     category: NotificationCategory,
+    requireComplete = false,
   ): Promise<Map<string, CategoryPreferences>> {
     const map = new Map<string, CategoryPreferences>();
     if (userIds.length === 0) return map;
-    const { data, error } = await this.db
+    const { data, error, count } = await this.db
       .from('notification_category_preferences')
-      .select('*')
+      .select('*', requireComplete ? { count: 'exact' } : {})
       .in('user_id', userIds)
       .eq('category', category);
+    if (requireComplete && (error || !Array.isArray(data) || count !== data.length)) {
+      throw new Error('Incomplete notification preferences');
+    }
     if (error) {
       logger.error({ err: error, userCount: userIds.length, category }, 'NotificationPreferenceService: batch category preferences read failed — every mute in this batch read as absent');
     }

@@ -11,11 +11,8 @@
  * shows nothing, because there is nothing to offer); and an error, which is
  * said with Try again. A failed read is never "no suggestions".
  */
-import { freshToken } from '../../../services/apiToken.ts';
-
-function apiBase(): string {
-  return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
+import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 
 export interface MemoryCandidate {
   id: string;
@@ -30,30 +27,27 @@ export interface MemoryCandidate {
 }
 
 export interface DetectReport {
+  tripId: string;
   capturesRead: number;
   capturesWithoutTime: number;
   capturesAlreadyInMemories: number;
   candidates: Array<{ episodeId: string; created: boolean; suppressedBy: string | null }>;
 }
 
-export type CandidatesFailure = { ok: false; kind: 'not_deployed' | 'not_found' | 'conflict' | 'unavailable' | 'network_unreachable'; message: string };
+export type CandidatesFailure = { ok: false; kind: 'not_deployed' | 'not_found' | 'access_lost' | 'conflict' | 'unavailable' | 'network_unreachable'; message: string };
 
-async function send<T extends object>(method: 'GET' | 'POST', path: string, pick: (b: Record<string, unknown>) => T | null, opts?: { body?: unknown; headers?: Record<string, string> }): Promise<({ ok: true } & T) | CandidatesFailure> {
+async function send<T extends object>(method: 'GET' | 'POST', path: string, pick: (b: Record<string, unknown>) => T | null, opts?: { access?: MemoryDetailAccess; body?: object; headers?: Record<string, string> }): Promise<({ ok: true } & T) | CandidatesFailure> {
   try {
-    const token = await freshToken();
-    const res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(opts?.headers ?? {}),
-      },
-      ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    const access = opts?.access;
+    const res = await fetchOwnedApi(path, {
+      method, owner: access ? detailSession(access) : undefined, signal: access?.signal, isCurrent: access?.isCurrent,
+      headers: opts?.headers, body: opts?.body,
     });
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const message = typeof json?.message === 'string' && json.message ? json.message : 'Something went wrong. Please try again.';
     if (!res.ok) {
       if (json?.error === 'feature_disabled') return { ok: false, kind: 'not_deployed', message };
+      if (res.status === 401 || res.status === 403) return { ok: false, kind: 'access_lost', message: 'Reopen your Memories to check access.' };
       if (res.status === 404) return { ok: false, kind: 'not_found', message };
       if (res.status === 409) return { ok: false, kind: 'conflict', message };
       return { ok: false, kind: 'unavailable', message };
@@ -68,12 +62,34 @@ async function send<T extends object>(method: 'GET' | 'POST', path: string, pick
   }
 }
 
-export function listMemoryCandidates() {
-  return send('GET', '/api/me/memory-candidates', (b) => (Array.isArray(b.candidates) ? { candidates: b.candidates as MemoryCandidate[] } : null));
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
+
+function validCandidate(c: MemoryCandidate) {
+  return typeof c?.id === 'string' && uuid.test(c.id) && typeof c.startedAt === 'string' && Number.isFinite(Date.parse(c.startedAt))
+    && (c.endedAt === null || (typeof c.endedAt === 'string' && Number.isFinite(Date.parse(c.endedAt))))
+    && [c.city, c.country].every(label => label === null || typeof label === 'string')
+    && count(c.captureCount) && Array.isArray(c.previewUrls) && c.previewUrls.length <= 4
+    && c.previewUrls.every(url => typeof url === 'string' && !!url)
+    && (c.state === undefined || c.state === 'candidate' || c.state === 'interrupted');
 }
 
-export function detectMemoryCandidates(tripId: string) {
-  return send('POST', '/api/me/memory-candidates/detect', (b) => (b.report && typeof b.report === 'object' ? { report: b.report as DetectReport } : null), { body: { tripId } });
+export function listMemoryCandidates(access?: MemoryDetailAccess) {
+  return send('GET', '/api/me/memory-candidates', b => {
+    const rows = b.candidates;
+    if (!Array.isArray(rows) || !rows.every(validCandidate) || new Set(rows.map(c => c.id)).size !== rows.length) return null;
+    return { candidates: rows as MemoryCandidate[] };
+  }, { access });
+}
+
+export function detectMemoryCandidates(tripId: string, access?: MemoryDetailAccess) {
+  return send('POST', '/api/me/memory-candidates/detect', b => {
+    const report = b.report as DetectReport | undefined;
+    if (report?.tripId !== tripId || !count(report.capturesWithoutTime) || !count(report.capturesRead)
+      || !count(report.capturesAlreadyInMemories) || !Array.isArray(report.candidates)
+      || !report.candidates.every(row => typeof row?.episodeId === 'string' && typeof row.created === 'boolean')) return null;
+    return { report };
+  }, { access, body: { tripId } });
 }
 
 /** The stable §19 key for keeping one candidate. */
@@ -81,17 +97,18 @@ export function candidateOperationId(candidateId: string): string {
   return `memory-candidate:${candidateId}`;
 }
 
-export function confirmMemoryCandidate(id: string, title: string | null, operationId?: string) {
+export function confirmMemoryCandidate(id: string, title: string | null, operationId?: string, access?: MemoryDetailAccess) {
   return send('POST', `/api/me/memory-candidates/${encodeURIComponent(id)}/confirm`,
-    (b) => (typeof b.memoryId === 'string' ? { memoryId: b.memoryId } : null),
+    (b) => (b.ok === true && b.episodeId === id && b.state === 'confirmed'
+      && typeof b.memoryId === 'string' && uuid.test(b.memoryId) ? { memoryId: b.memoryId } : null),
     // ONE key per candidate, not per tap: a second tap, a retry after a lost
     // response and a second device all carry the same key, so the server's
     // §19 receipt (kernel on) and its derived Memory id (kernel off) see one
     // command. The server keys the Memory on the candidate anyway; this makes
     // the client say the same thing.
-    { body: title ? { title } : {}, headers: { 'Idempotency-Key': operationId || candidateOperationId(id) } });
+    { access, body: title ? { title } : {}, headers: { 'Idempotency-Key': operationId || candidateOperationId(id) } });
 }
 
-export function rejectMemoryCandidate(id: string) {
-  return send('POST', `/api/me/memory-candidates/${encodeURIComponent(id)}/reject`, (b) => (b.state === 'rejected' ? { state: 'rejected' as const } : null), { body: {} });
+export function rejectMemoryCandidate(id: string, access?: MemoryDetailAccess) {
+  return send('POST', `/api/me/memory-candidates/${encodeURIComponent(id)}/reject`, (b) => (b.ok === true && b.episodeId === id && b.state === 'rejected' ? { state: 'rejected' as const } : null), { access, body: {} });
 }

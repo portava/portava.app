@@ -21,45 +21,63 @@ import { BookImage } from 'lucide-react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { getUserMemories, type Memory } from '../../../services/memories.ts';
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import { MemoryCollection } from './MemoryCollection.tsx';
 
 type State =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; memories: Memory[]; nextCursor: string | null; loadingMore: boolean; moreError: string | null };
+  | { kind: 'ready'; memories: Memory[]; nextCursor: string | null; loadingMore: boolean };
 
-export type MemoryAlbumReader = (cursor: string | null) => ReturnType<typeof getUserMemories>;
-export function ProfileMemoryAlbums({ userId, readPage }: { userId: string; readPage?: MemoryAlbumReader }) {
+export type MemoryAlbumReader = (cursor: string | null, access: MemoryDetailAccess) => ReturnType<typeof getUserMemories>;
+type Props = { userId: string; readPage?: MemoryAlbumReader };
+
+export function ProfileMemoryAlbums(props: Props) {
+  return <MemoryCollection>{access => <AlbumList key={props.userId} {...props} access={access} />}</MemoryCollection>;
+}
+
+function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailAccess }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const revision = useRef(0);
-  const latestUser = useRef(userId); latestUser.current = userId;
-  const fetchPage = useCallback((cursor: string | null) => readPage ? readPage(cursor) : getUserMemories(userId, cursor), [userId, readPage]);
+  const pending = useRef(false);
+  const used = useRef(new Set<string>());
+  const fetchPage = useCallback((cursor: string | null) =>
+    readPage ? readPage(cursor, access) : getUserMemories(userId, cursor, access), [userId, readPage, access]);
 
   const load = useCallback(async () => {
+    if (!access.isCurrent()) return;
     const epoch = ++revision.current;
+    used.current.clear();
+    pending.current = false;
     setState({ kind: 'loading' });
     const res = await fetchPage(null);
-    if (revision.current !== epoch || latestUser.current !== userId) return;
-    setState(res.ok
-      ? { kind: 'ready', memories: res.memories, nextCursor: res.nextCursor, loadingMore: false, moreError: null }
+    if (revision.current !== epoch || !access.isCurrent()) return;
+    setState(res.ok && new Set(res.memories.map(m => m.id)).size === res.memories.length
+      ? { kind: 'ready', memories: res.memories, nextCursor: res.nextCursor, loadingMore: false }
       : { kind: 'error', message: 'Memories could not be loaded right now.' });
-  }, [userId, fetchPage]);
+  }, [access, fetchPage]);
 
   useEffect(() => { void load(); return () => { revision.current++; }; }, [load]);
 
   const more = useCallback(async () => {
-    if (state.kind !== 'ready' || !state.nextCursor || state.loadingMore) return;
+    if (state.kind !== 'ready' || !state.nextCursor || pending.current || !access.isCurrent()) return;
+    pending.current = true;
     const cursor = state.nextCursor;
     const epoch = revision.current;
-    setState({ ...state, loadingMore: true, moreError: null });
+    used.current.add(cursor);
+    setState({ ...state, loadingMore: true });
     const res = await fetchPage(cursor);
-    if (revision.current !== epoch || latestUser.current !== userId) return;
-    setState((prev) => {
-      if (prev.kind !== 'ready') return prev;
-      if (!res.ok) return { ...prev, loadingMore: false, moreError: 'More memories could not be loaded.' };
-      const seen = new Set(prev.memories.map((m) => m.id));
-      return { kind: 'ready', memories: [...prev.memories, ...res.memories.filter((m) => !seen.has(m.id))], nextCursor: res.nextCursor, loadingMore: false, moreError: null };
-    });
-  }, [state, userId, fetchPage]);
+    if (revision.current !== epoch || !access.isCurrent()) return;
+    pending.current = false;
+    const combined = res.ok ? [...state.memories, ...res.memories] : [];
+    if (!res.ok || (res.nextCursor && used.current.has(res.nextCursor))
+      || new Set(combined.map(m => m.id)).size !== combined.length) {
+      // Access may have been withdrawn. Do not retain an earlier page behind an error.
+      setState({ kind: 'error', message: 'Albums changed or could not be verified. Reload to continue.' });
+      return;
+    }
+    setState({ kind: 'ready', memories: combined, nextCursor: res.nextCursor, loadingMore: false });
+  }, [state, access, fetchPage]);
 
   return (
     <View style={s.wrap} testID="profile-memory-albums">
@@ -67,7 +85,7 @@ export function ProfileMemoryAlbums({ userId, readPage }: { userId: string; read
       {state.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />
       ) : state.kind === 'error' ? (
-        <View style={s.pad} testID="profile-memories-error">
+        <View style={s.pad} testID="profile-memories-error" accessibilityRole="alert">
           <Text style={s.body}>{state.message}</Text>
           <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="profile-memories-retry">
             <Text style={s.retryText}>Try again</Text>
@@ -81,7 +99,7 @@ export function ProfileMemoryAlbums({ userId, readPage }: { userId: string; read
             const place = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
             const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null;
             return (
-              <Pressable key={m.id} style={s.card} onPress={() => router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
+              <Pressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
                 {(m.cover?.mediaType ?? m.items?.[0]?.mediaType) === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <CachedImage source={{ uri: cover }} style={s.cover} /> : (
                   <View style={[s.cover, s.coverEmpty]}><BookImage size={22} color={color.mute} /></View>
                 )}
@@ -92,7 +110,7 @@ export function ProfileMemoryAlbums({ userId, readPage }: { userId: string; read
           })}
           {state.nextCursor ? (
             <Pressable onPress={more} disabled={state.loadingMore} style={s.more} accessibilityRole="button" testID="profile-memories-more">
-              {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>{state.moreError ?? 'Show more'}</Text>}
+              {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>Show more</Text>}
             </Pressable>
           ) : null}
         </View>

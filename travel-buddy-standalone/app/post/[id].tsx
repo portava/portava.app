@@ -1,3 +1,4 @@
+import { PostRoamOutings } from "../../src/features/roam/PostRoamOutings.tsx";
 import { ImageUnderstandingSheet } from '../../src/components/media/ImageUnderstandingSheet.tsx';
 import { RecordingStampBadge } from '../../src/features/capture-stamps/RecordingStamp.tsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
@@ -10,7 +11,10 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
 import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
 import { SaveButton } from '../../src/components/SaveButton.tsx';
 import { PostSharePreview, postShareTarget } from '../../src/components/PostReferenceCard.tsx';
-import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { navigateToProfile } from '../../src/lib/navigateToProfile.ts';
 import { ShareSheet } from '../../src/components/ShareSheet.tsx';
 import {
@@ -24,6 +28,7 @@ import { OfficialBadge } from '../../src/components/OfficialBadge';
 import { ReportSheet } from '../../src/components/ReportSheet';
 import { PostWrongPlaceSheet } from '../../src/components/PostWrongPlaceSheet';
 import { CommentsSection } from '../../src/components/CommentsSheet';
+import { RichText } from '../../src/components/RichText.tsx';
 import { TranslatedContent } from '../../src/components/TranslatedContent.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
 import { FullscreenPhoto } from '../../src/components/ui/FullscreenPhoto.tsx';
@@ -68,19 +73,19 @@ function PostOverflowSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { const action = pending.current; pending.current = null; action?.(); }}>
       <View style={ov.overlay}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
+        <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Close post options" onPress={onClose} />
         <View style={ov.sheet}>
           <View style={ov.handle} />
           {onEdit && (
             <>
-              <Pressable style={ov.row} onPress={() => dismissWith(onEdit)}>
+              <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onEdit)}>
                 <Pencil size={20} color={color.ink} />
                 <Text style={ov.rowLabel}>Edit post</Text>
               </Pressable>
               <View style={ov.divider} />
             </>
           )}
-          <Pressable style={ov.row} onPress={() => dismissWith(onShare)}>
+          <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onShare)}>
             <PortavaShareIcon size={20} color={color.ink} />
             <Text style={ov.rowLabel}>Share post</Text>
           </Pressable>{onSaveToMemory && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onSaveToMemory)} testID="overflow-save-to-memory" accessibilityRole="button"><BookmarkPlus size={20} color={color.ink} /><Text style={ov.rowLabel}>Save to a Memory</Text></Pressable></>)}
@@ -88,7 +93,7 @@ function PostOverflowSheet({
           {onWrongPlace && (
             <>
               <View style={ov.divider} />
-              <Pressable style={ov.row} onPress={() => dismissWith(onWrongPlace)} testID="overflow-wrong-place">
+              <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onWrongPlace)} testID="overflow-wrong-place">
                 <MapPin size={20} color={color.mute} />
                 <Text style={ov.rowLabel}>Wrong place?</Text>
               </Pressable>
@@ -97,7 +102,7 @@ function PostOverflowSheet({
           {onReport && (
             <>
               <View style={ov.divider} />
-              <Pressable style={ov.row} onPress={() => dismissWith(onReport)}>
+              <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onReport)}>
                 <Flag size={20} color={color.signal} />
                 <Text style={[ov.rowLabel, { color: color.signal }]}>Report post</Text>
               </Pressable>
@@ -170,6 +175,8 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
     <View style={card.wrap}>
       <Pressable
         style={card.authorRow}
+        accessibilityRole={post.author?.handle ? 'button' : 'text'}
+        accessibilityHint={post.author?.handle ? 'Opens profile' : undefined}
         onPress={post.author?.handle ? () => navigateToProfile(post.author!.handle, post.author!.id, currentUserId) : undefined}
       >
         {/* AvatarImage, not a bare <Image>: the avatar lives in the private
@@ -231,7 +238,8 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
       {share && <PostSharePreview target={share} />}
       {post.content && !share?.legacyPostId ? (
         <TranslatedContent entityType="post" entityId={post.id} field="content" original={post.content} style={card.content}>
-          <Text style={card.content}>{post.content}</Text>
+          <RichText content={post.content} style={card.content} tags={post.tags}
+            hashtagUsages={post.hashtagUsages} currentUserId={currentUserId ?? undefined} />
         </TranslatedContent>
       ) : null}
 
@@ -266,7 +274,8 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
 export default function PostDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId } = useSession();
-  return <PostDetailContent key={JSON.stringify([id, userId])} id={id} />;
+  const scope = usePrivateSurfaceKey();
+  return <PostDetailContent key={JSON.stringify([id, userId, scope])} id={id} />;
 }
 
 export function PostDetailContent({ id, onClose, ...playback }: { id: string; onClose?: () => void } & PlaybackOptions) {
@@ -294,32 +303,47 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 300);
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!id) { setLoading(false); return; }
-      let current = true;
-      setLoading(true);
-      setPost(null);
-      setFetchError(null);
-      getPostById(id)
-        .then((result) => {
-          if (!current) return;
+  const [retry, setRetry] = useState(0);
+  const readEpoch = useRef(0);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deleting = useRef(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const { attempt, beginAttempt } = useAuthAnnouncement(fetchError);
+
+  usePrivateFocusEffect(useCallback(() => {
+    const epoch = ++readEpoch.current;
+    setLoading(!!id);
+    setPost(null);
+    setFetchError(id ? null : 'Post not found.');
+    if (id) {
+      void getPostById(id)
+        .then(result => {
+          if (epoch !== readEpoch.current) return;
           if (result.ok && result.data) {
             setPost(result.data);
             setCommentCount(result.data.commentCount);
           } else {
-            setFetchError(
-              result.errorKind === 'not_found'
-                ? 'Post not found.'
-                : 'Could not load this post.',
-            );
+            setFetchError(result.errorKind === 'not_found' ? 'Post not found.' : 'Could not load this post.');
           }
         })
-        .catch(() => { if (current) setFetchError('Could not load this post.'); })
-        .finally(() => { if (current) setLoading(false); });
-      return () => { current = false; };
-    }, [id, userId]),
-  );
+        .catch(() => { if (epoch === readEpoch.current) setFetchError('Could not load this post.'); })
+        .finally(() => { if (epoch === readEpoch.current) setLoading(false); });
+    }
+    return (reason: 'background' | 'blur') => {
+      ++readEpoch.current;
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+      // A route pushed above the post pauses its player. A backgrounded
+      // screen must also retire the content until the next authorized read.
+      if (reason === 'background') setPost(null);
+      setOverflowOpen(false);
+      setReportOpen(false);
+      setWrongPlaceOpen(false);
+      setSaveToMemoryOpen(false);
+      setShareOpen(false);
+      setShareMounted(false);
+      setImageUnderstandingOpen(false);
+    };
+  }, [id, userId, retry]));
 
   useEffect(() => () => {
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
@@ -330,7 +354,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
   // resolves, and emitting that premature zero would clobber the feed card.
   useEffect(() => {
     if (id && post && typeof commentCount === 'number') {
-      emitCommentCount(id, commentCount);
+      emitCommentCount(post.id, commentCount);
     }
   }, [id, post, commentCount]);
 
@@ -355,26 +379,50 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
   // overflow sheet closes; the confirm waits out the dismissal, because an
   // alert raised mid-dismissal can be lost on iOS (as in SafeReturnSetupSheet).
   function confirmDelete() {
-    if (!post) return;
+    if (!post || !isOwnPost || deleting.current) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner || owner.ownerId !== userId) return;
     const postId = post.id;
-    const ask = () => Alert.alert('Delete post?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          const ok = await deletePost(postId);
-          if (!ok) {
-            Alert.alert('Error', 'Could not delete post. Please try again.');
-            return;
-          }
-          if (onClose) onClose();
-          else if (router.canGoBack()) router.back();
-          else router.replace('/(tabs)' as any);
+    const epoch = readEpoch.current;
+    const current = () => epoch === readEpoch.current && owner.isCurrent();
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    const ask = () => {
+      if (!current()) return;
+      Alert.alert('Delete post?', 'This cannot be undone.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            if (!current() || deleting.current) return;
+            deleting.current = true;
+            setDeletePending(true);
+            try {
+              const ok = await deletePost(postId).catch(() => false);
+              if (!current()) return;
+              if (!ok) {
+                Alert.alert('Error', 'Could not delete post. Please try again.');
+                return;
+              }
+              leavePost();
+            } finally {
+              deleting.current = false;
+              setDeletePending(false);
+            }
+          },
         },
-      },
-    ]);
-    setTimeout(ask, 400);
+      ]);
+    };
+    // UIKit has already delivered onDismiss. Android has no modal
+    // dismissal event, so allow the close animation to finish there.
+    if (Platform.OS === 'ios') ask();
+    else confirmTimer.current = setTimeout(ask, 400);
+  }
+
+  function leavePost() {
+    if (onClose) onClose();
+    else if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)' as any);
   }
 
   return (
@@ -382,11 +430,12 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
       <AppHeader
         variant={onClose ? "modal" : "detail"}
         title="Post"
-        onBack={onClose ?? router.back}
-        rightActions={post ? [
+        onBack={leavePost}
+        rightActions={post && !deletePending ? [
           { icon: <MoreVertical size={22} color={color.ink} />, onPress: () => setOverflowOpen(true), accessibilityLabel: 'More options' },
         ] : []}
       />
+      {deletePending && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{...t.body, color:color.ink, padding:space.md}}>Deleting post…</Text>}
       <KeyboardSafeScrollView>
         <ScrollView
           ref={scrollRef}
@@ -401,17 +450,28 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
               <ActivityIndicator color={color.signal} />
             </View>
           ) : fetchError ? (
-            <Text style={{ ...t.body, color: color.mute }}>{fetchError}</Text>
+            <View style={{gap:space.sm}}>
+              <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ ...t.body, color: color.mute }}>{fetchError}</Text>
+              {!!id && <Pressable accessibilityRole="button" style={ov.row} onPress={() => { setFetchError(null); beginAttempt(); setRetry(value => value + 1); }}>
+                <Text style={ov.rowLabel}>Try Again</Text>
+              </Pressable>}
+              <Pressable accessibilityRole="button" style={ov.row} onPress={leavePost}>
+                <Text style={ov.rowLabel}>Go Back</Text>
+              </Pressable>
+            </View>
           ) : post ? (
             reported
               ? <ReportedBanner undoAvailable={undoAvailable} onUndo={handleUndo} />
               : (
-                <Pressable onPress={Keyboard.dismiss}>
+                <Pressable accessible={false} onPress={Keyboard.dismiss}>
                   <PostDetailCard post={post} commentCount={commentCount} takeover={!!onClose} onCommentCountChange={setCommentCount} {...playback} />
                 </Pressable>
               )
           ) : null}
 
+          {post && userId && !reported && post.visibility === 'public' && isEnabled('roam_public_live_plans_enabled') && (
+            <PostRoamOutings key={userId+post.id} id={post.id} own={isOwnPost} />
+          )}
           {post && !reported && (
             <View style={{ gap: space.md }}>
               <Text style={{ ...t.heading, color: color.ink }}>
@@ -575,7 +635,7 @@ const ov = StyleSheet.create({
     width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze,
     alignSelf: 'center', marginBottom: space.md,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.md, paddingVertical: 14 },
   rowLabel: { ...t.body, color: color.ink, fontSize: 15 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze },
 });

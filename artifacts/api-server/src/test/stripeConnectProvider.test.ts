@@ -1,7 +1,8 @@
 /**
  * The Stripe Connect TEST-MODE adapter (services/payments/StripeConnectProvider.ts)
  * over a STUBBED transport (test/helpers/stripeSimulator.ts). Nothing here
- * reaches Stripe or any socket: the adapter has never spoken to Stripe.
+ * reaches Stripe: the adapter has never spoken to it. One test sends the real
+ * fetch to a server on this computer, to see what it does with a redirect.
  *
  *   SC0  the same contract suite the fake passes (K1-K11)
  *   SC1  the requests: method, path, form fields, Idempotency-Key, and
@@ -34,10 +35,13 @@ import dns from "node:dns";
 import {
   STRIPE_CONNECT_ACCOUNT_CONFIGURATIONS,
   STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV,
+  STRIPE_API_ORIGIN,
   createStripeConnectProvider,
+  fetchStripeTransport,
   type StripeTransport,
 } from "../services/payments/StripeConnectProvider.js";
-import { intentHandle, payoutHandle, type PaymentProvider } from "../services/payments/PaymentProvider.js";
+import { intentHandle, payoutHandle, type PaymentProvider, type PaymentWebhookEvent, type RefundSnapshot } from "../services/payments/PaymentProvider.js";
+import { applyPaymentEvent, emptyPaymentEventState } from "../services/payments/paymentEventFold.js";
 import { resolvePaymentProvider } from "../services/payments/providerRegistry.js";
 import { createStripeSimulator, type StripeSimulator } from "./helpers/stripeSimulator.js";
 import { buildCharge, okValue } from "./helpers/paymentFixtures.js";
@@ -157,6 +161,166 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.equal(r.formMap["amount"], undefined, "a full refund sends no amount");
     assert.equal(r.headers["Stripe-Account"], rec);
     assert.deepEqual(sim.violations, []);
+  });
+
+  it("an exact fee: refunded without its proportion, then the stated amount on the PLATFORM's application fee, and the event finds the intent", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r5");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c5", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c5-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    okValue(await provider.refundPayment({ idempotencyKey: "c5-r1", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+    sim.control.deliveries();
+    okValue(await provider.returnPlatformFee({ idempotencyKey: "c5-r1:fee", intent, totalReturnedMinor: 137 }), "fee");
+    const r = sim.requests.filter((x) => x.method === "POST").at(-1)!;
+    assert.match(r.path, /^\/v1\/application_fees\/fee_[^/]+\/refunds$/);
+    assert.deepEqual([r.formMap["amount"], r.headers["Stripe-Account"], r.headers["Idempotency-Key"], r.formMap["metadata[portava_refund_request]"]], ["137", undefined, "c5-r1:fee:0", "c5-r1:fee"]);
+    const [event] = sim.control.deliveries();
+    assert.equal(event!.endpoint, "platform", "the fee is the platform's, so the event is too");
+    const e = okValue(await provider.verifyAndParseWebhook(event!), "event");
+    assert.equal(e.providerEventType, "application_fee.refunded");
+    assert.ok(e.body.kind === "payment_intent");
+    if (e.body.kind === "payment_intent") assert.deepEqual([e.body.intent.intentRef, e.body.intent.recipientRef, e.body.intent.platformFeeRefundedMinor, e.body.intent.amountRefundedMinor], [pi.intentRef, rec, 137, 1000]);
+    assert.deepEqual(sim.violations, []);
+  });
+
+  it("a lost reply is recovered once, even after Stripe has forgotten the key", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r6");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c6", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c6-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const refund = { idempotencyKey: "c6-r1", intent, amountMinor: 1000, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+    const fee = { idempotencyKey: "c6-r1:fee", intent, totalReturnedMinor: 137 };
+    for (const [path, ask] of [["/v1/refunds", () => provider.refundPayment(refund)], ["/refunds", () => provider.returnPlatformFee(fee)]] as const) {
+      sim.control.loseReplyTo(path);
+      const lost = await ask();
+      assert.deepEqual([lost.status, lost.status === "unavailable" && lost.retriable], ["unavailable", true]);
+      sim.control.forgetKeys();
+      okValue<unknown>(await ask() as never, "asked again");
+    }
+    const after = okValue(await provider.getPaymentIntent(intent), "read");
+    assert.deepEqual([after.amountRefundedMinor, after.platformFeeRefundedMinor], [1000, 137]);
+    const other = await provider.refundPayment({ ...refund, amountMinor: 900 });
+    assert.deepEqual([other.status, other.status === "failed" && other.reason], ["failed", "idempotency_conflict"], "the same request cannot become another amount");
+    assert.deepEqual(sim.violations, []);
+  });
+
+  it("a request Stripe is still working on is not a refusal of it", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r7");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c7", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    sim.control.failNext(409);
+    const busy = await provider.confirmPaymentIntent({ idempotencyKey: "c7-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null });
+    assert.deepEqual([busy.status, busy.status === "unavailable" && busy.retriable], ["unavailable", true]);
+  });
+
+  it("an answer nobody can read is not Stripe's refusal: a 2xx with no object, a redirect and a 408 may have been carried out", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r8");
+    sim.control.verifyAccount(rec);
+    for (const status of [200, 204, 302, 307, 408, 500]) {
+      sim.control.failNext(status);
+      const r = await provider.requestPayout({ idempotencyKey: `po-${status}`, kind: "payout", recipientRef: rec, amount: { amountMinor: 700, currency: "USD" }, reference: { kind: "rab_monthly_payout", id: "p" } });
+      assert.deepEqual([status, r.status, r.status === "unavailable" && [r.reason, r.retriable]], [status, "unavailable", ["provider_unreachable", true]]);
+    }
+    for (const [status, reason] of [[400, "invalid_request"], [403, "provider_error"]] as const) {
+      sim.control.failNext(status);
+      const r = await provider.requestPayout({ idempotencyKey: `po-${status}`, kind: "payout", recipientRef: rec, amount: { amountMinor: 700, currency: "USD" }, reference: { kind: "rab_monthly_payout", id: "p" } });
+      assert.deepEqual([r.status, r.status === "failed" && [r.reason, r.retriable]], ["failed", [reason, false]], `a ${status} is still a refusal`);
+    }
+  });
+
+  it("a redirect is not followed: what it leads to is no answer, and the request is not sent there", async () => {
+    const seen: string[] = [];
+    const server = http.createServer((req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      if (req.url === "/elsewhere") { res.writeHead(404, { "content-type": "application/json" }); res.end(JSON.stringify({ error: { type: "invalid_request_error" } })); return; }
+      res.writeHead(Number(new URL(req.url!, "http://stub").searchParams.get("status")), { location: "/elsewhere" }); res.end();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const real = globalThis.fetch, origin = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    // The transport's own call and options, to a server on this computer.
+    globalThis.fetch = (url, init) => real(String(url).replace(STRIPE_API_ORIGIN, origin), init);
+    try {
+      for (const status of [301, 302, 303, 307, 308]) {
+        const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: (r) => fetchStripeTransport({ ...r, query: [["status", String(status)]] }) });
+        const r = await provider.requestPayout({ idempotencyKey: `po-${status}`, kind: "payout", recipientRef: "acct_1", amount: { amountMinor: 700, currency: "USD" }, reference: { kind: "rab_monthly_payout", id: "p" } });
+        assert.deepEqual([status, r.status, r.status === "unavailable" && r.reason, seen.splice(0)], [status, "unavailable", "provider_unreachable", [`POST /v1/payouts?status=${status}`]]);
+      }
+    } finally {
+      globalThis.fetch = real;
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("a refund carries the time Stripe said so: an event sent while its charge was read again is news, one from before it was looked up is not", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r10");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c10", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c10-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+    const ask = async (now: number) => {
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => now, transport: async (r) => {
+        const answer = await sim.transport(r);
+        return r.method === "POST" && r.path === "/v1/refunds" ? { ...answer, body: { ...(answer.body as object), created: T0 / 1000 + 5, status: "pending" } } : answer;
+      } });
+      return okValue(await p.refundPayment({ idempotencyKey: "c10-r1", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+    };
+    /** Whether an event Stripe sent at `when`, saying `state`, replaces what is held. */
+    const replaces = (held: RefundSnapshot, state: RefundSnapshot["state"], when: string) => {
+      const event = (refund: RefundSnapshot): PaymentWebhookEvent => ({ provider: "stripe", providerEventId: refund.state + refund.updatedAt, endpoint: "connect", providerEventType: "refund.updated", livemode: false, occurredAt: refund.updatedAt, accountRef: rec, body: { kind: "refund", refund } });
+      return applyPaymentEvent(applyPaymentEvent(emptyPaymentEventState(), event(held)).state, event({ ...held, state, updatedAt: when })).outcome === "applied";
+    };
+    const made = await ask(T0 + 60_000);
+    assert.deepEqual([made.state, made.updatedAt, replaces(made, "succeeded", at(5)), replaces(made, "failed", at(6))], ["pending", at(5), true, true]);
+    const found = await ask(T0 + 10_800_250); // three hours later: found by its key, and Stripe says it succeeded
+    assert.deepEqual([found.refundRef === made.refundRef, found.state, found.updatedAt], [true, "succeeded", at(10_800)]);
+    assert.deepEqual([replaces(found, "pending", at(65)), replaces(found, "failed", at(10_801))], [false, true], "an event from before the look-up, delivered late, is old");
+  });
+
+  it("a refund lookup that crosses the send cutoff cannot start another refund", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "cutoff");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "cutoff-charge", recipientRef: rec })), "create");
+    const intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "cutoff-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const original = { intent, amountMinor: 100, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+    okValue(await provider.refundPayment({ ...original, idempotencyKey: "other" }), "existing refund");
+    for (const created of [new Date(T0).toISOString(), "invalid"]) {
+      let now = T0 + 23 * 3_600_000 - 1;
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => now, transport: async r => {
+        if (r.method === "GET" && r.path === "/v1/refunds" && created !== "invalid") now++;
+        return sim.transport(r);
+      } });
+      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", retryOfCreatedAt: created });
+      assert.equal(result.status, "unavailable");
+    }
+    assert.equal(sim.requests.filter(r => r.method === "POST" && r.path === "/v1/refunds").length, 1);
+  });
+
+  it("once a refund was made, nothing read afterwards can call it refused", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "r9");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c9", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "c9-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const request = { idempotencyKey: "c9-r1", intent, amountMinor: 1000, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false };
+    // The second time the refund is found by its request, not made again: the same holds.
+    for (const how of ["made", "found"]) {
+      let reads = 0;
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => {
+        if (r.method === "GET" && r.path.startsWith("/v1/payment_intents/") && ++reads === 2) return { status: 403, body: { error: { type: "invalid_request_error" } } };
+        return sim.transport(r);
+      } });
+      const r = await p.refundPayment(request);
+      assert.deepEqual([how, r.status, r.status === "unavailable" && [r.reason, r.retriable]], [how, "unavailable", ["provider_unreachable", true]]);
+    }
+    assert.equal(sim.requests.filter((r) => r.method === "POST" && r.path === "/v1/refunds").length, 1);
+    assert.equal(okValue(await provider.refundPayment(request), "asked again").amount.amountMinor, 1000);
   });
 
   it("a payout: POST /v1/payouts as the connected account, with the caller's key and the platform's reference", async () => {

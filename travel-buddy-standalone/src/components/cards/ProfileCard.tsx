@@ -3,7 +3,7 @@
  * Avatar, display name, handle, trust score, follow button.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PixelRatio } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
@@ -13,6 +13,7 @@ export interface ProfileCardProps {
   displayName: string;
   handle?: string | null;
   avatarUrl?: string | null;
+  avatarPriority?: 'high' | 'normal';
   trustScore?: number | null;
   isVerified?: boolean;
   bio?: string | null;
@@ -28,38 +29,41 @@ export interface ProfileCardProps {
 }
 
 export function ProfileCard({
-  displayName, handle, avatarUrl, trustScore, isVerified, bio,
+  displayName, handle, avatarUrl, avatarPriority, trustScore, isVerified, bio,
   isFollowing, isPrivate, requestPending, onPress, onFollow, onRequest,
 }: ProfileCardProps) {
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`}
-    >
+    <View style={styles.card}>
       <View style={styles.topRow}>
-        <AvatarImage
-          uri={avatarUrl ?? undefined}
-          user={{ displayName }}
-          size={52}
-          style={styles.avatar}
-        />
-        <View style={styles.info}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>{displayName}</Text>
-            {isVerified ? (
-              <ShieldCheck size={14} color={color.success} />
+        <Pressable
+          style={({ pressed }) => [styles.topRow, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`}
+        >
+          <AvatarImage
+            uri={avatarUrl ?? undefined}
+            user={{ displayName }}
+            size={52}
+            priority={avatarPriority}
+            thumbnailWidth={PixelRatio.getPixelSizeForLayoutSize(52)}
+            style={styles.avatar}
+          />
+          <View style={styles.info}>
+            <View style={styles.nameRow}>
+              <Text style={styles.name} numberOfLines={1}>{displayName}</Text>
+              {isVerified ? (
+                <ShieldCheck size={14} color={color.success} />
+              ) : null}
+            </View>
+            {handle ? (
+              <Text style={styles.handle} numberOfLines={1}>@{handle}</Text>
+            ) : null}
+            {trustScore != null ? (
+              <Text style={styles.trust}>Trust score: {trustScore}</Text>
             ) : null}
           </View>
-          {handle ? (
-            <Text style={styles.handle} numberOfLines={1}>@{handle}</Text>
-          ) : null}
-          {trustScore != null ? (
-            <Text style={styles.trust}>Trust score: {trustScore}</Text>
-          ) : null}
-        </View>
-
+        </Pressable>
         {/* Private account: show Request / Pending instead of Follow / Following */}
         {isPrivate && !isFollowing ? (
           requestPending ? (
@@ -72,7 +76,7 @@ export function ProfileCard({
           ) : onRequest ? (
             <Pressable
               style={({ pressed }) => [styles.followBtn, pressed && { opacity: 0.7 }]}
-              onPress={(e) => { e.stopPropagation?.(); onRequest(); }}
+              onPress={() => { onRequest(); }}
               accessibilityRole="button"
               accessibilityLabel="Request to follow"
             >
@@ -83,7 +87,7 @@ export function ProfileCard({
           /* Public account (or already following a private one): Follow / Following */
           <Pressable
             style={({ pressed }) => [styles.followBtn, isFollowing && styles.followBtnActive, pressed && { opacity: 0.7 }]}
-            onPress={(e) => { e.stopPropagation?.(); onFollow(); }}
+            onPress={() => { onFollow(); }}
             accessibilityRole="button"
             accessibilityLabel={isFollowing ? 'Unfollow' : 'Follow'}
           >
@@ -94,9 +98,9 @@ export function ProfileCard({
         ) : null}
       </View>
       {bio ? (
-        <Text style={styles.bio} numberOfLines={2}>{bio}</Text>
+        <Text style={styles.bio} numberOfLines={2} onPress={onPress}>{bio}</Text>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 

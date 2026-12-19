@@ -49,6 +49,20 @@ describe("a booking's service start is read in its city's zone", () => {
     assert.equal(r.value.startBasis, "city_timezone");
   });
 
+  it("uses the reviewed UTC occurrence when a local hour repeats", async () => {
+    const r = await supabaseBookingPaymentStore(client(row({
+      booking_date: "2026-11-01", start_time: "01:30:00", rab_starts_at: "2026-11-01T01:30:00-05:00",
+    }))).loadBooking("b-1");
+    assert.ok(r.ok && r.value);
+    assert.equal(r.value.startsAt, "2026-11-01T06:30:00.000Z");
+    assert.equal(r.value.startBasis, "appointment");
+    const decision = decideRefund({
+      trigger: "cancelled_before_service", role: "traveler", booking: r.value,
+      payment: { amountCapturedMinor: 4000, amountRefundedMinor: 0 }, now: new Date("2026-11-01T06:00:00Z"),
+    });
+    assert.ok(decision.ok && decision.amount === "full");
+  });
+
   it("so a traveller cancelling at 14:00 Miami time, one hour before the start, gets the FULL refund", async () => {
     const r = await supabaseBookingPaymentStore(client(row({}))).loadBooking("b-1");
     assert.ok(r.ok && r.value);

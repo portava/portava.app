@@ -16,8 +16,12 @@
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { hydrateMediaUrls } from '../mediaUrl.ts';
+import { _resetBatchSignCache, _setTestSignTokenProvider } from '../../lib/batchSignMedia.ts';
 import {
   fetchMediaFeedItemById,
+  fetchGridFeed,
+  mapServerFeedItem,
   _setTestFreshToken,
   _clearTestFreshToken,
 } from '../mediaFeed.ts';
@@ -172,5 +176,65 @@ describe('fetchMediaFeedItemById', () => {
 
     assert.equal(result.ok, false);
     assert.equal(result.errorKind, 'auth');
+  });
+});
+
+describe('private photo previews', () => {
+  const ref = 'post-media/traveler/photo 1.jpg';
+  const relay = '/api/media/file/post-media/traveler/photo%201.jpg';
+
+  it('passes private grid posters and thumbnails to the viewer-scoped signer', async () => {
+    stubFetch(() => ({ status: 200, body: { items: [
+      { id: 'photo', mediaType: 'image', posterUrl: relay, thumbnailUrl: 'https://api.example.com' + relay },
+    ], nextCursor: 'next', sessionId: 's' } }));
+    const result = await fetchGridFeed({ filter: 'photos', sessionId: 's' });
+    assert.equal(result.data?.items[0]?.posterUrl, ref);
+    assert.equal(result.data?.items[0]?.thumbnailUrl, ref);
+    assert.equal(result.data?.nextCursor, 'next');
+  });
+
+  for (const allowed of [true, false]) {
+    it(`resolves a grid relay through authenticated signing when access is ${allowed ? 'granted' : 'denied'}`, async () => {
+      const signed = 'https://storage.example.test/object/sign/post-media/traveler/photo.jpg';
+      const calls: string[] = [];
+      _resetBatchSignCache();
+      _setTestSignTokenProvider(async () => 'tok-test');
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        calls.push(url);
+        assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer tok-test');
+        if (url.includes('/api/media/feed?')) {
+          return Response.json({ items: [{ posterUrl: relay, thumbnailUrl: null }] });
+        }
+        assert.ok(url.endsWith('/api/media/sign'));
+        assert.deepEqual(JSON.parse(String(init?.body)).urls, [ref]);
+        return Response.json({ signed: { [ref]: allowed ? signed : null }, ttlSeconds: 60 });
+      };
+      try {
+        const page = await fetchGridFeed({});
+        const poster = page.data?.items[0]?.posterUrl;
+        assert.ok(poster);
+        const result = await hydrateMediaUrls([poster]);
+        assert.equal(result[poster], allowed ? signed : null);
+        assert.equal(calls.length, 2);
+      } finally {
+        _setTestSignTokenProvider(null);
+        _resetBatchSignCache();
+      }
+    });
+  }
+
+  it('keeps the same photo reference when the fullscreen viewer loads the post', () => {
+    const raw = makeServerItem();
+    raw.media = [{ type: 'image', url: relay, sortOrder: 0 }];
+    assert.equal(mapServerFeedItem(raw as Parameters<typeof mapServerFeedItem>[0]).posterUrl, ref);
+  });
+
+  it('never interprets another host as a local private object, and preserves existing image URLs', async () => {
+    const sources = ['https://elsewhere.test' + relay, '//elsewhere.test' + relay,
+      'https://cdn.example.test/photo.jpg', 'post-media/traveler/photo.jpg', null];
+    stubFetch(() => ({ status: 200, body: { items: sources.map(posterUrl => ({ posterUrl, thumbnailUrl: null })) } }));
+    const result = await fetchGridFeed({});
+    assert.deepEqual(result.data?.items.map(i => i.posterUrl), sources);
   });
 });

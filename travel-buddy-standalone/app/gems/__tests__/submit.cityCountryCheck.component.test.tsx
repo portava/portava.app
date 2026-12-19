@@ -111,6 +111,9 @@ import { requestSuggestions } from '../../../src/platform/input-assistance/servi
 import { sharedSuggestionCache } from '../../../src/platform/input-assistance/services/suggestionCache.ts';
 import { checkDraftPair } from '../../../src/platform/input-assistance/hooks/useInputAssistance.ts';
 import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts';
+import * as mediaService from '../../../src/services/media';
+import * as apiToken from '../../../src/services/apiToken.ts';
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
 import { INPUT_CONTEXTS as _SEED_CONTEXTS } from '../../../src/platform/input-assistance/types/inputContext.ts';
 import { _seedPolicyForTests as _seedPolicy } from '../../../src/platform/input-assistance/services/policyStore.ts';
 
@@ -159,6 +162,28 @@ async function locationThenName(country: string) {
 }
 
 describe('G149 — the Gem form sends its city and country to the city-country check', () => {
+  it('opens the suggested existing Gem in the installed detail screen and keeps the draft', async () => {
+    const push = jest.fn();
+    jest.spyOn(jest.requireMock('expo-router'), 'useRouter').mockReturnValue({ back: jest.fn(), push, replace: jest.fn() });
+    mockRequest.mockResolvedValue({
+      ok: true, requestId: 'existing', policyVersion: 'input-2026-08',
+      suggestions: [{
+        id: 'hidden_gem_name:dup:hidden_gem:g1', type: 'disambiguation', context: 'hidden_gem_name',
+        label: 'Did you mean Lantern Steps?', entityType: 'hidden_gem', entityId: 'g1',
+        action: { type: 'open_entity', entityType: 'hidden_gem', entityId: 'g1' },
+        structuredValue: { kind: 'resolve_existing', entityType: 'hidden_gem', entityId: 'g1' },
+        destination: { route: '/hidden-gem/g1', entityType: 'hidden_gem', entityId: 'g1' },
+        confidence: 0.75, source: 'canonical', policyVersion: 'input-2026-08',
+      }],
+    });
+    await render(<SubmitGemScreen />);
+    await locationThenName('France');
+    await fireEvent.press(await screen.findByTestId('creation-duplicate-g1'));
+    expect(push.mock.calls).toEqual([['/gems/g1']]);
+    expect(screen.getByDisplayValue('Lantern Steps')).toBeTruthy();
+    expect(submitGem).not.toHaveBeenCalled();
+  });
+
   it('the name field sends exactly the pair, and the correction renders in the form', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
     await locationThenName('Japan');
@@ -188,5 +213,176 @@ describe('G149 — the Gem form sends its city and country to the city-country c
     expect(checkDraftPair({ city: ' Paris ', country: null })).toEqual({ city: 'Paris' });
     expect(checkDraftPair({ city: 'x'.repeat(150), country: 'France' })).toEqual({ city: 'x'.repeat(100), country: 'France' });
     expect(Object.keys(checkDraftPair({ city: 'Paris', country: 'France', name: 'secret' } as any)!)).toEqual(['city', 'country']);
+  });
+});
+
+// Roadmap item 40: the header arrow and the photo removal control, on the real
+// wizard. The picker and router stand-ins above are swapped per test; the upload
+// is stubbed at the service the screen calls.
+describe('wizard controls', () => {
+  const back = jest.fn();
+  const pickMedia = jest.fn();
+  let upload: jest.SpyInstance;
+  const button = (name: string) => screen.getByRole('button', { name });
+  const press = async (el: ReturnType<typeof screen.getByText>) => { await act(async () => { await fireEvent.press(el); }); };
+  const type = async (placeholder: string, text: string) => {
+    await act(async () => { await fireEvent.changeText(screen.getByPlaceholderText(placeholder), text); });
+  };
+  const photo = (name: string) => [{ uri: `file:///test/${name}`, mimeType: 'image/jpeg', fileName: name, width: 10, height: 10 }];
+  const done = (name: string) => ({ ok: true, url: `https://cdn.example.com/${name}` });
+  const payload = () => (submitGem as jest.Mock).mock.calls.at(-1)![0];
+
+  beforeEach(() => {
+    back.mockReset();
+    pickMedia.mockReset().mockResolvedValue(photo('one.jpg'));
+    (submitGem as jest.Mock).mockReset().mockResolvedValue({ id: 'gem-1' });
+    jest.spyOn(jest.requireMock('expo-router'), 'useRouter').mockReturnValue({ back, push: jest.fn(), dismissTo: jest.fn() });
+    jest.spyOn(jest.requireMock('../../../src/hooks/useMediaPicker.ts'), 'useMediaPicker').mockReturnValue({ pickMedia });
+    upload = jest.spyOn(mediaService, 'uploadMedia').mockResolvedValue(done('one.jpg') as any);
+  });
+
+  async function openPhotoStep() {
+    await act(async () => { await render(<SubmitGemScreen />); });
+    await type('e.g. Tokyo', 'Hoi An');
+    await type('e.g. Japan', 'Vietnam');
+    await press(screen.getByText('Next'));
+    await type('What locals call it', 'Lantern Steps');
+    await press(screen.getByText('Viewpoint'));
+    await press(screen.getByText('Next'));
+    expect(screen.getByText('Add a photo')).toBeTruthy();
+  }
+  async function submitFromPhotoStep() {
+    await press(screen.getByText('Next'));
+    await press(screen.getByText('Next'));
+    await press(screen.getByText('Submit Gem'));
+    expect(submitGem).toHaveBeenCalledTimes(1);
+  }
+
+  it('the arrow leaves from the first step, and afterwards goes back exactly one step with every edit kept', async () => {
+    await act(async () => { await render(<SubmitGemScreen />); });
+    await type('e.g. Tokyo', 'Hoi An');
+    expectSeparateAction(button('Go back'));
+    await press(button('Go back'));
+    expect(back).toHaveBeenCalledTimes(1);
+
+    await press(screen.getByText('Next'));
+    await type('What locals call it', 'Lantern Steps');
+    await press(screen.getByText('Viewpoint'));
+    await press(screen.getByText('Next'));
+    expect(screen.getByText('Add a photo')).toBeTruthy();
+    expectSeparateAction(button('Back to Details'));
+    await press(button('Back to Details'));
+    expect(screen.getByPlaceholderText('What locals call it').props.value).toBe('Lantern Steps');
+    await press(button('Back to Location'));
+    expect(screen.getByPlaceholderText('e.g. Tokyo').props.value).toBe('Hoi An');
+    expect(button('Go back')).toBeTruthy();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the photo, keeps the rest of the form and lets the optional step go on', async () => {
+    await openPhotoStep();
+    await press(screen.getByText('Choose a photo'));
+    expectSeparateAction(button('Remove photo'));
+    await press(button('Remove photo'));
+    expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
+    expect(screen.getByText('Choose a photo')).toBeTruthy();
+    expect(pickMedia).toHaveBeenCalledTimes(1);
+    await submitFromPhotoStep();
+    expect(payload()).toMatchObject({ name: 'Lantern Steps', category: 'viewpoint', city: 'Hoi An', country: 'Vietnam', imageUrl: undefined });
+  });
+
+  it('a failed replacement keeps the photo and shows its error; removing clears both', async () => {
+    await openPhotoStep();
+    await press(screen.getByText('Choose a photo'));
+    upload.mockResolvedValueOnce({ ok: false, message: 'The upload was refused.' });
+    await press(screen.getByText('Replace photo'));
+    expect(screen.getByText('The upload was refused.')).toBeTruthy();
+    await press(button('Remove photo'));
+    expect(screen.queryByText('The upload was refused.')).toBeNull();
+    // The step is usable again, with the next photo.
+    upload.mockResolvedValueOnce(done('three.jpg'));
+    await press(screen.getByText('Choose a photo'));
+    await submitFromPhotoStep();
+    expect(payload().imageUrl).toBe('https://cdn.example.com/three.jpg');
+  });
+
+  it.each([
+    ['finishes', (settle: (v: unknown) => void) => settle(done('two.jpg'))],
+    ['is refused', (settle: (v: unknown) => void) => settle({ ok: false, message: 'Late failure' })],
+    ['throws', (_: (v: unknown) => void, fail: (e: Error) => void) => fail(new Error('Late failure'))],
+  ])('removing while a replacement is pending stays removed when that upload %s', async (_label, end) => {
+    await openPhotoStep();
+    await press(screen.getByText('Choose a photo'));
+    let settle!: (v: unknown) => void; let fail!: (e: Error) => void;
+    upload.mockReturnValueOnce(new Promise((res, rej) => { settle = res; fail = rej; }) as any);
+    void fireEvent.press(screen.getByText('Replace photo')); // not awaited: its upload is still open
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Late failure')).toBeNull(); // pending is not failed
+    await press(button('Remove photo'));
+    expect(screen.getByText('Choose a photo')).toBeTruthy(); // and nothing is pending any more
+    await act(async () => { end(settle, fail); });
+    expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
+    expect(screen.queryByText('Late failure')).toBeNull();
+    await submitFromPhotoStep();
+    expect(payload().imageUrl).toBeUndefined();
+  });
+
+  it('a pending replacement is still dropped after leaving the step, coming back and removing', async () => {
+    await openPhotoStep();
+    await press(screen.getByText('Choose a photo'));
+    let settle!: (v: unknown) => void;
+    upload.mockReturnValueOnce(new Promise((res) => { settle = res; }) as any);
+    void fireEvent.press(screen.getByText('Replace photo')); // not awaited: its upload is still open
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    await press(screen.getByTestId('gem-wizard-back'));
+    await press(screen.getByText('Next'));
+    await press(button('Remove photo'));
+    await act(async () => { settle(done('two.jpg')); });
+    expect(screen.getByText('Choose a photo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
+  });
+
+  it('a replacement that is not removed still lands', async () => {
+    await openPhotoStep();
+    await press(screen.getByText('Choose a photo'));
+    upload.mockResolvedValueOnce(done('two.jpg'));
+    await press(screen.getByText('Replace photo'));
+    await submitFromPhotoStep();
+    expect(payload().imageUrl).toBe('https://cdn.example.com/two.jpg');
+  });
+
+  it('a gem whose reply was lost is sent again under the same key; an edit gets a new key, and undoing it gets the first back', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>(async (): Promise<Response> => { throw new TypeError('Network request failed'); });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    // The real submitGem, so this reads the header the server gets.
+    (submitGem as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/hiddenGems').submitGem);
+    jest.spyOn(apiToken, 'freshToken').mockResolvedValue(null);
+    const submit = async (attempt: number) => {
+      await press(screen.getByText('Submit Gem'));
+      await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(attempt));
+    };
+    const rename = async (name: string) => {
+      for (const step of ['Privacy', 'Photo', 'Details']) await press(button(`Back to ${step}`));
+      await type('What locals call it', name);
+      for (let i = 0; i < 3; i++) await press(screen.getByText('Next'));
+    };
+    try {
+      await openPhotoStep();
+      await press(screen.getByText('Next'));
+      await press(screen.getByText('Next'));
+      await submit(1);
+      await submit(2);
+      await rename('Lantern Stairs');
+      await submit(3);
+      await rename('Lantern Steps');
+      await submit(4);
+    } finally { globalThis.fetch = realFetch; }
+
+    const [first, retry, edited, undone] = fetchMock.mock.calls.map(([, init]) => (init.headers as Record<string, string>)['Idempotency-Key']);
+    expect(first).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,254}$/); // what the server accepts
+    expect(retry).toBe(first);
+    expect(edited).not.toBe(first);
+    expect(undone).toBe(first);
   });
 });

@@ -211,7 +211,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
               <Text style={styles.viewBtnText}>View Passport</Text>
             </Pressable>
 
-            <Pressable onPress={dismiss} hitSlop={8} style={styles.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss stamp notification" onPress={dismiss} hitSlop={8} style={styles.closeBtn}>
               <X size={14} color={color.mute} />
             </Pressable>
           </View>

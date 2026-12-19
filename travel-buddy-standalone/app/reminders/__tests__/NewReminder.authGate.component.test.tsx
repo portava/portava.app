@@ -9,10 +9,11 @@
  *
  * Run with: pnpm test:component
  */
+import '../../../__mocks__/reminderSessionFixture.ts';
+import { emitObservedAuthEvent, observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import React from 'react';
-import { render, act, screen, cleanup } from '@testing-library/react-native';
+import { render, act, screen, fireEvent } from '@testing-library/react-native';
 
-afterEach(cleanup);
 
 let mockSessionValue: { isAuthed: boolean; configured: boolean; userId: string | null } = {
   isAuthed: true,
@@ -24,28 +25,28 @@ jest.mock('../../../src/context/SessionContext', () => ({
   useSession: () => mockSessionValue,
 }));
 
-const mockCreateReminder = jest.fn(async () => ({ id: 'r-1' }));
+const mockCreateReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').createReminder>) => ({ id: 'r-1' }));
 jest.mock('../../../src/services/reminders.ts', () => ({
   ...jest.requireActual('../../../src/services/reminders.ts'),
-  createReminder: (...args: unknown[]) => mockCreateReminder(...args),
+  createReminder: (...args: Parameters<typeof mockCreateReminder>) => mockCreateReminder(...args),
 }));
 
-const mockListMyTrips = jest.fn(async () => []);
+const mockListMyTrips = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/trips.ts').listMyTrips>) => []);
 jest.mock('../../../src/services/trips.ts', () => ({
   ...jest.requireActual('../../../src/services/trips.ts'),
-  listMyTrips: (...args: unknown[]) => mockListMyTrips(...args),
+  listMyTrips: (...args: Parameters<typeof mockListMyTrips>) => mockListMyTrips(...args),
 }));
 
-const mockFetchTripPlan = jest.fn(async () => ({ items: [] }));
+const mockFetchTripPlan = jest.fn(async (..._args: Parameters<typeof import('../../../src/features/trips/planning/tripPlan.ts').fetchTripPlan>) => ({ items: [] }));
 jest.mock('../../../src/features/trips/planning/tripPlan.ts', () => ({
   ...jest.requireActual('../../../src/features/trips/planning/tripPlan.ts'),
-  fetchTripPlan: (...args: unknown[]) => mockFetchTripPlan(...args),
+  fetchTripPlan: (...args: Parameters<typeof mockFetchTripPlan>) => mockFetchTripPlan(...args),
 }));
 
-const mockListSaved = jest.fn(async () => []);
+const mockListSaved = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/discoveryBookmarks.ts').listSaved>) => []);
 jest.mock('../../../src/services/discoveryBookmarks.ts', () => ({
   ...jest.requireActual('../../../src/services/discoveryBookmarks.ts'),
-  listSaved: (...args: unknown[]) => mockListSaved(...args),
+  listSaved: (...args: Parameters<typeof mockListSaved>) => mockListSaved(...args),
 }));
 
 // NOTE: intentional stub — keyboard-avoidance chrome, not under test here.
@@ -98,4 +99,25 @@ describe('NewReminderScreen — auth gate', () => {
     expect(screen.getByText('New reminder')).toBeTruthy();
     expect(screen.queryByText('Sign in to create reminders.')).toBeNull();
   });
+});
+
+it('removes an unfinished private draft when the viewer changes', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  const view = await render(<NewReminderScreen />);
+  await fireEvent.changeText(screen.getByPlaceholderText('Any extra detail'), 'private note');
+  expect(screen.getByDisplayValue('private note')).toBeTruthy();
+  mockSessionValue = { ...mockSessionValue, userId: 'user-2' };
+  await view.rerender(<NewReminderScreen />);
+  expect(screen.queryByDisplayValue('private note')).toBeNull();
+});
+
+it('preserves a note on token refresh but retires it on a new session for the same viewer', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  await render(<NewReminderScreen />);
+  await fireEvent.changeText(screen.getByPlaceholderText('Any extra detail'), 'draft note');
+  await act(async () => { emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('user-1', 'first')); });
+  expect(screen.getByDisplayValue('draft note')).toBeTruthy();
+  await act(async () => { emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-1', 'next')); });
+  expect(screen.queryByDisplayValue('draft note')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy();
 });

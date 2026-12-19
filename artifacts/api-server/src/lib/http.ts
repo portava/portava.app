@@ -271,7 +271,7 @@ export async function readAccountStatus(
  */
 export async function requireUser(
   req: Request,
-  res: Response,
+  res: Response, freshness: "cached" | "current" = "cached",
 ): Promise<{ client: SupabaseClient; user: User } | null> {
   const ready = _testReady !== null ? _testReady : isServiceClientReady;
   if (!ready) {
@@ -291,7 +291,7 @@ export async function requireUser(
   }
 
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
-  const { data, error } = await verifiedBearerUser(client, token); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
+  const { data, error } = await verifiedBearerUser(client, token, freshness); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
     sendTokenRefusal(res, error); // 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
@@ -348,7 +348,7 @@ export async function requireUser(
   // ban enforcement has been switched off system-wide, and `10` B-4 records
   // that this schema drifts in BOTH directions. Waiving the one error that
   // signals it is how it would go unnoticed.
-  const statusRead = await resolveGateAccountRestriction(client, data.user.id); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
+  const statusRead = await resolveGateAccountRestriction(client, data.user.id, new Date(), freshness); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
   if (statusRead.state === "unavailable") {
     (req as any).log?.error?.(
       { userId: data.user.id, reason: statusRead.reason },
@@ -451,13 +451,14 @@ export async function requireTripMember(
   client: SupabaseClient,
   tripId: string,
   userId: string,
-  options: { status?: "accepted" | "any" } = {},
+  options: { status?: "accepted" | "any"; liveAudience?: boolean } = {},
 ): Promise<{ role: string } | null> {
   const { status = "accepted" } = options;
 
-  const { data, error } = await client
-    .from("trip_members")
-    .select("role, status")
+  const members = options.liveAudience
+    ? client.from("trip_members").select("role, status, permissions")
+    : client.from("trip_members").select("role, status");
+  const { data, error } = await members
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -483,19 +484,57 @@ export async function requireTripMember(
     return null;
   }
 
-  const row = data as { role: string; status?: string | null };
+  const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
+  if (options.liveAudience && row.permissions?.access === "retained_record_only") return null;
 
-  if (status === "accepted") {
-    // Exclude pending "invited" rows by role.
-    const acceptedRoles = ["owner", "co_host", "member", "viewer"];
-    if (!acceptedRoles.includes(row.role)) return null;
-    // Also exclude rows with an explicit non-accepted status.
-    // Rows with no status column (null/undefined) are treated as accepted
-    // for backwards compatibility with pre-migration data.
-    if (row.status != null && row.status !== "accepted") return null;
-  }
+  if (status === "accepted" && !isAcceptedMembership(row)) return null;
 
   return { role: row.role };
+}
+
+export function isAcceptedMembership(row: { role: string; status?: string | null }): boolean {
+  return ["owner", "co_host", "member", "viewer"].includes(row.role)
+    && (row.status == null || row.status === "accepted");
+}
+
+/** The list equivalent of requireTripMember. Only a confirmed absent membership
+ * may fall back to the trip owner. A truncated page cannot establish absence. */
+export async function readAcceptedTripIds(client: SupabaseClient, tripIds: readonly string[], userId: string, options: { liveAudience?: boolean } = {}) {
+  const accepted = new Set<string>();
+  const unread = new Set<"trip_members" | "trips">();
+  const ids = [...new Set(tripIds)];
+  for (let offset = 0; offset < ids.length; offset += 64) {
+    const batch = ids.slice(offset, offset + 64);
+    try {
+      const query = options.liveAudience
+        ? client.from("trip_members").select("trip_id, role, status, permissions", { count: "exact" })
+        : client.from("trip_members").select("trip_id, role, status", { count: "exact" });
+      const members = await query.eq("user_id", userId).in("trip_id", batch).limit(batch.length);
+      if (members.error || !members.data || members.count !== members.data.length) {
+        unread.add("trip_members");
+        continue;
+      }
+      const present = new Set<string>();
+      for (const row of members.data) {
+        present.add(row.trip_id);
+        if (options.liveAudience && "permissions" in row && row.permissions?.access === "retained_record_only") continue;
+        if (isAcceptedMembership(row)) accepted.add(row.trip_id);
+      }
+      const missing = batch.filter(id => !present.has(id));
+      if (!missing.length) continue;
+      try {
+        const owned = await client.from("trips").select("id", { count: "exact" })
+          .eq("owner_id", userId).in("id", missing).limit(missing.length);
+        if (owned.error || !owned.data || owned.count !== owned.data.length) unread.add("trips");
+        else for (const row of owned.data) accepted.add(row.id);
+      } catch {
+        unread.add("trips");
+      }
+    } catch {
+      unread.add("trip_members");
+    }
+  }
+  return { accepted, unread };
 }
 
 /**
@@ -508,6 +547,12 @@ export async function isAcceptedTripMember(
   userId: string,
 ): Promise<boolean> {
   return (await requireTripMember(client, tripId, userId)) !== null;
+}
+
+/** A restored historical record grants no current crew audience. Other Trips
+ * callers keep access to the retained record through requireTripMember. */
+export async function isLiveTripMember(client: SupabaseClient, tripId: string, userId: string): Promise<boolean> {
+  return (await requireTripMember(client, tripId, userId, {liveAudience:true})) !== null;
 }
 
 /**

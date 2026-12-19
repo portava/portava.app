@@ -5,11 +5,11 @@ import {
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { CalendarDays, MapPin, X, ImagePlus, Film } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
-import { getTrip, updateTrip, getTripMemberRole } from '../../src/services/trips';
+import { getTrip, updateTrip, getTripMemberRole, type TripRow } from '../../src/services/trips';
 import { uploadMedia, type PickedMedia } from '../../src/services/media';
 import { VIDEO_MAX_DURATION_SECONDS } from '../../src/constants/mediaLimits';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
@@ -37,10 +37,26 @@ const VISIBILITY_OPTIONS: { value: TripVisibility; label: string }[] = [
 ];
 
 export default function EditTrip() {
-  const { pickMedia } = useMediaPicker();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { configured, isAuthed, userId } = useSession();
-  const live = configured && isAuthed;
+  const { configured, isAuthed, userId, sessionRevision } = useSession();
+  const viewer = configured && isAuthed ? userId : null;
+  return <TripEditor key={JSON.stringify([id, viewer, sessionRevision])} id={id} userId={viewer} />;
+}
+
+function TripEditor({ id, userId }: { id: string; userId: string | null }) {
+  const navigation = useNavigation();
+  const { pickMedia } = useMediaPicker();
+  const leaveEditor = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/trips' as any);
+  };
+  const live = !!userId;
+  // Retire deferred work before the next account or trip can interact with this form.
+  const active = useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [notOwner, setNotOwner] = useState(false);
@@ -51,7 +67,7 @@ export default function EditTrip() {
   // §17/§53 — canonical binding captured when the destination is re-picked.
   const [destBinding, setDestBinding] = useState<CanonicalPlaceBinding | null>(null); const storedHasPoint = useRef(false); // lib/tripDestinationGeo.ts
   const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState<string | null>(null); const datesSent = useRef(false); // an unacknowledged save may have landed, so a retry states the dates again
   const [visibility, setVisibility] = useState<TripVisibility>('private');
   const [tripNotes, setTripNotes] = useState('');
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -84,18 +100,22 @@ export default function EditTrip() {
   // Pressable's `disabled` prop. Unlike the React state flag, a ref update
   // is immediate and visible within the same JS turn.
   const saveLock = useRef(false);
+  const opened = useRef<{ trip: TripRow; destination: Place | null; viewer: typeof userId } | null>(null);
 
   // Register the geographic field policies once (§5/§52 — idempotent).
   useEffect(() => { registerGeographicFields(); }, []);
 
   useEffect(() => {
-    if (!id || !live) { setLoading(false); return; }
+    if (!live) { setLoading(false); return; }
+    if (!id) { setLoadError('Trip not found.'); setLoading(false); return; }
     getTrip(id).then(async (tr) => {
-      if (!tr) { setLoadError('Trip not found.'); setLoading(false); return; }
+      if (!active.current) return;
+      if (!tr || tr.id !== id) { setLoadError('Trip not found.'); setLoading(false); return; }
       if (tr.ownerId !== userId) {
         // Co-hosts can manage trip settings too (same permission model as
         // trip/[id].tsx's isOwnerOrCohost checks) — only block true outsiders.
         const role = await getTripMemberRole(id); // an unreadable role is 'Could not load', not 'not the owner' (§79)
+        if (!active.current) return;
         if (role !== 'co_host') { setNotOwner(true); setLoading(false); return; }
       }
       setTitle(tr.title ?? '');
@@ -104,7 +124,9 @@ export default function EditTrip() {
       // carried no canonicalId, so saving without re-picking persisted a
       // non-canonical destination (audit bug). The value is now canonically
       // resolved on save (see `save` below).
-      setPlace(hydrateTripDestination(tr.destinationCity, tr.destinationCountry));
+      const destination = hydrateTripDestination(tr.destinationCity, tr.destinationCountry);
+      opened.current = { trip: tr, destination, viewer: userId };
+      setPlace(destination);
       setDestBinding(null); storedHasPoint.current = tr.destinationLat != null && tr.destinationLng != null;
       setStartDate(tr.startDate ?? null);
       setEndDate(tr.endDate ?? null);
@@ -151,7 +173,7 @@ export default function EditTrip() {
       quality: 0.9,
       videoMaxDuration: VIDEO_MAX_DURATION_SECONDS.trip,
     });
-    if (!assets || assets.length === 0) return;
+    if (!active.current || !assets || assets.length === 0) return;
     const asset = assets[0];
     const isVideo = asset.type === 'video';
     const picked: PickedMedia = {
@@ -167,6 +189,7 @@ export default function EditTrip() {
     setUploading(true);
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
+      if (!active.current) return;
       if (!upload.ok || !upload.url) {
         const uploadMsg =
           upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
@@ -179,7 +202,7 @@ export default function EditTrip() {
       setCoverMediaType(isVideo ? 'video' : 'image');
       setCoverImageDims({ width: upload.width ?? null, height: upload.height ?? null });
     } catch {
-      Alert.alert('Upload failed', 'Could not upload cover. Please try again.');
+      if (active.current) Alert.alert('Upload failed', 'Could not upload cover. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -196,13 +219,13 @@ export default function EditTrip() {
     // setBusy(true) below is async (deferred until next render), so a rapid
     // double-tap could bypass the `disabled={busy}` check and re-enter this
     // handler before the button has re-rendered as disabled.
-    if (saveLock.current) return;
+    if (!active.current || saveLock.current) return;
     saveLock.current = true;
 
     setError(null);
     if (!title.trim()) { setError('Trip name is required.'); saveLock.current = false; return; }
     if (!place) { setError('Destination is required.'); saveLock.current = false; return; }
-    if (!live || !id) { setError('Sign in to edit trips.'); saveLock.current = false; return; }
+    if (!userId || !id) { setError('Sign in to edit trips.'); saveLock.current = false; return; }
     setBusy(true);
     try {
       // Canonical-resolution fix (audit bug): a destination that was hydrated
@@ -211,16 +234,31 @@ export default function EditTrip() {
       // the saved destination is canonical — not the raw text. resolveCanonical
       // is capped (~1.3s) and returns the input unchanged on any failure, so the
       // save never blocks (§38).
-      const { needsResolution } = prepareTripDestinationForSave(place);
-      const dest = needsResolution ? await resolveCanonicalPlace(place) : place;
-      const updated = await updateTrip(id, {
+      // Resubmitting unrelated fields on a rename can overwrite newer settings
+      // and makes the Trip Kernel record a change to the reviewed itinerary.
+      const original = opened.current;
+      const trip = original?.trip;
+      if (!original || original.viewer !== userId || trip?.id !== id) { setError('Reopen this trip to edit it.'); return; }
+      const sendDates = datesSent.current || startDate !== (trip.startDate ?? null) || endDate !== (trip.endDate ?? null);
+      const renameOnly = title.trim() !== trip.title
+        && place === original.destination && !destBinding
+        && !sendDates && visibility === trip.visibility
+        && tripNotes === (trip.tripNotes ?? '') && coverUrl === trip.coverUrl
+        && coverMediaType === trip.coverMediaType && !coverImageDims
+        && showHeaderPublicly === (trip.showHeaderPublicly ?? false)
+        && allowJoinRequests === trip.allowJoinRequests && showInDiscovery === trip.showInDiscovery;
+      const dest = !renameOnly && prepareTripDestinationForSave(place).needsResolution
+        ? await resolveCanonicalPlace(place) : place;
+      if (!active.current) return;
+      if (sendDates) datesSent.current = true;
+      const updated = await updateTrip(id, renameOnly ? { title: title.trim() } : {
         title: title.trim(),
         // Prefer the canonical binding's spelling when the destination was
         // re-picked (§53), else the resolved place's fields.
         destinationCity: destBinding?.city ?? dest.city ?? dest.name,
         destinationCountry: destBinding?.country ?? dest.country ?? undefined,
-        startDate: startDate ?? undefined,
-        endDate: endDate ?? undefined,
+        // A changed schedule goes as the pair on screen (null clears); an untouched one is left out, not overwritten.
+        ...(sendDates ? { startDate, endDate } : {}),
         visibility,
         tripNotes: tripNotes.trim() || null,
         // Pass null explicitly when cover was removed so the API clears cover_url.
@@ -237,21 +275,30 @@ export default function EditTrip() {
         // The destination's point, canonical id and zone (lib/tripDestinationGeo.ts):
         // the new pick's when it was picked again, else a missing point filled in.
         ...tripDestinationGeoForEdit({ repicked: destBinding !== null || place.source !== 'legacy', storedHasPoint: storedHasPoint.current }, destBinding, dest),
-      });
-      if (!updated) { setError('Could not save changes. Try again.'); return; }
-      router.replace(`/trip/${id}` as any);
+      }, { viewerId: userId, isCurrent: () => active.current });
+      if (!active.current) return;
+      if (updated?.id !== id) { setError('Could not save changes. Try again.'); return; }
+      if (!navigation.isFocused()) return;
+      // Search and direct links can open the editor without a matching detail below it.
+      const stack = navigation.getState();
+      const previous = stack?.routes[stack.index - 1];
+      if (previous?.name === 'trip/[id]' && (previous.params as { id?: string } | undefined)?.id === id) {
+        router.back();
+      } else {
+        router.replace(`/trip/${encodeURIComponent(id)}` as any);
+      }
     } catch (e: any) {
       setError(e?.message ?? 'Something went wrong.');
     } finally {
       setBusy(false);
       saveLock.current = false;
     }
-  }, [title, place, destBinding, live, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
+  }, [navigation, title, place, destBinding, userId, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
 
   if (!live) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>Sign in to edit trips.</Text>
         </View>
@@ -262,7 +309,7 @@ export default function EditTrip() {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       </View>
     );
@@ -271,7 +318,7 @@ export default function EditTrip() {
   if (notOwner) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>Only the trip owner can edit this trip.</Text>
         </View>
@@ -282,7 +329,7 @@ export default function EditTrip() {
   if (loadError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>{loadError}</Text>
         </View>
@@ -292,10 +339,14 @@ export default function EditTrip() {
 
   const startD = startDate ? fromISODate(startDate) : null;
   const endD = endDate ? fromISODate(endDate) : null;
+  const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
+    : startD ? `From ${formatDisplayDate(startD)}`
+    : endD ? `Until ${formatDisplayDate(endD)}`
+    : 'Add start & end dates';
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Edit trip" onBack={router.back} />
+      <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
@@ -338,37 +389,31 @@ export default function EditTrip() {
               />
             )
           ) : (
-            <Pressable style={styles.pickerField} onPress={() => setPlaceOpen(true)}>
-              <MapPin size={15} color={place ? color.signal : color.faint} />
-              <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                {place ? place.displayName : 'Choose a city…'}
-              </Text>
-              {place && (
-                <Pressable hitSlop={8} onPress={() => { setPlace(null); setDestBinding(null); }}>
-                  <X size={14} color={color.mute} />
-                </Pressable>
-              )}
-            </Pressable>
+            <View style={styles.pickerField}>
+              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
+                <MapPin size={15} color={place ? color.signal : color.faint} />
+                <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
+                  {place ? place.displayName : 'Choose a city…'}
+                </Text>
+              </Pressable>
+              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
+                <X size={14} color={color.mute} />
+              </Pressable>}
+            </View>
           )}
         </View>
 
         <View>
           <Text style={styles.label}>Trip dates (optional)</Text>
-          <Pressable style={styles.pickerField} onPress={() => setCalOpen(true)}>
-            <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
-            <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>
-              {startD && endD
-                ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-                : startD
-                ? `From ${formatDisplayDate(startD)}`
-                : 'Add start & end dates'}
-            </Text>
-            {(startDate || endDate) && (
-              <Pressable hitSlop={8} onPress={() => { setStartDate(null); setEndDate(null); }}>
-                <X size={14} color={color.mute} />
-              </Pressable>
-            )}
-          </Pressable>
+          <View style={styles.pickerField}>
+            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
+              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
+              <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
+            </Pressable>
+            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
+              <X size={14} color={color.mute} />
+            </Pressable>}
+          </View>
         </View>
 
         <View>
@@ -564,11 +609,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },
   pickerField: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    flexDirection: 'row', alignItems: 'center',
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-    minHeight: 50,
+    borderRadius: radius.md, minHeight: 50,
   },
+  // Open and clear are siblings: each is its own 48pt target, and clearing never opens the picker.
+  pickerOpen: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
+  },
+  pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   pickerText: { flex: 1, ...t.body, color: color.ink },
   pickerPlaceholder: { color: color.faint },
   notesInput: { height: 100, paddingTop: space.md },

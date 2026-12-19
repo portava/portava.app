@@ -29,6 +29,7 @@
  * ON and the schema absent. An entry without all three is not a capability;
  * it is a comment.
  */
+import { v2Capabilities } from "./v2SchemaCapability.js";
 import { SCHEMA_PROBE_SENTINEL_ID, type CapabilityDefinition } from "./schemaRequirement.js";
 import { DISCOVERY_TRIP_PROJECTION } from "../discoveryTripProjectionConsumer.js";
 import { TRIP_OPERATIONAL_PROJECTIONS } from "../../domain/trips/policies/tripOperationalProjections.js";
@@ -283,15 +284,19 @@ export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Obje
     note: "Forwarded attachment uploads require the same exact active-account snapshot as every upload using guardUploadRequest; missing or unavailable authority denies before storage copies.",
   },
   [MEDIA_DERIVATIVE_ERASURE.flag]: MEDIA_DERIVATIVE_ERASURE,
-  [TELEGRAPH_MEDIA_RETENTION.flag]: TELEGRAPH_MEDIA_RETENTION,
   [MEMORY_CANDIDATE_ORIGIN.flag]: MEMORY_CANDIDATE_ORIGIN,
   [PASSPORT_MEMORY_SOURCES.flag]: PASSPORT_MEMORY_SOURCES,
-  [RENT_BUDDY_LEDGER_ESTIMATE.flag]: RENT_BUDDY_LEDGER_ESTIMATE,
+  // v2Capabilities also declares telegraph_history_bound_enabled (the v2
+  // return-window column). TELEGRAPH_MEDIA_RETENTION is passed in as that
+  // flag's base so the one entry requires both its withdrawal/recovery
+  // objects and the v2 column; a separate key would silently replace one.
+  // RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS and COMPASS_CONVERSATION_PHASE1 are merged the same way.
+  ...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION, COMPASS_CONVERSATION_PHASE1),
   // Registered because services/ledger/RewardReversal.ts names the flag at its
   // own read site, so scanFlagReads resolves it. The consumer is that same
   // module: it is the only path that reads or writes the reversal column.
   [INTEL_REWARD_REVERSAL.flag]: INTEL_REWARD_REVERSAL,
-  [MEDIA_CANONICAL.flag]: MEDIA_CANONICAL,
+  [MEDIA_CANONICAL.flag]: { ...MEDIA_CANONICAL, requires: { ...MEDIA_CANONICAL.requires, tables: { ...MEDIA_CANONICAL.requires.tables, post_media: { columns: ["deleted_at"] } } } }, // plus 4039's column, which routes/postcards.ts reads and refuses on before any write. The const stays narrow: every canonical writer probes it, and none uses that column.
   // Registered because it has read sites the ratchet can SEE: scanFlagReads
   // resolves four (the isFlagEnabled call in the consumer, plus
   // discoveryTripProjectionGate followed into routes/discoverySearch.ts at both
@@ -309,11 +314,11 @@ export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Obje
   // name (the gate every operational projection builder calls first), so
   // scanFlagReads resolves it. The consumers are the three builders; the
   // routes and Compass tools reach the schema only through them.
-  [TRIP_OPERATIONAL_PROJECTIONS.flag]: TRIP_OPERATIONAL_PROJECTIONS,
+  // Included above with its additional event-menu operation.
   // Registered because compass/flags.ts and routes/pulse.ts read COMPASS_ENABLED
   // by name, so scanFlagReads resolves it. The consumer is the conversation
   // service, the only module that names 2996's two columns.
-  [COMPASS_CONVERSATION_PHASE1.flag]: COMPASS_CONVERSATION_PHASE1,
+  // Included above with its closure's v2 objects; the service probes only its own entry.
   // NOT registered here, deliberately: MAP_TRIP_PROJECTION_CAPABILITY
   // (lib/mapProjectionTripContract.ts). resolveCapability takes the definition
   // directly, so the Map reader is fully guarded either way.

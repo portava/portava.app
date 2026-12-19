@@ -42,6 +42,10 @@ describe('wiring (source assertions)', () => {
   it('the thread hook notes its cursor; sign-out clears them', () => {
     assert.match(hook, /noteThreadCursor\(threadId, cursorOf\(messages\)\)/);
     assert.match(session, /clearThreadCursors\(\);/);
-    assert.match(session, /onAuthChange\(\(uid\) => \{\s*const epoch = \+\+authEpoch;\s*const outgoingUserId = lastUid;\s*const changed = outgoingUserId !== undefined && uid !== outgoingUserId;\s*if \(changed\) \{\s*telegraphRealtime\.setViewer\(null\);\s*clearThreadCursors\(\);\s*\}\s*lastUid = uid;\s*setDiscoveryViewerFromSession\(uid\);/, 'an external sign-out / account switch retires the stream, then clears cursors before publishing the incoming account');
+    const callback = session.slice(session.indexOf('onAuthChange((uid, sessionId) => {'),session.indexOf('if (cleanup) void cleanup.then(publish)'));
+    assert.match(callback, /const epoch = \+\+authEpoch;\s*const outgoingUserId = lastUid;\s*const changed = outgoingUserId !== undefined && uid !== outgoingUserId;/);
+    assert.match(callback, /if \(changed\) \{\s*telegraphRealtime\.setViewer\(null\);\s*clearThreadCursors\(\);\s*\}\s*lastUid = uid;\s*setDiscoveryViewerFromSession\(uid\);/);
+    assert.ok(callback.indexOf('clearThreadCursors();') < callback.indexOf('telegraphRealtime.setViewer(uid);'),
+      'the old viewer and cursors must retire before publishing the incoming account');
   });
 });

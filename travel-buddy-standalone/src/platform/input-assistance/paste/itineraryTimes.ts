@@ -162,6 +162,9 @@ export function readDay(label: string | null | undefined, trip: TripWindow | nul
 /** The shape of an IANA zone name — the same test the gateway bridge applies (geoSuggestions.ts). */
 const IANA_ZONE = /^(?:UTC|[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)+)$/;
 
+// Zone rules only. Keep neither instants nor labels. Bound successful and
+// unavailable zones together so a long import cannot grow this map forever.
+const MAX_ZONE_FORMATTERS = 32;
 const formatters = new Map<string, Intl.DateTimeFormat | null>();
 function formatterFor(zone: string): Intl.DateTimeFormat | null {
   if (formatters.has(zone)) return formatters.get(zone) ?? null;
@@ -175,6 +178,10 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
   } catch {
     dtf = null;
   }
+  if (formatters.size >= MAX_ZONE_FORMATTERS) {
+    const oldest = formatters.keys().next();
+    if (!oldest.done) formatters.delete(oldest.value);
+  }
   formatters.set(zone, dtf);
   return dtf;
 }
@@ -183,6 +190,13 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
 export function usableZone(zone: string | null | undefined): string | null {
   const z = typeof zone === 'string' ? zone.trim() : '';
   return z && IANA_ZONE.test(z) && formatterFor(z) ? z : null;
+}
+
+/** Read an instant with the same clock used for typed times. Keep the formatter private. */
+export function partsInZone(zone: string | null | undefined, utcMs: number): Intl.DateTimeFormatPart[] | null {
+  if (!Number.isFinite(utcMs)) return null;
+  const z = usableZone(zone);
+  return z ? formatterFor(z)!.formatToParts(new Date(utcMs)) : null;
 }
 
 /** The wall clock `zone` shows at `utcMs`, as if it were UTC (ms). */

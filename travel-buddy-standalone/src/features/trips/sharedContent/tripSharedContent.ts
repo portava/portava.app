@@ -177,7 +177,7 @@ export async function createTripReminder(tripId: string, title: string, remindAt
   // not unsave it — the card shows which reminders ring here.
   try {
     const a = await alerts();
-    const notificationId = await a.scheduleAt(new Date(w.data.remind_at ?? remindAt), { title, data: { tripId, tripReminderId: w.data.id } });
+    const notificationId = await a.scheduleAt(new Date(w.data.remind_at ?? remindAt), { title, data: { tripId, tripReminderId: w.data.id, actionUrl: `/trip/${tripId}` } });
     if (notificationId) {
       const map = await readAlertMap(a);
       map[w.data.id] = notificationId;

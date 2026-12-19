@@ -189,7 +189,7 @@ export function SettingsRow({
   disabled?: boolean;
   testID?: string;
   accessibilityRole?: 'button' | 'radio' | 'checkbox' | 'link' | 'menuitem' | 'none';
-  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean };
+  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean; expanded?: boolean };
   accessibilityLabel?: string;
 }) {
   const body = (
@@ -237,6 +237,8 @@ export function ToggleRow({
       subtitle={subtitle}
       right={
         <Switch
+          accessibilityState={{ checked: value, disabled: disabled }}
+          accessibilityLabel={title}
           value={value}
           onValueChange={onValueChange}
           disabled={disabled}

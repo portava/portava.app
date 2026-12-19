@@ -275,6 +275,8 @@ beforeEach(() => {
   const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
   (DiscoveryMapView as jest.Mock).mockClear();
   // Reset LocationContext to the safe default (no coords, granted permission).
+  // Both the keyed Map provider and its content read the same location snapshot.
+  // A per-case override must cover both reads and subsequent renders.
   mockUseLocationContext.mockImplementation(() => ({
     locationState: { permissionStatus: 'granted', coords: null, place: null },
     resolvedLocation: { place: null, coords: null, source: 'none', freshness: 'unavailable' },
@@ -518,9 +520,9 @@ describe('FullScreenMapScreen — camera falls back to LocationContext coords', 
       return null;
     });
 
-    mockUseLocationContext.mockReturnValueOnce({
+    mockUseLocationContext.mockReturnValue({
       locationState: {
-        permissionStatus: 'granted',
+        permissionStatus: 'granted', source: 'gps',
         coords: { lat: 48.8566, lng: 2.3522 },
         place: null,
       },
@@ -546,9 +548,9 @@ describe('FullScreenMapScreen — camera falls back to LocationContext coords', 
       return null;
     });
 
-    mockUseLocationContext.mockReturnValueOnce({
+    mockUseLocationContext.mockReturnValue({
       locationState: {
-        permissionStatus: 'granted',
+        permissionStatus: 'granted', source: 'gps',
         coords: { lat: 48.8566, lng: 2.3522 },
         place: null,
       },
@@ -576,7 +578,7 @@ describe('FullScreenMapScreen — camera falls back to LocationContext coords', 
 // branch is reachable.
 
 describe('FullScreenMapScreen — PermissionPrompt shown when denied with no coords', () => {
-  it('shows "Location access needed" when permission is denied and no lat/lng available', async () => {
+  it('offers Settings and independent browsing when permission is denied and there is no destination', async () => {
     // Use mockReturnValue (not Once) so every render — including re-renders
     // triggered by internal state flushes — sees the denied state.
     mockUseLocationContext.mockReturnValue({
@@ -589,7 +591,9 @@ describe('FullScreenMapScreen — PermissionPrompt shown when denied with no coo
 
     await act(async () => { await render(<FullScreenMapScreen />); });
 
-    expect(screen.getByText('Location access needed')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Explore the map' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open location settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Browse without location' })).toBeTruthy();
   });
 
   it('does NOT render the map (DiscoveryMapView) when the PermissionPrompt is shown', async () => {
@@ -620,7 +624,7 @@ describe('FullScreenMapScreen — PermissionPrompt shown when denied with no coo
       return null;
     });
 
-    mockUseLocationContext.mockReturnValueOnce({
+    mockUseLocationContext.mockReturnValue({
       locationState: { permissionStatus: 'denied', coords: null, place: null },
       resolvedLocation: { place: null, coords: null, source: 'none', freshness: 'unavailable' },
       requireLocation: jest.fn(),
@@ -632,7 +636,7 @@ describe('FullScreenMapScreen — PermissionPrompt shown when denied with no coo
     await act(async () => { await render(<FullScreenMapScreen />); });
 
     // The permission prompt must NOT be shown when coords are available.
-    expect(screen.queryByText('Location access needed')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Explore the map' })).toBeNull();
     // The map component must have received the city coords.
     expect(capturedProps).not.toBeNull();
     expect(capturedProps!.fallbackLat).toBeCloseTo(10.317);
@@ -661,9 +665,9 @@ describe('FullScreenMapScreen — invalid lat/lng strings silently discarded', (
       return null;
     });
 
-    mockUseLocationContext.mockReturnValueOnce({
+    mockUseLocationContext.mockReturnValue({
       locationState: {
-        permissionStatus: 'granted',
+        permissionStatus: 'granted', source: 'gps',
         coords: contextCoords,
         place: null,
       },
@@ -729,7 +733,7 @@ describe('FullScreenMapScreen — invalid lat/lng strings silently discarded', (
       return null;
     });
 
-    mockUseLocationContext.mockReturnValueOnce({
+    mockUseLocationContext.mockReturnValue({
       locationState: { permissionStatus: 'granted', coords: null, place: null },
       resolvedLocation: { place: null, coords: null, source: 'none', freshness: 'unavailable' },
       requireLocation: jest.fn(),

@@ -20,7 +20,7 @@ export function filterPulse(
   opts: {
     availability: Availability | null;
     currentCitySlug?: string;
-    interests?: Interest[];
+    interests?: string[];
     /**
      * Learned category affinity scores from the Telegraph preference engine
      * (GET /api/me/preferences → inferred.categoryAffinities).

@@ -26,11 +26,13 @@ import {
   type BookingPaymentStore,
   type MonthlyPayoutRecord,
   type MonthlyPayoutState,
+  type PaymentCasKey,
   type Read,
   type RecipientRecord,
   type RefundRecord,
   type Write,
 } from "./model.js";
+import { parseDisputeEvidence, projectDisputeEvidence } from "./disputeEvidence.js";
 
 // The five 3931 tables. Every `.from(...)` below spells its table as a string
 // LITERAL, not through these names: check:write-path-columns and
@@ -45,7 +47,7 @@ export const T_PAYOUTS = "rent_buddy_monthly_payouts";
 export const T_EVENTS = "payment_webhook_events";
 
 export const BOOKING_COLUMNS =
-  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
+  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, rab_settlement_terms, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, cancelled_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
   "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
@@ -54,9 +56,9 @@ export const PAYMENT_COLUMNS =
   "tax_provider, tax_calculation_refs, buyer_market, seller_market, amount_captured_minor, amount_refunded_minor, platform_fee_collected_minor, " +
   "platform_fee_refunded_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at, updated_at";
 export const PAYOUT_COLUMNS =
-  "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
+  "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
 const num = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -133,6 +135,10 @@ function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
   return {
     id: String(r["id"]),
     bookingId: String(r["booking_id"]),
+    ...(r["rab_segment_correction_terms"] ? {refundAllocation: {
+      taxCreditMinor:num((r["rab_segment_correction_terms"] as Record<string, unknown>)["tax_credit_minor"]),
+      commissionCreditMinor:num((r["rab_segment_correction_terms"] as Record<string, unknown>)["commission_credit_minor"]),
+    }} : {}),
     attemptNo: num(r["attempt_no"]),
     provider: String(r["provider"]),
     idempotencyKey: String(r["idempotency_key"]),
@@ -181,6 +187,17 @@ function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
  */
 function dropUndefined(row: Record<string, unknown>): void {
   for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k];
+}
+
+/**
+ * The compare-and-set predicate (verifier F1): the row still holds what was
+ * read — updated_at, state, intent state and both money counters.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- `sc` is untyped here (supabaseBookingPaymentStore(sc: any)); this adds filters only
+function unchanged(q: any, held: PaymentCasKey): any {
+  const f = q.eq("updated_at", held.updatedAt).eq("state", held.state)
+    .eq("amount_captured_minor", held.amountCapturedMinor).eq("amount_refunded_minor", held.amountRefundedMinor);
+  return held.intentState === null ? f.is("intent_state", null) : f.eq("intent_state", held.intentState);
 }
 
 /** The row for a (partial) payment record. Only the keys present are written. */
@@ -238,11 +255,12 @@ function toRefund(r: Record<string, unknown>): RefundRecord {
     requestedByPartyId: str(r["requested_by_party_id"]),
     lastSnapshot: (r["last_snapshot"] ?? null) as RefundSnapshot | null,
     createdAt: String(r["created_at"]),
+    updatedAt: String(r["updated_at"]),
   };
 }
 
-/** The row for a (partial) refund record. `updatedAt` is the UPDATE's own stamp (RefundRecord carries none). */
-export function refundRow(p: Partial<RefundRecord>, updatedAt?: string): Record<string, unknown> {
+/** The row for a (partial) refund record. `updatedAt` is the stamp of an UPDATE whose patch names none. */
+export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Record<string, unknown> {
   const refundColumnsWritten: Record<string, unknown> = {
     id: p.id, booking_payment_id: p.bookingPaymentId, provider: p.provider, idempotency_key: p.idempotencyKey,
     refund_ref: p.refundRef, state: p.state, reason: p.reason, amount_minor: p.amountMinor, currency: p.currency,
@@ -260,6 +278,10 @@ function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
     recipientPartyId: String(r["recipient_party_id"]),
     provider: String(r["provider"]),
     period: String(r["period"]),
+    grossMinor: r["gross_minor"] == null ? null : num(r["gross_minor"]),
+    adjustmentMinor: num(r["adjustment_minor"]),
+    minimumMinor: r["minimum_minor"] == null ? null : num(r["minimum_minor"]),
+    resolution: r["resolution"] as MonthlyPayoutRecord["resolution"],
     currency: String(r["currency"]),
     amountMinor: num(r["amount_minor"]),
     state: r["state"] as MonthlyPayoutState,
@@ -285,6 +307,7 @@ export function payoutRow(p: Partial<MonthlyPayoutRecord>): Record<string, unkno
   const payoutColumnsWritten: Record<string, unknown> = {
     id: p.id, recipient_party_id: p.recipientPartyId, provider: p.provider, period: p.period, currency: p.currency, amount_minor: p.amountMinor,
     state: p.state, idempotency_key: p.idempotencyKey, payout_ref: p.payoutRef, recipient_ref: p.recipientRef,
+    gross_minor: p.grossMinor, adjustment_minor: p.adjustmentMinor, minimum_minor: p.minimumMinor, resolution: p.resolution,
     booking_payment_ids: p.bookingPaymentIds ? [...p.bookingPaymentIds] : undefined,
     hold_reason: p.holdReason, held_by: p.heldBy, held_at: p.heldAt, released_by: p.releasedBy, released_at: p.releasedAt,
     release_reason: p.releaseReason, carry_reason: p.carryReason, failure_code: p.failureCode,
@@ -297,17 +320,26 @@ export function payoutRow(p: Partial<MonthlyPayoutRecord>): Record<string, unkno
 
 const isUnique = (e: { code?: string } | null | undefined): boolean => e?.code === "23505";
 
+async function one<T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<T | null>> {
+  try {
+    const { data, error } = await q;
+    if (error) return readFail("read failed");
+    return readOk(data ? map(data as Record<string, unknown>) : null);
+  } catch {
+    return readFail("read threw");
+  }
+}
+
+/** Read-only payment information used by Buddy discovery and checkout. */
+export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyForProfile" | "getRecipient"> {
+  return {
+    partyForProfile: profileId => one(sc.from("payment_parties").select("id").eq("profile_id", profileId).maybeSingle(), row => String(row["id"])),
+    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
+  };
+}
+
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
-  const one = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<T | null>> => {
-    try {
-      const { data, error } = await q;
-      if (error) return readFail("read failed");
-      return readOk(data ? map(data as Record<string, unknown>) : null);
-    } catch {
-      return readFail("read threw");
-    }
-  };
   const many = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<readonly T[]>> => {
     try {
       const { data, error } = await q;
@@ -321,7 +353,11 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
   const touched = async (q: PromiseLike<{ data: unknown; error: unknown }>, zeroIsConflict = false): Promise<Write> => {
     try {
       const { data, error } = await q;
-      if (error) return writeFail("write failed", isUnique(error as { code?: string }));
+      if (error) {
+        const dbError = error as {code?: string; message?: string};
+        if (dbError.code === "P0001" && dbError.message === "fresh_payer_approval_required") return writeFail(dbError.message);
+        return writeFail("write failed", isUnique(dbError));
+      }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);
       return writeOk;
     } catch {
@@ -340,21 +376,30 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         if (bpErr) return readFail("buddy read failed");
         const booking: BookingForPayment = {
           bookingId: String(b["id"]),
+          settlementHold: b["rab_settlement_hold"] === true,
+          handoffVerified: b["rab_handoff_started_at"] != null,
           status: String(b["status"]),
           paymentStatus: String(b["payment_status"]),
           travelerId: String(b["traveler_id"]),
           buddyProfileId: String(b["buddy_id"]),
           buddyUserId: str((bp as Record<string, unknown> | null)?.["user_id"]),
           serviceCountry: typeof b["country_code"] === "string" && /^[A-Z]{2}$/.test(b["country_code"] as string) ? (b["country_code"] as string) : null,
+          reviewedTipMinor: (b["rab_settlement_terms"] as { tipMinor: number } | null)?.tipMinor,
           serviceMinor: majorDecimalToMinor(b["total_usd"]),
           currency: "USD",
           // In the booking city's zone when it is known; the earliest-possible
           // instant only when it is not (serviceStart.ts, OD-PAY-5).
           ...((): { startsAt: string | null; startBasis: BookingForPayment["startBasis"] } => {
+            if (b["rab_starts_at"] != null) {
+              const ms = Date.parse(String(b["rab_starts_at"]));
+              return Number.isFinite(ms)
+                ? { startsAt: new Date(ms).toISOString(), startBasis: "appointment" }
+                : { startsAt: null, startBasis: null };
+            }
             const st = serviceStartInstant(b["booking_date"], b["start_time"], b["city"]);
             return { startsAt: st ? st.instant : null, startBasis: st ? st.basis : null };
           })(),
-          completedAt: str(b["completed_at"]),
+          completedAt: str(b["completed_at"]), cancelledAt: str(b["cancelled_at"]),
           disputeWindowExpiresAt: str(b["dispute_window_expires_at"]),
           isTestBooking: b["is_test_booking"] === true, paymentMode: str(b["payment_mode"]) ?? "",
         };
@@ -363,13 +408,12 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("booking read threw");
       }
     },
-    setBookingPaymentStatus: (bookingId, status) =>
-      touched(sc.from("rent_buddy_bookings").update({ payment_status: status, updated_at: new Date().toISOString() }).eq("id", bookingId).select("id")),
-
-    partyForProfile: async (profileId) => {
-      const r = await one(sc.from("payment_parties").select("id").eq("profile_id", profileId).maybeSingle(), (x) => String(x["id"]));
-      return r;
+    setBookingPaymentStatus: (bookingId, status, expectedStatus) => {
+      const update = sc.from("rent_buddy_bookings").update({payment_status:status, updated_at:new Date().toISOString()}).eq("id",bookingId);
+      return touched((expectedStatus == null ? update : update.eq("payment_status",expectedStatus)).select("id"), true);
     },
+
+    ...buddyRecipientReader(sc),
     profileForParty: async (partyId) => {
       try {
         const { data, error } = await sc.from("payment_parties").select("profile_id").eq("id", partyId).maybeSingle();
@@ -395,7 +439,6 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("payment_account_ensure threw");
       }
     },
-    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
     findRecipientByRef: (provider, ref) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle(), toRecipient),
     upsertRecipient: (rec) =>
       touched(sc.from("rent_buddy_payment_recipients").upsert({
@@ -406,33 +449,68 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       }, { onConflict: "party_id" }).select("party_id")),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
-    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
+    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
-    updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
-    updatePaymentIfUnchanged: (id, held, patch) => {
-      let q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id)
-        .eq("updated_at", held.updatedAt).eq("state", held.state)
-        .eq("amount_captured_minor", held.amountCapturedMinor).eq("amount_refunded_minor", held.amountRefundedMinor);
-      q = held.intentState === null ? q.is("intent_state", null) : q.eq("intent_state", held.intentState);
-      return touched(q.select("id"), true); // zero rows = another write landed first (F1)
+    updatePayment: (id, patch) => {
+      const q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id);
+      return touched((patch.payoutId ? q.is("payout_id", null) : q).select("id"));
+    },
+    updatePaymentIfUnchanged: (id, held, patch) =>
+      touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
+    releasePayoutPayments: async (payoutId, updatedAt) => {
+      const r = await touched(sc.from("rent_buddy_booking_payments").update({ payout_id: null, updated_at: updatedAt }).eq("payout_id", payoutId).select("id"), true);
+      return r.ok || !r.conflict ? r : writeOk; // zero rows = every payment was already let go
+    },
+    // Keep evidence out of routine payment reads. Disputes and payouts request it separately.
+    readDisputeEvidence: async (paymentId) => {
+      const r = await one(sc.from("rent_buddy_booking_payments").select("disputes").eq("id", paymentId).maybeSingle(), (row) => parseDisputeEvidence(row["disputes"]));
+      if (!r.ok) return r;
+      return r.value ? readOk(r.value) : readFail("dispute evidence missing or malformed");
+    },
+    recordDisputeEvidence: (id, held, patch) => {
+      const disputeEvidenceWritten: Record<string, unknown> = {
+        state: patch.state, disputes: projectDisputeEvidence(patch.disputes), updated_at: patch.updatedAt,
+      };
+      return touched(unchanged(sc.from("rent_buddy_booking_payments").update(disputeEvidenceWritten).eq("id", id), held).select("id"), true);
     },
     listUnpaidSucceededPayments: (partyId) => {
-      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
+      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed", "reversed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
       return many(q, toPayment);
     },
+    listPaymentsForPayout: (payoutId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("payout_id", payoutId), toPayment),
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
-    updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
+    updateRefund: (id, patch, held) => {
+      const q = sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, patch.updatedAt ?? new Date().toISOString())).eq("id", id);
+      if (!held) return touched(q.select("id"));
+      const inState = q.in("state", held.states);
+      const unanswered = held.refundRef === null ? inState.is("refund_ref", null) : inState;
+      return touched((held.updatedAt === undefined ? unanswered : unanswered.eq("updated_at", held.updatedAt)).select("id"), true); // zero rows = somebody wrote it first
+    },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
+    releasedPayoutCredits: () => many(sc.rpc("rab_payout_credits", {}), row => ({
+      recipientPartyId: String(row["recipient_party_id"]), recipientRef: String(row["recipient_ref"]),
+      currency: String(row["currency"]), provider: String(row["provider"]),
+    })),
+    payoutBalance: async (party, currency, exclude) => {
+      try {
+        const { data, error } = await sc.rpc("rab_payout_balance", { p_party: party, p_currency: currency, p_exclude: exclude });
+        return error || !Number.isSafeInteger(num(data)) ? readFail("balance unavailable") : readOk(num(data));
+      } catch { return readFail("balance unavailable"); }
+    },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
     findPayoutByRef: (_provider, ref) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("payout_ref", ref).maybeSingle(), toPayout),
     findPayoutByKey: (key) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("idempotency_key", key).maybeSingle(), toPayout),
-    transitionPayout: (id, from, patch) =>
-      touched(sc.from("rent_buddy_monthly_payouts").update(payoutRow({ ...patch, id: undefined })).eq("id", id).in("state", [...from]).select("id"), true),
+    transitionPayout: (id, from, patch, expect) => {
+      const q = sc.from("rent_buddy_monthly_payouts").update(payoutRow({ ...patch, id: undefined })).eq("id", id).in("state", [...from]);
+      // The dispatch marker is compared in the same UPDATE: zero rows = the state or the marker moved first.
+      const marked = !expect ? q : expect.failureCode === null ? q.is("failure_code", null) : q.eq("failure_code", expect.failureCode);
+      return touched((expect?.updatedAt === undefined ? marked : marked.eq("updated_at", expect.updatedAt)).select("id"), true);
+    },
 
     async recordWebhookEvent(provider, eventId, meta) {
       try {
@@ -449,5 +527,9 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     markWebhookEventProcessed: (provider, eventId, outcome) =>
       touched(sc.from("payment_webhook_events").update({ processed_at: new Date().toISOString(), outcome }).eq("provider", provider).eq("provider_event_id", eventId).select("provider")),
+    internalHold: async (bookingId) => {
+      const held = await many(sc.from("rab_internal_holds").select("booking_id").eq("booking_id", bookingId).is("released_at", null), (row) => String(row["booking_id"]));
+      return held.ok ? readOk(held.value.length > 0) : held;
+    },
   };
 }

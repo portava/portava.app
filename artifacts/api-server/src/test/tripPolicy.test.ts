@@ -567,7 +567,9 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
           else if (ch === ")" || ch === "}") depth--;
         }
         end = j;
-        if (!started && depth > 0) started = true;
+        // A delegated route can open and close on the same line. Pulling
+        // later unrelated functions into its body invents both grants and denials.
+        if (!started && (depth > 0 || (j === i && lines[j]!.trimEnd().endsWith(");")))) started = true;
         if (started && depth <= 0) break;
       }
       out.push({ line: i + 1, m, body: lines.slice(i, end + 1).join("\n") });
@@ -577,25 +579,65 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
 
   const HANDLER_HEAD = /^router\.(get|post|patch|put|delete)\(\s*"([^"]+)"/;
   const FN_HEAD = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)\s*\(/;
-  const CONST_FN_HEAD = /^(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(/;
+  const CONST_FN_HEAD = /^(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:asyncHandler\()?(?:async\s*)?\(/;
 
   // Read once; every case below reads this same scan.
   const handlers: Handler[] = [];
   /** name -> body, across the whole scanned surface: a gate may live one import away. */
   const helpers = new Map<string, string>();
+  const localHandlers = new Map<string, string>();
   const missing: string[] = [];
-  for (const rel of ROUTE_FILES) {
+  for (const rel of [...ROUTE_FILES, "lib/masterRanking/publish.ts"]) {
     let src: string;
     try { src = readFileSync(SRC + rel, "utf8"); } catch { missing.push(rel); continue; }
     const lines = src.split("\n");
-    for (const h of blocks(lines, FN_HEAD)) helpers.set(h.m[1]!, h.body);
-    for (const h of blocks(lines, CONST_FN_HEAD)) helpers.set(h.m[1]!, h.body);
+    for (const h of blocks(lines, FN_HEAD)) {
+      helpers.set(h.m[1]!, h.body);
+      localHandlers.set(rel + "/" + h.m[1]!, h.body);
+    }
+    for (const h of blocks(lines, CONST_FN_HEAD)) {
+      helpers.set(h.m[1]!, h.body);
+      localHandlers.set(rel + "/" + h.m[1]!, h.body);
+    }
     for (const h of blocks(lines, HANDLER_HEAD)) {
       handlers.push({ key: `${h.m[1]!.toUpperCase()} ${h.m[2]!}`, file: rel, line: h.line, body: h.body });
     }
   }
 
+  // Resolve the factory mounts, single-line wrappers and named handlers
+  // before checking order. A renamed or missing handler must fail the scan.
+  for (const h of handlers) {
+    if (h.file === "routes/tripPostTrip.ts" && /=> serve\("(memory|passport)", req, res\)/.test(h.body)) {
+      const serve = localHandlers.get(h.file + "/serve");
+      const open = localHandlers.get(h.file + "/open");
+      assert.ok(serve?.includes("await open(req, res)") && open);
+      h.body = open + "\n" + serve;
+    }
+    const delegated = h.body.match(/,\s*(reservationLinks|handleDestinationsReorder|(?:publishSession|readSessionEditor)\("trip_planning"\))\);$/);
+    if (!delegated) continue;
+    const name = delegated[1]!.split("(")[0]!;
+    const owner = name.endsWith("Session") || name === "readSessionEditor" ? "lib/masterRanking/publish.ts" : h.file;
+    const implementation = localHandlers.get(owner + "/" + name);
+    assert.ok(implementation, name);
+    h.body = implementation;
+    if (name === "publishSession") h.body += "\n" + localHandlers.get(owner + "/publish");
+  }
+
+  // These session decisions live inside the same SQL operation as the read
+  // or publication. Check the actor, trip and membership predicates together.
+  function sessionDecision(body: string): boolean {
+    const read = body.includes("db.rpc('event_menu_session_editor',{p_viewer:auth.user.id,p_device:device,p_surface:surface,") &&
+      body.includes("p_trip:trip,p_city:city.data");
+    const write = body.includes("publish(res,'session',auth.user.id,device,command,{...terms,surface,trip})") &&
+      body.includes("db.rpc('publish_event_menu',{p_kind:kind,p_actor:actor,p_device:device,p_command:command,p:data})");
+    if (!read && !write) return false;
+    if (!body.includes("req.params.tripId") || !body.includes("if (!auth) return;") || !body.includes("if (!device)")) return false;
+    const sql = readFileSync(SRC + "migrations/" + (read ? "4262_event_menu_session_editor.sql" : "4261_event_menu_publication.sql"),"utf8");
+    return sql.includes(read ? "m.trip_id=p_trip AND m.user_id=p_viewer" : "tr.id=trip_key AND lower(tr.destination_city)=lower(p->>'city') AND m.user_id=p_actor") &&
+      /m\.status='accepted'\s+AND m\.role IN \('owner','member'\)\s+AND m\.permissions->>'access' IS DISTINCT FROM 'retained_record_only'/.test(sql);
+  }
   function reachesAuthorization(body: string): boolean {
+    if (sessionDecision(body)) return true;
     if (AUTHZ_CALL.test(body) || AUTHZ_SELF.test(body)) return true;
     for (const [name, hb] of helpers) {
       if (!new RegExp(`\\b${name}\\s*\\(`).test(body)) continue;
@@ -606,6 +648,9 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
 
   it("the scan found the population it claims to be about", () => {
     assert.deepEqual(missing, [], "a scanned file is gone; a guard that reads nothing passes for the wrong reason");
+    const sessions = handlers.filter(h => h.key.endsWith("/plan/event-menu/session"));
+    assert.equal(sessions.length, 2);
+    for (const h of sessions) assert.ok(sessionDecision(h.body), h.key);
     assert.ok(handlers.length >= MIN_HANDLERS,
       `scanned ${handlers.length} trip handlers, expected at least ${MIN_HANDLERS} — the scan is reading less than the surface`);
   });
