@@ -4531,8 +4531,8 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "c3abdd63de0944fa695f89160a07e840a2007795",
-        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "8f2a472aeefbc0b149110d8fafb35c988bd3c0d8",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "c64763dc90a8e67d703512c7d97296400c470194",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "78cb544bfd5f18bce5acc32986e6dbefe9cf8e96",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "89fa7768f2b1ab2b840cc493bd0ab7aea9990115",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "d11e733d4d4ee7550b95b11a699af7236f4aeb2b",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "7ee0c5cff7c8d995ad0fd28f56fad842a55f9b09",
@@ -4776,7 +4776,8 @@
       "review20261219RefundRequests": "The paid change fixture mounts the refund and cancellation routes with injected fake processor controls and exposes their recovery passes for database tests.",
       "review20261219PaymentFixtures": "Two new SQL suites exercise Buddy cancellation, processor timeout, interrupted workers, refund requests and concurrent capture against synthetic fixtures. Neither suite changes Trips production behavior or the census verdicts.",
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content. The two SQL fixtures cover report visibility and claim races, and compare ordinary completion to safety exit using the booking chat RPC. They change no Trips runtime.",
-      "review20261219DeletionRecovery": "Fixtures cover interrupted erasure and vendor replies, the trips owner foreign key, rollback of 4402 and booking races for both parties while deletion is claimed. These tests do not change trip ownership or invitation policy."
+      "review20261219DeletionRecovery": "Fixtures cover interrupted erasure and vendor replies, the trips owner foreign key, rollback of 4402 and booking races for both parties while deletion is claimed. These tests do not change trip ownership or invitation policy.",
+      "review20261219RollbackPaths": "The interruption and target-check suites now read 4397 and 4402 rollbacks from db/rollback, matching the sparse crosswalk checkout. Their SQL bytes and trip ownership checks are unchanged."
     },
     {
       "census": "census-map.md",
