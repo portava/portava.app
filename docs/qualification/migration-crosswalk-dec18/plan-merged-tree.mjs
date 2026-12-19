@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertUnambiguousOrder, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
-import { overrides, overridesWith4383, readTrees, REPAIR, WITHDRAWALS } from './trees.mjs';
+import { overrides, overridesWith4383, readTrees, REPAIR, shared, WITHDRAWALS } from './trees.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : resolve(argv[i + 1]); };
@@ -28,18 +28,21 @@ const cases = [
   ['both applied', ledger('shared-ci', '3-release'), []],
 ].map(([target, rowsInLedger, names]) => { const chain = names.filter((f) => f !== REPAIR); return [target, rowsInLedger, chain, twice(chain)]; });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const rows = cases.map(([target, rowsInLedger, expected, refused]) => {
+const rows = cases.map(([target, rowsInLedger, expected, pairs]) => {
   const plan = planApply(merged, rowsInLedger, [], overrides);
-  const ambiguous = assertUnambiguousOrder(plan.pending);
+  // Decision D2: both pairs pass. Without the list that names them the planner refuses each pair that is pending.
+  const known = [...names, ...rowsInLedger.map((r) => r.filename)];
+  const prefixesOf = (problems) => problems.map((problem) => /^prefix (\d+)/.exec(problem)?.[1] ?? problem).sort();
+  const refused = prefixesOf(assertUnambiguousOrder(plan.pending, known, shared));
+  const withoutTheList = prefixesOf(assertUnambiguousOrder(plan.pending, known));
   const withdrawn = serviceGrantConflicts(plan.pending, rowsInLedger).map((f) => f.slice(0, 4));
   // The same target if someone removed the entry that leaves 4383 out: the planner still refuses,
   // unless it already recorded 4383, and then 4383 is not pending.
   const without = planApply(merged, rowsInLedger, [], overridesWith4383);
   const guarded = serviceGrantConflicts(without.pending, rowsInLedger);
   const recorded = rowsInLedger.some((r) => r.filename === REPAIR);
-  const prefixes = ambiguous.map((problem) => /^prefix (\d+)/.exec(problem)?.[1] ?? problem).sort();
-  return { target, pending: plan.pending.length, orphaned: plan.orphaned.length, drifted: plan.drifted.length, refusedPrefixes: prefixes, refusedFor4383: withdrawn, refusedWithoutTheEntry: guarded.map((f) => f.slice(0, 4)), first: plan.pending.slice(0, 3),
-    asExpected: same([...plan.pending].sort(), [...expected].sort()) && same(prefixes, refused) && !plan.orphaned.length && !plan.drifted.length && !withdrawn.length && same(guarded, recorded ? [] : WITHDRAWALS) };
+  return { target, pending: plan.pending.length, orphaned: plan.orphaned.length, drifted: plan.drifted.length, refusedPrefixes: refused, pairsPending: withoutTheList, refusedFor4383: withdrawn, refusedWithoutTheEntry: guarded.map((f) => f.slice(0, 4)), first: plan.pending.slice(0, 3),
+    asExpected: same([...plan.pending].sort(), [...expected].sort()) && !refused.length && same(withoutTheList, pairs) && !plan.orphaned.length && !plan.drifted.length && !withdrawn.length && same(guarded, recorded ? [] : WITHDRAWALS) };
 });
 const text = JSON.stringify(rows, null, 1);
 if (opt('out')) writeFileSync(opt('out'), `${text}\n`);

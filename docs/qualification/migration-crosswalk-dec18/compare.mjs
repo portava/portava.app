@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { REPAIR } from './trees.mjs';
-import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows } from './evidence-rows.mjs';
+import { controlRows, dataRows, differences, finalCheckRows, portless, proposalRows, verifierRows } from './evidence-rows.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i < 0 ? d : argv[i + 1]; };
@@ -112,7 +112,6 @@ if (treeDirs.release && treeDirs.pr827) {
 }
 
 const data = {};
-const portless = (d) => Object.fromEntries(Object.entries(d).map(([t, r]) => [t, t === 'cron.job' ? r.map((x) => x.replace(/"nodeport":\d+/, '"nodeport":0')) : r]));
 const rowsOf = (arm) => portless(json(arm, `data-${last[arm]}.json`));
 const dataRef = { release: rowsOf('release'), pr827: rowsOf('pr827'), base: portless(json('release', 'data-base.json')) };
 const dataDiffs = [];
