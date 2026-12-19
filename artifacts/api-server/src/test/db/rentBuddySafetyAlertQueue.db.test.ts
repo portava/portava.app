@@ -132,6 +132,8 @@ after(async () => {
     ...["rent_buddy_reviews", "rent_buddy_support_reports", "rent_buddy_disputes", "rent_buddy_safety_events", "rent_buddy_safety_checkins", "rent_buddy_policy_flags", "buddy_booking_events"]
       .map((t) => `DELETE FROM public.${t} WHERE booking_id IN (${ids});`),
     `DELETE FROM public.moderation_reports WHERE reporter_id IN (${who});`,
+    // Replica mode suppresses the 4406 booking cascade. Clear only this suite's delayed notices.
+    `DELETE FROM public.rab_ending_notices WHERE booking_id IN (${ids});`,
     `DELETE FROM public.rent_buddy_bookings WHERE id IN (${ids});`,
     `DELETE FROM public.rent_buddy_profiles WHERE id IN ('${profile}','${adminProfile}');`,
     `SET LOCAL session_replication_role = origin;`,
