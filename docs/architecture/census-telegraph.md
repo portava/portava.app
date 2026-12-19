@@ -12597,8 +12597,9 @@ mutations).
   and that a history-reading unit feeds or consumes — or that reads history itself — is a channel the scan
   does not follow to its consumers, so it must be on a closed reviewed list with what it carries
   (`artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts:941#export const REVIEWED_CLIENT_SHARED_STORES`).
-  Seven real modules qualify (session, flags, location, blocked ids, call state, the stamp toast, the receipt
-  chips' faces); none carries message content. A new one fails the suite
+  The reviewed list records each store's inputs. For the inbox avatar, `useHighlightRingState` takes
+  the other member's ID and reads Highlights separately. The scope subscription carries an epoch,
+  and a scope change clears cached and pending reads. A new unreviewed store fails the suite
   (`artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts:1183#describe("T366 hardening, round 4 (§66) — a client context`).
 
 ### 66.2 Row
