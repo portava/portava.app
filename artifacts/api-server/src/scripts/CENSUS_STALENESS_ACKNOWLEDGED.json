@@ -164,7 +164,7 @@
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
         "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "0c66bef750446fda4ef9b4a4be88797fda0f8baf",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "travel-buddy-standalone/app/passport/country/[country].tsx": "79e77e28d97db4c18acca5df303264f1810cb45e",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
@@ -191,7 +191,8 @@
       "review20261217LivePulse": "P61 already records migration 4076. It seeds three private Contributor tiers on existing columns and does not add a Place label or award rule. The vocabulary test now checks the working seed separately from 0198. All eight vocabulary checks passed locally and P61 remains W.",
       "review20261218Combined": "A new artwork URI starts a new image attempt. An earlier error cannot hide the current image. The change leaves stamp eligibility, receipt identity and audience rules intact.",
       "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): TrustEventService.ts: recordTrustEvent still refuses to write when the trust_engine_enabled switch or a cap-window count cannot be read. It now reports those refusals as skipReason 'flag_unreadable' / 'cap_unreadable' instead of folding them into 'flag_off' / 'daily_cap'. isTrustEnabled still returns false for an unreadable switch. countInWindow returns null instead of Infinity on a failed read, and the caller still treats that as at cap. No event is written in any case where one was not written before, and dedup, caps, severity routing and the ledger shape are unchanged. No Passport stamp, summary or verification path cited by a row changed. NO ROW MOVES.",
-      "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior."
+      "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "census": "census-discovery.md",
@@ -965,9 +966,9 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "33d4479139c3c1e1773178314515783b5ca142ab",
+        "artifacts/api-server/package.json": "b3775678b883785245a435f8c1bbd36bf00cd468",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "94b12985a9d87cfa87cc479bace3221502d9814e",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "537f2c09cc8fcd2398e3272759c2fd16b1e6fd18",
@@ -1049,7 +1050,8 @@
       "review20261219TrailAndInvites": "Test registration now includes Trail payment notices and invite-link authority without changing Discovery behavior.",
       "review20261219MediaFiles": "The test script registers mediaFileOwnership and storageAddressGuard tests. No change to Discovery ranking.",
       "review20261219Notification": "The API package adds a worker-only command and a process test. Discovery test registration, ranking and serving remain unchanged.",
-      "review20261219RefundRequests": "API test registration adds Buddy cancellation and refund request tests. Discovery runtime and commands are unchanged."
+      "review20261219RefundRequests": "API test registration adds Buddy cancellation and refund request tests. Discovery runtime and commands are unchanged.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content. The package change registers an account-state test only."
     },
     {
       "census": "census-telegraph.md",
@@ -2241,7 +2243,7 @@
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
         "artifacts/api-server/src/routes/telegraphChat.ts": "d912a2d71c69b78f80e7bd7667fcc05253f62eca",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "3d7921158a3f321f9188e3281c981667d7608ef6",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/compass/CompassMemoryService.ts": "a942ff80e84be6f4401a7debe745b0de20e73888"
       },
@@ -2289,7 +2291,8 @@
       "review20261217MergeCodexTip": "Merging Codex's v2 tip a23bc1c70 into the main merge e796d704f: `CompassMemoryService.ts`, `compass.ts`, `compass.ts` are Codex's reviewed copy plus exactly the origin/main changes the main merge already brought into them, compared line for line against 969ac8dc9..e796d704f. No other change.",
       "review20261217PassportRequests": "Passport supplies its initiating owner and abort signal to the existing recommendations call. Callers without that context retain the existing transport. Parameters, sensing, trip brief, ranking and API response are unchanged.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
-      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round."
+      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "census": "census-media.md",
@@ -3152,7 +3155,7 @@
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "3d9817e16d8fecd84336888d0e13d5742471aa94",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "cdb8b84d8ff21ba5126dad1d9f70728f9771c519",
         "travel-buddy-standalone/app/gems/submit.tsx": "acada1f58a39bac7ac13286e00aaa65186816f35",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
@@ -3354,7 +3357,8 @@
       "review20261218AndroidAbort": "Android upload cancellation now retains the first cause on runtimes that omit AbortSignal.reason. A user cancellation records a receipt. Session replacement and disposal still clear the transfer without marking a user cancellation. The transport remains disabled and the three unresolved emulator cases prevent upgrading any device verdict. The integrated endedBy method is tested with both a missing reason and a controller that drops the supplied cause.",
       "review20261218MixedGrants": "151fe9a52 changes test inputs and assertions only. Mixed replay jobs use the checked-out PR 827 SQL to test later grants, client media descriptions, private sequences and Trail policies. Historical media DDL runs inside rolled-back test transactions. A telemetry test distinguishes an expired write from the next valid serve. No live grants, writer or trip behavior changed.",
       "review20261219Discovery": "The perspective handoff clears on viewer and access changes. Mounted tests cover a delayed lens answer and offline files after known access loss. No new media surface or format.",
-      "review20261219MediaFiles": "The shared storage client checks that each URL path names one file. Removal and listing still use body parameters, and the info response must match the requested object. No processing mode or storage provider is added."
+      "review20261219MediaFiles": "The shared storage client checks that each URL path names one file. Removal and listing still use body parameters, and the info response must match the requested object. No processing mode or storage provider is added.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "census": "census-sensing.md",
@@ -3632,7 +3636,7 @@
         "artifacts/api-server/src/migrations/4324_telegraph_live_reference_visibility.sql": "cea5fb524ff1c2c2958a8f1c4f26b0939ec92b6e",
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "010787c9cf37c7bb8058fe4a9cdebff2fe7d9208",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45"
@@ -3657,7 +3661,8 @@
       "review20261217PassportRequests": "Passport supplies its initiating owner and abort signal to the existing recommendations call. Callers without that context retain the existing transport. Parameters, sensing, trip brief, ranking and API response are unchanged.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
       "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
-      "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior. The comparison writer stores that timestamp as observed_at and omits database error details from its warnings. The test checks the timestamp on the actual insert payload."
+      "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior. The comparison writer stores that timestamp as observed_at and omits database error details from its warnings. The test checks the timestamp on the actual insert payload.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -4608,7 +4613,7 @@
         "artifacts/api-server/src/lib/pushWithRetry.ts": "b52ceac0545c0de08dd37e4ca34d74638d8c757e",
         "travel-buddy-standalone/app/trip/[id].tsx": "45e460f84b83e8f1e9e859a0c9ed4d1623136c4d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "61898096b395b0cf00fafd07a6c1bdb6c484b453",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "travel-buddy-standalone/src/components/TripPage.tsx": "5a63b012ccca0385c6566b86ff9703fe9ed59a0f",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
@@ -4642,8 +4647,8 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "0487f40cf8bcaaf4b8f8cef8feca555787aa2499",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "1bf47c266b506418f8740f943006af147e141b72",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
-        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "fa790fc8b298bcb14efa7bca7fc9b672d1a264ac",
-        "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "7e31b144a0858d03b2b923180935b6b9f956cf26",
+        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "309ee3c0fc097590df827de1afda385890ab5a60",
+        "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "9dd192fab3aa7a8eb7112df4e6a33eee4f79c88b",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "f4b49d94914713491e79f64d60862fafd1d88baf",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "58d62298574ea8cd204c1a6651829db423c16c1d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "0a059a3e43e546ca45a5bbcd5a174d0290531a6d",
@@ -4765,7 +4770,8 @@
       "review20261219ChatAndRecovery": "Booking chat fixtures now check restoration, safety removal, inbox links and older servers. Notification fixtures test progress past withheld rows and use isolated worker controls for overdue and alarm passes without provider calls. These changes affect test coverage only.",
       "review20261219NotificationLifetimes": "The trip invitation race test waits for psql output to close. Push cleanup keeps device addresses on provider configuration failures and clears only dead addresses. No trip access rules changed.",
       "review20261219RefundRequests": "The paid change fixture mounts the refund and cancellation routes with injected fake processor controls and exposes their recovery passes for database tests.",
-      "review20261219PaymentFixtures": "Two new SQL suites exercise Buddy cancellation, processor timeout, interrupted workers, refund requests and concurrent capture against synthetic fixtures. Neither suite changes Trips production behavior or the census verdicts."
+      "review20261219PaymentFixtures": "Two new SQL suites exercise Buddy cancellation, processor timeout, interrupted workers, refund requests and concurrent capture against synthetic fixtures. Neither suite changes Trips production behavior or the census verdicts.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content. The two SQL fixtures cover report visibility and claim races, and compare ordinary completion to safety exit using the booking chat RPC. They change no Trips runtime."
     },
     {
       "census": "census-map.md",
@@ -5756,7 +5762,7 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "57608ebdfe9a884b2c2d42105a99e0930efaa5a6",
         "travel-buddy-standalone/app/explore-portava.tsx": "7a32ac546643a2293b3cabc40766d6f2d8e0f016",
         "travel-buddy-standalone/app/u/[username].tsx": "9f8b11051f23840f47b279b1e4e242435bf2d013",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "200a08a406d965d7c878651b970e127aaa863e91",
         "artifacts/api-server/src/routes/pulse.ts": "1832b8f4c99c2d35b7ec65b2003be281a6a6723e",
@@ -5798,7 +5804,8 @@
       "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
       "review20261219RoamAndSafety": "The existing owner column mapping is exported for the case filter. No change to scoring or who owns the content.",
       "review20261219TrailAndInvites": "eventFailedReads simulates an unavailable cancellation service so the pending fare survives until recovery. No change to Trust read or score policy.",
-      "review20261219MediaFiles": "Event covers are owner-checked and co-host contributions recorded. No new trust event or score rule."
+      "review20261219MediaFiles": "Event covers are owner-checked and co-host contributions recorded. No new trust event or score rule.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "census": "census-wall.md",
@@ -6372,7 +6379,7 @@
         "artifacts/api-server/src/test/memoryPlannedNotExperienced.test.ts": "05a46bb8c8f090630e401f445f19690a5f60c950",
         "artifacts/api-server/src/test/telegraphShare.test.ts": "722064cf147f56494c7da81e58a55a5b6b319163",
         "artifacts/api-server/src/routes/safeReturn.ts": "57608ebdfe9a884b2c2d42105a99e0930efaa5a6",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297"
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b"
       },
       "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
       "review20261113Activation": {
@@ -6447,7 +6454,8 @@
       "review20261217SafeReturnRecipient": "The existing live-share start compares a sender's optional reviewed recipient with the selected contact and the stored grant before notification. Reviewed requests acknowledge session, contact and recipient to the sender only. Recipient projections, timer and trip writes, authority checks and notification channels are unchanged. The concurrent-start experiment stays outside migrations.",
       "review20261217MergeCodexTip": "Merging Codex's v2 tip a23bc1c70 into the main merge e796d704f: `compass.ts` is Codex's reviewed copy plus exactly the origin/main changes the main merge already brought into it, compared line for line against 969ac8dc9..e796d704f. No other change.",
       "review20261217CurrentSuggestions": "Compass recommendations apply current choices and dismissals, batch source checks, and recheck the audience before a serve. The context, feed, section and preload respect manual and GPS choices separately. Existing Passport refusal behavior and trip priority remain in place.",
-      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round."
+      "review20261217CompassCommit": "Compass teaching checks membership before interpretation and passes the membership and reviewed rows to the atomic service commit. Edits and forget reject precision that PostgreSQL would round.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
       "census": "census-layover.md",
@@ -7008,7 +7016,7 @@
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "2db12a7f1e84b955ee262937dff2fcd1bcb0d9ad",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
         "travel-buddy-standalone/app/trip/[id].tsx": "45e460f84b83e8f1e9e859a0c9ed4d1623136c4d",
-        "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
+        "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c0869d940dcd8c118737b901f3fa36636ffd2949",
@@ -7037,7 +7045,8 @@
       "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
       "review20261219RoamAndSafety": "Trip detail keeps Roam withdrawal reachable while the full Roam panel is off. Admin notices filter the operator\u2019s own Buddy cases. No change to Layover entry, eligibility or ranking.",
       "review20261219TrailAndInvites": "The cancelled trip view retains Trail payment follow-up. No change to Layover access or itinerary matching.",
-      "review20261219Notification": "The admin health response counts provider acceptances without a ticket separately. It does not change Layover alerts or entry."
+      "review20261219Notification": "The admin health response counts provider acceptances without a ticket separately. It does not change Layover alerts or entry.",
+      "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     }
   ],
   "retired": [
