@@ -17,6 +17,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
+import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 
 type Json = Record<string, any>;
 type Caller = Pick<Session, "one">;
@@ -129,6 +130,12 @@ function roam(w: World, r: RoamWorld) {
     const v = await admit(outing, who, { action: "request", checkpoint: 1, party: size, card: await card(outing, who, size) }, key);
     return { key, outcome: (v.outcome ?? v.error) as string };
   }
+  /** A request the app never makes: to the outing's own command, under the id of a review. */
+  const byHand = async (p: { outing: string; booker: string; link: string }, who = p.booker, size = 2) => admit(p.outing, who, { action: "request", checkpoint: 1, party: size,
+    ...(await w.root.one<boolean>("SELECT venue IS NOT NULL FROM public.roam_occurrences WHERE id=$1", [p.outing]) ? { card: await card(p.outing, who, size) } : {}) }, p.link);
+  /** The host's answer to a request. */
+  const answer = async (outing: string, bookerId: string, requestId: string, size: number, op = "approve") =>
+    admit(outing, await w.root.one<string>("SELECT host_id FROM public.roam_occurrences WHERE id=$1", [outing]), { action: op, checkpoint: 1, bookerId, requestId, party: size });
   /** Whether somebody counts as attending in the hours of `outing`. */
   const busy = (who: string, outing: string) =>
     w.root.one<boolean>("SELECT public.roam_party_conflict(o,$2,NULL) FROM public.roam_occurrences o WHERE o.id=$1", [outing, who]);
@@ -178,7 +185,7 @@ function roam(w: World, r: RoamWorld) {
   const hidePost = (p: Who) => w.root.all("UPDATE public.posts SET status='hidden' WHERE author_id=$1", [p.host]);
   const suspendHost = (p: Who) => w.root.all("INSERT INTO public.user_account_states(user_id,state) VALUES ($1,'suspended')", [p.host]);
 
-  return { admit, trip, block, unblock, party, review, fresh, join, card, ask, busy, notices, endedBy, inOrder, crossing, hidePost, suspendHost, begin, inMoment };
+  return { admit, trip, block, unblock, party, review, fresh, join, card, ask, byHand, answer, busy, notices, endedBy, inOrder, crossing, hidePost, suspendHost, begin, inMoment };
 }
 type Roam = ReturnType<typeof roam>;
 
@@ -924,15 +931,15 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
   });
 
   // The app never does this, but the outing's own command takes any key, also the id of a review nobody sent.
-  it("a request made by hand under a review's id does not bring back approvals a block ended", async () => {
+  it("a host cannot admit a request made by hand under a review nobody sent, whatever became of its approvals", async () => {
     type Asked = { outing: string; host: string; booker: string; guest: string; principal: string; people: string[]; link: string };
     const worlds: Array<[string, () => Promise<Asked>]> = [
       ["an outing that needs a card", async () => { const p = await x.fresh(); return { ...p, principal: p.stop.principal }; }],
       ["an outing in a shared moment", async () => { const { s, link, outing } = await x.inMoment(); return { ...s, link, outing }; }],
     ];
     const venue = (p: Asked) => w.root.one<boolean>("SELECT moment_id IS NULL AND venue IS NOT NULL FROM public.roam_occurrences WHERE id=$1", [p.outing]);
-    const ask = async (p: Asked) => x.admit(p.outing, p.booker, { action: "request", checkpoint: 1, party: 2, ...(await venue(p) ? { card: await x.card(p.outing, p.booker, 2) } : {}) }, p.link);
-    const approve = (p: Asked) => x.admit(p.outing, p.host, { action: "approve", checkpoint: 1, bookerId: p.booker, requestId: p.link, party: 2 });
+    const ask = (p: Asked) => x.byHand(p);
+    const approve = (p: Asked) => x.answer(p.outing, p.booker, p.link, 2);
     const access = (p: Asked, actor: string, op: string) =>
       w.root.one<Json | null>("SELECT public.roam_command_access(o,$2,$3,$4) FROM public.roam_occurrences o WHERE o.id=$1", [p.outing, actor, op, p.booker]);
     const state = (p: Asked) => w.root.one<string>("SELECT state FROM public.roam_parties WHERE request_id=$1", [p.link]);
@@ -951,20 +958,22 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
           assert.deepEqual(await access(p, actor, op), AGAIN, `${what}: ${op}`);
         assert.equal(await access(p, p.booker, "withdraw"), null, `${what}: the booker can still withdraw`);
         assert.deepEqual([await approve(p), await state(p)], [AGAIN, "pending"], what);
-        // Opening the review stores the ending, and the answer stays the same until everyone has approved again.
+        // Opening the review stores the ending. The answer stays the same, also when everyone has approved again.
         assert.equal((await x.trip(p.link, p.booker, "read")).consentCount, 0, what);
         for (const who of p.people) {
           assert.deepEqual(await approve(p), AGAIN, what);
           assert.equal((await x.trip(p.link, who, "consent", { checkpoint: 1 })).myConsent, true, what);
         }
-        assert.equal((await approve(p)).outcome, "approved", what);
+        assert.deepEqual([await approve(p), await state(p)], [AGAIN, "pending"], what);
       }
-      // Without a block, and after one with the coordinator, which leaves the approvals, the same request goes through.
+      // The same without a block, and after one with the coordinator, which leaves the approvals.
       for (const blocked of [false, true]) {
         const p = await make(), what = `${kind}, ${blocked ? "a block with the coordinator" : "no block"}`;
         if (blocked) { await x.block(p.guest, p.principal); await x.unblock(p.guest, p.principal); }
         assert.equal((await ask(p)).outcome, "pending", what);
-        assert.deepEqual([(await approve(p)).outcome, await state(p)], ["approved", "approved"], what);
+        for (const [actor, op] of [[p.host, "approve"], [p.host, "offer"], [p.booker, "take_offer"], [p.booker, "accept_move"], [p.booker, "checkin"]] as const)
+          assert.deepEqual(await access(p, actor, op), AGAIN, `${what}: ${op}`);
+        assert.deepEqual([await approve(p), await state(p)], [AGAIN, "pending"], what);
       }
       // While a block inside the party stands the host is refused as before, and the booker can withdraw.
       const p = await make();
@@ -983,6 +992,114 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     await x.unblock(sent.guest, sent.booker);
     assert.equal(await w.root.one("SELECT approvals FROM public.roam_block_endings WHERE link=$1", [sent.link]), true);
     assert.equal((await sent.command(sent.host, { action: "approve", checkpoint: 1, bookerId: sent.booker, requestId: sent.link, party: 2 })).outcome, "approved");
+  });
+
+  const asking = async (who: string) => ((await r.service.one<Json>("SELECT public.roam_my_withdrawals($1) v", [who])).items as Json[]).map((i) => [i.kind, i.id]);
+
+  it("a request made by hand under a review nobody sent ties no guest", async () => {
+    type P = Awaited<ReturnType<Roam["fresh"]>>;
+    type Asked = { outing: string; booker: string; guest: string; link: string };
+    const ways: Array<[string, (p: P) => Promise<Asked>]> = [
+      ["the guest never approved", async (p) => {
+        await w.root.all("DELETE FROM public.roam_trip_links WHERE id=$1", [p.link]);
+        const link = randomUUID();
+        assert.equal((await x.trip(link, p.booker, "propose", { stop: p.item, version: 0, outing: p.outing, checkpoint: 1, people: p.people })).id, link);
+        assert.equal((await x.trip(link, p.booker, "consent", { checkpoint: 1 })).consentCount, 1);
+        return { ...p, link };
+      }],
+      ["the guest withdrew first", async (p) => { await p.revoke(p.guest); return p; }],
+      ["a block ended the approval", async (p) => { await x.block(p.guest, p.booker); await x.unblock(p.guest, p.booker); return p; }],
+      ["a block stands", async (p) => { await x.block(p.guest, p.booker); return p; }],
+      ["the review had ended", async (p) => {
+        await p.approve();
+        const outing = (await p.stop.rival()).outing, link = await x.review(p, outing);
+        await p.revoke(p.guest);
+        assert.equal(await x.endedBy(link), p.link);
+        for (const stored of [false, true]) assert.deepEqual(await x.trip(link, p.guest, "revoke"), NOT_FOUND, `there is nothing to withdraw from, stored before: ${stored}`);
+        return { ...p, outing, link };
+      }],
+      ["everyone had approved", async (p) => p],
+      ["an outing in a shared moment", async () => { const { s, link, outing } = await x.inMoment(); return { ...s, link, outing }; }],
+    ];
+    for (const [what, make] of ways) {
+      const first = await x.fresh(), p = await make(first), other = (await first.stop.rival()).outing;
+      const guest = p.guest, size = async () => w.root.one<number>("SELECT public.roam_seats_used($1,clock_timestamp())::int", [p.outing]);
+      assert.equal((await x.byHand(p)).outcome, "pending", what);
+      assert.equal(await x.busy(guest, p.outing), false, `${what}: the guest is free`);
+      assert.equal(await x.busy(p.booker, p.outing), true, `${what}: the booker asked`);
+      assert.deepEqual((await asking(guest)).filter(([kind]) => kind === "request"), [], what);
+      // Free in practice: the guest's own plan in the same hours goes all the way.
+      if (what !== "an outing in a shared moment") {
+        const own = await x.ask(other, guest);
+        assert.equal(own.outcome, "pending", `${what}: their own request`);
+        assert.equal((await x.answer(other, guest, own.key, 1)).outcome, "approved", what);
+      }
+      // So those people must not get places here, however many the request says and whoever answers.
+      for (const op of ["approve", "offer"]) assert.deepEqual(await x.answer(p.outing, p.booker, p.link, 2, op), { error: "party_review_required" }, `${what}: ${op}`);
+      assert.equal(await size(), 0, what);
+      for (const who of [p.booker, guest]) assert.deepEqual((await r.service.one<Json>("SELECT public.roam_compass_outings($1) v", [who])).outings.filter((o: Json) => o.id === p.link), [], what);
+      assert.equal((await x.admit(p.outing, p.booker, { action: "withdraw", requestId: p.link })).outcome, "withdrawn", `${what}: the booker can always withdraw`);
+    }
+
+    // The size the booker types changes nothing.
+    for (const size of [1, 3]) {
+      const p = await x.fresh();
+      assert.equal((await x.byHand(p, p.booker, size)).outcome, "pending");
+      assert.deepEqual([await x.answer(p.outing, p.booker, p.link, size), await x.busy(p.guest, p.outing)], [{ error: "party_review_required" }, false], `a party of ${size}`);
+    }
+
+    // The guest can also help host that outing.
+    const p = await x.fresh(), id = randomUUID();
+    await p.revoke(p.guest);
+    assert.equal((await x.byHand(p)).outcome, "pending");
+    const invite = (who: string, body: Json) => r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [who, p.outing, JSON.stringify({ id, checkpoint: 1, ...body })]);
+    assert.equal((await invite(p.host, { action: "invite", handle: await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [p.guest]) })).state, "pending");
+    assert.deepEqual(await invite(p.guest, { action: "accept" }), { state: "accepted" });
+  });
+
+  it("a request that was sent ties its guests in every live state, and one without a review ties whoever made it", async () => {
+    for (const state of ["pending", "approved", "held", "waitlisted", "reconfirm", "checked_in"]) {
+      const p = await (await x.fresh()).submit(), other = (await p.stop.rival()).outing;
+      await w.root.all("UPDATE public.roam_parties SET state=$2 WHERE request_id=$1", [p.link, state]);
+      const alternative = await x.review(p, other);
+      assert.equal(await x.busy(p.guest, other), true, state);
+      assert.equal((await x.ask(other, p.guest)).outcome, "other_commitment", state);
+      assert.deepEqual(await x.trip(alternative, p.booker, "submit"), { error: "other_commitment" }, state);
+      // A hand-made copy of it is the same request, not a second one.
+      assert.equal((await x.byHand(p)).error, "key_conflict", state);
+      assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_parties WHERE outing_id=$1", [p.outing]), 1, state);
+      await p.revoke(p.guest);
+      assert.deepEqual([await x.busy(p.guest, other), (await x.ask(other, p.guest)).outcome], [false, "pending"], `${state}: withdrawn`);
+    }
+    const p = await x.fresh(), alone = await x.ask(p.outing, p.outsider, 2), other = (await p.stop.rival()).outing;
+    assert.equal(await x.busy(p.outsider, other), true);
+    assert.equal((await x.answer(p.outing, p.outsider, alone.key, 2)).outcome, "approved", "a party without a review is the booker's own");
+    assert.deepEqual([await x.busy(p.outsider, other), await x.busy(p.guest, other)], [true, false]);
+  });
+
+  it("a member who asks under the id of a review somebody else sent ties only themselves", async () => {
+    const p = await (await x.fresh(3)).submit(), other = (await p.stop.rival()).outing, member = p.people.find((who) => who !== p.booker && who !== p.guest)!;
+    assert.equal((await p.withdraw()).outcome, "withdrawn");
+    assert.equal((await x.byHand(p, member, 1)).outcome, "pending");
+    assert.equal((await x.answer(p.outing, member, p.link, 1)).outcome, "approved", "it is their own request for one");
+    assert.equal(await x.busy(member, other), true);
+    const own = await x.ask(other, p.guest);
+    assert.equal(own.outcome, "pending", "the others are free");
+    const id = randomUUID(), invite = (who: string, body: Json) => r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [who, p.outing, JSON.stringify({ id, checkpoint: 1, ...body })]);
+    assert.equal((await invite(p.host, { action: "invite", handle: await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [p.guest]) })).state, "pending");
+    assert.deepEqual(await invite(p.guest, { action: "accept" }), { state: "accepted" });
+  });
+
+  it("only a request that was sent keeps a traveler from a place the host releases to them", async () => {
+    const b = await (await releaseWorld(w)).backup({ parties: [1, 1, 1, 1], capacity: 20 });
+    const [none, sent, unsent, foreign] = b.travelers;
+    for (const [guest, receipt, own] of [[sent, "{}", true], [unsent, null, true], [foreign, "{}", false]] as const) {
+      const booker = await r.person("booker"), asker = own ? booker : await r.person("asker"), link = randomUUID();
+      await w.root.all("INSERT INTO public.roam_trip_links(id,stop_version,outing_id,checkpoint,booker,people,receipt) VALUES ($1,0,$2,1,$3,$4,$5)", [link, b.target, booker, [booker, guest], receipt]);
+      await w.root.all("INSERT INTO public.roam_parties(outing_id,booker_id,request_id,party,state,checkpoint,deadline) VALUES ($1,$2,$3,2,'pending',1,clock_timestamp()+interval '1 hour')", [b.target, asker, link]);
+    }
+    assert.deepEqual(((await b.release()).release as Json[]).map((t) => [b.travelers[b.tokens.indexOf(t.token)], t.outcome]),
+      [[none, "approved"], [sent, "unavailable"], [unsent, "approved"], [foreign, "approved"]]);
   });
 
   it("a block that commits during the booker's last write takes the whole request back", async () => {
@@ -1641,6 +1758,44 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     }
     assert.deepEqual([(await helped.durable()).delegations, (await helped.durable()).consented.length], [0, 2], "a block with the coordinator ended only that permission");
     assert.equal(await (await r.worker(free)).run(), "submitted");
+  });
+
+  it("a request made by hand before the installation: admitted people keep their places, the others are free", async () => {
+    w = await worldWith("hold_by_hand", false);
+    const r = await roamWorld(w), x = roam(w, r);
+    const made = async (admitted: boolean, size = 2) => {
+      const p = await x.fresh();
+      assert.equal((await x.byHand(p, p.booker, size)).outcome, "pending");
+      if (admitted) assert.equal((await x.answer(p.outing, p.booker, p.link, size)).outcome, "approved", "the owner allowed this until now");
+      return { ...p, other: (await p.stop.rival()).outing };
+    };
+    const seated = await made(true), left = await made(true), moved = await made(true), small = await made(true, 1), waiting = await made(false), never = await made(false), sent = await (await x.fresh()).approve();
+    await left.revoke(left.guest); await never.revoke(never.guest);
+    assert.equal((await moved.move()).outcome, "moved");
+    const receipt = (p: { link: string }) => w.root.one<Json | null>("SELECT receipt FROM public.roam_trip_links WHERE id=$1", [p.link]);
+    for (const p of [seated, left, moved, small, waiting, never]) assert.deepEqual([await receipt(p), await x.busy(p.guest, p.other)], [null, true], "every guest is tied before");
+    const before = await receipt(sent);
+
+    await w.script(INSTALL);
+    for (const p of [seated, left, moved]) {
+      const now = await receipt(p);
+      assert.deepEqual([now?.outcome, now?.requestId], ["pending", p.link]);
+      assert.equal(await w.root.one("SELECT public.roam_request_recorded($1,$2)", [p.link, JSON.stringify(now)]), true, "the request the owner recorded");
+    }
+    for (const p of [small, waiting, never]) assert.deepEqual([await receipt(p), await x.busy(p.guest, p.other)], [null, false]);
+    assert.deepEqual(await receipt(sent), before);
+    // Seated: still two places, still tied, still able to check in.
+    assert.deepEqual([(await seated.facts()).state, (await seated.facts()).seats, (await seated.facts()).calendars, await x.busy(seated.guest, seated.other)], ["approved", 2, 2, true]);
+    assert.equal((await x.ask(seated.other, seated.guest)).outcome, "other_commitment");
+    await seated.start();
+    assert.equal((await seated.command(seated.booker, { action: "checkin", checkpoint: 1, requestId: seated.link })).outcome, "checked_in");
+    // Withdrawn before: free, and the places are on hold like any other.
+    assert.deepEqual([(await left.facts()).state, (await left.facts()).seats, await x.busy(left.guest, left.other)], ["reconfirm", 2, false]);
+    assert.equal(await x.busy(moved.guest, moved.other), true, "a move that is not answered yet");
+    for (const who of moved.people) await moved.consent(who, 2);
+    assert.equal((await moved.command(moved.booker, { action: "accept_move", checkpoint: 2, requestId: moved.link })).outcome, "approved");
+    for (const p of [waiting, never]) assert.deepEqual(await x.answer(p.outing, p.booker, p.link, 2), { error: "party_review_required" });
+    assert.deepEqual((await w.root.all<Json>("SELECT link FROM public.roam_consent_withdrawals")).map((e) => e.link), [left.link], "nobody who was never counted is said to have withdrawn");
   });
 
   it("parties already affected are put right at installation, and no others", async () => {

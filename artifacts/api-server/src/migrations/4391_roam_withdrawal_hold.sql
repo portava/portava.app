@@ -82,9 +82,12 @@ BEGIN
   WHERE l.id=gone.review AND l.receipt IS NULL AND l.retired_by_request IS NULL;
 END $$;
 
+-- Whether a live party leaves this member of its review out: they withdrew, or the review was never sent. A booker can make
+-- a request by hand under the id of such a review. Sending stores the receipt in the same transaction as the party.
 CREATE FUNCTION public.roam_person_freed(link_key uuid,who uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT EXISTS(SELECT FROM public.roam_consent_withdrawals w WHERE w.link=link_key AND w.person=who)
+  OR NOT EXISTS(SELECT FROM public.roam_trip_links l WHERE l.id=link_key AND l.receipt IS NOT NULL)
 $$;
 
 -- Called by roam_trip_action('revoke') BEFORE the consent is removed, with the link and the outing locked.
@@ -245,13 +248,13 @@ BEGIN
    $b$(person=ANY(link.people) AND NOT public.roam_person_freed(link.id,person))$b$),
   ('public.roam_transition_guard(public.roam_occurrences,text,uuid,jsonb,uuid)',
    $a$subject=ANY(l.people) AND l.booker<>subject$a$,
-   $b$subject=ANY(l.people) AND l.booker<>subject AND NOT public.roam_person_freed(l.id,subject)$b$),
+   $b$subject=ANY(l.people) AND l.booker<>subject AND p.booker_id=l.booker AND NOT public.roam_person_freed(l.id,subject)$b$),
   ('public.roam_recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)',
    $a$actor=ANY(l.people) AND l.booker<>actor$a$,
-   $b$actor=ANY(l.people) AND l.booker<>actor AND NOT public.roam_person_freed(l.id,actor)$b$),
+   $b$actor=ANY(l.people) AND l.booker<>actor AND linked.booker_id=l.booker AND NOT public.roam_person_freed(l.id,actor)$b$),
   ('public.roam_host_invites(uuid,uuid,jsonb)',
    $a$l.id=party.request_id AND actor=ANY(l.people)$a$,
-   $b$l.id=party.request_id AND actor=ANY(l.people) AND NOT public.roam_person_freed(l.id,actor)$b$),
+   $b$l.id=party.request_id AND l.outing_id=party.outing_id AND l.booker=party.booker_id AND actor=ANY(l.people) AND NOT public.roam_person_freed(l.id,actor)$b$),
   -- Lock competing reviews in id order, as the membership trigger does. Someone who was freed no longer ties their own
   -- newer review to the old party.
   ('public.roam_retire_competing_reviews(uuid,uuid,uuid)',
@@ -307,7 +310,7 @@ BEGIN
  IF NOT authorized AND (op IS DISTINCT FROM 'revoke' OR l.retired_by_request IS NOT NULL) THEN RETURN '{"error":"not_found"}'; END IF;$b$),
   ('public.roam_trip_action(uuid,uuid,text,jsonb)',
    $a$UPDATE public.roam_trip_links SET checkpoint=o.checkpoint,consented=CASE WHEN checkpoint<>o.checkpoint THEN ARRAY[actor] ELSE array_append(array_remove(consented,actor),actor) END WHERE id=l.id RETURNING * INTO l;$a$,
-   $b$IF public.roam_person_freed(l.id,actor) THEN
+   $b$IF EXISTS(SELECT FROM public.roam_consent_withdrawals w WHERE w.link=l.id AND w.person=actor) THEN
    PERFORM pg_advisory_xact_lock(hashtextextended(actor::text,4059));
    -- That wait can be long too. A block stored during it ends this approval.
    IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"not_found"}'; END IF;
@@ -403,12 +406,11 @@ BEGIN
  IF op='execute' AND l.receipt IS NULL AND (EXISTS(SELECT FROM public.roam_block_endings WHERE link=l.id)
   OR NOT EXISTS(SELECT FROM public.roam_delegations WHERE link=l.id AND principal=actor AND review=digest)) THEN RAISE SQLSTATE 'R4323'; END IF;
  -- reserve and execute can wait again inside the native owner, including on$b$),
-  -- A booker can also send a request under the review's own id without sending the review. Approvals that a block ended
-  -- do not count there either, also while that is only recorded.
+  -- A booker can also make a request by hand under the id of a review nobody sent. It counts nobody but the booker, and
+  -- no guest's calendar was checked for it, so a host cannot admit it. The booker can withdraw it.
   ('public.roam_command_access(public.roam_occurrences,uuid,text,uuid)',
    $a$OR NOT public.roam_trip_scope(l)) THEN RETURN '{"error":"party_review_required"}'; END IF;$a$,
-   $b$OR NOT public.roam_trip_scope(l)
-   OR (l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals))) THEN RETURN '{"error":"party_review_required"}'; END IF;$b$),
+   $b$OR NOT public.roam_trip_scope(l) OR l.receipt IS NULL) THEN RETURN '{"error":"party_review_required"}'; END IF;$b$),
   -- The saved calendar. Check-in's own rule decides whether the party review is valid. Trips' reader of finished
   -- approvals adds a party that checked in before the host moved, which that rule does not cover.
   ('public.roam_calendar(uuid,text,uuid)',
@@ -438,7 +440,7 @@ BEGIN
    $a$AND other.state IN ('pending','approved','checked_in','held','reconfirm','waitlisted')
  AND (other.booker_id=ANY(l.people) OR linked.people&&l.people)),$a$,
    $b$AND (other.state IN ('approved','checked_in') OR (other.state IN ('pending','held','reconfirm','waitlisted') AND other.deadline>clock_timestamp()))
- AND (other.booker_id=ANY(l.people) OR EXISTS(SELECT FROM unnest(linked.people) person WHERE person=ANY(l.people) AND NOT public.roam_person_freed(linked.id,person)))),$b$),
+ AND (other.booker_id=ANY(l.people) OR EXISTS(SELECT FROM unnest(linked.people) person WHERE linked.booker=other.booker_id AND person=ANY(l.people) AND NOT public.roam_person_freed(linked.id,person)))),$b$),
   -- Its unused review can be ended and only recorded so far. It is stored here, under the lock this call already takes.
   ('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)',
    $a$AND l.retired_by_request=(original->>'link')::uuid FOR UPDATE OF l,j NOWAIT;$a$,
@@ -489,6 +491,15 @@ $$;
 REVOKE ALL ON FUNCTION public.roam_my_withdrawals(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.roam_my_withdrawals(uuid) TO service_role;
 
+-- Until now a host could admit a request that was made by hand under a review nobody sent, if the whole party had approved.
+-- Those people have places. Their review counts as sent from here on. The owner never admits another one.
+UPDATE public.roam_trip_links l SET receipt=r.outcome
+FROM public.roam_parties p JOIN public.roam_occurrences o ON o.id=p.outing_id
+ JOIN public.roam_admission_receipts r ON r.outing_id=p.outing_id AND r.actor_id=p.booker_id AND r.action_key=p.request_id
+WHERE l.id=p.request_id AND l.outing_id=p.outing_id AND l.booker=p.booker_id AND l.receipt IS NULL AND l.retired_by_request IS NULL
+ AND p.party=cardinality(l.people) AND o.active AND o.ends_at>clock_timestamp()
+ AND (p.state IN ('approved','checked_in') OR (p.state IN ('held','reconfirm') AND p.deadline>clock_timestamp()));
+
 -- Blocks that stand at installation. One that was already removed left no record.
 DO $standing$
 DECLARE item record;
@@ -514,7 +525,7 @@ BEGIN
   JOIN public.trip_plan_items s ON s.id=k.stop_id JOIN public.roam_occurrences x ON x.id=k.outing_id
   JOIN public.roam_parties p ON p.outing_id=k.outing_id AND p.booker_id=k.booker AND p.request_id=k.id AND p.checkpoint=k.checkpoint
   CROSS JOIN LATERAL unnest(k.people) person
-  WHERE x.active AND x.ends_at>clock_timestamp() AND NOT person=ANY(k.consented) AND public.trip_reservation_participant(person,s.trip_id)
+  WHERE k.receipt IS NOT NULL AND x.active AND x.ends_at>clock_timestamp() AND NOT person=ANY(k.consented) AND public.trip_reservation_participant(person,s.trip_id)
   ORDER BY k.id,person LOOP
   SELECT * INTO l FROM public.roam_trip_links WHERE id=item.link;
   SELECT * INTO o FROM public.roam_occurrences WHERE id=item.outing;

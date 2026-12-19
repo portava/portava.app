@@ -167,5 +167,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4388_roam_upcoming_cards.sql", "0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343", ["roam_upcoming_panel()"]],
   ["4389_roam_calendar.sql", "2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901", ["roam_calendar()"]],
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
-  ["4391_roam_withdrawal_hold.sql", "b2ad05e1d368a4e13d6ebbf1f8814d217e6f8f45a2da58d82b96563ce36c19cf", ["roam_my_withdrawals()"]],
+  ["4391_roam_withdrawal_hold.sql", "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", ["roam_my_withdrawals()"]],
 ];

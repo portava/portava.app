@@ -60,13 +60,13 @@ BEGIN
    $b$(person=ANY(link.people) AND NOT public.roam_person_freed(link.id,person))$b$),
   ('public.roam_transition_guard(public.roam_occurrences,text,uuid,jsonb,uuid)',
    $a$subject=ANY(l.people) AND l.booker<>subject$a$,
-   $b$subject=ANY(l.people) AND l.booker<>subject AND NOT public.roam_person_freed(l.id,subject)$b$),
+   $b$subject=ANY(l.people) AND l.booker<>subject AND p.booker_id=l.booker AND NOT public.roam_person_freed(l.id,subject)$b$),
   ('public.roam_recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)',
    $a$actor=ANY(l.people) AND l.booker<>actor$a$,
-   $b$actor=ANY(l.people) AND l.booker<>actor AND NOT public.roam_person_freed(l.id,actor)$b$),
+   $b$actor=ANY(l.people) AND l.booker<>actor AND linked.booker_id=l.booker AND NOT public.roam_person_freed(l.id,actor)$b$),
   ('public.roam_host_invites(uuid,uuid,jsonb)',
    $a$l.id=party.request_id AND actor=ANY(l.people)$a$,
-   $b$l.id=party.request_id AND actor=ANY(l.people) AND NOT public.roam_person_freed(l.id,actor)$b$),
+   $b$l.id=party.request_id AND l.outing_id=party.outing_id AND l.booker=party.booker_id AND actor=ANY(l.people) AND NOT public.roam_person_freed(l.id,actor)$b$),
   ('public.roam_retire_competing_reviews(uuid,uuid,uuid)',
    $a$UPDATE public.roam_trip_links candidate SET retired_by_request=prior.id$a$,
    $b$PERFORM 1 FROM public.roam_trip_links prior
@@ -120,7 +120,7 @@ BEGIN
  IF NOT authorized AND (op IS DISTINCT FROM 'revoke' OR l.retired_by_request IS NOT NULL) THEN RETURN '{"error":"not_found"}'; END IF;$b$),
   ('public.roam_trip_action(uuid,uuid,text,jsonb)',
    $a$UPDATE public.roam_trip_links SET checkpoint=o.checkpoint,consented=CASE WHEN checkpoint<>o.checkpoint THEN ARRAY[actor] ELSE array_append(array_remove(consented,actor),actor) END WHERE id=l.id RETURNING * INTO l;$a$,
-   $b$IF public.roam_person_freed(l.id,actor) THEN
+   $b$IF EXISTS(SELECT FROM public.roam_consent_withdrawals w WHERE w.link=l.id AND w.person=actor) THEN
    PERFORM pg_advisory_xact_lock(hashtextextended(actor::text,4059));
    -- That wait can be long too. A block stored during it ends this approval.
    IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"not_found"}'; END IF;
@@ -215,12 +215,11 @@ BEGIN
  IF op='execute' AND l.receipt IS NULL AND (EXISTS(SELECT FROM public.roam_block_endings WHERE link=l.id)
   OR NOT EXISTS(SELECT FROM public.roam_delegations WHERE link=l.id AND principal=actor AND review=digest)) THEN RAISE SQLSTATE 'R4323'; END IF;
  -- reserve and execute can wait again inside the native owner, including on$b$),
-  -- A booker can also send a request under the review's own id without sending the review. Approvals that a block ended
-  -- do not count there either, also while that is only recorded.
+  -- A booker can also make a request by hand under the id of a review nobody sent. It counts nobody but the booker, and
+  -- no guest's calendar was checked for it, so a host cannot admit it. The booker can withdraw it.
   ('public.roam_command_access(public.roam_occurrences,uuid,text,uuid)',
    $a$OR NOT public.roam_trip_scope(l)) THEN RETURN '{"error":"party_review_required"}'; END IF;$a$,
-   $b$OR NOT public.roam_trip_scope(l)
-   OR (l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals))) THEN RETURN '{"error":"party_review_required"}'; END IF;$b$),
+   $b$OR NOT public.roam_trip_scope(l) OR l.receipt IS NULL) THEN RETURN '{"error":"party_review_required"}'; END IF;$b$),
   -- The saved calendar. Check-in's own rule decides whether the party review is valid. Trips' reader of finished
   -- approvals adds a party that checked in before the host moved, which that rule does not cover.
   ('public.roam_calendar(uuid,text,uuid)',
@@ -250,7 +249,7 @@ BEGIN
    $a$AND other.state IN ('pending','approved','checked_in','held','reconfirm','waitlisted')
  AND (other.booker_id=ANY(l.people) OR linked.people&&l.people)),$a$,
    $b$AND (other.state IN ('approved','checked_in') OR (other.state IN ('pending','held','reconfirm','waitlisted') AND other.deadline>clock_timestamp()))
- AND (other.booker_id=ANY(l.people) OR EXISTS(SELECT FROM unnest(linked.people) person WHERE person=ANY(l.people) AND NOT public.roam_person_freed(linked.id,person)))),$b$),
+ AND (other.booker_id=ANY(l.people) OR EXISTS(SELECT FROM unnest(linked.people) person WHERE linked.booker=other.booker_id AND person=ANY(l.people) AND NOT public.roam_person_freed(linked.id,person)))),$b$),
   -- Its unused review can be ended and only recorded so far. It is stored here, under the lock this call already takes.
   ('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)',
    $a$AND l.retired_by_request=(original->>'link')::uuid FOR UPDATE OF l,j NOWAIT;$a$,
