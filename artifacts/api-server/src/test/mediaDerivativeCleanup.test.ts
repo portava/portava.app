@@ -236,15 +236,25 @@ for (const [what, before, refusal, expected] of [
   assert.deepEqual(input.state.removed.length, expected instanceof RegExp ? 0 : expected.completed);
 }));
 
-for (const [what, others, expected] of [
-  ["nothing else names", [], [0, 1, "failed"]],
-  ["another record names", [queued(7, { storage_path: `${ownerId}/a b.mp4`, deleted_at: null, moderation_status: "approved", purge_status: "not_requested" })], [1, 0, "completed"]],
-] as const) test(`a purge does not call a file gone that Storage keeps under another name and ${what}${others.length ? ", and leaves it to that record" : ""}`, async () => withFixture(async input => {
-  input.state.schema = false; input.state.assets.push(...others);
-  const asset = Object.assign(input.state.assets[0], { storage_path: `${ownerId}/a%20b.mp4`, thumbnail_path: null }), kept = join(input.root, "post-media", ownerId, "a b.mp4");
+const up = { storage_path: `${ownerId}/a b.mp4`, deleted_at: null, moderation_status: "approved", purge_status: "not_requested" }, look = /Storage has a file under another name .* look at it, and remove it in Storage/;
+for (const [what, others, failTable, expected, says] of [
+  ["nothing else names", [], "", [0, 1, "failed"], look],
+  ["another record of the same person names, and leaves it to that record", [queued(7, up)], "", [1, 0, "completed"], undefined],
+  ["only a record of the same person names whose own file is gone already", [queued(7, { ...up, purge_status: "completed" })], "", [0, 1, "failed"], look],
+  ["a record of somebody else names", [queued(7, { ...up, owner_user_id: randomUUID() })], "", [0, 1, "failed"], look],
+  ["nobody could be asked about", [], "post_media", [0, 1, "failed"], /could not be read/],
+] as const) test(`a purge does not call a file gone that Storage keeps under another name and ${what}`, async () => withFixture(async input => {
+  input.state.schema = false; input.state.assets.push(...others); input.state.failTable = failTable;
+  const asset: Record<string, any> = Object.assign(input.state.assets[0], { storage_path: `${ownerId}/a%20b.mp4`, thumbnail_path: null }), kept = join(input.root, "post-media", ownerId, "a b.mp4");
   await mkdir(join(kept, ".."), { recursive: true }); await writeFile(kept, "synthetic original");
   const result = await lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });
-  assert.deepEqual([result.completed, result.failed, asset.purge_status, await readFile(kept, "utf8")], [...expected, "synthetic original"]);
+  assert.deepEqual([result.completed, result.failed, asset.purge_status, await readFile(kept, "utf8"), input.state.removed], [...expected, "synthetic original", []]);
+  if (says) assert.match(asset.purge_error, says);
+  // Looked at and removed by hand, the next pass of the job finishes it.
+  if (failTable || !says) return;
+  await unlink(kept); asset.updated_at = old; assert.deepEqual([(await lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} })).completed, asset.purge_status], [1, "completed"]);
+  // A removal that was called complete is looked at again in the same way.
+  await writeFile(kept, "synthetic original"); await assert.rejects(lifecycle.purgeWithdrawnAccountMedia(input.sc, asset.id, ownerId, { env: {}, expectedVersion: asset.version }), look);
 }));
 
 test("the clean-up job says when records are left that it may not take, or that it did not reach", async () => withFixture(async input => {

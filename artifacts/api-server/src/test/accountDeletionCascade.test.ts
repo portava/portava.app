@@ -11,7 +11,7 @@ import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjec
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
+import http from "node:http"; import { migrationContracts } from "../lib/capability/v2MigrationContracts.js"; import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js"; import { erasureHoldRefusal } from "../services/accountDeletion/erasureHolds.js";
 import express from "express";
 import {
   executeAccountDeletion,
@@ -179,7 +179,7 @@ describe("media event erasure boundary", () => {
     const outcome = await executeAccountDeletion(client, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS });
     assert.equal(outcome.ok, true, JSON.stringify(outcome.steps));
     assert.equal(client._ops[0]?.table, "rpc:account_deletion_terminal_ready");
-    const { before, after } = aroundClaim(client); assert.ok(before.length > 0 && before.every(op => op.op === "select"), "only reads precede the claim");
+    const { before, after } = aroundClaim(client); assert.ok(before.length > 0 && before.every(op => op.op === "select" || op.table === "rpc:account_deletion_rules_ready"), "only reads precede the claim");
     const erased = after.findIndex(op => op.table === "rpc:erase_media_events_for_actor"); assert.ok(after[0]?.table === "user_deletion_requests" && erased > 0 && after.slice(0, erased).every(op => op.op === "select"), "only the receipt and the holds are read before events are erased");
     assert.deepEqual(outcome.steps.slice(0, 2).map(step => step.step), ["check_erasure_holds", "erase_account_media_events"]);
     assert.equal(outcome.deletedCounts.media_events, 0);
@@ -809,11 +809,47 @@ describe("POST /internal/deletion-requests/execute-due", () => {
 
 describe("claim evidence and incomplete schema", () => {
   it("refuses before a claim or evidence lookup when protocol 4 is unavailable", async () => {
-    const client = makeClient({ rpcError: "account_deletion_terminal_ready" });
+    for (const [missing, asked] of [["account_deletion_terminal_ready", 1], ["account_deletion_rules_ready", 2]] as const) { const client = makeClient({ rpcError: missing });
     const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
     assert.equal(result.ok, false);
-    assert.deepEqual(client._ops.map((op: Op) => op.table), ["rpc:account_deletion_terminal_ready"]);
-    assert.deepEqual(client._authDeleted, []);
+    assert.deepEqual(client._ops.map((op: Op) => op.table), ["rpc:account_deletion_terminal_ready", "rpc:account_deletion_rules_ready"].slice(0, asked));
+    assert.deepEqual(client._authDeleted, []); }
+  });
+
+  it("starts nothing on a database without 4402, and says so, through the server's own receipt check", async () => {
+    const base = "https://target.invalid", file = "4402_account_deletion_owner_rules.sql", ready = "rpc/account_deletion_terminal_ready", rules = "rpc/account_deletion_rules_ready";
+    const receipts = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+    const start = async (ledger: object[] | null, answer: boolean | null) => {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        const path = new URL(String(input)).pathname.replace("/rest/v1/", "");
+        if (path === "schema_migration_ledger") { if (!ledger) throw new Error("synthetic outage"); return Response.json(ledger); }
+        sent.push(path);
+        if (path === ready) return Response.json(true);
+        if (path === rules && answer !== null) return Response.json(answer);
+        return Response.json({ code: "PGRST202", message: "synthetic: not there" }, { status: 404 });
+      });
+      const client = makeClient(), rest = client.rpc.bind(client);
+      client.rpc = (async (name: string, args: any) => {
+        if (!name.startsWith("account_deletion_")) return rest(name, args);
+        const reply = await guarded(`${base}/rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(args ?? {}) }), body = await reply.json();
+        return reply.ok ? { data: body, error: null } : { data: null, error: body };
+      }) as typeof client.rpc;
+      return { client, outcome: await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS), sent };
+    };
+    for (const [world, ledger, answer, asked] of [
+      ["never applied", receipts.filter(row => row.filename !== file), true, [ready]],
+      ["applied from another version of the file", receipts.map(row => row.filename === file ? { ...row, checksum: "other" } : row), true, [ready]],
+      ["its receipts cannot be read", null, true, []],
+      ["a receipt without the function", receipts, null, [ready, rules]],
+      ["the function finds a rule missing", receipts, false, [ready, rules]],
+    ] as const) {
+      const { client, outcome, sent } = await start(ledger && [...ledger], answer);
+      assert.deepEqual([outcome.ok, outcome.steps.map(({ step }) => step), sent, client._ops, client._authDeleted], [false, ["authorize_permanent_deletion"], asked, [], []], world);
+      assert.match(erasureHoldRefusal(outcome) ?? "", /not available on this database\. The current deletion rules are not installed there, or could not be checked\..*This attempt erased nothing\./, world);
+    }
+    const { outcome, client } = await start(receipts, true);
+    assert.deepEqual([outcome.ok, client._authDeleted], [true, [USER_ID]], "with 4402 in place the same call deletes");
   });
 
   it("does not release or erase after a lost claim reply and unreadable recovery evidence", async () => {
@@ -821,7 +857,7 @@ describe("claim evidence and incomplete schema", () => {
     const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
     assert.equal(result.ok, false);
     assert.match(result.steps[0]!.error ?? "", /reconcile/);
-    const { before, after } = aroundClaim(client); assert.ok(before.every(op => op.op === "select"));
+    const { before, after } = aroundClaim(client); assert.ok(before.every(op => op.op === "select" || op.table === "rpc:account_deletion_rules_ready"));
     assert.deepEqual(after.map((op: Op) => op.table), ["user_deletion_requests"]);
     assert.deepEqual(client._authDeleted, []);
   });

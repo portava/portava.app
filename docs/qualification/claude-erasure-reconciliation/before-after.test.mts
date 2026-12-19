@@ -57,8 +57,11 @@ it('a vendor that never answered can still be named after the retry', async () =
   const r = await verified(); vendor = 'lost';
   await execute(r, refuse('rpc/erase_memory_for_user')); vendor = 'ok';
   const retried = await execute(r);
-  assert.ok(retried.warnings.some((text: string) => text.includes(r.reference)));
-  assert.deepEqual([await nameable(r), redacted.filter(id => id === r.reference).length], [true, 1]);
+  // Until 2026-12-18.5 the identity stayed and named it. From .6 on, a table without a person does.
+  const apart = (await db.query(`SELECT to_regclass('public.identity_copies_unconfirmed') IS NOT NULL AS yes`))[0].yes
+    && (await db.query(`SELECT count(*)::int AS n FROM identity_copies_unconfirmed WHERE reference='${r.reference}'`))[0].n === 1;
+  assert.ok(retried.warnings.some((text: string) => /identity/.test(text)));
+  assert.deepEqual([apart || await nameable(r), redacted.filter(id => id === r.reference).length], [true, 1]);
 });
 it('a vendor that refused is asked again before the identity goes', async () => {
   const r = await verified(); vendor = 'refused';
