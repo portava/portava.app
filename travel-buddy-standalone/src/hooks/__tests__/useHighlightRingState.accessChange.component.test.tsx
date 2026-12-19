@@ -182,3 +182,41 @@ describe('a reply that started before access changed', () => {
     expect(painted).not.toContain('for-a');
   });
 });
+
+describe('highlight lifetime within a viewer scope', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('removes an expired item while mounted and on the first cached frame, keeping permanent items', async () => {
+    mockFetchUserHighlights.mockResolvedValue({ ok: true, data: [
+      { ...hl('brief'), expiresAt: new Date(Date.now() + 1000).toISOString() },
+      { ...hl('permanent'), expiresAt: null },
+    ] });
+    const screen = await render(<Ring />); await settle();
+    expect(screen.getByTestId('ring')).toHaveTextContent('brief,permanent');
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(screen.getByTestId('ring')).toHaveTextContent(/^permanent$/);
+    await screen.unmount();
+    painted.length = 0;
+    const again = await render(<Ring />); await settle();
+    expect(painted).not.toContain('brief,permanent');
+    expect(again.getByTestId('ring')).toHaveTextContent(/^permanent$/);
+    expect(mockFetchUserHighlights).toHaveBeenCalledTimes(1);
+  });
+
+  it('never paints a late, archived, deleted or invalid item from a delayed response', async () => {
+    const pending = deferred<unknown>();
+    mockFetchUserHighlights.mockReturnValueOnce(pending.promise);
+    const screen = await render(<Ring />); await settle();
+    const item = { ...hl('late'), expiresAt: new Date(Date.now() + 1000).toISOString() };
+    await act(async () => {
+      jest.advanceTimersByTime(1001);
+      pending.resolve({ ok: true, data: [item, { ...hl('bad'), expiresAt: 'invalid' },
+        { ...hl('gone'), deletedAt: new Date().toISOString() },
+        { ...hl('retired'), archivedAt: new Date().toISOString() }, hl('current')] });
+    });
+    await settle();
+    expect(screen.getByTestId('ring')).toHaveTextContent(/^current$/);
+    expect(painted.every(frame => frame === 'loading' || frame === 'current')).toBe(true);
+  });
+});
