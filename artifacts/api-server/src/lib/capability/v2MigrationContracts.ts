@@ -167,4 +167,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4388_roam_upcoming_cards.sql", "0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343", ["roam_upcoming_panel()"]],
   ["4389_roam_calendar.sql", "2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901", ["roam_calendar()"]],
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
+  ["4402_account_deletion_owner_rules.sql", "eafb90bd9518e647edf77eb42280f67fd176246a341decaf938d6c4c815682e0", ["account_deletion_rules_ready()", "identity_copies_unconfirmed"]],
 ];

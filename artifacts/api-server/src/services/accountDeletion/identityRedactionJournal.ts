@@ -20,7 +20,8 @@
  * both hold the right to send. The opaque vendor reference is kept in the row:
  * without it nobody can ask the vendor about the outcome. The row goes with the
  * profile when the Auth identity is deleted, as every other row about them does.
- * So the Auth identity is not deleted while a reference here is unsettled. */
+ * Before that, settleVendorCopies keeps each unanswered reference without the
+ * person. While one is `not_performed`, the Auth identity is not deleted. */
 import { createHash, randomUUID } from 'node:crypto';
 import { isPaymentsLiveModeRefusal } from '../../lib/paymentsMode.js';
 

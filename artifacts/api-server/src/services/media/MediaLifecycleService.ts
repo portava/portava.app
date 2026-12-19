@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { boundedMediaQueueOperation } from "../../lib/media/jobs/queue.js";
 import { purgeDerivedMedia, type DerivativeErasureSource } from "./DerivedMediaLifecycleService.js";
 import { withMediaCleanup } from "./MediaCleanupTransport.js";
-import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, otherNamesOf, purgePathOf } from "../../lib/media/purgePaths.js";
+import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, OTHER_NAME_STORED, otherNamesOf, purgePathOf, readingsBeside } from "../../lib/media/purgePaths.js";
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
@@ -1239,7 +1239,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
         || generation !== null && (typeof generation !== "string" || !validAssetId(generation)) || !Array.isArray(paths) || !paths.length
         || new Set(paths).size !== paths.length || paths.some(path => !validPurgePath(path))
         || requiredPaths.some(path => !paths.includes(path))) throw new Error("Media purge manifest unavailable");
-      const purgePaths = paths as string[], everyName = async () => { const other = await otherNamesOf(sc, asset, purgePaths, person); return [...purgePaths, ...other.free, ...other.taken]; }; // Storage may have the file under another name
+      const purgePaths = paths as string[], noOtherName = async () => { const { free, taken } = await otherNamesOf(sc, asset, readingsBeside(purgePaths), person); for (const path of [...free, ...taken]) if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error(OTHER_NAME_STORED); };
       const validCompletion = (receipt: any, version: number) => receipt && validAssetId(receipt.id)
         && receipt.purgeProtocol === "verified-objects-v1" && receipt.claimVersion === version && receipt.generation === generation
         && receipt.bucket === asset.storage_bucket && receipt.objectCount === purgePaths.length
@@ -1249,9 +1249,9 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
         const receipt = manifest.data.completion;
         if (!receipt || !Number.isSafeInteger(receipt.claimVersion) || receipt.claimVersion >= asset.version
           || !validCompletion(receipt, receipt.claimVersion)) throw new Error("Media purge completion unconfirmed");
-        for (const path of await everyName()) {
+        for (const path of purgePaths) {
           if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
-        }
+        } await noOtherName();
         return;
       }
       await purgeDerivedMedia(sc, asset, options.env);
@@ -1283,9 +1283,9 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
       }
       // Prior receipts are evidence of observations, not eternal absence.
       // Recheck all locators before committing completion and its audit together.
-      for (const path of await everyName()) {
+      for (const path of purgePaths) {
         if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
-      }
+      } await noOtherName();
       const completion = await sc.rpc("advance_media_object_purge", { p_asset: assetId, p_version: claimedVersion, p_phase: "completed" });
       const receipt = completion.data?.receipt;
       if (completion.error || completion.data?.ok !== true || !validCompletion(receipt, asset.version)) throw new Error("Media purge completion unconfirmed");

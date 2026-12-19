@@ -13,14 +13,14 @@ import { caveatWarnings, earlierCounts, inheritedCaveats, outcomesNotRecorded, r
 import { IDENTITY_REDACTION_ACTION, identityRedactionJournal, provesNotPerformed, redactionStates } from '../services/accountDeletion/identityRedactionJournal.js';
 import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
-import { assertVendorCopiesSettled, mustKeepReferences, requestProviderDeletionForUser, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
+import { mustKeepReferences, requestProviderDeletionForUser, settleVendorCopies, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
 import { PaymentsLiveModeRefusedError } from '../lib/paymentsMode.js';
 import { purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
 
 type Row = Record<string, any>;
 const USER = 'aaaaaaaa-0000-4000-8000-000000000001', ADMIN = 'aaaaaaaa-0000-4000-8000-000000000002';
 const REQUEST = 'cccccccc-0000-4000-8000-000000000001', GENERATION = 'bbbbbbbb-0000-4000-8000-000000000001', TOKEN = 'dddddddd-0000-4000-8000-000000000001';
-const VERSION = '2026-12-18.3';
+const VERSION = '2026-12-18.3', KEEPS = '2026-12-18.6';
 
 /** The PostgREST calls these modules make, over plain rows. A table in `fail`
  * answers an error; one named in `lose` commits the write and loses the reply.
@@ -29,7 +29,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
   const writes: Array<[string, Row]> = [];
   const broken = { message: 'synthetic outage', code: '08006' };
   const from = (table: string) => {
-    const tests: Array<(row: Row) => boolean> = []; let inserted: Row | undefined, order = '', descending = false, limit = Infinity, single = false;
+    const tests: Array<(row: Row) => boolean> = []; let inserted: Row | undefined, kept: Row[] | undefined, order = '', descending = false, limit = Infinity, single = false;
     const run = () => {
       options.onRead?.(table);
       if (options.fail?.includes(table)) return { data: null, error: broken };
@@ -37,6 +37,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
       if (options.absent?.includes(table)) return { data: null, error: { code: 'PGRST205', message: 'not in the schema cache' } };
       if (inserted && options.refuseWrites) return { data: null, error: broken };
       const held = rows[table] ??= [];
+      if (kept) { held.push(...kept.filter(row => !held.some(other => Object.keys(row).every(key => row[key] === other[key])))); return { data: null, error: null }; }
       if (inserted) {
         if (held.some(row => row.id === inserted!.id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
         held.push(inserted); writes.push([table, inserted]);
@@ -48,6 +49,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
       return { data: single ? found[0] ?? null : found, error: null };
     };
     const query: any = {
+      upsert: (list: Row[], { ignoreDuplicates }: { ignoreDuplicates: boolean }) => { assert.equal(ignoreDuplicates, true); kept = structuredClone(list); return query; },
       select: () => query, insert: (row: Row) => { inserted = structuredClone(row); return query; },
       eq: (column: string, value: unknown) => { tests.push(row => row[column] === value); return query; },
       neq: (column: string, value: unknown) => { tests.push(row => row[column] !== value); return query; },
@@ -72,7 +74,7 @@ describe('receipt stamp', () => {
     const none = { steps: [], warnings: [] };
     assert.equal(receiptStamp(VERSION, [], none), VERSION);
     const all = receiptStamp(VERSION, ['storage-unconfirmed', 'identity-requests-unrecorded', 'earlier-counts-unknown'], { steps: [{ step: 'request_provider_verification_deletion', ok: false }], warnings: [] });
-    assert.deepEqual(readReceiptStamp(all), { version: VERSION, caveats: [...RECEIPT_CAVEATS], recordsCaveats: true });
+    assert.deepEqual(readReceiptStamp(all), { version: VERSION, caveats: [...RECEIPT_CAVEATS], recordsCaveats: true, keepsReferences: false });
     assert.equal(receiptStamp(VERSION, [...RECEIPT_CAVEATS], none), all, 'a later clean attempt drops nothing');
     const refused = [{ step: 'delete_storage:post-media', ok: false }], unrecorded = [...refused, { step: 'record_storage_outcome', ok: false }];
     assert.equal(receiptStamp(VERSION, [], { steps: refused, warnings: [] }), `${VERSION}+storage-unconfirmed`);
@@ -98,6 +100,7 @@ describe('receipt stamp', () => {
     }
     assert.equal(earlierCounts({ worker_version: '2026-12-18.2+made-up', retry_count: 1 }), 'unknown');
     for (const [stamp, records] of [['2026-12-18.2', false], ['2026-12-18.10', true], ['2027-01-01.1', true], ['2026-11-30.9', false]] as const) assert.equal(readReceiptStamp(stamp).recordsCaveats, records, stamp);
+    for (const [stamp, keeps] of [['2026-12-18.5', false], [KEEPS, true], ['2026-12-18.10', true], ['2027-01-01.1', true], [`${KEEPS}+made-up`, false], ['worker', false]] as const) assert.equal(readReceiptStamp(stamp).keepsReferences, keeps, stamp);
   });
   it('calls earlier counts recorded only where that is proved', () => {
     const counts = (worker_version: unknown, retry_count: unknown, recovery_verified = true) => earlierCounts({ worker_version, retry_count, recovery_verified });
@@ -184,21 +187,24 @@ describe('identity vendor journal', () => {
       assert.equal(again, answer === 'not_performed' && atLast ? 1 : 0, `${told}: only a stored refusal may be asked again`);
     }
   });
-  it('lets the identity go only when every copy it can name is known to be erased', async () => {
+  it('lets the identity go once every copy it can name was asked for, and keeps what never got an answer', async () => {
     const row = (phase: string, reference = 'vs_synthetic') => ({ id: reference + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, metadata: { provider: 'stripe', reference, sequence: 1, phase } });
     const verification = (values: Row) => ({ id: 'v', user_id: USER, provider: 'stripe', provider_verification_ref: null, provider_session_id: null, ...values });
-    const settled = (rows: Record<string, Row[]>, options: Parameters<typeof store>[1] = {}) => { const { client } = store(rows, options);
-      return assertVendorCopiesSettled(client, USER, identityRedactionJournal(client, USER, claim)).then(() => null, (error: Error) => error.message); };
+    let kept: Row[] = [];
+    const settled = async (rows: Record<string, Row[]>, options: Parameters<typeof store>[1] = {}) => { const db = store({ identity_copies_unconfirmed: [], ...rows }, options);
+      const outcome = await settleVendorCopies(db.client, USER, identityRedactionJournal(db.client, USER, claim)).then(count => count, (error: Error) => error.message); kept = db.rows.identity_copies_unconfirmed!; return outcome; };
     const sent = row('dispatched'), done = [sent, row('accepted')];
-    assert.equal(await settled({}), null);
-    assert.equal(await settled({ moderation_actions: done, identity_verifications: [verification({ provider_session_id: 'vs_synthetic' })] }), null, 'its row may outlive the answer');
-    assert.equal(await settled({ identity_verifications: [verification({}), verification({ provider: 'mock', provider_session_id: 'mock_1', provider_verification_ref: 'mockref_1' })] }), null, 'nothing is held anywhere for these');
+    assert.equal(await settled({}), 0);
+    assert.equal(await settled({ moderation_actions: done, identity_verifications: [verification({ provider_session_id: 'vs_synthetic' })] }), 0, 'its row may outlive the answer');
+    assert.equal(await settled({ identity_verifications: [verification({}), verification({ provider: 'mock', provider_session_id: 'mock_1', provider_verification_ref: 'mockref_1' })] }), 0, 'nothing is held anywhere for these'); assert.deepEqual(kept, []);
     assert.equal(await settled({ moderation_actions: done, identity_verifications: [verification({ provider: 'persona', provider_session_id: 'vs_synthetic' })] }), 'identity_copy_unsettled:not_erased', 'the same id at another vendor is another copy');
-    assert.equal(await settled({ moderation_actions: [sent] }), 'identity_copy_unsettled:unanswered');
+    assert.equal(await settled({ moderation_actions: [sent] }), 1); assert.deepEqual(kept, [{ provider: 'stripe', reference: 'vs_synthetic' }], 'and nothing beside it');
+    assert.equal(await settled({ moderation_actions: [sent], identity_copies_unconfirmed: [{ provider: 'stripe', reference: 'vs_synthetic' }] }), 1); assert.equal(kept.length, 1, 'an earlier attempt may have kept it');
+    assert.equal(await settled({ moderation_actions: [sent] }, { fail: ['identity_copies_unconfirmed'] }), 'identity_copy_unsettled:not_kept');
     assert.equal(await settled({ moderation_actions: [sent, row('not_performed')] }), 'identity_copy_unsettled:not_erased');
     assert.equal(await settled({ moderation_actions: done, identity_verifications: [verification({ provider_session_id: 'vs_later' })] }), 'identity_copy_unsettled:not_erased', 'never asked for');
-    assert.equal(await settled({ moderation_actions: [...done, row('dispatched', 'vs_2'), row('dispatched', 'vs_3'), row('not_performed', 'vs_3')] }), 'identity_copy_unsettled:unanswered,not_erased');
-    for (const table of ['moderation_actions', 'identity_verifications']) assert.match((await settled({ moderation_actions: done }, { fail: [table] }))!, /could not be read/);
+    assert.equal(await settled({ moderation_actions: [...done, row('dispatched', 'vs_2'), row('dispatched', 'vs_3'), row('not_performed', 'vs_3')] }), 'identity_copy_unsettled:not_erased'); assert.deepEqual(kept, [], 'the next attempt keeps it, once nothing is left to ask');
+    for (const table of ['moderation_actions', 'identity_verifications']) assert.match(String(await settled({ moderation_actions: done }, { fail: [table] })), /could not be read/);
   });
   it('asks by the session while the vendor has reported nothing, and never asks about a mock', async () => {
     const asked: string[] = [], provider = { name: 'stripe', requestProviderDeletion: async (reference: string) => { asked.push(reference); } } as any;
@@ -344,6 +350,19 @@ describe('schema holds', () => {
     assert.match(erasureHoldRefusal({ ok: false, steps: [{ step: 'check_erasure_holds', error: 'erasure_held:ledger_records' }, { step: 'finalize_execution_claim', error: 'x' }] })!, /ledger records\..*may still be held\. Read the reconciliation report before another attempt\.$/);
     assert.equal(erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: 'x' }, { step: 'finalize_execution_claim', error: 'x' }] }), null);
   });
+  it('holds for a booking under way on either side, and tells it apart from what the owner still has to decide', async () => {
+    const world = (status: string, side: 'traveler' | 'buddy') => ({ rent_buddy_profiles: [{ id: 'p', user_id: side === 'buddy' ? USER : ADMIN }], rent_buddy_bookings: [{ id: 'b', buddy_id: 'p', traveler_id: side === 'buddy' ? ADMIN : USER, status }] });
+    for (const status of ['confirmed', 'scheduled', 'in_progress', 'completed_pending_traveler_confirmation']) {
+      assert.equal(await accountErasureHold(store(world(status, 'traveler')).client, USER), 'erasure_held:buddy_booking', status);
+      assert.equal(await accountErasureHold(store(world(status, 'buddy')).client, USER), 'erasure_held:buddy_booking,rent_a_buddy_records', status);
+    }
+    // Not agreed yet, or over. A request goes with the account, and nobody can agree it once the claim is made.
+    for (const status of ['pending', 'requested', 'completed', 'cancelled', 'declined', 'expired', 'cancelled_by_traveler', 'cancelled_by_buddy']) assert.equal(await accountErasureHold(store(world(status, 'traveler')).client, USER), null, status);
+    for (const table of ['rent_buddy_bookings', 'rent_buddy_profiles']) assert.equal(await accountErasureHold(store(world('scheduled', 'traveler'), { fail: [table] }).client, USER), 'erasure_hold_unreadable', 'what cannot be read is not a no');
+    const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!;
+    assert.match(words('buddy_booking'), /^This person has a Buddy booking.*finished or cancelled first\. This attempt erased nothing\./); assert.doesNotMatch(words('buddy_booking'), /owner decides/);
+    assert.match(words('buddy_booking,rent_a_buddy_records'), /cancelled first\. These records cannot be deleted until the owner decides what happens to them: rent a buddy records\. This attempt/);
+  });
   it('says that recovery is closed exactly where the claim came first', async () => {
     const closed = /account can no longer be recovered/, words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
     for (const error of ['erasure_held:ledger_records', 'erasure_hold_unreadable', 'erasure_hold_not_permitted']) {
@@ -355,18 +374,17 @@ describe('schema holds', () => {
     const released = words({ step: 'authorize_permanent_deletion', error: UNSTARTED_CLAIM_RELEASED });
     assert.match(released, closed); assert.match(released, /ready for another reviewed attempt\. This attempt erased nothing/);
     const content = { step: 'anonymise_profile' }, late = (step: string, error: string) => words(content, { step, error });
-    for (const text of [late('prepare_auth_deletion', 'erasure_held:ledger_records'), late('confirm_identity_provider_erasure', 'identity_copy_unsettled:unanswered')]) {
+    for (const text of [late('prepare_auth_deletion', 'erasure_held:ledger_records'), late('confirm_identity_provider_erasure', 'identity_copy_unsettled:not_erased')]) {
       assert.match(text, closed); assert.match(text, /already erased content/); assert.doesNotMatch(text, /erased nothing/);
     }
     assert.equal(late('prepare_auth_deletion', 'Auth dispatch was not newly authorized; reconcile the existing receipt'), null);
     assert.equal(late('anonymise_profile', 'x'), null);
   });
-  it('tells an unanswered provider apart from one that can be asked again', async () => {
+  it('tells a provider that can be asked again apart from a reference that could not be kept', async () => {
     const stopped = (error: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'anonymise_profile' }, { step: 'confirm_identity_provider_erasure', error }] })!;
-    const unanswered = /does not ask again: the owner has to decide/, again = /start another reviewed attempt, which asks again/;
-    assert.match(stopped('identity_copy_unsettled:unanswered'), unanswered); assert.doesNotMatch(stopped('identity_copy_unsettled:unanswered'), again);
-    assert.match(stopped('identity_copy_unsettled:not_erased'), again); assert.doesNotMatch(stopped('identity_copy_unsettled:not_erased'), unanswered);
-    for (const words of [unanswered, again]) assert.match(stopped('identity_copy_unsettled:unanswered,not_erased'), words);
+    const unkept = /could not be kept.*without asking again/, again = /start another reviewed attempt, which asks again/;
+    assert.match(stopped('identity_copy_unsettled:not_kept'), unkept); assert.doesNotMatch(stopped('identity_copy_unsettled:not_kept'), again);
+    assert.match(stopped('identity_copy_unsettled:not_erased'), again); assert.doesNotMatch(stopped('identity_copy_unsettled:not_erased'), unkept);
     assert.match(stopped('Identity redaction records could not be read'), /could not be read\. Try again later/);
   });
 });
@@ -406,7 +424,9 @@ describe('deletion report', () => {
       ['dispatched_identity_unknown', world(dispatched, noProfile), {}, 'wait_then_refresh', false],
       ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: VERSION }), {}, 'none', false],
       ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: `${VERSION}+earlier-counts-unknown` }), {}, 'none', false],
-      ...['storage-unconfirmed', 'identity-copy-unconfirmed', 'identity-requests-unrecorded'].map((caveat): [string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean] =>
+      ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: `${KEEPS}+identity-copy-unconfirmed` }), {}, 'none', false],
+      ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: '2026-12-18.5+identity-copy-unconfirmed' }), {}, 'hold_for_decision', true],
+      ...['storage-unconfirmed', 'identity-requests-unrecorded'].map((caveat): [string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean] =>
         ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: `${VERSION}+${caveat}` }), {}, 'hold_for_decision', true]),
       ['completed_unverified', world({ status: 'completed', user_id: null, worker_version: VERSION }), {}, 'hold_for_decision', true],
       ['completed_unverified', world({ status: 'executed' }), {}, 'hold_for_decision', true],
@@ -454,23 +474,23 @@ describe('deletion report', () => {
     const blind = await read(world(claimed, rows), { fail: ['media_asset_lifecycle_events', 'moderation_actions'] });
     assert.deepEqual([blind.evidence.mediaObjectsUnknown, blind.evidence.identityVendor, blind.reasons.includes('evidence_unreadable')], [null, null, true]);
     const waiting = await read(world({ status: 'failed', retry_count: 1, worker_version: VERSION }, rows));
-    assert.equal(waiting.nextAction, 'review_and_execute'); assert.match(waiting.decisionNeeded!, /Whether it was sent, refused or lost is unknown.*who checks with the provider/);
+    assert.equal(waiting.nextAction, 'review_and_execute'); assert.match(waiting.decisionNeeded!, /Whether it was sent, refused or lost is unknown.*who may close it/);
   });
   it('asks for a decision on each unknown while it can still be looked up', async () => {
     const failed = { status: 'failed', retry_count: 1, worker_version: VERSION };
     const asked = (reference: string, phase: string) => ({ id: reference + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
     const told = async (values: Row, rows: Record<string, Row[]> = {}, options: Parameters<typeof store>[1] = {}) => { const { nextAction, decisionNeeded } = await read(world(values, { ...fence, ...rows }), options); return [nextAction, decisionNeeded ?? '']; };
-    const vendor = /how the answer is recorded/, unrecorded = /kept no record of it.*who checks with the provider before/, refused = /who may close it/, leftover = /who looks first/;
+    const vendor = /identity provider/, unrecorded = /kept no record of it.*who checks with the provider before/, refused = /who may close it/, leftover = /who looks first/;
     const [next, unanswered] = await told({ ...failed, worker_version: `${VERSION}+identity-copy-unconfirmed` }, { moderation_actions: [asked('vs_1', 'dispatched')] });
-    assert.equal(next, 'review_and_execute'); assert.match(unanswered!, vendor); assert.doesNotMatch(unanswered!, leftover);
+    assert.equal(next, 'review_and_execute'); assert.doesNotMatch(unanswered!, vendor, 'the owner ruled that silence stops nothing'); assert.doesNotMatch(unanswered!, leftover);
     const emptied = { profiles: [{ id: USER, role: 'user', account_status: 'deleted' }] }, copy = { ...failed, worker_version: `${VERSION}+identity-copy-unconfirmed` };
     const [stop, only] = await told(copy, { ...emptied, moderation_actions: [asked('vs_1', 'dispatched')] });
-    assert.equal(stop, 'review_and_execute', 'an emptied profile does not prove that every other step worked'); assert.match(only!, vendor);
+    assert.equal(stop, 'review_and_execute', 'an emptied profile does not prove that every other step worked'); assert.doesNotMatch(only!, vendor);
     for (const rows of [{}, emptied]) {
       const [again, why] = await told(copy, { ...rows, moderation_actions: [asked('vs_1', 'dispatched'), asked('vs_1', 'not_performed')] });
-      assert.equal(again, 'review_and_execute', 'the next attempt asks again'); assert.match(why!, refused); assert.doesNotMatch(why!, vendor);
+      assert.equal(again, 'review_and_execute', 'the next attempt asks again'); assert.match(why!, refused);
       const [mixed, texts] = await told(copy, { ...rows, moderation_actions: [asked('vs_1', 'dispatched'), asked('vs_1', 'not_performed'), asked('vs_2', 'dispatched')] });
-      assert.equal(mixed, 'review_and_execute', 'one of the two can still be asked for'); assert.match(texts!, refused); assert.match(texts!, vendor);
+      assert.equal(mixed, 'review_and_execute', 'one of the two can still be asked for'); assert.match(texts!, refused);
     }
     const [, objects] = await told({ ...failed, worker_version: `${VERSION}+storage-unconfirmed` });
     assert.match(objects!, leftover); assert.doesNotMatch(objects!, vendor);
@@ -478,7 +498,7 @@ describe('deletion report', () => {
       const [, both] = await told({ ...failed, worker_version: version, deleted_counts: { posts: 1 } });
       assert.match(both!, unrecorded); assert.match(both!, leftover);
       const [held, named] = await told({ ...failed, worker_version: version, deleted_counts: { posts: 1 } }, { ...emptied, moderation_actions: [asked('vs_1', 'dispatched')] });
-      assert.equal(held, 'review_and_execute', 'a later attempt recorded what it would not ask'); assert.match(named!, vendor); assert.doesNotMatch(named!, unrecorded);
+      assert.equal(held, 'review_and_execute', 'a later attempt recorded what it would not ask'); assert.doesNotMatch(named!, vendor);
     }
     for (const table of ['media_asset_lifecycle_events', 'moderation_actions']) {
       const [wait, why] = await told(failed, { media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER, ...RECORD }] }, { fail: [table] });
@@ -487,6 +507,7 @@ describe('deletion report', () => {
     const finished = { status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', deleted_counts: { posts: 1 } };
     for (const version of ['2026-12-18.2', null]) { const [hold, why] = await told({ ...finished, worker_version: version }); assert.equal(hold, 'hold_for_decision'); assert.match(why!, /kept no record/); }
     assert.match((await told({ ...finished, worker_version: '2027-01-01.1+new-unknown.storage-unconfirmed' }))[1]!, /never confirmed removed/);
+    assert.deepEqual(await told({ ...finished, worker_version: `${KEEPS}+identity-copy-unconfirmed` }), ['none', ''], 'the copy has its own record, and this receipt cannot lead to it');
   });
   it('reads no meaning into evidence that went with the identity or was never kept', async () => {
     const gone = (await read(world(dispatched, noProfile), { identity: false })).evidence;

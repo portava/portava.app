@@ -112,7 +112,7 @@ import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } f
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
 import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
-import { fileTargets, keyWithQuestion, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
+import { addUnwritten, fileTargets, keyWithQuestion, looksLikeTheirs, plainReference, whoseFile, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
 import { restoredRecordOf } from "../../lib/media/purgePaths.js"; import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from "./accountMediaDeletion.js";
 
@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.5";
+export const DELETION_WORKER_VERSION = "2026-12-18.6";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -229,9 +229,9 @@ function collectOwnedReference(
   for (const bucket of REFERENCE_BUCKETS) {
     const ref = resolveStoragePath(value, bucket);
     if (ref.kind !== "path") continue;
-    const objects = objectsOf(ref.path, userId, bucket);
-    if (typeof objects === "string") { if (objects === "unclear" && looksLikeTheirs(value, userId)) targets.unclear += 1; return false; }
-    for (const path of [...objects, ...keyWithQuestion(value, bucket, userId)]) targets.push({ bucket, path });
+    const whose = whoseFile(ref.path, userId);
+    if (whose !== "theirs") { if (whose === "unclear" && looksLikeTheirs(value, userId)) targets.unclear += 1; return false; }
+    for (const path of [ref.path, ...keyWithQuestion(value, bucket, userId)]) targets.push({ bucket, path });
     return true;
   }
   if (looksLikeTheirs(value, userId)) targets.unclear += 1; return false;
@@ -487,13 +487,13 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
-    if (readiness.error || readiness.data !== true) return refused('Permanent deletion reconciliation schema is unavailable');
-  } catch { return refused('Permanent deletion reconciliation schema is unavailable'); }
+    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE);
+  } catch { return refused(RULES_UNAVAILABLE); }
   const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });
-    if (!error && data?.ok === false) return refused(String(data.error ?? 'Deletion authorization unavailable'));
+    if (error?.code === 'P0001' && error.message === 'buddy_booking_underway') return refused(`${ERASURE_HELD}:buddy_booking`); if (!error && data?.ok === false) return refused(String(data.error ?? 'Deletion authorization unavailable'));
     if (error || data?.ok !== true || typeof data.requestId !== 'string' || data.token !== token) return refused(await releaseUnstartedClaim(sc, userId, token, opts)); claim = data;
   } catch { return refused(await releaseUnstartedClaim(sc, userId, token, opts)); }
   // Never release an uncertain execution for automatic retry. A thrown operation
@@ -1104,7 +1104,7 @@ async function executeAccountDeletionSteps(
   if (!provErasureOk) {
     warnings.push(
       providerErasureRefs.length > 0
-        ? `provider copy of identity verification may remain; ${vendorJournal ? "check at the provider" : "redact by hand"}: ${providerErasureRefs.join(", ")}`
+        ? vendorJournal ? `the identity provider did not confirm that it erased ${providerErasureRefs.length} copy or copies of an identity check. Where it never answered, only its own reference is kept, without this person` : `provider copy of identity verification may remain; redact by hand: ${providerErasureRefs.join(", ")}`
         : "provider copy of identity verification may remain (references unavailable — see the step error)",
     );
   } if (keepReferenceRows) { warnings.push('An identity provider request could not be confirmed as recorded, so this attempt did not send it and kept its row. If it was recorded after all, the next attempt does not send it either, and somebody has to check with the provider'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
@@ -1644,9 +1644,9 @@ async function executeAccountDeletionSteps(
   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   // Every named step has run by now, whatever a vendor did. Rows with no step of
-  // their own go with the sign-in identity, and so do the only records that name a
-  // vendor's copy. Until the vendor has accepted each request, all of that stays.
-  if (!await step(steps, "confirm_identity_provider_erasure", () => assertVendorCopiesSettled(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  // their own go with the sign-in identity, and so do the records that tie a vendor's
+  // copy to the person. A refusal stops here; silence keeps a reference without them.
+  if (!await step(steps, "confirm_identity_provider_erasure", () => settleVendorCopies(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
@@ -1816,8 +1816,8 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
-import { assertVendorCopiesSettled, mustKeepReferences, unresolvedReferences } from '../identityVerification/providerErasure.js';
+import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
 
@@ -1851,8 +1851,8 @@ async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, 
   if (evidence) {
     const journal = identityRedactionJournal(sc, userId, { p_admin: opts.actorId!, p_request: requestId, p_generation: opts.generation! }, evidence.includes('identity-requests-unrecorded'));
     const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, requestId, evidence, journal);
-    if (!outcome.ok) for (const { provider, reference, answer } of await journal.unstored()) {
-      outcome.warnings.push(`The identity provider's answer could not be stored, and the next attempt reads it as no answer. ${provider} ${reference}: ${answer === 'accepted' ? 'accepted the erasure' : 'did not erase its copy'}. Keep this with the request`);
+    if (!outcome.ok) for (const { answer } of await journal.unstored()) {
+      outcome.warnings.push(`The identity provider ${answer === 'accepted' ? 'accepted the erasure of a copy' : 'did not erase a copy'}, and that answer could not be stored. The next attempt reads it as no answer and keeps the provider's reference without this person`);
     }
     return { inherited: evidence, outcome };
   }
@@ -1862,7 +1862,7 @@ async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, 
 
 /** Holds are read before the claim, just after it, and before the identity goes.
  * A record written by someone else between the last two is met by the third read,
- * after the content is gone. Closing that gap needs a database lock. */
+ * after the content is gone. For a Buddy booking the database closes that gap. */
 async function refuseHeldAccount(sc: any, userId: string): Promise<void> {
   const held = await accountErasureHold(sc, userId);
   if (held) throw new Error(held);
@@ -1947,18 +1947,18 @@ function collectRowPath(bucket: string, path: string, userId: string, targets: F
   // record before this step, if the record was theirs.
   const record = restoredRecordOf(path);
   if (record) { targets.restored.push(record); return; }
-  const objects = objectsOf(path, userId, bucket);
-  if (objects === 'other') targets.others += 1;
-  else if (objects === 'unclear') targets.unclear += 1;
-  else for (const object of objects) targets.push({ bucket, path: object });
+  const whose = whoseFile(path, userId);
+  if (whose === 'other') targets.others += 1;
+  else if (whose === 'unclear') targets.unclear += 1;
+  else targets.push({ bucket, path });
 }
 
 /** What only all the names together can tell. A file of somebody else is kept, and
  * that is all there is to say. A name that looks like theirs and leads nowhere may
  * leave an object behind, so the receipt carries the mark of a refused removal. */
 async function finishCollection(sc: any, userId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
-  const uploads = targets.filter(({ bucket }) => bucket === POST_MEDIA_BUCKET).map(({ path }) => path);
-  for (const path of unnamedOriginals(uploads, userId)) targets.push({ bucket: POST_MEDIA_BUCKET, path });
+  const left = await addUnwritten(sc, userId, targets).catch(() => null);
+  if (left !== 0) { steps.push({ step: 'collect_renamed_paths', ok: false, error: left === null ? 'who else names them could not be read' : `${left} of them belong to a row of somebody else` }); warnings.push('Storage may have files of theirs under another name than their rows give. Some were kept, because somebody else names them or could not be ruled out — those objects may remain in storage'); }
   if (targets.others > 0) warnings.push(`${targets.others} post media name(s) lead to a file of somebody else. Those files were kept`);
   await reportKeptRestorations(sc, steps, warnings, targets.restored);
   if (targets.unclear === 0) return;

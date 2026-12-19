@@ -4,7 +4,7 @@
  * authority to do anything. The receipt is read again at the end, so an answer
  * never mixes two states. What cannot be read is `unknown`, never zero. Tokens,
  * the person's id, storage paths and vendor references stay out of the answer. */
-import { bookingsUnderway, ERASURE_HOLD_FORBIDDEN, MEDIA_REFUSALS, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
+import { BOOKING_HOLDS, bookingsUnderway, ERASURE_HOLD_FORBIDDEN, MEDIA_REFUSALS, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
 import { readRedactionRows, redactionStates } from './identityRedactionJournal.js';
 import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 
@@ -16,7 +16,7 @@ export type DeletionPhase =
 type Count = { value: number | null; meaning: 'total' | 'at_least' | 'unknown' };
 export type DeletionReason = ReceiptCaveat | 'counts_not_recorded_yet' | 'attempt_start_unknown' | 'media_outcome_unknown'
   | 'identity_vendor_outcome_unknown' | 'identity_vendor_not_erased' | 'evidence_unreadable' | 'default_saved_collection' | `held_${ErasureHold}`
-  | 'outcomes_not_recorded' | 'records_not_checked' | 'bookings_underway' | 'open_reports' | typeof ERASURE_HOLD_UNREADABLE | typeof ERASURE_HOLD_FORBIDDEN;
+  | 'outcomes_not_recorded' | 'records_not_checked' | 'open_reports' | typeof ERASURE_HOLD_UNREADABLE | typeof ERASURE_HOLD_FORBIDDEN;
 
 export interface DeletionReconciliation {
   requestId: string; generation: string; phase: DeletionPhase; requestedAt: string | null; completedAt: string | null;
@@ -27,7 +27,7 @@ export interface DeletionReconciliation {
   receipt: { workerVersion: string | null; policyVersion: string | null; deleted: Record<string, Count>; tombstoned: Record<string, Count> };
   evidence: { identity: 'present' | 'absent' | 'unknown'; erasureBegan: boolean | null; mediaObjectsUnknown: number | null;
     identityVendor: { accepted: number; unknown: number; notPerformed: number } | null;
-    /** Their own Buddy bookings that are agreed and not finished. None of them holds the account. */
+    /** Buddy bookings under way, as the traveller or the Buddy. Each one holds the account. */
     bookingsUnderway: number | null; openReports: number | null };
   /** Record types that may hold open commitments and that this service cannot read. */
   notChecked: UncheckedRecord[];
@@ -51,10 +51,8 @@ const DECISIONS = {
   unread: 'Evidence this rests on could not be read, so nothing is known either way. Refresh the report before anyone decides.',
   forbidden: 'This service is not allowed to read one of the record types that can block a deletion, and asking again will not help. It needs a read grant, or the owner has to decide without it.',
   unchecked: 'The record types under notChecked may hold open fares, trip funding, outings or reservation links. They would disappear with the account, or stay behind without it, and this service cannot read them. Somebody with database access has to look first. The owner has to decide what happens to them.',
-  bookings: 'This person has Buddy bookings that are agreed, under way or waiting for their confirmation. They would disappear with the account, for the Buddy as well. Look at them first. The owner has to decide whether such a booking should stop a deletion.',
   reports: 'Reports about this person are still open. They would stay, and lead to nobody once the account is gone. Review them first. The owner has to decide whether an open report should stop a deletion.',
   unanswered: 'The removal of a stored object was recorded as started, and its absence was never confirmed. Whether it was sent, refused or lost is unknown. Another attempt finishes only if that object is gone, and never asks again. If it is still stored, the owner has to decide whether an operator may ask again.',
-  vendor: 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt erases what is left here, does not ask again, and keeps the sign-in identity, because the only record that names that copy would go with it. The owner has to decide who checks with the provider, how the answer is recorded, and whether a deletion may finish without one.',
   vendorUnrecorded: 'An earlier attempt may have asked the identity provider to erase its copy, and kept no record of it. Another attempt does not ask again. The owner has to decide who checks with the provider before the deletion finishes.',
   vendorRefused: 'The identity provider was not asked to erase its copy, or refused. Another attempt asks again, and keeps the sign-in identity until it is accepted, so the provider has to be available and configured first. If it keeps refusing, for instance because it no longer has that copy, the owner has to decide who may close it.',
   leftover: 'An earlier attempt could not confirm that every stored object was removed, and no row names them any more. Another attempt cannot find them, and looking is easier while the account exists. The owner has to decide who looks first.',
@@ -195,7 +193,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
     let held = false, refuses = false, unread: typeof ERASURE_HOLD_UNREADABLE | typeof ERASURE_HOLD_FORBIDDEN | null = null;
     if (present && subject) {
       const found = await readErasureHolds(sc, subject);
-      for (const hold of found.holds) { held = true; refuses ||= hold !== 'open_dispute'; reasons.add(`held_${hold}`); }
+      for (const hold of found.holds) { held = true; refuses ||= hold !== 'open_dispute' && hold !== 'buddy_booking'; reasons.add(`held_${hold}`); }
       if (found.unread) { unread = found.unread; reasons.add(found.unread); }
       // The executor releases this guard before it dispatches, so it only
       // explains a dispatch that an older worker already made.
@@ -206,7 +204,6 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
       }, reasons)) { held = refuses = true; reasons.add('default_saved_collection'); }
     }
     const underway = present && subject ? await known(() => bookingsUnderway(sc, subject), reasons) : null;
-    if (underway) reasons.add('bookings_underway');
     const reported = present && subject ? await known(() => openReportsAgainst(sc, subject), reasons) : null;
     if (reported) reasons.add('open_reports');
     const notChecked = present ? await uncheckedRecords(sc) : [];
@@ -218,17 +215,18 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
       switch (phase) {
         case 'cancelled': return ['none', null];
         case 'completed_confirmed':
-          if (caveats.some(caveat => caveat !== 'earlier-counts-unknown')) return ['hold_for_decision', DECISIONS.copies];
+          // A copy at the provider has its own record by then, and this receipt cannot lead to it.
+          if (caveats.some(caveat => caveat !== 'earlier-counts-unknown' && !(caveat === 'identity-copy-unconfirmed' && stamp.keepsReferences))) return ['hold_for_decision', DECISIONS.copies];
           return unrecorded ? ['hold_for_decision', DECISIONS.unrecorded] : ['none', null];
         case 'pending': case 'failed':
           if (identity === 'unknown') return ['wait_then_refresh', null];
           if (identity === 'absent') return ['hold_for_decision', DECISIONS.unexplained];
-          if (held || unread) return [held || unread === ERASURE_HOLD_FORBIDDEN ? 'resolve_hold_then_review' : 'wait_then_refresh', all(held && DECISIONS.held, ...MEDIA_REFUSALS.map(([hold, text]) => reasons.has(`held_${hold}`) && text), cannotRead)];
+          if (held || unread) return [held || unread === ERASURE_HOLD_FORBIDDEN ? 'resolve_hold_then_review' : 'wait_then_refresh', all(reasons.has('held_buddy_booking') && BOOKING_HOLDS, [...reasons].some(reason => reason.startsWith('held_') && reason !== 'held_buddy_booking') && DECISIONS.held, ...MEDIA_REFUSALS.map(([hold, text]) => reasons.has(`held_${hold}`) && text), cannotRead)];
           if (reasons.has('evidence_unreadable')) return ['wait_then_refresh', DECISIONS.unread];
           // Safe whatever is still open: it repeats nothing, and erases what an
           // earlier attempt left behind or what was added since.
-          return ['review_and_execute', all(underway !== 0 && DECISIONS.bookings, reported !== 0 && DECISIONS.reports, notChecked.length > 0 && DECISIONS.unchecked, mediaObjectsUnknown !== 0 && DECISIONS.unanswered,
-            vendorUnknown ? DECISIONS.vendor : vendorUnrecorded && DECISIONS.vendorUnrecorded, vendorRefused && DECISIONS.vendorRefused, (unrecorded || caveats.includes('storage-unconfirmed')) && DECISIONS.leftover)];
+          return ['review_and_execute', all(reported !== 0 && DECISIONS.reports, notChecked.length > 0 && DECISIONS.unchecked, mediaObjectsUnknown !== 0 && DECISIONS.unanswered,
+            !vendorUnknown && vendorUnrecorded && DECISIONS.vendorUnrecorded, vendorRefused && DECISIONS.vendorRefused, (unrecorded || caveats.includes('storage-unconfirmed')) && DECISIONS.leftover)];
         // Settlement confirms a result that has already happened; it erases nothing.
         case 'dispatched_identity_absent': return ['confirm_result', null];
         case 'dispatched_identity_present': return ['hold_for_decision', all(refuses ? DECISIONS.refused : DECISIONS.dispatched, reasons.has('held_open_dispute') && DECISIONS.disputeGoes, cannotRead)];

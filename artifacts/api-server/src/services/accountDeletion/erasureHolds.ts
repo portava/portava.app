@@ -13,9 +13,9 @@
  * Whoever decides what happens to one of them wires that into the service and
  * removes its entry.
  *
- * One hold is not a refusal. An unresolved Rent-a-Buddy dispute goes with the
- * traveller's booking without a word, and the other party's case with it. Nobody
- * has ruled on that, and it cannot be undone, so it stops the deletion too.
+ * Two holds are not refusals. An unresolved Rent-a-Buddy dispute goes with the
+ * traveller's booking without a word. Nobody has ruled on that, and it cannot be
+ * undone. A booking under way would go the same way, and the owner ruled it must not.
  *
  * Three are about files. A media record goes only after every object the database
  * lists for it (4041), and the removal refuses the whole list over one entry that
@@ -29,7 +29,7 @@
 import { logger } from '../../lib/logger.js';
 import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
-import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
+import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 
 export const ERASURE_HELD = 'erasure_held';
@@ -43,8 +43,10 @@ export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
 export const LASTING_RECORDS = 'lasting_records_remain';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
+/** Not a hold either: the database lacks what this worker needs, or did not say. */
+export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | MediaHold;
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | MediaHold;
 /** The record names a file that is not known to be theirs. A post names the same file
  * and disagrees about whose it is. Nothing says where a copy of the file is. */
 export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
@@ -162,15 +164,15 @@ async function disputeOpen(sc: any, userId: string): Promise<boolean> {
   return false;
 }
 
-/** Their own bookings that are agreed and not finished. They go with the account,
- * for the Buddy as well. Nobody has ruled that they stop a deletion, so this is
- * for the report and no hold. `confirmed` is on old rows; today it is `scheduled`. */
+/** Agreed and not finished. `confirmed` is on old rows; today it is `scheduled`.
+ * The migration with the owner's rules keeps the same list for its two guards. */
+export const BOOKING_UNDERWAY = [...ACCEPTED_STATUSES, 'in_progress', 'completed_pending_traveler_confirmation'] as const;
+/** Bookings under way where they are the traveller or the Buddy. Each stops the deletion. */
 export async function bookingsUnderway(sc: any, userId: string): Promise<number> {
-  let found = 0;
-  for await (const ids of ownedIds(sc, 'rent_buddy_bookings', 'traveler_id', userId)) {
-    found += (await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).in('status', [...ACCEPTED_STATUSES, 'in_progress', 'completed_pending_traveler_confirmation']))).length;
-  }
-  return found;
+  const found = new Set<string>(), look = async (by: string, owner: string) => { for await (const ids of ownedIds(sc, 'rent_buddy_bookings', by, owner))
+    for (const { id } of await rowsOf('rent_buddy_bookings', sc.from('rent_buddy_bookings').select('id').in('id', ids).in('status', [...BOOKING_UNDERWAY]))) found.add(id); };
+  await look('traveler_id', userId); for await (const ids of ownedIds(sc, 'rent_buddy_profiles', 'user_id', userId)) for (const id of ids) await look('buddy_id', id);
+  return found.size;
 }
 
 /** Reports about this person that nobody has closed. They stay, and lead to nobody
@@ -197,7 +199,7 @@ async function mediaHolds(sc: any, userId: string, hold: (found: MediaHold) => v
     if (['PGRST202', '42883'].includes(error?.code)) return;
     if (error || !Array.isArray(paths)) throw unreadable(PATH_LIST, error);
     const doubtful = paths.filter(path => !goesWithAsset(path, asset.id, userId));
-    if (doubtful.length === 0) return (await otherNamesOf(sc, asset, paths, userId, rowsOf)).taken.length > 0 ? hold('foreign_media_file') : undefined;
+    if (doubtful.length === 0) return (await otherNamesOf(sc, asset, unwrittenFiles(paths, userId, asset.storage_bucket).guessed, userId, rowsOf)).taken.length > 0 ? hold('foreign_media_file') : undefined;
     const posts = await rowsOf('post_media', sc.from('post_media').select('user_id, thumbnail_storage_path, feed_storage_path')
       .eq('storage_bucket', asset.storage_bucket).eq('storage_path', asset.storage_path));
     const stranger = posts.some(post => post.user_id !== asset.owner_user_id), copies = posts.flatMap(post => [post.thumbnail_storage_path, post.feed_storage_path]);
@@ -223,7 +225,7 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   }
   for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
-  await check('open_dispute', () => disputeOpen(sc, userId));
+  await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0);
   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
   return { holds: [...holds].sort(), unread: failures.length === 0 ? null : failures.every(({ sqlstate }) => sqlstate === '42501') ? ERASURE_HOLD_FORBIDDEN : ERASURE_HOLD_UNREADABLE };
@@ -253,6 +255,7 @@ export const RECOVERY_CLOSED = 'It had already claimed the request, so the accou
 const CONTENT_GONE = 'This attempt already erased content, so the account can no longer be recovered. The sign-in identity is still there, with everything that is only removed together with it.';
 const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
 const REFUSALS: Record<string, string> = {
+  [RULES_UNAVAILABLE]: 'Permanent deletion is not available on this database. The current deletion rules are not installed there, or could not be checked. Trying again helps only once they are.',
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',
   [ERASURE_HOLD_FORBIDDEN]: "This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision.",
@@ -267,10 +270,12 @@ export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: stri
   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];
+export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.';
+const toDecide = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',').filter(hold => hold !== 'buddy_booking').join(', ').replaceAll('_', ' ');
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
-  ? `These records cannot be deleted until the owner decides what happens to them: ${error.slice(ERASURE_HELD.length + 1).replaceAll('_', ' ').replaceAll(',', ', ')}.${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${MEDIA_REFUSALS.map(([hold, text]) => (error.includes(hold) ? ` ${text}` : '')).join('')}` : REFUSALS[error] ?? null);
+  ? `${error.includes('buddy_booking') ? BOOKING_HOLDS : ''}${toDecide(error) && ` These records cannot be deleted until the owner decides what happens to them: ${toDecide(error)}.`}${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${MEDIA_REFUSALS.map(([hold, text]) => (error.includes(hold) ? ` ${text}` : '')).join('')}`.trim() : REFUSALS[error] ?? null);
 const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider accepted the request to erase its copy could not be read. Try again later.' : [
-  error.includes('unanswered') && 'The identity provider may have been asked to erase its copy, and never confirmed it. Another attempt does not ask again: the owner has to decide who checks with the provider, and how the answer is recorded.',
+  error.includes('not_kept') && 'The identity provider never confirmed that its copy is gone, and its reference could not be kept for a later check. Start another reviewed attempt, which keeps it and goes on without asking again.',
   error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured, then start another reviewed attempt, which asks again.',
 ].filter(Boolean).join(' '));
 

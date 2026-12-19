@@ -279,6 +279,21 @@ it("a concurrent booking winning after the availability read returns a schedule 
   assert.deepEqual(bookingPatches(), []);
 });
 
+it("an accept the database refuses because a party is unavailable is a conflict that does not say why", async () => {
+  const inner = responder("requested", [], BUDDY_USER);
+  const client = realClient(c => c.path === ANSWER_RPC
+    ? new Response(JSON.stringify({ code: "P0001", message: "booking_party_unavailable" }), { status: 400, headers: { "content-type": "application/json" } })
+    : inner(c));
+  const verified = withVerifiedBookingParties(client, [TRAVELER_ID, BUDDY_USER]);
+  _setTestClient(verified as any, true);
+  _setTestServiceClient(verified as any);
+  const res = await httpReq(`/api/rent-a-buddy/bookings/${BOOKING_ID}/accept`, {}, BUDDY_USER);
+  await settle();
+  assert.equal(res.status, 409);
+  assert.deepEqual(res.body, { error: "booking_party_unavailable", message: "This booking can no longer be accepted." });
+  assert.deepEqual(bookingPatches(), []);
+});
+
 describe("C: a failed transition is reported, not answered 200", () => {
   for (const t of TRANSITIONS) {
     it(`${t.name} — a DB error on the UPDATE returns 500, not ok`, async () => {

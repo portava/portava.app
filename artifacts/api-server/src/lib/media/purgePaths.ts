@@ -28,11 +28,17 @@ export const keyInAddress = (path: string): string => path.split('/').map(encode
 
 /** What else Storage may call the file that a record names. An upload that put the
  * name into its address as it was given made a file without the escapes, and ended
- * the name at a question mark or a hash. The record may still hold what was given. */
+ * the name at a question mark or a hash. The record may still hold what was given.
+ * What follows such a sign never named a file, so it cannot spoil a name either. */
 export function otherReadings(path: string): string[] {
   const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
-  const cut = path.replace(/[?#].*$| +$/s, '');
-  return [...new Set([cut, decoded(cut), decoded(path)])].filter(name => name !== path);
+  const cut = path.replace(/[?#].*$| +$/s, ''), whole = decoded(path);
+  return [...new Set([cut, decoded(cut), ...(UNREADABLE.test(whole) || EMPTY_PART_OR_STEP.test(whole) ? [] : [whole])])].filter(name => name !== path);
+}
+/** The same for several paths, without those that are among them. */
+export function readingsBeside(paths: readonly string[]): string[] {
+  const given = new Set(paths);
+  return [...new Set(paths.flatMap(otherReadings))].filter(name => !given.has(name));
 }
 
 type Query = PromiseLike<{ data: unknown; error: unknown }>;
@@ -41,25 +47,33 @@ async function rowsOrStop(_table: string, query: Query): Promise<any[]> {
   if (error || !Array.isArray(data)) throw new Error('Who else names a media file could not be read');
   return data;
 }
-/** Those other names for the files of one record, by who else has them. `free`: no
- * other record. `taken`: a record or a post of another person, so it may be their
- * file. One that another record of the same person has is left to that record. */
-export async function otherNamesOf(sc: any, asset: { id: string; owner_user_id: string; storage_bucket: string }, paths: readonly string[], personId: string, rowsOf = rowsOrStop): Promise<{ free: string[]; taken: string[] }> {
-  const free: string[] = [], taken: string[] = [];
-  const all = (table: string, queries: Query[]) => Promise.all(queries.map(query => rowsOf(table, query))).then(found => found.flat());
-  for (const name of new Set(paths.flatMap(otherReadings))) {
-    if (paths.includes(name)) continue;
-    const records = () => sc.from('media_assets').select('id, owner_user_id, uploader_user_id').eq('storage_bucket', asset.storage_bucket);
-    const posts = () => sc.from('post_media').select('user_id').eq('storage_bucket', asset.storage_bucket);
-    const [named, shown] = await Promise.all([
-      all('media_assets', [records().eq('storage_path', name), records().eq('thumbnail_path', name)]),
-      all('post_media', [posts().eq('storage_path', name), posts().eq('thumbnail_storage_path', name), posts().eq('feed_storage_path', name)])]);
-    const others = named.filter(record => record.id !== asset.id);
-    if (others.some(record => ![record.owner_user_id, record.uploader_user_id].includes(personId))
-      || shown.some(post => ![personId, asset.owner_user_id].includes(post.user_id))) taken.push(name);
-    else if (others.length === 0) free.push(name);
+/** The answer of a removal that met such a file. It may be another photo of theirs, or
+ * one of somebody else, and nothing here can tell, so a person has to look. */
+export const OTHER_NAME_STORED = 'Storage has a file under another name that this media record may mean. It was left: look at it, and remove it in Storage if it is the same one';
+
+const PLAIN = /^[\w./-]+$/, ASKED_AT_ONCE = 50;
+/** Who has a name that no row of this person gives, but that was worked out from one.
+ * `taken`: a record or a post of another person, so it may be their file. `kept`:
+ * another record of the same person, and it goes with that one. `free`: nobody. A
+ * record whose files are removed already does not keep a name for its person. */
+export async function otherNamesOf(sc: any, file: { id?: string; owner_user_id: string; storage_bucket: string }, names: readonly string[], personId: string, rowsOf = rowsOrStop): Promise<{ free: string[]; kept: string[]; taken: string[] }> {
+  const found = { free: [] as string[], kept: [] as string[], taken: [] as string[] }, plain = names.filter(name => PLAIN.test(name));
+  // A list in an address needs its own escapes, so a name with other signs is asked about alone.
+  const asks = names.filter(name => !PLAIN.test(name)).map(name => [name]);
+  for (let at = 0; at < plain.length; at += ASKED_AT_ONCE) asks.push(plain.slice(at, at + ASKED_AT_ONCE));
+  for (const asked of asks) {
+    const all = (table: string, query: () => any, columns: string[]) => Promise.all(columns.map(column => rowsOf(table, asked.length === 1 ? query().eq(column, asked[0]) : query().in(column, asked)))).then(rows => rows.flat());
+    const [records, posts] = await Promise.all([
+      all('media_assets', () => sc.from('media_assets').select('id, owner_user_id, uploader_user_id, storage_path, thumbnail_path, purge_status').eq('storage_bucket', file.storage_bucket), ['storage_path', 'thumbnail_path']),
+      all('post_media', () => sc.from('post_media').select('user_id, storage_path, thumbnail_storage_path, feed_storage_path').eq('storage_bucket', file.storage_bucket), ['storage_path', 'thumbnail_storage_path', 'feed_storage_path'])]);
+    for (const name of asked) {
+      const others = records.filter(record => record.id !== file.id && [record.storage_path, record.thumbnail_path].includes(name));
+      const shown = posts.filter(post => [post.storage_path, post.thumbnail_storage_path, post.feed_storage_path].includes(name));
+      const strange = others.some(record => ![record.owner_user_id, record.uploader_user_id].includes(personId)) || shown.some(post => ![personId, file.owner_user_id].includes(post.user_id));
+      found[strange ? 'taken' : others.some(record => record.purge_status !== 'completed') ? 'kept' : 'free'].push(name);
+    }
   }
-  return { free, taken };
+  return found;
 }
 
 export function purgePathOf(path: unknown, assetId: string, personId: string): PurgePath {

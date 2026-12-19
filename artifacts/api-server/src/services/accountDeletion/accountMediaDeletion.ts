@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
-import { goesWithAsset, namesOwnFiles, unnamedOriginals, uploadSiblings } from './accountFiles.js';
+import { goesWithAsset, namesOwnFiles, unwrittenFiles } from './accountFiles.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
@@ -130,10 +130,10 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
  * than the row gives. They go while it still names one of them, so an attempt that
  * stops here finds them again. The purge checks that no other name is left. */
 async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: Source, listed: string[]): Promise<void> {
-  const { free, taken } = await otherNamesOf(sc, source, listed, userId), names = [...listed, ...free];
+  const { beside, guessed } = unwrittenFiles(listed, userId, source.storage_bucket);
+  const { free, taken } = await otherNamesOf(sc, source, guessed, userId);
   if (taken.length > 0) throw new Error(FOREIGN_MEDIA_FILE);
-  const beside = source.storage_bucket === 'post-media' ? [...names.flatMap(path => uploadSiblings(path, userId)), ...unnamedOriginals(names, userId)] : [];
-  const copies = [...new Set([...free, ...beside])].filter(copy => !listed.includes(copy));
+  const copies = [...beside, ...free];
   if (copies.length === 0) return;
   const removed = await sc.storage.from(source.storage_bucket).remove(copies);
   if (removed.error) unavailable();

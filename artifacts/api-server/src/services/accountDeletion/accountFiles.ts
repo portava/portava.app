@@ -6,7 +6,7 @@
  * account, fails there until it is listed here or given a reason. */
 import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
-import { leavesItsFolder, otherReadings, purgePathOf } from '../../lib/media/purgePaths.js';
+import { leavesItsFolder, otherNamesOf, otherReadings, purgePathOf, readingsBeside } from '../../lib/media/purgePaths.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
 const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
@@ -40,32 +40,39 @@ export function unnamedOriginals(paths: readonly string[], userId: string): stri
   const named = new Set(paths.filter(path => GENERAL_UPLOAD.test(path)).map(path => path.slice(0, path.lastIndexOf('.')))), found = new Set<string>();
   for (const path of paths) {
     const [, base, filmed] = COPY.exec(path) ?? [];
-    if (!base || named.has(base) || ownerFromPath(base) !== userId) continue;
+    if (!base || named.has(base) || whoseFile(base, userId) !== 'theirs') continue;
     for (const original of (filmed ? [filmed] : ENDINGS).map(ending => `${base}.${ending}`)) for (const object of [original, ...uploadSiblings(original, userId)]) found.add(object);
   }
   return [...found];
 }
 
-const ownerOf = (path: string): string | null => leavesItsFolder(path) ? null : ownerFromPath(path);
+/** Whose file a stored path names: `other` if it carries somebody else's id, `unclear`
+ * if it carries nobody's or is malformed. Only theirs may be removed. A row of theirs
+ * is no proof: old backfills copied what an app had sent, unchecked. An id is the
+ * same one in capital letters. */
+export function whoseFile(path: string, userId: string): 'theirs' | 'other' | 'unclear' {
+  const owner = leavesItsFolder(path) ? null : ownerFromPath(path);
+  return !owner ? 'unclear' : owner.toLowerCase() === userId.toLowerCase() ? 'theirs' : 'other';
+}
 
-/** Whose file a stored path names, and what goes with it: the objects to remove if
- * it is this person's, `other` if the path carries somebody else's id, `unclear` if
- * it carries nobody's or is malformed. Only the first may be removed. A row of
- * theirs is no proof: old backfills copied what an app had sent, unchecked. */
-export function objectsOf(path: string, userId: string, bucket: string): string[] | 'other' | 'unclear' {
-  const owner = ownerOf(path);
-  if (owner !== userId) return owner ? 'other' : 'unclear';
-  // A link carries its name encoded, and a stored key may contain a percent sign.
-  const names = [path, ...otherReadings(path).filter(name => ownerOf(name) === userId)];
-  return [...new Set([...names, ...(bucket === 'post-media' ? names.flatMap(name => uploadSiblings(name, userId)) : [])])];
+/** What goes with the files that these paths name, and stands in none of them.
+ * `beside`: what an upload puts beside such a file. `guessed`: what is only worked
+ * out, which is any other name Storage may have for it, with its copies, and the
+ * original of a copy. Nobody gave those for this person, so `otherNamesOf` has to say
+ * who else has them before one is removed. */
+export function unwrittenFiles(paths: readonly string[], userId: string, bucket: string): { beside: string[]; guessed: string[] } {
+  const others = readingsBeside(paths).filter(name => whoseFile(name, userId) === 'theirs'), uploads = bucket === 'post-media';
+  const copies = (names: readonly string[]) => uploads ? names.flatMap(name => uploadSiblings(name, userId)) : [];
+  const known = new Set(paths), beyond = (names: readonly string[]) => [...new Set(names)].filter(name => !known.has(name) && known.add(name));
+  return { beside: beyond(copies(paths)), guessed: beyond([...others, ...copies(others), ...(uploads ? unnamedOriginals([...paths, ...others], userId) : [])]) };
 }
 
 /** A reference without an address may hold a key with a question mark in it. The one
  * reference parser (lib/storagePath) ends the path there, as it has to for a link,
  * so the key as it is written is added. Its folder is compared all the same. */
 export function keyWithQuestion(value: string, bucket: string, userId: string): string[] {
-  const key = value.startsWith(`${bucket}/`) && value.includes('?') ? objectsOf(value.slice(bucket.length + 1), userId, bucket) : [];
-  return typeof key === 'string' ? [] : key;
+  const key = value.slice(bucket.length + 1);
+  return value.startsWith(`${bucket}/`) && value.includes('?') && whoseFile(key, userId) === 'theirs' ? [key] : [];
 }
 
 /** Whether a media asset may take this object with it: it carries this person's id,
@@ -97,6 +104,26 @@ export const looksLikeTheirs = (value: string, userId: string): boolean => {
  * records of the restored files they name. */
 export type FileTargets = Array<{ bucket: string; path: string }> & { others: number; unclear: number; restored: string[] };
 export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0, restored: [] });
+
+/** Adds what goes with the named files and stands in no row. Returns how many were
+ * left, because a record or a post of somebody else has that very name. What an
+ * upload put beside a file is added even if nobody could be asked. A name that Storage
+ * would read as a step out of their folder leads to nothing that may be taken. */
+export async function addUnwritten(sc: any, userId: string, targets: FileTargets): Promise<number> {
+  const named = new Map<string, string[]>(); let left = 0;
+  for (const { bucket, path } of targets) { const paths = named.get(bucket); if (paths) paths.push(path); else named.set(bucket, [path]); }
+  const found = [...named].map(([bucket, paths]) => ({ bucket, ...unwrittenFiles(paths, userId, bucket) }));
+  for (const { bucket, beside } of found) {
+    targets.unclear += readingsBeside(named.get(bucket)!).filter(name => whoseFile(name, userId) !== 'theirs').length;
+    for (const path of beside) targets.push({ bucket, path });
+  }
+  for (const { bucket, guessed } of found) {
+    const { free, kept, taken } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, guessed, userId);
+    for (const path of [...free, ...kept]) targets.push({ bucket, path });
+    left += taken.length;
+  }
+  return left;
+}
 
 type FileSource = { table: string; by: string; read: (sc: any) => any; order?: string; bare?: string; only?: readonly [column: string, values: readonly string[]] };
 /** Columns that can name a file, in rows that go with the sign-in identity.

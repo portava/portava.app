@@ -51,6 +51,36 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const kept = check(`DO $$ DECLARE c record; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='public.profiles'::regclass AND confrelid='auth.users'::regclass AND contype='f'
       LOOP EXECUTE format('ALTER TABLE public.profiles DROP CONSTRAINT %I',c.conname); END LOOP; END $$;`);
     assert.deepEqual([kept.verdict, kept.profile_goes_with_its_identity], ['blocked', false]);
+    for (const world of ['DROP FUNCTION public.account_deletion_rules_ready();', 'ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER account_deletion_refuses_booking;', 'REVOKE INSERT ON public.identity_copies_unconfirmed FROM service_role;']) {
+      const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
+    }
+  });
+  it('is blocked by the rollback of 4402, which takes its receipt along and keeps a reference, and clear once it is back', () => {
+    const file = '4402_account_deletion_owner_rules.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
+    const up = body(`../../migrations/${file}`), down = body('../../../../../docs/qualification/claude-erasure-reconciliation/owner-rules.down.sql');
+    const receipt = (name: string) => `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${name}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
+    const kept = "INSERT INTO identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_rollback');";
+    const expect = (condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: not as expected'; END IF; END $$;`;
+    const gone = (name: string) => expect(`NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${name}')`), read = '4397_rescue_response_deletion_read.sql';
+    for (const [before, table] of [['', "to_regclass('public.identity_copies_unconfirmed') IS NULL"], [kept, "(SELECT count(*) FROM identity_copies_unconfirmed WHERE reference='vs_synthetic_rollback')=1"]] as const) {
+      const undone = `${receipt(file)}${before}${down}${gone(file)}${expect(table)}`, back = check(`${undone}${up}${before && expect(table)}`), without = check(undone);
+      assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
+    }
+    assert.equal(check(`${receipt(read)}${body('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.down.sql')}${gone(read)}`).worker_gate_ready, true, 'the rollback of 4397 takes its receipt along too');
+  });
+  it('blocks where a trip would go with its owner', () => {
+    const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;
+    for (const action of ['ON DELETE CASCADE', '', 'ON DELETE RESTRICT', 'ON DELETE SET NULL NOT VALID']) {
+      const found = check(key(action)); assert.deepEqual([found.verdict, found.trip_stays_without_its_owner], ['blocked', false], action || 'no key at all');
+    }
+    const found = check(key('ON DELETE SET NULL')); assert.deepEqual([found.verdict, found.trip_stays_without_its_owner], ['clear', true]);
+  });
+  it('counts the copies an identity provider never confirmed, and leaves the finished receipts alone', () => {
+    const done = (worker: string) => row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}+identity-copy-unconfirmed'` });
+    const kept = "INSERT INTO public.identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_target_check');";
+    const found = check(`${done('2026-12-18.6')} ${kept}`); assert.deepEqual([found.verdict, found.identity_copies_never_confirmed, found.receipts_needing_review], ['clear', 1, {}]);
+    assert.doesNotMatch(JSON.stringify(found), /vs_synthetic/);
+    assert.deepEqual(check(done('2026-12-18.5')).receipts_needing_review, { finished_with_unconfirmed_copies: 1 }, 'an older worker kept no reference');
   });
   it('refuses to answer a role that row-level security hides receipts from', () => {
     const asked = psql(`BEGIN; ${row('failed', { retry_count: '1' })} CREATE ROLE synthetic_auditor; GRANT USAGE ON SCHEMA public TO synthetic_auditor; GRANT SELECT ON ALL TABLES IN SCHEMA public TO synthetic_auditor;
@@ -158,7 +188,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       ['a size below zero', `${record(`${mine}/1.jpg`)} UPDATE media_assets SET size_bytes=-1 WHERE id='${asset}';`, records],
       ...['%2e%2e', '%2E', '.%2e', '%2E.'].map(step => [`a path with the escaped step ${step}`, record(`${mine}/${step}/${theirs}/1.jpg`) + shown(mine, `${mine}/${step}/${theirs}/1.jpg`), both]),
       ['a path with an escaped slash around a step', record(`${mine}/a%2f..%2F1.jpg`) + shown(mine, `${mine}/a%2f..%2F1.jpg`), both],
-      ['a name with a percent sign, an escaped dot or an escaped slash in it', record(`${mine}/50%.jpg`) + shown(mine, `${mine}/1%2ejpg`, ',feed_storage_path', `,'${mine}/a%2Fb.feed.jpg'`), clear],
+      ['a name with a percent sign, an escaped dot or an escaped slash in it', record(`${mine}/50%.jpg`) + shown(mine, `${mine}/1%2ejpg`, ',feed_storage_path', `,'${mine}/a%2Fb.feed.jpg'`), ['review_receipts', {}]],
+      ['their own folder in capital letters', record(`${mine.toUpperCase()}/1.jpg`) + shown(mine, `${mine.toUpperCase()}/1.jpg`), clear],
       ['a path with a backslash', record(`${mine}/a\\1.jpg`), records],
       ['a path that leaves its folder', record(`_recovered/${asset}/../../${mine}/1.jpg`), records],
       ['a restored file of their own', record(`_recovered/${at}/original.jpg`) + shown(mine, `_recovered/${at}/original.jpg`), clear],
@@ -169,6 +200,23 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     // A database before 4041 has no list. The record's own two paths still count.
     const before = 'DROP FUNCTION public.media_permanent_purge_paths(uuid) CASCADE;';
     for (const [world, expected] of [[record(`${theirs}/1.jpg`), records], [`${record(`${mine}/1.jpg`)} UPDATE media_assets SET thumbnail_path='' WHERE id='${asset}';`, records], [record(`${mine}/1.jpg`), clear], [stranger, posts]] as const) assert.deepEqual(rows(world + before), expected);
+  });
+  it('counts the rows whose file Storage may have under another name, in every place that names one', () => {
+    const mine = randomUUID(), asset = randomUUID(), post = randomUUID();
+    const world = (path: string, thumb: string | null, shown: [string, string | null, string | null]) => { const lit = (value: string | null) => value === null ? 'NULL' : `'${value}'`; return `INSERT INTO auth.users(id,email) VALUES('${mine}','${mine}@synthetic.invalid');
+      INSERT INTO profiles(id,handle,name) VALUES('${mine}','synth_${mine.slice(0, 8)}','SYNTHETIC') ON CONFLICT (id) DO NOTHING; SET LOCAL session_replication_role=replica;
+      INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,width,height) VALUES('${asset}','${mine}','${mine}','post-media','${mine}/${path}',${lit(thumb && `${mine}/${thumb}`)},'image','image/jpeg',10,10);
+      INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${mine}','SYNTHETIC','private','active');
+      INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path,thumbnail_storage_path,feed_storage_path) VALUES('${post}','${mine}','image','image/jpeg',${shown.map(name => lit(name && `${mine}/${name}`)).join(',')});`; };
+    const told = (...args: Parameters<typeof world>) => { const found = check(world(...args)); return [found.verdict, found.rows_whose_file_may_have_another_name, found.rows_naming_a_file_not_known_to_be_theirs]; };
+    const media = { media_records: 1 }, posts = { post_media_rows: 1 };
+    for (const [what, args, counted] of [
+      ['a question mark', ['1.jpg?v=2', null, ['2.jpg', null, null]], media], ['a hash in the thumbnail', ['1.jpg', '1#.jpg', ['2.jpg', null, null]], media], ['a space at the end', ['1.jpg ', null, ['2.jpg', null, null]], media],
+      ['an escaped sign in a post', ['1.jpg', null, ['a%20b.jpg', null, null]], posts], ['one in its thumbnail', ['1.jpg', null, ['2.jpg', 'a%0Ab.jpg', null]], posts], ['one in its feed copy', ['1.jpg', null, ['2.jpg', null, 'a%C3%BC.jpg']], posts],
+      // 4041 lists what a post says about copies for the record of the same file.
+      ['a copy of the photo of the record', ['1.jpg', null, ['1.jpg', 'a%20b.jpg', null]], { ...media, ...posts }],
+    ] as Array<[string, Parameters<typeof world>, unknown]>) assert.deepEqual(told(...args), ['review_receipts', counted, {}], what);
+    for (const name of ['1.jpg', '50%.jpg', '1%2.jpg', 'a b.jpg', 'ü+&.jpg']) assert.deepEqual(told(name, `t-${name}`, [name, `t-${name}`, `f-${name}`]), ['clear', {}, {}], name);
   });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}

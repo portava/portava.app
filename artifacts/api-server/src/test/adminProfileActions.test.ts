@@ -488,12 +488,12 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     assert.equal(profileUpdate.data.account_status, "deleted");
     assert.strictEqual(profileUpdate.data.avatar_url, null);
   });
-  it("says why a deletion stopped before the sign-in identity, and which provider copy to check", async () => {
+  it("says why a deletion stopped before the sign-in identity, and keeps the provider's reference out of the reply", async () => {
     setClient([], [], { verifications: [{ id: "v", provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }] });
     const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.deepEqual([status, body.error, body.ok], [409, "conflict", undefined]);
     assert.match(body.message, /was not asked to erase its copy, or refused.*can no longer be recovered/);
-    assert.ok(body.warnings.some((text: string) => text.includes("check at the provider: vs_synthetic")), JSON.stringify(body.warnings));
+    assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
   });
   it("keeps the warnings on a failure it has no words for, and says that recovery is closed", async () => {
     for (const failRpc of ["erase_memory_for_user", "erase_media_events_for_actor"]) {
@@ -502,7 +502,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
       assert.deepEqual([status, body.error], [500, "db_error"], failRpc);
       assert.match(body.message, /could not be confirmed\. It had already claimed the request, so the account can no longer be recovered\. Refresh/);
       assert.ok(body.warnings.length > 0 && !body.warnings.some((text: string) => text.includes("pending")), JSON.stringify(body.warnings));
-      if (failRpc === "erase_memory_for_user") assert.ok(body.warnings.some((text: string) => text.includes("check at the provider: vs_synthetic")), JSON.stringify(body.warnings));
+      if (failRpc === "erase_memory_for_user") assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
     }
   });
   it("does not say that recovery is closed when nothing claimed the request", async () => {

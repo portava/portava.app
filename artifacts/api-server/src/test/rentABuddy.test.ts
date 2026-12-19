@@ -5450,6 +5450,11 @@ describe("ordinary checkout package terms", () => {
     assert.equal(r.status, 409);
     assert.equal(r.body.error, "booking_terms_changed");
   });
+  it("answers a refused party with a conflict, not a server error, and does not say why", async () => {
+    setupState({ packages: [pkg], insertErrorOverrides: { rent_buddy_bookings: { message: "booking_party_unavailable", code: "P0001" } } });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, "booking_party_unavailable"); assert.doesNotMatch(JSON.stringify(r.body), /delet/i);
+  });
   it("retains the two-hour hourly total for hourly checkout", async () => {
     setupState();
     const r = await req("POST", "/api/rent-a-buddy/bookings", { ...body, packageId: undefined, reviewedTotalMinor: 5000 });

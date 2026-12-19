@@ -243,6 +243,7 @@ describe("RAB-05 plan, coordinator and rescue answers are decided at the last wr
       DELETE FROM public.rab_rescue_policies WHERE market='${market}';
       DELETE FROM public.identity_verifications WHERE user_id IN (${users});
       DELETE FROM public.rab_party_epochs WHERE user_id IN (${users});
+      DELETE FROM public.user_deletion_requests WHERE user_id IN (${users});
       DELETE FROM public.profiles WHERE id IN (${users});
       DELETE FROM auth.users WHERE id IN (${users});`, { single: true });
   });
@@ -551,5 +552,39 @@ describe("RAB-05 plan, coordinator and rescue answers are decided at the last wr
     await root.query("UPDATE public.rent_buddy_bookings SET expires_at=clock_timestamp()+interval '1 minute' WHERE id=$1", [id]);
     assert.equal((await answer(admin)).outcome, "ok");
     assert.equal(statusOf(await state([id]), id), "scheduled");
+  });
+
+  for (const side of ["traveller", "Buddy"] as const) it(`D1 a ${side} whose account is being deleted: no way of booking goes through, nothing is left behind, and nobody is told why`, async () => {
+    const make = () => offer({ accepted: true });
+    const single = await make(), coordinated = await make(), [a, b, c, d] = [await make(), await make(), await make(), await make()], h = await handoff({ expiresMs: 600_000 });
+    const operation = (await reserve(coordinated, 600_000)).op, series = await planOf([a, b]), team = await planOf([c, d], {});
+    await acceptRemainder(admin, h);
+    for (const o of [c, d]) await admin.query("SELECT public.rab_accept_team_role($1,$2,$3,$4)", [o.buddy.user, team, o.id, (await view(team, o.buddy.user)).token]);
+    const open = randomUUID(), asked = await makeBuddy();
+    await root.query(`INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,deposit_usd,cash_balance_usd,status,expires_at)
+      VALUES($1,$2,$3,$4,$5,(now()+interval '20 days')::date,'12:00',1,1,40,0,40,'requested',clock_timestamp()+interval '1 hour')`, [open, asked.id, traveler, market, service]);
+    // One Buddy of a plan is enough, and the last one is the hardest: the dates before it were already written.
+    const last = (x: Offer, y: Offer) => (x.id > y.id ? x : y), gone = side === "traveller" ? [traveler] : [single, coordinated, last(a, b), last(c, d), h.incoming].map((o) => o.buddy.user).concat(asked.user);
+    const decisions = { series: await decision(series, [a, b]), team: await decision(team, [c, d]), handoff: await decision(h.plan, [h.incoming], { total: 4000 }) };
+    const ways: Record<string, () => Promise<unknown>> = {
+      "a new request": () => offer({ buddy: single.buddy }),
+      "a request the Buddy accepts": () => one(admin, "SELECT public.rab_answer_open_request($1,$2,$3,$4,'accept') v", [asked.user, open, asked.id, traveler]),
+      "an offer the traveller confirms": () => act(admin, single, "confirm"),
+      "an offer the coordinator confirms": () => coordinate(admin, coordinated, operation, "execute"),
+      "a plan over several dates": () => confirm(admin, decisions.series), "a plan for a team": () => confirm(admin, decisions.team), "a handoff": () => confirm(admin, decisions.handoff),
+    };
+    const ids = [single, coordinated, a, b, c, d, h.incoming, h.outgoing].map((o) => o.id).concat(open);
+    for (const status of ["executing", "failed"]) {
+      await root.query(`INSERT INTO public.user_deletion_requests(user_id,status,execution_token,execution_started_at,execution_lease_expires_at)
+        SELECT x,$2,gen_random_uuid(),now(),'infinity' FROM unnest($1::uuid[]) x`, [gone, status]);
+      const was = await state(ids);
+      for (const [way, run] of Object.entries(ways)) assert.equal(await settle(run()), "booking_party_unavailable", `${way} while the request is ${status}`);
+      assert.deepEqual(await state(ids), was, "no booking, plan decision, receipt, event, notice or claim");
+      await root.query("DELETE FROM public.user_deletion_requests WHERE user_id=ANY($1)", [gone]);
+    }
+    // The same calls, unchanged, go through once nobody is being deleted: only that stood in the way.
+    for (const [way, run] of Object.entries(ways)) assert.equal(await settle(run()), "fulfilled", way);
+    const now = await state(ids);
+    assert.deepEqual([single, coordinated, a, b, c, d, h.incoming].map((o) => statusOf(now, o.id)).concat(statusOf(now, open)), Array(8).fill("scheduled"));
   });
 });

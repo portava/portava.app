@@ -2452,7 +2452,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       return res.json({booking:mapBooking(successor),replayed:true});
     return res.status(409).json({error:"offer_already_replaced"});
   }
-  if (error?.message==="rescue_changed" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
+  if (error?.message==="rescue_changed" || error?.message==="booking_party_unavailable" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
   // Recheck catalog terms under a database lock at insert.
   if (error?.code === "P0001" && error.message === "inventory_refresh_required") return res.status(409).json({error:error.message});
   if (error?.code === "P0001" && error.message === "booking_terms_changed") {
@@ -3315,7 +3315,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
 
   if (acceptErr?.code === "23P01") {
     return res.status(409).json({ error: "schedule_conflict", message: "Another session occupies this time." });
-  }
+  } if (acceptErr?.message === "booking_party_unavailable") return res.status(409).json({ error: "booking_party_unavailable", message: "This booking can no longer be accepted." });
   if (acceptErr || !(decision as any)?.outcome) {
     req.log?.error?.({ err: acceptErr, bookingId }, "accept: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });
