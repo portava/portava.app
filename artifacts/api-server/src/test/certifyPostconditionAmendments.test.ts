@@ -618,6 +618,40 @@ it("requires reviewed ownership for the memory trigger and private SQL helpers",
   }
 });
 
+describe("the Trail payment checks after 4395", () => {
+  const boundary = ORDER.find(f => f.startsWith("2973_"))!;
+  const file = "4385_trail_capture_withdrawal_fence.sql", later = "4395_trail_payment_cancellation.sql";
+  const without = ORDER.filter(f => f !== later);
+  const plan = (files: string[], applied: string[], source = sqlOf) => planPostconditionAmendments({
+    files, applied: new Set(applied), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const edited = (name: string) => (f: string) => sqlOf(f) + (f === name ? "\n-- changed" : "");
+
+  it("lets its four private helpers be private, and only once the reviewed file is installed", () => {
+    const helpers = /trail_fare_over\(uuid\)|trail_fare_payment_ended\(uuid\)|trail_fare_share_ended\(uuid,uuid,integer\)|trail_fare_end_withdrawn\(\)/g;
+    const current = plan([boundary], ORDER), before = plan([boundary], without);
+    assert.deepEqual(current.refused, []);
+    assert.equal(current.blocks.find(b => b.line === 419)!.text.match(helpers)?.length, 8, "each exempted once and checked once");
+    assert.equal(before.reasserted.length, 1, "a database without 4395 keeps the reviewed helpers of the files it has");
+    assert.equal(before.blocks.find(b => b.line === 419)!.text.match(helpers), null);
+    assert.equal(plan([boundary], ORDER, edited(later)).reasserted.length, 0, "an unreviewed 4395 exempts nothing");
+  });
+
+  it("reads 4385's four definitions as 4395 left them, and as 4385 left them before that", () => {
+    const original = plan([file], without), current = plan([file], ORDER);
+    assert.deepEqual(current.refused, []);
+    assert.equal(current.blocks.length, 1);
+    assert.ok(sqlOf(file).includes(original.blocks[0]!.text));
+    const pins = (text: string): string[] => text.match(/'[0-9a-f]{64}'/g) ?? [];
+    const was = pins(original.blocks[0]!.text), is = pins(current.blocks[0]!.text), own = pins(postconditionBlocks(sqlOf(later))[0]!.text);
+    assert.deepEqual([...is].sort(), [...own].sort(), "exactly the four definitions 4395 itself pins");
+    assert.deepEqual(was.map((pin, i) => pin === is[i]), [true, false, true, false]);
+    assert.ok(isAssertionOnlyDoBlock(current.blocks[0]!.text));
+    assert.equal(is.reduce((text, pin, i) => text.replace(pin, was[i]!), current.blocks[0]!.text), original.blocks[0]!.text, "nothing else changed");
+    for (const name of [file, later]) assert.deepEqual(plan([file], ORDER, edited(name)).blocks, original.blocks);
+  });
+});
+
 it("pins all four last-call functions and their grants only after reviewed 4390", () => {
   const file = "4350_roam_inbox_receipts.sql", later = "4390_roam_last_call.sql";
   const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({

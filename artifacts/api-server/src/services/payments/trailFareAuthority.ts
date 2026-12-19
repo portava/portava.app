@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { trailMovement } from '../../lib/masterRanking/trailMovement.js';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { evaluateReviewedTrip } from '../../lib/masterRanking/tripsHandoff.js';
 import { rankingDigest } from '../../lib/masterRanking/rank.js';
 import { getPaymentProvider } from './providerRegistry.js';
 import { intentCounters } from './paymentEventFold.js';
-import { PAYMENT_INTENT_STATES, intentHandle, type PaymentIntentSnapshot, type PaymentProvider, type CreatePaymentIntentRequest } from './PaymentProvider.js';
+import { PAYMENT_INTENT_STATES, intentHandle, type PaymentIntentSnapshot, type PaymentProvider, type PaymentResult, type CreatePaymentIntentRequest } from './PaymentProvider.js';
 
 const id=z.string().uuid(), n=z.number().int().nonnegative().safe();
 const amount=n.positive().max(9_000_000_000_000_000), currency=z.string().regex(/^[A-Z]{3}$/);
@@ -39,12 +40,14 @@ const fareDispute=z.object({state:z.enum(['needs_response','under_review','won',
   at:z.string().datetime({offset:true})});
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
-  binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement}),void_requested:z.boolean(),
+  binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement,valid_until:n.optional()}),void_requested:z.boolean(),
   // 4385: a capture was claimed and the processor's answer to it is not on record yet.
-  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  // 4395: somebody asked to cancel it. A request, never an outcome.
+  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
+  z.object({action:z.literal('request_cancel'),instruction:id}).strict(),
   z.object({action:z.literal('place_hold'),instruction:id}).strict(),
   z.object({action:z.literal('capture'),instruction:id}).strict(),
   z.object({action:z.literal('request_refund'),instruction:id,token:digest}).strict(),
@@ -77,7 +80,9 @@ async function rpc(name:string,args:Record<string,unknown>,trace?:Trace) {
   const result=await client.rpc(name,args);
   if(result.error) {
     if(trace) traceOf(trace,'store.'+name,args,{thrown:true});
-    throw new Error('Trips storage unavailable');
+    // Waiting for its database upgrade, or unable to tell: try again later. The error handler reads status and code.
+    throw Object.assign(new Error('Trips storage unavailable'),
+      ['SCHEMA_MISSING','SCHEMA_UNKNOWN'].includes(result.error.code) ? {status:503,code:'degraded_unavailable'} : {});
   }
   if(trace) traceOf(trace,'store.'+name,args,result.data);
   return result.data;
@@ -162,6 +167,158 @@ async function paymentStatus(row:History,provider:PaymentProvider,persist=true,s
     return {state,captured,refunded,fullHold,processorExposure:held+(captured-refunded)};
   } catch {return unknown;}
 }
+type Status=Awaited<ReturnType<typeof paymentStatus>>;
+const tookMoney=(status:Status)=>'captured' in status && (status.captured??0)>0;
+// What the processor may still reserve. It says nothing about the permission or about money taken.
+// 'releasing' lasts until the processor says the payment is canceled: until then a hold may stand, or still land.
+// What it once said about money taken or a cancelled payment stays true, also while it cannot be read.
+function holdState(row:History,status:Status) {
+  if(!row.claimed || tookMoney(status) || row.last_verified?.captured) return 'none' as const;
+  if(status.state==='canceled' || row.last_verified?.state==='canceled') return 'released' as const;
+  if(row.withdrawn) return 'releasing' as const;
+  return status.state==='held' ? 'held' as const : 'unknown' as const;
+}
+/** Hears why a release did not get further. It decides nothing. */
+type Unfinished=(why:unknown)=>void;
+/**
+ * The processor never answered the creation of this payment, so there is nothing to cancel by. The
+ * same creation under the same key gives the same payment. One that was never linked was never
+ * confirmed either, so it holds nothing, and it is cancelled right away.
+ */
+async function linkLost(row:History,owners:TrailFareOwners|undefined,unfinished?:Unfinished) {
+  const b=row.binding, scope={actor:b.payer,target:b.trip_id,request_id:row.request};
+  const checkout=await owners?.checkout?.(scope,row.id,{...allocation.parse(b),native_receipt:b.native_receipt});
+  if(!owners?.payments || checkout?.pricing.amount.amountMinor!==row.amount || checkout.pricing.amount.currency!==row.currency) {
+    unfinished?.('the payment has no reference, and its creation cannot be repeated');
+    return row;
+  }
+  if(await createIntent(owners.payments,scope,row.id,checkout.pricing,unfinished)!=='linked') return row;
+  return await ownRow(scope,row.id) ?? row;
+}
+/**
+ * Ends what the processor still holds for a payment whose permission has ended, and reads the
+ * result back. Only the processor's own 'canceled' is an ending: from then on it refuses a capture
+ * or a hold that a stalled worker still sends. Safe to repeat. A refused or lost attempt leaves
+ * the payment as it was, for the next try.
+ */
+async function releaseHold(ended:History,owners:TrailFareOwners|undefined,reason:'requested_by_payer'|'service_unavailable'='requested_by_payer',unfinished?:Unfinished):Promise<Status> {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return {state:ended.claimed?'reconciling':'withdrawn',processorExposure:ended.claimed?ended.amount:0};
+  const row=ended.withdrawn && ended.claimed && !ended.intent ? await linkLost(ended,owners,unfinished) : ended;
+  const before=await paymentStatus(row,provider);
+  // A reply that was not verified names no payment of ours, so nothing is cancelled on the strength of it.
+  if(!row.withdrawn || !row.intent || !('captured' in before) || before.captured || before.state==='canceled') return before;
+  try {
+    // A new key for each try: the processor answers a repeated key with the refusal it gave the first time.
+    const asked=await provider.cancelPaymentIntent({intent:row.intent,idempotencyKey:`trail-fare-release:${randomUUID()}:${row.id}`,reason});
+    if(asked.status!=='ok') unfinished?.(refusal(asked));
+  } catch(why) { unfinished?.(why); /* The payment itself is the authority, also after a lost reply. */ }
+  return paymentStatus(row,provider);
+}
+const refusal=(result:PaymentResult<unknown>)=>'the processor answered '+result.status+('reason' in result ? ': '+result.reason : '');
+const outcome=(status:Status)=>tookMoney(status) || status.state==='canceled' ? status.state : 'reconciling';
+async function ownRow(scope:FareScope,instructionId:string) {
+  return (await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===instructionId);
+}
+/**
+ * After a confirmed payment withdrawal in the review: releases what that request still holds for this
+ * payer. The withdrawal stands whatever happens here, and what is left is taken up by the sweep.
+ */
+export async function releaseWithdrawnHolds(scope:FareScope,owners?:TrailFareOwners):Promise<{hold:'released'|'releasing'|'unknown'}|null> {
+  try {
+    const rows=(await history(scope.actor,scope.target,scope.request_id)).filter(r=>r.claimed && r.withdrawn &&
+      r.last_verified?.state!=='canceled' && !r.last_verified?.captured);
+    const after:Status[]=[];
+    for(let start=0;start<rows.length;start+=4) after.push(...await Promise.all(rows.slice(start,start+4).map(r=>releaseHold(r,owners))));
+    const open=after.filter(status=>!tookMoney(status));
+    return open.length ? {hold:open.every(status=>status.state==='canceled')?'released':'releasing'} : null;
+  } catch {return {hold:'unknown'};}
+}
+const dueRelease=z.object({instruction:id,payer:id,trip:id,request:id});
+async function releaseOne(due:z.infer<typeof dueRelease>,owners:TrailFareOwners|undefined,unfinished?:Unfinished) {
+  const row=await ownRow({actor:due.payer,target:due.trip,request_id:due.request},due.instruction);
+  return row ? outcome(await releaseHold(row,owners,'requested_by_payer',unfinished)) : 'reconciling';
+}
+async function within<T>(limitMs:number,work:Promise<T>):Promise<T> {
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    return await Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(`no answer within ${limitMs} ms`)),limitMs);})]);
+  } finally {clearTimeout(timer);}
+}
+/**
+ * The sweep. Whatever is still held after its permission ended is on the database's list, however it got there.
+ * Each payment has `limitMs`, so one that never answers holds nobody up: it is tried again later. `waiting`
+ * counts everything that is left, not only what this pass tried. `unfinished` hears why one was not released.
+ */
+export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,limitMs=15_000,unfinished}:{most?:number;limitMs?:number;
+  unfinished?:(instruction:string,why:unknown)=>void}={}):Promise<{tried:number;released:number;taken:number;waiting:number;since:string|null}> {
+  const run={tried:0,released:0,taken:0,waiting:0,since:null as string|null};
+  if(owners?.payments?.id!=='fake' || !fakePaymentProviderPermitted()) return run;
+  const list=z.array(dueRelease).parse(await rpc('trail_fare_due_releases',{most,only_instruction:null}));
+  for(let start=0;start<list.length;start+=4) await Promise.all(list.slice(start,start+4).map(async due=>{
+    run.tried++;
+    const report=(why:unknown)=>unfinished?.(due.instruction,why);
+    try {
+      const state=await within(limitMs,releaseOne(due,owners,report));
+      if(state==='canceled') run.released++; else if(state!=='reconciling') run.taken++;
+    } catch(why) {report(why); /* It stays on the list. */}
+  }));
+  return {...run,...z.object({waiting:n,since:z.string().nullable()}).parse(await rpc('trail_fare_unreleased',{}))};
+}
+// `over`: the trip, the review or its terms have ended, so it cannot be taken any more.
+const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:name,amount,currency,linked:z.boolean(),over:z.boolean(),
+  capture_started_at:z.string().nullable(),permission_ended_at:z.string().nullable(),cancel_requested_at:z.string().nullable(),
+  operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
+  last_verified:z.object({at:z.string(),state:z.string()}).nullable()});
+/** For operators: payments without an outcome, fifty at a time. */
+export async function openFarePayments(after:string|null) {
+  const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));
+  return {payments,next:payments.length===50 ? payments.at(-1)!.instruction : null};
+}
+export const operatorCancel=z.object({case:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{3,127}$/)}).strict();
+/**
+ * An operator asks to cancel a payment that has no outcome, without the carrier. The answer is the
+ * processor's: 'canceled', what was taken, or 'reconciling'. There is no way to declare one.
+ */
+export async function operatorCancelFare(operator:string,instructionId:string,caseRef:string,owners?:TrailFareOwners) {
+  const asked=await rpc('trail_fare_operator_cancel',{operator,instruction_id:instructionId,case_ref:caseRef});
+  if(asked?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(asked.error)};
+  return {state:await releaseOne(dueRelease.parse(asked),owners)};
+}
+// `told`: their notice about this trip is on record as stored. `since`: when the first payment without one was started.
+const pendingPayer=z.object({trip:id,payer:id,told:z.boolean(),since:z.string().nullable()});
+export type PendingPayer={payer:string;told:boolean;since?:string|null};
+/**
+ * Whose Trail payment for this trip was started and has no outcome yet. Null: it could not be read,
+ * which is not the same as nobody. Without 4395 only `person` can be looked up. `complete` says so:
+ * whether others have one is not known then, nor who was told.
+ */
+export async function pendingFarePayers(trip:string,person:string):Promise<{payers:PendingPayer[];complete:boolean}|null> {
+  try {
+    const result=await getServiceClient()?.rpc('trail_fare_pending_payers',{target:trip});
+    if(result?.error?.code==='SCHEMA_MISSING') {
+      const own=await startedFarePayment({actor:person,target:trip,request_id:null});
+      return own==='unknown' ? null : {payers:own==='pending'?[{payer:person,told:false}]:[],complete:false};
+    }
+    return !result || result.error ? null : {payers:z.array(pendingPayer).parse(result.data),complete:true};
+  } catch {return null;}
+}
+/** Everybody whose trip, or whose place on it, has ended while their payment has no outcome, and who was not told. */
+export async function untoldFarePayers() {
+  return z.array(pendingPayer).parse(await rpc('trail_fare_pending_payers',{target:null}));
+}
+export async function farePayerTold(trip:string,payer:string) {
+  await rpc('trail_fare_payer_told',{target:trip,payer_id:payer});
+}
+/** The same, for one payer: in one review that they leave or replace, or in the whole trip. */
+export async function startedFarePayment(scope:{actor:string;target:string;request_id:string|null}):Promise<'pending'|'none'|'unknown'> {
+  try {
+    const rows=await history(scope.actor,scope.target,scope.request_id);
+    if(rows.some(r=>r.capture_pending)) return 'pending';
+    // Before 4385 a placed hold and a started capture look the same.
+    return rows.some(r=>r.capture_pending===undefined && r.claimed && !r.last_verified?.captured && r.last_verified?.state!=='canceled') ? 'unknown' : 'none';
+  } catch {return 'unknown';}
+}
 export async function fareHistory(actor:string,target:string,request:string|null,owners?:TrailFareOwners) {
   return summarizeFares(await history(actor,target,request),owners);
 }
@@ -180,6 +337,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   // pass: a missing approval, a calendar that moved, a block or a suspension. Unread reviews keep the history visible but cannot support a payment offer.
   const reviews=new Map<string,ReturnType<typeof current>>();
   const collectionBlocked=async(row:History)=>{
+    if(row.share_ended) return 'share_ended' as const;
     if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
     const review=reviews.get(row.request)??current({actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request});
     reviews.set(row.request,review);
@@ -191,7 +349,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     } catch {return 'not_now' as const;}
   };
   const summarize=async(row:History)=>{
-    const {intent:_,binding:__,...summary}=row;
+    const {intent:_,binding:__,share_ended:___,...summary}=row;
     const status=await paymentStatus(row,provider);
     const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
       owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
@@ -202,11 +360,15 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     // Reading the status may itself have put the outcome on record after this row was read.
     const open=row.capture_pending && status.state!=='canceled' && !('captured' in status && (status.captured??0)>0);
     const takeable=local && 'fullHold' in status && Boolean(status.fullHold) && !row.withdrawn && !row.native_canceled;
+    // The processor may be unreadable just now. Nothing is said about a new hold for money it was last seen holding, taking or letting go.
+    const seen=row.last_verified, past=row.capture_pending || Boolean(seen && (seen.captured || ['requires_capture','succeeded','canceled'].includes(seen.state)));
     const holdable=local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
-      !row.withdrawn && !row.native_canceled;
-    const blocked=takeable || holdable ? await collectionBlocked(row) : null;
+      !row.withdrawn && !row.native_canceled && !past;
+    // Until 4395 is installed the claim is refused, whatever the review says. It also adds cancel_requested to the row.
+    const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : await collectionBlocked(row);
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
+      hold:holdState(row,status),can_request_cancel:Boolean(open) && row.cancel_requested===false,
       can_place_hold:holdable && !blocked,...(holdable && blocked?{hold_blocked:blocked}:{}),
       can_capture:takeable && !blocked,...(takeable && blocked?{capture_blocked:blocked}:{}),
       refund_offer:refund && (previous?.state==='available' || previous?.state==='pending') ? {amount_minor:refund.amount_minor,token:rankingDigest(refund)} : null};
@@ -735,30 +897,45 @@ export async function planningFundingView(scope:FareScope,reviewed:Parameters<ty
     credited_lines:lines.sort((x,y)=>x.line-y.line),other_currencies:result.additional_fare_budgets??[]};
 }
 
+/** What a payer gave permission for, without what only follows from it. */
+const permitted=({native_amount_minor:_,...terms}:Omit<History['binding'],'native_amount_minor'> & {native_amount_minor?:number})=>terms;
 export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
   const ctx=await current(scope);
   if(!ctx) return null;
-  const instructions=await fareHistory(scope.actor,scope.target,scope.request_id,owners);
+  const rows=await history(scope.actor,scope.target,scope.request_id), summaries=await summarizeFares(rows,owners);
+  const outdated=new Set<string>();
   const offers=await Promise.all(ctx.lines.map(async l=>{
-    const recorded=instructions.some(row=>row.quote===ctx.quote && row.line===l.line);
-    let proof=await verified(ctx,l,owners);
+    // A permission that was never sent and was withdrawn can be given again (4395). Any other row decides this fare.
+    const recorded=summaries.some(row=>row.quote===ctx.quote && row.line===l.line &&
+      (row.state!=='withdrawn' || row.void_requested || row.cancel_requested===undefined));
+    let proof=await verified(ctx,l,owners), shareEnded=false;
     if(proof) {
       // A carrier's confirmed invoice exists independently of permission to
       // collect. Persisting its receipt creates no payer instruction or dispatch.
       const saved=await rpc('trail_fare_instruction',{...scope,op:'observe',p:proof.p});
       if(saved?.observed!==true) proof=null;
+      shareEnded=saved?.share_ended===true;
     }
+    // One booking has one permission, with one set of terms. With any other terms it cannot be used, nor given again.
+    const given=proof && rows.find(row=>row.provider===l.provider && row.binding.booking===proof.p.booking);
+    const changed=!!given && !!proof && !isDeepStrictEqual(permitted(given.binding),permitted({...l.allocation,locator:l.locator,
+      issuer:l.provider,booking:proof.p.booking,native_receipt:proof.p.receipt,settlement:proof.p.settlement,valid_until:proof.p.until}));
+    if(changed) outdated.add(given.id);
     const terms=l.terms;
     return {line:l.line,provider:l.provider,...('leg' in terms
       ? {from_stop:terms.leg.from_stop,to_stop:terms.leg.to_stop,depart_from:terms.leg.depart_from,depart_until:terms.leg.depart_until}
       : {kind:terms.service.kind,from_stop:terms.stop,to_stop:terms.stop,depart_from:terms.start,depart_until:terms.end}),
       party:terms.passengers.length,
-      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded?null:proof?.token??null,
+      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded || shareEnded || changed?null:proof?.token??null,
+      ...(recorded?{}:shareEnded?{share_ended:true}:changed?{terms_changed:true}:{}),
       booking:proof?.p.booking??null,until:proof?.p.until??ctx.valid_until};
   }));
   // The owner read can take time. Recheck grants, quote and group facts before exposing results.
   const latest=await current(scope);
   if(!isDeepStrictEqual(ctx,latest)) return null;
+  // The claim compares with what the carrier confirms now, so a button that it would refuse is not shown.
+  const instructions=summaries.map(row=>!outdated.has(row.id) ? row : {...row,can_place_hold:false,can_capture:false,
+    ...(row.can_place_hold?{hold_blocked:'terms_changed' as const}:{}),...(row.can_capture?{capture_blocked:'terms_changed' as const}:{})});
   return {request:ctx.request,version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,offers,instructions};
 }
 async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'claim',owners?:TrailFareOwners,instructionId?:string,checkout?:Omit<CreatePaymentIntentRequest,'idempotencyKey'|'reference'|'payerProfileId'|'capture'>,funding?:{plan:unknown;budgets:Record<string,unknown>}) {
@@ -817,13 +994,26 @@ async function placeFareHold(scope:FareScope,instructionId:string,owners?:TrailF
   const opened=await openTrailFareIntent(scope,row.line,proof.token,row.id,checkout.pricing,owners);
   if(opened==='refused') return null;
   if(opened!=='linked') return {state:'reconciling'};
-  const linked=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===row.id);
-  if(!linked?.intent || !await claimCollection(scope,linked,'hold',owners)) return null;
+  const linked=await ownRow(scope,row.id);
+  if(!linked?.intent) return null;
+  if(!await claimCollection(scope,linked,'hold',owners)) {
+    await releaseLateHold(scope,row.id,owners);
+    return null;
+  }
   try {
     await provider.confirmPaymentIntent({intent:linked.intent,idempotencyKey:'trail-fare-hold:'+row.id,
       paymentMethodRef:checkout.paymentMethodRef,returnUrl:null});
   } catch { /* Check the same authorization after an interrupted reply. */ }
-  return {state:(await paymentStatus(linked,provider)).state};
+  const late=await releaseLateHold(scope,row.id,owners);
+  return {state:late??(await paymentStatus(linked,provider)).state};
+}
+// The permission can end between the claim and the processor's answer. What was placed then is
+// released here and not reported as held. Null: the permission still stands.
+async function releaseLateHold(scope:FareScope,instructionId:string,owners:TrailFareOwners) {
+  try {
+    const now=await ownRow(scope,instructionId);
+    return now && !now.withdrawn ? null : now ? outcome(await releaseHold(now,owners)) : 'reconciling';
+  } catch {return 'reconciling';}
 }
 
 async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDecision>,{action:'capture'|'request_refund'}>,owners?:TrailFareOwners) {
@@ -836,7 +1026,7 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
   const status=await paymentStatus(row,provider);
   if(command.action==='capture') {
     if('captured' in status && status.captured) return {state:status.state};
-    if(!('fullHold' in status) || !status.fullHold || row.withdrawn || row.native_canceled || row.void_requested) return null;
+    if(!('fullHold' in status) || !status.fullHold || row.withdrawn || row.native_canceled || row.void_requested || row.until<=Math.floor(Date.now()/1000)) return null;
     if(!await claimCollection(scope,row,'capture',owners)) return null;
     try {
       await provider.capturePaymentIntent({intent:row.intent,idempotencyKey:'trail-fare-capture:'+row.id,amountMinor:'full',partial:null});
@@ -876,7 +1066,21 @@ export async function decideFare(scope:FareScope,command:z.infer<typeof fareDeci
   if(command.action==='withdraw') {
     const r=await rpc('trail_fare_instruction',{...scope,op:'withdraw',p:{instruction:command.instruction}});
     if(r?.error==='capture_started') return {error:r.error} as const;
-    return r && !r.error ? {withdrawn:true} : null;
+    if(!r || r.error) return null;
+    const row=instruction.parse(r.instructions[0]);
+    if(!row.claimed) return {withdrawn:true};
+    // The permission has ended, whatever the release does. What was already taken stays taken.
+    const status=await releaseHold(row,owners).catch(()=>null);
+    return {withdrawn:true,state:status?outcome(status):'reconciling',hold:status?holdState(row,status):'releasing'};
+  }
+  if(command.action==='request_cancel') {
+    const r=await rpc('trail_fare_instruction',{...scope,op:'request_cancel',p:{instruction:command.instruction}});
+    if(!r || r.error) return null;
+    const row=instruction.parse(r.instructions[0]);
+    // Nothing was sent to the processor, and the claim that would send it is refused from now on.
+    if(!row.claimed) return {state:'withdrawn'};
+    const status=await releaseHold(row,owners).catch(()=>null);
+    return {state:status?outcome(status):'reconciling'};
   }
   const r=await decide(scope,command.line,command.token,'authorize',owners);
   return r ? {instruction:r.id} : null;
@@ -909,12 +1113,7 @@ async function requestFareVoid(scope:FareScope,id:string,owners?:TrailFareOwners
   if(result?.error) return null;
   const latest=instruction.parse(result.instructions.find((r:History)=>r.id===id));
   if(!latest.claimed) return {state:'withdrawn'};
-  const before=await paymentStatus(latest,provider);
-  if(!latest.intent || before.state==='reconciling' || before.state==='canceled' || ('captured' in before && before.captured)) return {state:before.state};
-  try {
-    await provider.cancelPaymentIntent({intent:latest.intent,idempotencyKey:'trail-fare-void:'+id,reason:'service_unavailable'});
-  } catch { /* The current intent is the authority even after a lost reply. */ }
-  return {state:(await paymentStatus(latest,provider)).state};
+  return {state:(await releaseHold(latest,owners,'service_unavailable')).state};
 }
 
 async function reviewPartyFunding(scope:FareScope,ctx:Context,expectedCurrency:string,owners?:TrailFareOwners,dispatch=false) {
@@ -1037,17 +1236,21 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   if (!funding) return 'refused';
   const claimed=await decide(scope,index,token,'claim',owners,instructionId,pricing,funding);
   if(!claimed || claimed.id!==instructionId) return 'refused';
+  return createIntent(provider,scope,instructionId,pricing);
+}
+/** Creates the payment at the processor and keeps its reference. The key is the payment's own, so a repeat gives the same one. */
+async function createIntent(provider:PaymentProvider,scope:FareScope,instructionId:string,pricing:FarePricing,unfinished?:Unfinished):Promise<'linked'|'reconciling'> {
   try {
     const result=await provider.createPaymentIntent({...pricing,idempotencyKey:'trail-fare:'+instructionId,
       reference:{kind:'trail_fare',id:instructionId},payerProfileId:scope.actor,capture:'manual'});
-    if(result.status!=='ok' && result.status!=='requires_action') return 'reconciling';
+    if(result.status!=='ok' && result.status!=='requires_action') {unfinished?.(refusal(result));return 'reconciling';}
     const s=result.value;
     if(result.provider!==provider.id || s.reference.kind!=='trail_fare' || s.reference.id!==instructionId || s.capture!=='manual' ||
       s.amount.amountMinor!==pricing.amount.amountMinor || s.amount.currency!==pricing.amount.currency ||
       s.chargeModel!==pricing.chargeModel || s.recipientRef!==pricing.recipientRef) return 'reconciling';
     const recorded=await recordObservation(provider,s);
     return recorded?'linked':'reconciling';
-  } catch {return 'reconciling';}
+  } catch(why) {unfinished?.(why);return 'reconciling';}
 }
 
 // The recorder's answer (4347): the dispute's current state, and for a lost
@@ -1171,7 +1374,13 @@ export async function recoverTrailFareIntent(provider:PaymentProvider,event:Paym
   if(s.capture!=='manual' || !isDeepStrictEqual(s.reference,event.reference) || !isDeepStrictEqual(intentHandle(s),intentHandle(event))) return false;
   const observed=await recordObservation(provider,s);
   if(!observed) return false;
-  if (observed.captured === 0 && observed.refunded === 0) return 'linked';
+  if (observed.captured === 0 && observed.refunded === 0) {
+    // A hold or a reference that arrives after its permission ended. Failing here must not refuse the report: the sweep has it too.
+    if(observed.state!=='canceled' && provider.id==='fake' && fakePaymentProviderPermitted()) try {
+      for(const due of z.array(dueRelease).parse(await rpc('trail_fare_due_releases',{most:1,only_instruction:s.reference.id}))) await releaseOne(due,{carriers:new Map(),payments:provider});
+    } catch { /* It stays on the list. */ }
+    return 'linked';
+  }
   const moves = await provider.readFareMovements?.(intentHandle(s));
   if (!moves || !moves.length || new Set(moves.map(m=>m.operation)).size !== moves.length) return 'posting_pending';
   let captured=0n, refunded=0n;

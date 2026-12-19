@@ -947,6 +947,10 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
     lines: [62, 240], hash: "e40ae0463085a5a4683332c888113dcf5ae70369b23e36f7a20e9f497d72a47c",
     successor: "3979_trip_kernel_admin_restore_participant_reissue.sql", successorHash: "e29aded8eeff36620442a1c157f5728b89e2ae0dc84f46e3e6494d6e64c7a4f9",
   },
+  "4385_trail_capture_withdrawal_fence.sql": {
+    lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400",
+  },
 };
 
 // These migrations explicitly make helpers private to their SQL owners.
@@ -985,6 +989,12 @@ const privateHelpers = [
   ]],
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
+  ]],
+  ["4395_trail_payment_cancellation.sql", "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400", [
+    "public.trail_fare_over(uuid)",
+    "public.trail_fare_payment_ended(uuid)",
+    "public.trail_fare_share_ended(uuid,uuid,integer)",
+    "public.trail_fare_end_withdrawn()",
   ]],
 ] as const;
 
@@ -1033,6 +1043,8 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       for (const [name, hash, functions] of privateHelpers) {
         if (name.startsWith("40") && !hasBooking) continue;
         if (name >= "4200" && !hasFence) continue;
+        // Before 4395 its helpers do not exist. Any other private function still fails the check.
+        if (name.startsWith("4395_") && !applied.has(name)) continue;
         if (!applied.has(name) || digest(sqlOf(name) ?? "") !== hash) return;
         signatures.push(...functions);
       }
@@ -1138,6 +1150,12 @@ END $post$;`);
     case "4005":
       return block.text.replace("position('telegraph_window_first_sequence' IN pg_get_functiondef('public.telegraph_backfill_message_sequences(uuid)'::regprocedure)) = 0",
         invalidHelper("public.telegraph_backfill_message_sequences(uuid)", "0cffbb67642c4acdbdb072b4b3647ca2efb4307ba46258f51f61deba925ce4c8"));
+    case "4395":
+      // 4395 extends two of the four definitions 4385 pinned. Require exactly
+      // the extended ones, and keep the other two, every grant and the column.
+      return block.text
+        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "2a26d0f3eecafe05598cf2b9c2bfb7473cd2a5834ce2158e7dfb345f361d3e4b")
+        .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "919c1e79d4dc6f4ad6225aeeb64fdbfbc423f2fb31cca6759cbeea3b4e04bc11");
     case "3979":
       if (block.firstLine === 62) return block.text
         .replace("position('ADMIN_RESTORE_PARTICIPANT' in d) > 0", "position('ADMIN_RESTORE_PARTICIPANT' in d) = 0")

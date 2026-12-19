@@ -172,6 +172,8 @@ describe("v2 migration checks on the service client", () => {
     ['4361', ['rpc/start_reviewed_safe_return']],
     ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start','rpc/notification_insert_unless_duplicate']],
     ['4391', ['rpc/roam_my_withdrawals']],
+    ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
+      'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],
@@ -604,12 +606,12 @@ describe("v2 migration checks on the service client", () => {
       }
     });
   }
-  it("refuses to open, hold or capture a Trail payment without 4385, before anything is sent, and keeps every way out", async () => {
+  for (const prefix of ["4385_", "4395_"]) it(`refuses to open, hold or capture a Trail payment without ${prefix.slice(0, 4)}, before anything is sent, and keeps every way out`, async () => {
     for (const mismatch of [false, true]) {
       const sent: string[] = [];
       const guarded = withV2SchemaCapability(base, async input => {
         if (String(input).includes("schema_migration_ledger"))
-          return Response.json(ledger.flatMap(row => row.filename.startsWith("4385_")
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
             ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
         sent.push(input instanceof Request ? input.url : String(input));
         return Response.json({});
@@ -627,7 +629,7 @@ describe("v2 migration checks on the service client", () => {
       }
       assert.deepEqual(sent, []);
       for (const whole of [false, true]) assert.equal(await rpc("trail_claim_funded_fare", { p: { version: "v", quote: "q" } }, whole), 200, "a reservation of limits names no payment");
-      for (const op of ["history", "page", "budget", "authorize", "withdraw", "request_void"]) assert.equal(await rpc("trail_fare_instruction", { op }), 200, op);
+      for (const op of ["history", "page", "budget", "authorize", "withdraw", "request_cancel", "request_void"]) assert.equal(await rpc("trail_fare_instruction", { op }), 200, op);
       for (const op of ["read", "withdraw", "withdraw_payment", "decline_payment"]) assert.equal(await rpc("trail_review_action", { op }), 200, op);
       for (const name of ["trail_link_fare_intent", "trail_record_fare_release", "trail_fare_credit"]) assert.equal(await rpc(name, {}), 200, name);
     }

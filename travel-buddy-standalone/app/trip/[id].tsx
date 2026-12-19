@@ -675,7 +675,7 @@ function TripDetailScreen() {
           <TripCloseoutCard tripId={trip.id} />
           <TripFareFollowup tripId={trip.id} />
           <TripPostTripCard tripId={trip.id} />
-        </> : null}
+        </> : live && trip.id && realTrip.status === 'cancelled' ? <TripFareFollowup tripId={trip.id} /> : null}
 
         {/* ── Trip Readiness — renders nothing when flag is off (null response) ── */}
         {live && trip.id ? (
