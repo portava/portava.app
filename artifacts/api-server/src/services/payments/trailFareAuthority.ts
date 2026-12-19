@@ -285,20 +285,30 @@ export async function operatorCancelFare(operator:string,instructionId:string,ca
   if(asked?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(asked.error)};
   return {state:await releaseOne(dueRelease.parse(asked),owners)};
 }
+// `told`: their notice about this trip is on record as stored. `since`: when the first payment without one was started.
+const pendingPayer=z.object({trip:id,payer:id,told:z.boolean(),since:z.string().nullable()});
+export type PendingPayer={payer:string;told:boolean;since?:string|null};
 /**
  * Whose Trail payment for this trip was started and has no outcome yet. Null: it could not be read,
  * which is not the same as nobody. Without 4395 only `person` can be looked up. `complete` says so:
- * whether others have one is not known then.
+ * whether others have one is not known then, nor who was told.
  */
-export async function pendingFarePayers(trip:string,person:string):Promise<{payers:Set<string>;complete:boolean}|null> {
+export async function pendingFarePayers(trip:string,person:string):Promise<{payers:PendingPayer[];complete:boolean}|null> {
   try {
     const result=await getServiceClient()?.rpc('trail_fare_pending_payers',{target:trip});
     if(result?.error?.code==='SCHEMA_MISSING') {
       const own=await startedFarePayment({actor:person,target:trip,request_id:null});
-      return own==='unknown' ? null : {payers:new Set(own==='pending'?[person]:[]),complete:false};
+      return own==='unknown' ? null : {payers:own==='pending'?[{payer:person,told:false}]:[],complete:false};
     }
-    return !result || result.error ? null : {payers:new Set(z.array(id).parse(result.data)),complete:true};
+    return !result || result.error ? null : {payers:z.array(pendingPayer).parse(result.data),complete:true};
   } catch {return null;}
+}
+/** Everybody whose trip, or whose place on it, has ended while their payment has no outcome, and who was not told. */
+export async function untoldFarePayers() {
+  return z.array(pendingPayer).parse(await rpc('trail_fare_pending_payers',{target:null}));
+}
+export async function farePayerTold(trip:string,payer:string) {
+  await rpc('trail_fare_payer_told',{target:trip,payer_id:payer});
 }
 /** The same, for one payer: in one review that they leave or replace, or in the whole trip. */
 export async function startedFarePayment(scope:{actor:string;target:string;request_id:string|null}):Promise<'pending'|'none'|'unknown'> {
@@ -891,7 +901,9 @@ export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
   if(!ctx) return null;
   const instructions=await fareHistory(scope.actor,scope.target,scope.request_id,owners);
   const offers=await Promise.all(ctx.lines.map(async l=>{
-    const recorded=instructions.some(row=>row.quote===ctx.quote && row.line===l.line);
+    // A permission that was never sent and was withdrawn can be given again (4395). Any other row decides this fare.
+    const recorded=instructions.some(row=>row.quote===ctx.quote && row.line===l.line &&
+      (row.state!=='withdrawn' || row.void_requested || row.cancel_requested===undefined));
     let proof=await verified(ctx,l,owners);
     if(proof) {
       // A carrier's confirmed invoice exists independently of permission to

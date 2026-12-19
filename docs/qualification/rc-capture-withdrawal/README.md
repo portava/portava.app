@@ -114,7 +114,7 @@ refused. No answer, or "no such payment", proves nothing, and the payment stays 
 | Who | Can | Cannot |
 | --- | --- | --- |
 | The payer | Ask to cancel a payment that is being taken, as often as they like | Undo it: the same booking is not charged again |
-| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference: one that is being taken, one that was withdrawn, or one that can't be taken any more because the trip, the review, its terms, its time or the payer's place ended (`over: true`, K19) | Declare an outcome, or end a payment that is still permitted and can still be taken |
+| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference: one that is being taken, one that was withdrawn, or one that can't be taken any more (`over: true`, K19): the trip, the review, its time or the payer's place ended, the carrier cancelled the booking, or the terms changed, which sharing limits again does too | Declare an outcome, or end a payment that is still permitted and can still be taken |
 
 The payment keeps who asked first and under which case. The admin access log has every read of the list
 and every request, refused ones too.
@@ -124,10 +124,15 @@ no reference to cancel by. Once the permission has ended, the creation is repeat
 which gives the same payment, and that is cancelled (K6). Such a payment was never confirmed, so it holds
 no money. It is listed with `linked: false` until then.
 
-**A withdrawal after the payment was sent is final for those fares.** One payment belongs to one booking
+**A withdrawal after the payment was sent is final for that fare.** One payment belongs to one booking
 and one payer, and a cancelled one can't be charged again. So the review says so before the withdrawal
-(`payment_sent`), refuses a new approval of the same fares afterwards with `payment_ended` (409), and
-shows that instead of the button. Fares that are quoted again have a payment of their own (K20).
+(`payment_sent`), and afterwards it names the fares whose payment ended (`ended_fares`). A payer's other
+fares can still be approved, held and paid (K22). Only when all of them have ended is a new approval refused
+with `payment_ended` (409), and the screen shows that instead of the button. Fares that are quoted again
+have payments of their own (K20).
+
+**A permission that was never sent ended no payment.** After its withdrawal the payer can give it again for
+the same booking and the same terms, and it is then held and paid once (K23).
 
 **A withdrawal releases the hold.** All four withdrawals end the permission of what was already sent
 to the processor and ask for the release at once. If that fails, or a hold lands after the withdrawal,
@@ -160,6 +165,11 @@ Every payer of such a payment gets a notice in the app, the person acting too, b
 not read the header. It stays there whatever happens to the push. Everyone but the person acting also gets
 the push. The hourly limit on trip pushes does not hold it back, quiet hours do. Both open
 `/trip-payments/<trip>`, a screen that needs neither the trip nor a place on it. An older app opens the trip.
+
+Each payer gets it once. The payment keeps that its payer was told (`payer_told_at`), and the push goes out
+with the notice that was stored. If that fails, or the process stops after the trip ended, a repeated request
+or the sweep tells whoever was missed, also when a place on the trip ended in some other way (K24). A payment
+that was settled in the meantime is not called pending any more.
 
 `unknown` means that the payments could not be read, and the person acting is told that rather than
 nothing. The other payers cannot be named then, so nobody else is notified and the server logs it. Without
@@ -244,6 +254,10 @@ the processor's file, not from what a worker says.
 | A processor that never answers about one payment | K9: the others are released in the same run |
 | A payment that can't be taken any more, without a withdrawal | K19: the trip, the review, the payer's place or the time ended. No capture after the time, and the operator can end it |
 | The same fares approved again after the withdrawal | K20: refused with the reason, and new fares work |
+| A payer with two fares, one of them ended | K22: the review names that one, and the other is approved, held and paid |
+| A permission withdrawn before it was sent, and given again | K23: held and paid once. One that was sent does not come back |
+| A notice that could not be stored, or a process that stopped before it | K24: told once, whoever does it and however often |
+| The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
 | Old implementation still wrong | N1, N2, S2 |
@@ -264,7 +278,8 @@ payment already taken, a request to cancel and each answer to it, and the hold a
 payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
-Deliberate faults, 14 in 4395 and 15 in the server code, were each caught by at least one of these tests.
+Deliberate faults, 26 in 4395, 26 in the server code and one in the test harness, were each caught by at
+least one of these tests.
 
 ## Run it
 
@@ -286,7 +301,7 @@ bash docs/qualification/rc-capture-withdrawal/suite.sh after artifacts/api-serve
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference. `roundtrip-4395.sh` does the same
-for 4395, which leaves six columns.
+for 4395, which leaves seven columns.
 
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
@@ -306,6 +321,13 @@ while it can still be captured. Trip, review, payment and hold are each reported
 | 5 | A withdrawal releases the hold by itself, also one that lands late. The screen keeps the withdrawal and the release apart | K7 to K10 |
 | 6 | Leaving, cancelling or replacing goes ahead, and says that the payment is pending and may still go through | K13, `trailPaymentNotice.test.ts` |
 | 7 | The same rule for Buddy bookings on a trip with a Trail, as a separate change | Not in this one |
+
+### Open questions for the owner
+
+- **Who may close a payment that the processor refused to create, and on what proof?** Nobody can today. It
+  holds no money, and it stays pending. This has to be settled before a real processor is connected.
+- **Should a plain hold be released by itself when its trip or review ends without a withdrawal?** Today only
+  an operator can have it released.
 
 ## Before production
 
@@ -327,10 +349,9 @@ payments on any other than the synthetic one.
 - A payment that ended by a withdrawal is not charged again: a payment belongs to one booking and
   one payer. To pay after all, the booking has to be quoted as a new one.
 - A payment whose creation the processor refuses for good, each time it is repeated, can't be cancelled
-  by anybody. It stays pending and listed until the processor says something about it.
+  by anybody. It stays pending and listed until the processor says something about it. See the open questions.
 - A plain hold on a trip or review that ended, which nobody withdrew, is not released by itself and nobody
-  is told about it. The operator's list has it, and an operator can have it released. Whether that should
-  happen by itself is an open question to the owner.
+  is told about it. The operator's list has it, and an operator can have it released. See the open questions.
 - The screen for such payments opens from the notice. There is no other way to it in the app once the
   trip is gone.
 - The sweep runs in every API process, one batch of 20 a minute in each.

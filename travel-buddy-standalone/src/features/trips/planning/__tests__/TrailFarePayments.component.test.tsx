@@ -211,7 +211,9 @@ describe('a held payment that cannot be taken', () => {
     ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],
     ['not_now', {}, 'You cannot pay this' + NOT_NOW + ENDS],
     ['not_now', { hold: undefined }, 'You cannot pay this' + NOT_NOW + ' You can withdraw your permission below.'], // an older server, whose withdrawal releases nothing
-    ['unavailable', {}, 'You cannot pay this right now. Payments are being updated. Nothing was taken by this. Try again later. '],
+    ['unavailable', {}, 'You cannot pay this right now. Payments are being updated. Try again later. Nothing was taken by this.'],
+    ['unavailable', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again right now. Payments are being updated. Try again later.' + ASK],
+    ['unavailable', { capture_pending: true }, 'You cannot try this again right now. Payments are being updated. Try again later.' + WAIT],
     ['terms_changed', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again' + CHANGED + ASK],
     ['not_now', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again' + NOT_NOW + ASK],
     ['terms_changed', { capture_pending: true, cancel_requested: true, can_request_cancel: false }, 'You cannot try this again' + CHANGED + WAIT],
@@ -223,6 +225,11 @@ describe('a held payment that cannot be taken', () => {
     expect(!!screen.queryByText(/It may still go through\./)).toBe('capture_pending' in more);
     expect(!!screen.queryByRole('button', { name: /^Ask to cancel this payment/ })).toBe('can_request_cancel' in more && more.can_request_cancel === true);
     expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
+  });
+
+  it('a hold refused while payments are updated says that nothing was taken', async () => {
+    await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked: 'unavailable' });
+    expect(await screen.findByText('You cannot place this hold right now. Payments are being updated. Try again later. Nothing was taken by this.')).toBeTruthy();
   });
 
   it('says before a withdrawal that it ends a payment which was sent, and only then', async () => {

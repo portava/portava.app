@@ -29,6 +29,8 @@ import { startRecipientOnboarding } from "../../services/payments/bookingPayment
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
 import * as fares from "../../services/payments/trailFareAuthority.ts";
+import { tellTripEnded } from "../../domain/trips/policies/trailPaymentNotice.ts";
+import { runTrailFareReleaseTick } from "../../lib/trailFareReleaseSweep.ts";
 import type { FareOwner, TrailFareOwners } from "../../services/payments/trailFareAuthority.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
@@ -142,7 +144,15 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
-  pendingPayers: async (trip: string) => [...(await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers],
+  pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
+  /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
+  tripEnded: async (trip: string, actor: string, repeated?: boolean) => {
+    let header: string | null = null;
+    await tellTripEnded({ setHeader: (_: string, v: string) => { header = v; }, appendHeader: () => {} } as any, bridge.client, trip, actor, repeated);
+    return header;
+  },
+  /** One whole run of the background release, notices included. */
+  tick: () => runTrailFareReleaseTick(owners),
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
   /** `at` is the time this worker believes it is, in ISO form. */

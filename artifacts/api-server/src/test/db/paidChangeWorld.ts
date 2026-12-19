@@ -58,6 +58,11 @@ async function priced(total: number, currency: string) {
 export class WorkerGone extends Error {}
 /** What becomes of a request that was held up: it is answered, its worker dies before sending it, or after it took effect. */
 export type Release = "answer" | "never sent" | "reply lost";
+/**
+ * What writing to a worker says once it is dead, when this process has not heard of the death yet. Nothing
+ * else counts as a worker that is gone: any other failure to send is a failure of the test.
+ */
+const CHANNEL_BROKE = new Set(["EPIPE", "ERR_IPC_CHANNEL_CLOSED"]);
 class Worker {
   private calls = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private n = 0;
@@ -86,8 +91,8 @@ class Worker {
         }
         try {
           const value = await answer(m.target, m.method, m.args, child);
-          if (child.connected) child.send({ answer: m.ask, value: value ?? null });
-        } catch (e) { if (child.connected) child.send({ answer: m.ask, error: String(e) }); }
+          w.post({ answer: m.ask, value: value ?? null });
+        } catch (e) { w.post({ answer: m.ask, error: String(e) }); }
       });
     });
     return w;
@@ -100,7 +105,16 @@ class Worker {
   private send(m: Json): Promise<any> {
     return new Promise((resolve, reject) => {
       this.calls.set(++this.n, { resolve, reject });
-      this.child.send({ call: this.n, ...m });
+      const call = this.n;
+      this.post({ call, ...m }, (gone) => { if (this.calls.delete(call)) reject(gone); });
+    });
+  }
+  /** Without `lost`, nobody waits for this message: whoever waits for the worker itself hears of its end from `exited`. */
+  private post(m: Json, lost?: (gone: WorkerGone) => void): void {
+    this.child.send(m, (e) => {
+      if (!e) return;
+      if (CHANNEL_BROKE.has((e as NodeJS.ErrnoException).code ?? "")) lost?.(new WorkerGone(`worker ${this.child.pid} was gone before the message reached it: ${e.message}`));
+      else this.child.emit("error", e);
     });
   }
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }

@@ -244,14 +244,15 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     }
   });
 
-  for (const how of ["the trip was cancelled", "the review was closed", "the payer is no longer on the trip", "its time passed"] as const) {
+  for (const how of ["the trip was cancelled", "the review was closed", "the payer is no longer on the trip", "its time passed", "the carrier cancelled the booking"] as const) {
     it(`K19 a hold nobody withdrew, and ${how}: an operator finds it and can have it released`, async () => {
       const p = await held(), end = {
         "the trip was cancelled": "UPDATE public.trips SET status='cancelled' WHERE id=$1",
         "the review was closed": "UPDATE public.trail_itinerary_requests SET active=false WHERE id=$1",
         "the payer is no longer on the trip": "DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2",
         "its time passed": "UPDATE public.trail_fare_instructions SET valid_until=1 WHERE id=$1",
-      }[how], ids = { "the trip was cancelled": [p.trip], "the review was closed": [p.booking.request], "the payer is no longer on the trip": [p.trip, w.id.ben], "its time passed": [p.instruction] }[how];
+        "the carrier cancelled the booking": "UPDATE public.trail_fare_bookings b SET cancellation_receipt='R' FROM public.trail_fare_instructions g WHERE g.id=$1 AND b.issuer=g.issuer AND b.booking=g.booking",
+      }[how], ids = { "the trip was cancelled": [p.trip], "the review was closed": [p.booking.request], "the payer is no longer on the trip": [p.trip, w.id.ben], "its time passed": [p.instruction], "the carrier cancelled the booking": [p.instruction] }[how];
       assert.equal(await listedOpen(p), null);
       const s = await w.session();
       try { await s.query("SET session_replication_role='replica'"); await s.query(end, ids); } finally { await s.end(); }
@@ -260,6 +261,19 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
       assert.equal(await p.act("capture", worker), null, "it cannot be taken any more");
       assert.deepEqual([await standing(p), await other.call("operator", w.id.admin, p.instruction, "CASE-6")], [HELD, { state: "canceled" }]);
       assert.deepEqual([await standing(p), await listedOpen(p), taken(p)], [RELEASED, null, 0]);
+    });
+  }
+
+  for (const who of ["the payer", "somebody else"] as const) {
+    it(`K19 a hold nobody withdrew, and ${who} stated their limits again: it can never be taken, so an operator finds it and can have it released`, async () => {
+      const p = await held();
+      assert.deepEqual([await listedOpen(p), await other.call("operator", w.id.admin, p.instruction, "CASE-7")], [null, { error: "conflict" }], "while it can still be taken, only its payer can end it");
+      assert.equal((await respond(p, who === "the payer" ? "ben" : "ana", "share")).status, 200);
+      assert.deepEqual([(await listedOpen(p))?.over, await standing(p), await p.act("capture", worker)], [true, HELD, null]);
+      // Everybody approves the new terms. The payment for the old ones stays out of reach.
+      await p.booking.agree();
+      assert.deepEqual([(await listedOpen(p))?.over, await p.act("capture", worker), (await p.row(other)).capture_blocked], [true, null, "terms_changed"]);
+      assert.deepEqual([await other.call("operator", w.id.admin, p.instruction, "CASE-7"), await standing(p), await listedOpen(p), taken(p)], [{ state: "canceled" }, RELEASED, null, 0]);
     });
   }
 
@@ -452,6 +466,125 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     });
   }
 
+  /** Ben pays for two things in one review, each with a payment of its own: the activity, and his own ride home. */
+  const twoFares = async () => {
+    const trip = await w.newTrip(), day = await w.day(`Day ${++made}`, { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"], trip });
+    const booking = await day.offer({ shares: { ben: 1200 }, ride: { who: "ben", shares: { ben: 300 } } });
+    await booking.share({ ben: 5000 }); await booking.agree(); booking.confirm(`two-${made}`);
+    const ride = booking.confirmRide(`ride-${made}`), first = payment(w, booking, await w.authorize(worker, booking, "ben"), trip), second = payment(w, booking, await w.authorize(worker, booking, "ben", ride), trip);
+    const approve = async () => { const r = await booking.read("ben"); return other.call("http", w.id.ben, "POST", `/trips/${trip}/plan/whole-trails/${booking.request}/responses`,
+      { action: "approve_payment", version: booking.version, quote: booking.quote, generation: r.generation, expected: r.revision, amount: r.my_amount, currency: "USD" }); };
+    return { booking, ride, first, second, approve, seen: async () => { const r = await booking.read("ben"); return [r.payment_approved, r.payment_ended, r.ended_fares]; } };
+  };
+  it("K22 one of two fares ended: the review names that one, and the other can be approved and paid", async () => {
+    const { booking, first, second, approve, seen } = await twoFares(), line = booking.locator.line;
+    assert.deepEqual([await first.act("place_hold", worker), await seen()], [{ state: "held" }, [true, false, []]]);
+    // The approval is taken back: the payment that was sent ends, and the permission that was not stays as it is.
+    assert.equal((await first.ask("withdraw_payment", other)).confirmed, true);
+    assert.deepEqual([await standing(first), await seen(), (await booking.read("ana")).ended_fares], [RELEASED, [false, false, [line]], null], "his own only");
+    assert.equal((await approve()).status, 200);
+    assert.deepEqual([await seen(), await first.act("place_hold", other)], [[true, false, [line]], null], "approving does not bring the ended one back");
+    assert.deepEqual([await second.act("place_hold", other), await second.act("capture", other)], [{ state: "held" }, { state: "captured" }]);
+    assert.deepEqual([taken(second), taken(first), await seen()], [1, 0, [true, false, [line]]], "one that was paid has not ended");
+  });
+  it("K22 both fares ended: nothing is left to approve, and the review says so", async () => {
+    const { booking, ride, first, second, approve, seen } = await twoFares(), line = booking.locator.line;
+    assert.deepEqual([await first.act("place_hold", worker), await second.act("place_hold", worker)], [{ state: "held" }, { state: "held" }]);
+    assert.equal((await second.ask("fare withdraw", other)).confirmed, true);
+    assert.deepEqual([await seen(), await standing(first)], [[true, false, [ride]], HELD], "each ends by itself");
+    assert.equal((await first.ask("withdraw_payment", other)).confirmed, true);
+    const again = await approve();
+    assert.deepEqual([await seen(), again.status, again.body.reason], [[false, true, [ride, line].sort()], 409, "payment_ended"]);
+  });
+
+  it("K22 the fare of a payer's own private way home counts as another fare, for that payer only", async () => {
+    const p = await held(), line = p.booking.locator.line, own = 99;
+    assert.equal((await p.ask("withdraw_payment", other)).confirmed, true);
+    const ended = (who: "ana" | "ben") => w.one("SELECT public.trail_fare_ended($1,$2)", [w.id[who], p.booking.version]);
+    assert.deepEqual(await ended("ben"), { lines: [line], all: true });
+    // Seeded: how such a way home is chosen is not under test.
+    const s = await w.session();
+    try {
+      await s.query("SET session_replication_role='replica'");
+      await s.query(`UPDATE public.trail_itinerary_contributions SET calendar=calendar||jsonb_build_object('private_walks',jsonb_build_array(jsonb_build_object('key','home','fare',700,'payer',$2::text,'line',$3::int))),
+        facts=facts||'{"private_walks":["home"]}' WHERE version=$1 AND person=$2::uuid`, [p.booking.version, w.id.ben, own]);
+    } finally { await s.end(); }
+    assert.deepEqual([await ended("ben"), await ended("ana")], [{ lines: [line], all: false }, { lines: [], all: false }]);
+  });
+
+  it("K23 a permission that was never sent and was withdrawn can be given again, and is then held and paid once", async () => {
+    const p = await approvedPayment(w, worker, `Day ${++made}`), offered = async () => { const o = (await other.call("review", p.booking.scope("ben"))).offers.find((x: any) => x.line === p.booking.locator.line); return [o.recorded, !!o.token]; };
+    const withdrawn = () => w.one<boolean>("SELECT withdrawn_at IS NOT NULL FROM public.trail_fare_instructions WHERE id=$1", [p.instruction]);
+    assert.deepEqual([await offered(), (await p.ask("fare withdraw", other)).body], [[true, false], { withdrawn: true }]);
+    assert.deepEqual([await p.act("place_hold", worker), (await p.booking.read("ben")).ended_fares], [null, []], "withdrawn, and no payment ended");
+    // Withdrawn in the review as well, and approved again: before, this led nowhere.
+    assert.equal((await p.ask("withdraw_payment", other)).confirmed, true);
+    assert.deepEqual(await offered(), [false, false], "no permission without the approval");
+    await p.booking.agree();
+    assert.deepEqual(await offered(), [false, true]);
+    // The desk confirms the same booking for another time: that is not what was permitted, so nothing is, and it stays withdrawn.
+    const refs = { booking: `day-${made}-booking`, receipt: `day-${made}-receipt` }, until = Math.floor(Date.now() / 1000) + 600;
+    p.booking.confirm("x", { ...refs, valid_until: until });
+    await assert.rejects(w.authorize(other, p.booking, "ben"), TypeError);
+    assert.deepEqual([await withdrawn(), await p.act("place_hold", worker)], [true, null]);
+    p.booking.confirm("x", refs);
+    assert.deepEqual([await w.authorize(other, p.booking, "ben"), await withdrawn(), await offered()], [p.instruction, false, [true, false]], "the same payment, permitted again");
+    assert.deepEqual([await p.act("place_hold", worker), await p.act("capture", other), taken(p)], [{ state: "held" }, { state: "captured" }, 1]);
+  });
+  it("K23 a payment that was sent is not brought back that way", async () => {
+    const p = await held();
+    assert.equal((await p.ask("fare withdraw", other)).confirmed, true);
+    const o = (await other.call("review", p.booking.scope("ben"))).offers.find((x: any) => x.line === p.booking.locator.line);
+    assert.deepEqual([o.recorded, o.token], [true, null]);
+    // Not even when the database is asked directly with the terms it was given before.
+    const g = (await w.all("SELECT material,version_id,quote_id,issuer,booking,native_receipt FROM public.trail_fare_instructions WHERE id=$1", [p.instruction]))[0] as any, mine = await p.booking.read("ben"), m = g.material;
+    const asked = { version: g.version_id, quote: g.quote_id, generation: mine.generation, revision: mine.revision, line: m.line, issuer: g.issuer, booking: g.booking, receipt: g.native_receipt, until: m.valid_until, settlement: m.settlement,
+      allocation: Object.fromEntries(["trip_id", "payer", "amount_minor", "currency", "quote_digest", "revision_digest"].map((k) => [k, m[k]])) };
+    assert.deepEqual([await w.command("trail_fare_instruction($1,$2,$3,'authorize',$4)", [w.id.ben, p.trip, p.booking.request, asked]), await standing(p), await p.act("place_hold", other)], [{ error: "conflict" }, RELEASED, null]);
+  });
+
+  // ── who is told that a started payment goes on ─────────────────────────────
+  const notices = (p: Payment) => w.all<{ who: string }>("SELECT user_id AS who FROM public.notifications WHERE event_type='trip.payment_pending' AND source_id=$1 ORDER BY user_id", [p.trip]).then((rows) => rows.map((n) => w.person(n.who)));
+  const told = (p: Payment) => w.one<boolean>("SELECT payer_told_at IS NOT NULL FROM public.trail_fare_instructions WHERE id=$1", [p.instruction]);
+  const longAgo = (p: Payment) => w.all("UPDATE public.notifications SET created_at=created_at-interval '2 hours' WHERE source_id=$1", [p.trip]).then(() => w.all("UPDATE public.trail_fare_instructions SET capture_claimed_at=capture_claimed_at-interval '3 hours' WHERE id=$1", [p.instruction]));
+  const END = { "the trip was cancelled": "UPDATE public.trips SET status='cancelled' WHERE id=$1", "the payer was taken off the trip": "DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=(SELECT id FROM public.profiles WHERE name='ben')" };
+  for (const how of Object.keys(END) as Array<keyof typeof END>) {
+    it(`K24 ${how} during a capture and the process stopped before it told anybody: the sweep tells the payer, once, whoever runs it`, async () => {
+      const p = await neverSent();
+      await other.call("tick");
+      assert.deepEqual([await notices(p), await told(p)], [[], false], "nothing to say while the trip goes on");
+      await w.all(END[how], [p.trip]);
+      await Promise.all([worker.call("tick"), other.call("tick")]);
+      assert.deepEqual([await notices(p), await told(p), await standing(p)], [["ben"], true, HELD]);
+      await longAgo(p); // the general rule against repeats looks back half an hour
+      await other.call("tick");
+      assert.equal(await other.call("tripEnded", p.trip, w.id.ben, true), "pending", "asked again, the person acting still hears it");
+      assert.deepEqual(await notices(p), ["ben"]);
+      assert.deepEqual(await p.act("request_cancel", other), { state: "canceled" });
+    });
+  }
+  it("K24 the request told the payer: the sweep does not, also when the process stopped before that was marked", async () => {
+    const p = await neverSent();
+    await w.all(END["the trip was cancelled"], [p.trip]);
+    assert.deepEqual([await other.call("tripEnded", p.trip, w.id.ana), await notices(p), await told(p)], [null, ["ben"], true], "the owner hears of nobody else's payment");
+    await longAgo(p); await w.all("UPDATE public.trail_fare_instructions SET payer_told_at=NULL WHERE id=$1", [p.instruction]);
+    await other.call("tick");
+    assert.deepEqual([await notices(p), await told(p)], [["ben"], true]);
+    assert.deepEqual(await p.act("request_cancel", other), { state: "canceled" });
+  });
+  it("K24 storing the notice failed: a repeated request or the sweep stores it, and a payment that ended meanwhile is not called pending", async () => {
+    const [p, q] = [await neverSent(), await neverSent()];
+    for (const one of [p, q]) await w.all(END["the trip was cancelled"], [one.trip]);
+    await w.all("ALTER TABLE public.notifications ADD CONSTRAINT synthetic_outage CHECK (false) NOT VALID");
+    try { for (const one of [p, q]) await other.call("tripEnded", one.trip, w.id.ana); await other.call("tick"); } finally { await w.all("ALTER TABLE public.notifications DROP CONSTRAINT synthetic_outage"); }
+    assert.deepEqual([await notices(p), await told(p)], [[], false]);
+    await other.call("tripEnded", p.trip, w.id.ana, true);
+    assert.deepEqual([await notices(p), await told(p)], [["ben"], true]);
+    assert.deepEqual(await q.act("request_cancel", worker), { state: "canceled" });
+    await other.call("tick");
+    assert.deepEqual([await notices(q), await p.act("request_cancel", other)], [[], { state: "canceled" }]);
+  });
+
   it("K13 leaving the review during a capture goes ahead, and only the payer is told that the payment stays", async () => {
     const p = await held(), capture = await claimed(p);
     const his = await respond(p, "ben", "withdraw_attendance"), hers = await respond(p, "ana", "withdraw_attendance");
@@ -500,6 +633,22 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.deepEqual(await told(), { onHold: none, collected: none, released: none, ended: none, started: none, lost: ["reconciling", false, "terms_changed"] }, "other terms");
   });
 
+  it("K21 a message to a worker that was killed a moment ago says that the worker is gone, and any other failure to send is not called that", async () => {
+    const dying = await w.worker(), pause = new Int32Array(new SharedArrayBuffer(4));
+    process.kill(dying.child.pid!, "SIGKILL");
+    Atomics.wait(pause, 0, 0, 500); // this process hears of nothing meanwhile
+    assert.equal(dying.child.connected, true, "the death is not known here yet");
+    await assert.rejects(dying.call("sweep"), WorkerGone);
+    await dying.exited;
+    await assert.rejects(dying.call("sweep"), WorkerGone, "nor once it is known");
+    await assert.rejects(worker.call("sweep", 1n), (e: unknown) => !(e instanceof WorkerGone) && /BigInt/.test(String(e)));
+    // One that is reported later is raised as the test's own failure, with its own code.
+    const { child } = worker, { send } = child, raised = new Promise((r) => child.once("error", r));
+    child.send = ((_: unknown, sent: (e: Error) => void) => { sent(Object.assign(new Error("synthetic"), { code: "EAGAIN" })); return false; }) as unknown as typeof child.send;
+    try { assert.equal((await Promise.race([raised, worker.call("sweep").catch((e: unknown) => e)]) as { code?: string }).code, "EAGAIN"); } finally { child.send = send; }
+    assert.equal((await worker.call("sweep")).waiting, 0, "and that worker still answers");
+  });
+
   it("K15 only the service role reaches the new functions, and nobody writes the marks by hand", async () => {
     const p = await neverSent(), s = await w.session();
     const tryAs = async (role: string, sql: string, values: unknown[]) => {
@@ -516,15 +665,16 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
         await tryAs(role, "SELECT public.trail_fare_operator_cancel($1,$2,'CASE-5')", [w.id.admin, p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_pending_payers($1)", [p.trip]),
         await tryAs(role, "SELECT public.trail_fare_sent($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]),
-        await tryAs(role, "SELECT public.trail_fare_ended($1,$2,$3,$4)", [w.id.ben, p.trip, p.booking.request, p.booking.quote]),
+        await tryAs(role, "SELECT public.trail_fare_ended($1,$2)", [w.id.ben, p.booking.version]),
         await tryAs(role, "SELECT public.trail_fare_unreleased()", []),
+        await tryAs(role, "SELECT public.trail_fare_payer_told($1,$2)", [p.trip, w.id.ben]),
         await tryAs(role, "SELECT public.trail_fare_over($1)", [p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_end_withdrawn()", []),
         await tryAs(role, "UPDATE public.trail_fare_instructions SET cancel_requested_at=now(),operator_case='x' WHERE id=$1", [p.instruction]),
       ];
     } finally { await s.end(); }
-    const none = Array(12).fill("42501");
-    assert.deepEqual(seen, { anon: none, authenticated: none, service_role: [...Array(9).fill("allowed"), ...Array(3).fill("42501")] });
+    const none = Array(13).fill("42501");
+    assert.deepEqual(seen, { anon: none, authenticated: none, service_role: [...Array(10).fill("allowed"), ...Array(3).fill("42501")] });
     assert.equal(await w.one("SELECT public.trail_fare_end_permission($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]).then(() => p.pending()), true, "ending permissions leaves a started capture alone");
   });
 });

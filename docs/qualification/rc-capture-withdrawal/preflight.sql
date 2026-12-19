@@ -31,10 +31,10 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false,
-      CASE WHEN later THEN '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
+      CASE WHEN later THEN '8e21de03c29be49493a70d4c9b246ad9750a75747f2082acb271489d7cd77cc3' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
-      CASE WHEN later THEN '4efecff55b9db778c8a865cf18a63501d31eb16c37a0fad7660eed30551e189f' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
+      CASE WHEN later THEN '7e2d9e4c357feb9d1339980a13eb7d6d977f443db6fe6f271274f0a958922e9b' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure(item.owner) AND prosecdef = item.definer
         AND encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = item.body) THEN

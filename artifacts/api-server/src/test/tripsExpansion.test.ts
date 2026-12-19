@@ -747,7 +747,8 @@ describe("trips-expansion routes", () => {
 
     it("cancel, archive and delete go ahead while a Trail payment is pending, and say so to its payer and to nobody else (4395)", async () => {
       for (const [method, path, from, status] of [["POST", "/cancel", "upcoming", 200], ["POST", "/cancel", "cancelled", 200], ["POST", "/archive", "completed", 200], ["POST", "/archive", "archived", 200], ["DELETE", "", "active", 204], ["DELETE", "", "archived", 204]] as const) {
-        for (const [answer, said] of [[{ data: [OWNER_ID], error: null }, "pending"], [{ data: [MEMBER_ID], error: null }, null], [{ data: [], error: null }, null], [{ data: null, error: { message: "unavailable" } }, "unknown"]] as const) {
+        const due = (payer: string) => ({ trip: TRIP_ID, payer, told: false, since: "2026-01-01T00:00:00Z" });
+        for (const [answer, said] of [[{ data: [due(OWNER_ID)], error: null }, "pending"], [{ data: [due(MEMBER_ID)], error: null }, null], [{ data: [], error: null }, null], [{ data: null, error: { message: "unavailable" } }, "unknown"]] as const) {
           const { client } = makeFakeClient({ trips: { rows: [tripRow(from)] } }), rpc = client.rpc;
           client.rpc = async (fn: string, args: any) => fn === "trail_fare_pending_payers" && args.target === TRIP_ID ? answer : rpc(fn, args);
           _setTestClient(client, true);

@@ -24,7 +24,7 @@ The same API is also the only way to settle an open payment: the capture, the re
 the payment history and the webhooks all go through it. So first stop what opens new
 payments, settle what is open, and only then stop everything.
 
-**No payout runs from step 1 until the new processes of step 6 serve.** The same API processes
+**No payout runs from step 1 until the new processes of step 7 serve.** The same API processes
 plan and send the monthly payouts (`POST /admin/rent-a-buddy/payouts/plan` and `…/execute`). One
 stopped in the middle leaves a payout whose answer is unknown.
 
@@ -80,23 +80,28 @@ That is what step 3 finds.
    migration applier (`db:apply-migrations`): it also records the file and its hash in
    `schema_migration_ledger`. After a bare `psql` run the fence is there, but new processes
    keep refusing every hold and capture.
-5. **Check the ledger rows, before any process starts:**
+5. **Install 4395, before any process of the version that needs it starts.** With both files missing,
+   the applier did this in step 4, right after 4385. If 4385 is already installed, start here: nothing
+   has to stop, and processes that know 4385 keep serving while it is installed. It takes its lock at
+   once or fails at once, and then it has changed nothing: run the applier again at a quieter moment.
+   A new process without 4395 opens, holds and captures nothing, offers no request to cancel, releases
+   nothing by itself, and tells the other payers of an ended trip nothing.
+6. **Check the ledger rows, before any new process starts:**
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -Atc "SELECT filename, checksum FROM public.schema_migration_ledger WHERE filename IN ('4385_trail_capture_withdrawal_fence.sql','4395_trail_payment_cancellation.sql') ORDER BY 1"
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `32c04fdb6f7e75497f278909fc09f2683e6efee7f87b91d60276464e1ce74d6f` for 4395. The preflight
-   does not read these rows. Without 4395's, new processes refuse every hold and capture, so install
-   it too. For 4385's, otherwise start nothing yet:
+   `4dcbde956ac34f44b3e885f624cfec7191962d58a517a5c88a6f6449b164aada` for 4395. The preflight
+   does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
      everything still stopped, run the rollback scripts below, 4395's first if it is there, then
      step 4 again.
    - **Nothing is printed, and 4385 is not installed.** Step 4 failed. Read the applier's error.
    - **Another checksum.** Another version of the file was applied. Find out which one first.
-6. **Start new processes only.** They refuse to claim until they have seen both rows, which
+7. **Start new processes only.** They refuse to claim until they have seen both rows, which
    they read at most every 30 seconds. Withdrawals, history, releases, refunds and webhooks
    are not held back by that.
 
@@ -135,8 +140,8 @@ sweep does it for what came after.
    payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
    A payer's request to cancel, the operator's list and the sweep do not.
 
-It restores 4385's two definitions and their grants exactly, and keeps six columns that say who
-asked to cancel what. Hold migration apply runs for as long as it has to last: the planner offers
+It restores 4385's two definitions and their grants exactly, and keeps seven columns that say who
+asked to cancel what, and which payer was told. Hold migration apply runs for as long as it has to last: the planner offers
 4395 again.
 
 ## Rolling back 4385

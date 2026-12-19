@@ -4,8 +4,13 @@
  * creation was never answered. The database lists them and spaces out the tries (4395). Without the
  * permitted local processor it asks nothing. Each payment has its own time limit, and the reason why
  * one was not released is logged. `waiting` counts all that are left, since when the oldest waits.
+ *
+ * Afterwards it tells whoever was not told that their started payment outlived the trip or their place
+ * on it (trailPaymentNotice.ts). Afterwards, so that a payment it has just ended is not called pending.
  */
 import { logger } from "./logger.js";
+import { getServiceClient } from "./supabase.js";
+import { tellMissedPayers } from "../domain/trips/policies/trailPaymentNotice.js";
 import { releaseDueHolds, type TrailFareOwners } from "../services/payments/trailFareAuthority.js";
 
 const INTERVAL_MS = 60_000;
@@ -25,6 +30,9 @@ export async function runTrailFareReleaseTick(owners: TrailFareOwners | undefine
     state.consecutiveFailures++;
     logger.warn({ err }, "Trail payment release sweep failed");
     return null;
+  } finally {
+    const db = getServiceClient();
+    if (owners?.payments && db) await tellMissedPayers(db).catch((err: unknown) => logger.warn({ err }, "Trail payment notices not checked"));
   }
 }
 

@@ -124,6 +124,19 @@ it.each([[false, false], [true, true]])('a payment that ended is said, and its a
   for (const name of ['Approve my proposed share','Approve my replacement share']) expect(screen.queryByRole('button', {name})).toBeNull();
   expect(screen.getByRole('button', {name:'Approve my attendance'})).toBeTruthy();
 });
+it.each([[[3], 'fare 4'], [[0, 3], 'fare 1 and fare 4']])('%j: says which payment ended, and the others can still be approved', async (ended_fares, which) => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_ended:false, ended_fares}));
+  await open();
+  expect(await screen.findByText(`Your payment for ${which} has ended and cannot be started again. You can still approve and pay your other fares. Completing this review takes new fares.`)).toBeTruthy();
+  expect(screen.queryByText(ENDED)).toBeNull();
+  expect(screen.getByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
+});
+it.each([[[]], [null], [undefined]])('ended_fares %j: says nothing about an ended payment', async ended_fares => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_ended:false, ended_fares}));
+  await open();
+  expect(await screen.findByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
+  expect(screen.queryByText(/has ended/)).toBeNull();
+});
 it('an approval refused because the payment ended says that, and not to try again', async () => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
     .mockResolvedValueOnce({ok:false, status:409, json:async () => ({error:'conflict', message:'ended', reason:'payment_ended'})} as never).mockResolvedValueOnce(ok({...head, payment_ended:true}));

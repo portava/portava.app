@@ -32,8 +32,8 @@ const detail = z.object({
   my_facts: z.record(z.unknown()).nullable(), can_approve: z.boolean(),
   attendance_decision: z.string().nullable(), payment_decision: z.string().nullable(), attending: z.boolean(), paying: z.boolean(), approved: z.boolean(), facts_shared: z.boolean(),
   reapprove_attendance:z.boolean().optional(),reapprove_payment:z.boolean().optional(),
-  // The viewer's own payment for these fares was sent to the card processor, or has ended for good.
-  payment_sent:z.boolean().optional(),payment_ended:z.boolean().optional(),
+  // The viewer's own payment was sent to the card processor, or all of theirs have ended for good. `ended_fares`: which ones have.
+  payment_sent:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
   legs: z.array(z.object({ from_stop: id, to_stop: id, fare: integer, mode: z.string(), provider: z.string(),
@@ -49,7 +49,7 @@ const holdAfterWithdrawal = {
   releasing: ' The hold on your funds is not confirmed as released yet. Until then the amount may stay reserved.',
   unknown: ' We could not check whether funds are still held. Check your fare payment history.',
 };
-const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.';
+const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.', someEnded = (lines: number[]) => `Your payment for fare ${lines.map(line => line+1).join(' and fare ')} has ended and cannot be started again. You can still approve and pay your other fares. Completing this review takes new fares.`;
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
@@ -532,7 +532,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         <Text style={ds.detail}>{review.payment_approved ? 'Proposed share approved' : review.payment_decision === 'decline_payment' ? 'Proposed share declined' :
           review.payment_decision === 'withdraw_payment' ? 'Share approval withdrawn' : 'Proposed share awaiting approval'}</Text>
         {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
-        {review.payment_ended && <Text style={ds.notice}>{PAYMENT_ENDED}</Text>}
+        {(review.payment_ended || !!review.ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED : someEnded(review.ended_fares!)}</Text>}
         {canApprove && !review.payment_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
           <>{!review.payment_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}

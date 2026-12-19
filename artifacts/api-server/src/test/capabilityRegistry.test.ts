@@ -172,7 +172,7 @@ describe("v2 migration checks on the service client", () => {
     ['4361', ['rpc/start_reviewed_safe_return']],
     ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start','rpc/notification_insert_unless_duplicate']],
     ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
-      'rpc/trail_fare_operator_cancel','rpc/trail_fare_pending_payers']],
+      'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],

@@ -20,8 +20,8 @@ DO $guard$
 DECLARE held bigint; taking bigint; item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '99e5e2e165a7db8c965eed2862b7bf0fd7ce6d500859e5db2d3c9f68e5bbd15f'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '4efecff55b9db778c8a865cf18a63501d31eb16c37a0fad7660eed30551e189f')
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '8e21de03c29be49493a70d4c9b246ad9750a75747f2082acb271489d7cd77cc3'),
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '7e2d9e4c357feb9d1339980a13eb7d6d977f443db6fe6f271274f0a958922e9b')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -53,12 +53,13 @@ BEGIN
 $new$),
   ($new$  IF op IN ('withdraw_payment','decline_payment') THEN PERFORM public.trail_fare_end_permission(actor,target,r.id); END IF;
 $new$),
-  ($new$  IF op IN ('approve','approve_payment') AND is_payer AND public.trail_fare_ended(actor,target,r.id,q.id) THEN
+  ($new$  IF op IN ('approve','approve_payment') AND is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean THEN
    RETURN '{"error":"payment_ended"}';
   END IF;
 $new$),
   ($new$   'payment_sent',is_payer AND public.trail_fare_sent(actor,target,r.id),
-   'payment_ended',is_payer AND public.trail_fare_ended(actor,target,r.id,q.id),
+   'payment_ended',is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean,
+   'ended_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'lines' END,
 $new$)
  ) AS v(added) LOOP
   IF length(body)-length(replace(body,change.added,''))<>length(change.added) THEN
@@ -100,10 +101,11 @@ DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
 DROP FUNCTION public.trail_fare_open_payments(uuid);
 DROP FUNCTION public.trail_fare_operator_cancel(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pending_payers(uuid);
+DROP FUNCTION public.trail_fare_payer_told(uuid,uuid);
 DROP FUNCTION public.trail_fare_unreleased();
 DROP FUNCTION public.trail_fare_end_withdrawn();
 DROP FUNCTION public.trail_fare_over(uuid);
-DROP FUNCTION public.trail_fare_ended(uuid,uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_ended(uuid,uuid);
 DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_settled(uuid);
 

@@ -213,9 +213,9 @@ describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
     assert.equal(w.operations.length, before.operations);
   });
 
-  // The itinerary binding holds the whole trip's version (trail_route_binding_material, owned by Trips), so a new title
-  // retires every unpaid approval on the trip. Refusing is safe, but the payers are asked again for terms that did not change.
-  it("V5 renaming the trip leaves unpaid approvals usable", { todo: "needs the Trips itinerary binding to ignore a title" }, async () => {
+  // The itinerary binding holds the whole trip's version. Since 4349 a later version still matches the review when the
+  // trip's history shows nothing but new titles in between (trail_review_binding_matches), so the payers are not asked again.
+  it("V5 renaming the trip leaves unpaid approvals usable", async () => {
     const { held, agreed } = await threeStages();
     await w.kernel("ana", "UPDATE_TRIP", { patch: { title: "A better title" } });
     assert.deepEqual([await agreed.act("place_hold"), await held.act("capture")], [{ state: "held" }, { state: "captured" }]);
