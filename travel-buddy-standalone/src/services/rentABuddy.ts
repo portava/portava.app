@@ -7,6 +7,7 @@
  */
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
+import type { BuddyCancelledPayment } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
 // so they are unit-testable without pulling in react-native, and re-exported
@@ -134,6 +135,8 @@ export interface BuddyBooking {
   meetingCardViewerId?:string;
   pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
   settlementHold?: boolean;
+  /** For the payer of every cancelled booking. */
+  cancelledPayment?: BuddyCancelledPayment;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
   cashBalanceConfirmedByTraveler?: boolean;
@@ -518,7 +521,7 @@ export async function getBooking(bookingId: string): Promise<ApiResult<{ booking
 export async function cancelBooking(
   bookingId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
@@ -2306,4 +2309,27 @@ export function changeSlotAlert(
 }
 export function openSlotAlert(id: string) {
   return apiFetch<LaterBuddyTime>('/api/rent-a-buddy/appointments/slot-alert/' + encodeURIComponent(id));
+}
+
+// ── Refund requests ──────────────────────────────────────────────────────────
+
+export type RefundReason = 'cancelled' | 'no_show' | 'not_as_agreed' | 'wrong_charge' | 'other';
+/** What the server knows about a booking's payment and about the traveller's last refund request on it. */
+export interface RefundRequestView {
+  payment: BuddyCancelledPayment;
+  bookingCancelled: boolean;
+  /** `waiting` for the payment provider, with `support`, or `finished`. */
+  request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;
+  mayAsk: boolean;
+  windowHours: number;
+  /** In the answer to a request that was sent: whether what was written is in the request that is shown. */
+  received?: boolean;
+}
+const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
+export function getRefundRequest(bookingId: string) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), {}, true);
+}
+/** `after` is the finished request on the screen, or null. Sending the same thing again is the same request. */
+export function submitRefundRequest(bookingId: string, body: { reason: RefundReason; details: string; after: string | null }) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body) }, true);
 }

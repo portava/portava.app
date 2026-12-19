@@ -248,6 +248,8 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/rentBuddySafetyExitParity.db.test.ts",
     "src/test/db/rentBuddySafetyAlertQueue.db.test.ts",
     "src/test/db/rentBuddyBookingChat.db.test.ts",
+    "src/test/db/rabCancelledBookingStop.db.test.ts",
+    "src/test/db/rabRefundRequests.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",

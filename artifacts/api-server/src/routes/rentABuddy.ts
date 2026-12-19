@@ -66,7 +66,7 @@ import {
 // The ONE place a booking's in-app / cash split is decided. The deposit rate is
 // zero (owner decision 2026-10-04) and that module's header says what was
 // deleted to make it so.
-import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
+import { splitBookingPayment } from "../services/rentBuddy/PricingService.js"; import { cancelledBookingPayment, stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import {
   NOTHING_COLLECTED_WARNING,
   readCreditedBookings,
@@ -2520,13 +2520,13 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   // Strip private fields: traveler details hidden from buddy until booking is confirmed;
   // buddy details stripped if not confirmed (first meetup/pending)
   const isConfirmed = ["confirmed", "scheduled", "in_progress", "completed"].includes((data as any).status);
-  let pilotFeedbackEligible=false;
+  let pilotFeedbackEligible=false; const cancelledPayment = party.isTraveler ? await cancelledBookingPayment(serviceClient, data) : null; // the payer's own
   if(party.isTraveler&&data.status==="completed"&&data.rab_quote_version){
     const pilot=await serviceClient.from("rab_trial_booking_outcomes").select("booking_id").eq("booking_id",data.id).eq("traveler_id",auth.user.id).limit(1);
     pilotFeedbackEligible=!pilot.error&&!!pilot.data?.length;
   }
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}) },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -2654,7 +2654,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
     });
   }
 
-  recordBookingEvent(serviceClient, req.log, {
+  const stopped = stopPaymentsOf(serviceClient, [bookingId]); recordBookingEvent(serviceClient, req.log, { // asked at once, and the payer's answer waits for it below
     booking_id: bookingId, actor_user_id: auth.user.id, event: cancelStatus,
     from_status: b.status, to_status: cancelStatus,
     metadata: { hoursUntil: Math.round(hoursUntil * 10) / 10, cancellation_reason: cancellation_reason ?? null },
@@ -2694,8 +2694,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
 
   // Invalidate compass cache before response so caller sees fresh active_booking state
   await invalidateCompassCache(sc2, auth.user.id, "booking_cancel");
-
-  return res.json({ ok: true });
+  if (isTravelerCancel) await stopped; const payment = isTravelerCancel ? await cancelledBookingPayment(serviceClient, { ...b, status: cancelStatus }) : null; // read after the cancellation; only the payer hears it
+  return res.json({ ok: true, ...(payment ? { payment } : {}) });
 });
 
 // ── Bookings — Buddy lifecycle (accept / decline / start / complete) ───────────
@@ -2763,7 +2763,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) =>
       return res.status(409).json({ error: reason });
     return res.status(503).json({ error: "rescue_unavailable" });
   }
-  if (action!=="close") await refreshPrestartSignals(db,id).catch(()=>req.log?.warn("Rescue offer delivery queued for retry"));
+  void stopPaymentsOf(db, [id]); if (action!=="close") await refreshPrestartSignals(db,id).catch(()=>req.log?.warn("Rescue offer delivery queued for retry"));
   return res.json({ ok: true });
 });
 
@@ -3069,7 +3069,7 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
   )
     return res.status(400).json({ error: "invalid_plan" });
   const args = { p_actor: auth.user.id, p_id: id, p_token: token };
-  if (action === "discard") return planReply(res, await db.rpc("rab_plan_discard", args));
+  if (action === "discard") { const gone = await db.rpc("rab_plan_discard", args); if (!gone.error) void stopPaymentsOf(db, { planId: id }); return planReply(res, gone); }
   if (!(await requireRentBuddyEnabled(db, res))) return;
   if(action==="acceptTeamRole"){
     const b=req.body?.bookingId;
@@ -3192,7 +3192,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req,
     await deliverAppointmentNotices(db, bookingId).catch((err) =>
       req.log.warn({ err, bookingId }, "Appointment notice queued for retry"),
     );
-    if (action === "release") await refreshPrestartSignals(db,bookingId).catch(err=>req.log.warn({err,bookingId},"Cash search queued for retry"));
+    if (action === "release") void stopPaymentsOf(db, [bookingId]); if (action === "release") await refreshPrestartSignals(db,bookingId).catch(err=>req.log.warn({err,bookingId},"Cash search queued for retry"));
     if (action === "confirm" || action === "release") {
       if (b.trip_id) await db.rpc("rab_repair_trip_projection", { p_request: b.rab_request_id });
       await Promise.allSettled(
