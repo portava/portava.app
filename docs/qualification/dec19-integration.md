@@ -1,0 +1,19 @@
+# December 19 release integration
+
+## Baseline and release gates
+
+GitHub [CI](https://github.com/portava/portava.app/actions/runs/50423937625), [migration crosswalk](https://github.com/portava/portava.app/actions/runs/50423925305) and [capture and withdrawal](https://github.com/portava/portava.app/actions/runs/50423925189) passed at `24952fc8b`. Those results predate this integration.
+
+* The [beta planning job](https://github.com/portava/portava.app/actions/runs/50437288020/job/155624989227) stopped at the ledger read with Management API 401. The beta environment owner needs to restore the management token before another dry run. This run supplies no deployment evidence.
+* The [live checks](https://github.com/portava/portava.app/actions/runs/50423937620/job/155582044590) failed on eight unresolvable database calls, live columns and the authorization contract. Integrated `3dd156c5a` to make the eight calls explicit. The deletion and two static scan suites passed 72 local tests. A new hosted run must establish the live result.
+* The [schema job](https://github.com/portava/portava.app/actions/runs/50423937620/job/155580971290) also failed on migration planning and schema comparison. Keep the [hold for mixed histories](ci-ledger-dec18.md#release-hold-for-4383-on-mixed-histories) in effect.
+
+## Migration order
+
+The disposable PostgreSQL 16.15 comparison completed through 4390 before the new order override. All three plans would remove 27 tables each. The release-first plan also proposed four extra service grants. All restored function checks matched and no generated plan was applied. The plans describe the old order only.
+
+Integrated `4a5fbc8ec` in `b285dcd2e`. Kept the release's explicit check for the two supported Discovery page sources and the registered database test path. The new order skips 4383 and holds pending migrations on a mixed history. Local results include 63 migration-order tests, 55 crosswalk tests and 355 ledger and certification tests. The new order still requires full replay.
+
+## Discovery mobile
+
+[Claude's eight cache fixes](rc-discovery-cache-revocation/README.md) are integrated at `612e3093c`. The mounted selection passed 152 tests and four Node test files passed 49. A separate simultaneous-removal test reproduced the return of the first removed person's post offline. The Wall now serializes cache reads, writes and removals. All 40 focused Wall tests passed, overlapping the earlier selection. Mobile type checks passed at the existing test baseline. Unobserved changes on another device and physical-device testing remain outside these results.
