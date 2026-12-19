@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -66,7 +66,7 @@ import {
 // The ONE place a booking's in-app / cash split is decided. The deposit rate is
 // zero (owner decision 2026-10-04) and that module's header says what was
 // deleted to make it so.
-import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
+import { splitBookingPayment } from "../services/rentBuddy/PricingService.js"; import { cancelledBookingPayment, stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import {
   NOTHING_COLLECTED_WARNING,
   readCreditedBookings,
@@ -106,7 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -2122,13 +2122,13 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
 
   // Test booking guard — only admins can create test bookings
   if (req.body?.is_test_booking) {
-    const { data: callerProfile } = await serviceClient
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
-    const callerRole = (callerProfile as any)?.role ?? "";
-    if (callerRole !== "admin" && callerRole !== "owner") {
+    // The role and the state of the account, read together by the shared
+    // predicate (lib/requireAdmin.ts): a deleted, deactivated or
+    // pending-deletion administrator is refused, and so is one whose account
+    // cannot be read.
+    //
+    const callerIsAdmin = await isAdmin(serviceClient, user.id, ["admin", "owner"]);
+    if (!callerIsAdmin) {
       return res.status(403).json({
         error: "forbidden",
         message: "Only admins can create test bookings.",
@@ -2452,7 +2452,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       return res.json({booking:mapBooking(successor),replayed:true});
     return res.status(409).json({error:"offer_already_replaced"});
   }
-  if (error?.message==="rescue_changed" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
+  if (error?.message==="rescue_changed" || error?.message==="booking_party_unavailable" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
   // Recheck catalog terms under a database lock at insert.
   if (error?.code === "P0001" && error.message === "inventory_refresh_required") return res.status(409).json({error:error.message});
   if (error?.code === "P0001" && error.message === "booking_terms_changed") {
@@ -2520,13 +2520,13 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   // Strip private fields: traveler details hidden from buddy until booking is confirmed;
   // buddy details stripped if not confirmed (first meetup/pending)
   const isConfirmed = ["confirmed", "scheduled", "in_progress", "completed"].includes((data as any).status);
-  let pilotFeedbackEligible=false;
+  let pilotFeedbackEligible=false; const cancelledPayment = party.isTraveler ? await cancelledBookingPayment(serviceClient, data) : null; // the payer's own
   if(party.isTraveler&&data.status==="completed"&&data.rab_quote_version){
     const pilot=await serviceClient.from("rab_trial_booking_outcomes").select("booking_id").eq("booking_id",data.id).eq("traveler_id",auth.user.id).limit(1);
     pilotFeedbackEligible=!pilot.error&&!!pilot.data?.length;
   }
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}) },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -2654,7 +2654,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
     });
   }
 
-  recordBookingEvent(serviceClient, req.log, {
+  const stopped = stopPaymentsOf(serviceClient, [bookingId]); recordBookingEvent(serviceClient, req.log, { // asked at once, and the payer's answer waits for it below
     booking_id: bookingId, actor_user_id: auth.user.id, event: cancelStatus,
     from_status: b.status, to_status: cancelStatus,
     metadata: { hoursUntil: Math.round(hoursUntil * 10) / 10, cancellation_reason: cancellation_reason ?? null },
@@ -2694,8 +2694,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
 
   // Invalidate compass cache before response so caller sees fresh active_booking state
   await invalidateCompassCache(sc2, auth.user.id, "booking_cancel");
-
-  return res.json({ ok: true });
+  if (isTravelerCancel) await stopped; const payment = isTravelerCancel ? await cancelledBookingPayment(serviceClient, { ...b, status: cancelStatus }) : null; // read after the cancellation; only the payer hears it
+  return res.json({ ok: true, ...(payment ? { payment } : {}) });
 });
 
 // ── Bookings — Buddy lifecycle (accept / decline / start / complete) ───────────
@@ -2763,7 +2763,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) =>
       return res.status(409).json({ error: reason });
     return res.status(503).json({ error: "rescue_unavailable" });
   }
-  if (action!=="close") await refreshPrestartSignals(db,id).catch(()=>req.log?.warn("Rescue offer delivery queued for retry"));
+  void stopPaymentsOf(db, [id]); if (action!=="close") await refreshPrestartSignals(db,id).catch(()=>req.log?.warn("Rescue offer delivery queued for retry"));
   return res.json({ ok: true });
 });
 
@@ -3069,7 +3069,7 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
   )
     return res.status(400).json({ error: "invalid_plan" });
   const args = { p_actor: auth.user.id, p_id: id, p_token: token };
-  if (action === "discard") return planReply(res, await db.rpc("rab_plan_discard", args));
+  if (action === "discard") { const gone = await db.rpc("rab_plan_discard", args); if (!gone.error) void stopPaymentsOf(db, { planId: id }); return planReply(res, gone); }
   if (!(await requireRentBuddyEnabled(db, res))) return;
   if(action==="acceptTeamRole"){
     const b=req.body?.bookingId;
@@ -3192,7 +3192,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req,
     await deliverAppointmentNotices(db, bookingId).catch((err) =>
       req.log.warn({ err, bookingId }, "Appointment notice queued for retry"),
     );
-    if (action === "release") await refreshPrestartSignals(db,bookingId).catch(err=>req.log.warn({err,bookingId},"Cash search queued for retry"));
+    if (action === "release") void stopPaymentsOf(db, [bookingId]); if (action === "release") await refreshPrestartSignals(db,bookingId).catch(err=>req.log.warn({err,bookingId},"Cash search queued for retry"));
     if (action === "confirm" || action === "release") {
       if (b.trip_id) await db.rpc("rab_repair_trip_projection", { p_request: b.rab_request_id });
       await Promise.allSettled(
@@ -3315,7 +3315,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
 
   if (acceptErr?.code === "23P01") {
     return res.status(409).json({ error: "schedule_conflict", message: "Another session occupies this time." });
-  }
+  } if (acceptErr?.message === "booking_party_unavailable") return res.status(409).json({ error: "booking_party_unavailable", message: "This booking can no longer be accepted." });
   if (acceptErr || !(decision as any)?.outcome) {
     req.log?.error?.({ err: acceptErr, bookingId }, "accept: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });
@@ -3349,28 +3349,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     sourceId: bookingId,
   });
 
-  // Ensure a booking thread exists before emitting the confirmation milestone
-  if (!(booking as any).telegraph_thread_id) {
-    const otherUserId = (booking as any).traveler_id;
-    const buddyUserId = auth.user.id;
-    const { data: newThread } = await serviceClient
-      .from("message_threads")
-      .insert({ thread_type: "rent_buddy_booking", created_by: buddyUserId, title: null })
-      .select("id")
-      .single();
-    if (newThread) {
-      const tid: string = (newThread as any).id;
-      await serviceClient.from("message_thread_members").insert([
-        { thread_id: tid, user_id: buddyUserId },
-        { thread_id: tid, user_id: otherUserId },
-      ]);
-      await serviceClient.from("rent_buddy_bookings").update({ telegraph_thread_id: tid }).eq("id", bookingId);
+  // The chat of this booking, then the two milestones and the card that belong in
+  // it. Nothing here is awaited: the booking is already accepted, and a chat that
+  // could not be created must neither fail nor delay that answer.
+  //
+  // A failure is logged as an error, because nobody else would notice it. The
+  // chat route below then creates the chat when one of the two people opens it.
+  // The milestones and the card are not sent again in that case; they are lost,
+  // as they are whenever a booking has no chat.
+  //
+  // emitBookingMilestone and emitBookingCard read the chat from the booking, so
+  // they have to wait for it. Both log their own failures.
+  void (async () => {
+    const chat = await openBookingChat(serviceClient, bookingId, auth.user.id);
+    if (chat.kind !== "ok") {
+      req.log?.error?.(
+        { bookingId, ...(chat.kind === "failed" ? { err: chat.error } : { outcome: chat.reason }) },
+        "accept: the booking chat was not created; opening it will try again");
     }
-  }
-
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_accepted", "Buddy accepted — your booking is confirmed!");
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_confirmed", "Booking confirmed — your Buddy accepted the request.");
-  void emitBookingCard(serviceClient, bookingId, auth.user.id, "scheduled");
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_accepted", "Buddy accepted — your booking is confirmed!");
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_confirmed", "Booking confirmed — your Buddy accepted the request.");
+    void emitBookingCard(serviceClient, bookingId, auth.user.id, "scheduled");
+  })();
 
   // Await invalidation for both parties before response — same-request guarantee
   const sc_ = getServiceClient();
@@ -3720,12 +3720,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
   }); await settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus, nowMs }); return res.json({ ok: true, status: finalStatus }); });
 /** Everything that follows a session's end, for /complete and for the safety exit alike: one copy, so the other person cannot tell the two apart. */ async function settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus, nowMs }: EndedSession): Promise<void> {
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
-  const { data: profRow } = await serviceClient
+  const { data: profRow, error: profRowError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("user_id, completed_count")
     .eq("id", (booking as any).buddy_id)
     .maybeSingle();
-
+  if (profRowError) logger.error({ err: profRowError, bookingId }, "session ended: the Buddy's profile could not be read — no completion stamps, trust event or notice for the Buddy");
   const buddyUserId: string = (profRow as any)?.user_id ?? "";
   // Pre-increment value — used below to decide which stamps to award.
   const currentCount: number = (profRow as any)?.completed_count ?? 0;
@@ -4007,12 +4007,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   if (!booking) return res.status(404).json({ error: "not_found" });
 
   // Resolve the buddy's user_id so either party can access
-  const { data: buddyProfile } = await serviceClient
+  const { data: buddyProfile, error: buddyProfileError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("user_id")
     .eq("id", (booking as any).buddy_id)
     .maybeSingle();
-
+  if (buddyProfileError) return sendError(res, "degraded_unavailable", "Booking thread access could not be checked.");
   const buddyUserId: string = (buddyProfile as any)?.user_id ?? "";
   const isTraveler = (booking as any).traveler_id === auth.user.id;
   const isBuddy = buddyUserId === auth.user.id;
@@ -4023,69 +4023,69 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
 
   if ((booking as any).rab_assignment_ended_at) return res.status(409).json({error:'assignment_ended'});
 
-  // An existing thread is returned BEFORE the lifecycle guard.
+  // An existing thread is never subject to the lifecycle guard below.
   //
-  // These two blocks used to be the other way round, so a booking whose thread
-  // already existed still had to satisfy the guard — and 409'd if its status had
-  // moved on. Accept auto-creates the thread, so that was the common path: the
-  // parties would be told "the chat thread opens once the Buddy confirms" about a
-  // thread they were already using. Fetching something that exists cannot depend
-  // on whether you would be allowed to create it now.
-  if ((booking as any).telegraph_thread_id) {
-    return res.json({
-      threadId: (booking as any).telegraph_thread_id,
-      bookingId,
-      isNew: false,
-    });
-  }
+  // The guard used to come first, so a booking whose thread already existed still
+  // had to satisfy it — and 409'd if its status had moved on. Accept auto-creates
+  // the thread, so that was the common path: the parties would be told "the chat
+  // thread opens once the Buddy confirms" about a thread they were already using.
+  // Fetching something that exists cannot depend on whether you would be allowed
+  // to create it now.
+  //
+  // It still goes through the database function: a person who used 'Delete for me'
+  // comes back by opening the chat, and this address is their only way in. Handing
+  // out the id alone would show them a chat that refuses them. Nobody comes back
+  // after the end of an assignment, or past a removal somebody else made: the
+  // function answers assignment_ended.
+  const existing = Boolean((booking as any).telegraph_thread_id);
 
   // Lifecycle guard for CREATING a thread. Widened via the shared set: the inline
   // list omitted completed_pending_traveler_confirmation and no_show_pending,
   // both of which the code writes and both of which are moments the parties most
   // need to talk. This path is now only reached when the auto-create at accept
   // failed, so refusing it there left them with no recovery at all.
-  if (!isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
+  if (!existing && !isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
     return res.status(409).json({
       error: "thread_not_available",
       message: "The chat thread opens once the Buddy accepts the booking.",
     });
   }
 
-  // Create a new direct thread between traveler and buddy
-  // First look up or create a thread_members row
-  const otherUserId = isTraveler ? buddyUserId : (booking as any).traveler_id;
+  // The database decides again and writes, under the booking's lock: the chat,
+  // both members and the link on the booking come into being together or not at
+  // all (lib/rentBuddyBookingChat.ts, migration 4405). Accept uses the same door,
+  // so a second press, or an accept at the same moment, gets the same chat.
+  const chat = await openBookingChat(serviceClient, bookingId, auth.user.id);
 
-  // Create a message_threads row with thread_type='rent_buddy_booking' so inbox can detect and route correctly
-  const { data: thread, error: threadErr } = await serviceClient
-    .from("message_threads")
-    .insert({
-      thread_type: "rent_buddy_booking",
-      created_by: auth.user.id,
-      title: null,
-    })
-    .select("id")
-    .single();
-
-  if (threadErr || !thread) {
-    req.log?.error({ err: threadErr }, "Failed to create booking thread");
+  if (chat.kind === "failed") {
+    req.log?.error({ err: chat.error, bookingId }, "Failed to create booking thread");
     return res.status(500).json({ error: "thread_creation_failed" });
   }
 
-  const threadId: string = (thread as any).id;
+  if (chat.kind === "refused") {
+    // The booking changed between the reads above and the lock, or the other
+    // account no longer exists.
+    switch (chat.reason) {
+      case "not_found":
+        return res.status(404).json({ error: "not_found" });
+      case "forbidden":
+        return res.status(403).json({ error: "forbidden" });
+      case "assignment_ended":
+        return res.status(409).json({ error: "assignment_ended" });
+      default:
+        return res.status(409).json({
+          error: "thread_not_available",
+          message: chat.reason === "counterpart_missing"
+            ? "The other person in this booking is no longer available."
+            : "The chat thread opens once the Buddy accepts the booking.",
+        });
+    }
+  }
 
-  // Add both members
-  await serviceClient.from("message_thread_members").insert([
-    { thread_id: threadId, user_id: auth.user.id },
-    { thread_id: threadId, user_id: otherUserId },
-  ]);
-
-  // Store thread ID on booking
-  await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ telegraph_thread_id: threadId })
-    .eq("id", bookingId);
-
-  return res.json({ threadId, bookingId, isNew: true });
+  return res.json({
+    threadId: chat.threadId, bookingId,
+    isNew: chat.created, // false when the other request created it first
+  });
 });
 
 // ── Bookings — Cash balance confirmation ──────────────────────────────────────
@@ -5201,7 +5201,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
     booking_id: bookingId,
     user_id: auth.user.id,
     checkin_type: checkinType,
-    response: checkinResponse ?? null,
+    response: storable(checkinResponse ?? null),
   }); if (checkinErr) { req.log?.error?.({ err: checkinErr, bookingId, checkinType }, "rent_buddy_safety_checkins insert failed"); return res.status(500).json({ error: "db_error", message: "Could not record the check-in." }); }  // never ok:true over a check-in that did not land
 
   // Which check-ins mean distress, and the alert they make, is one list for this
@@ -5230,7 +5230,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
   await alertOnDistress(serviceClient, req.log, {
     bookingId,
     booking,
-    actorId: auth.user.id,
+    actorId: auth.user.id, buddyUserId: party.buddyUserId,
     type: checkinType,
     response: checkinResponse,
   });
@@ -5279,7 +5279,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", async (req, 
   const { error: bookingFlagError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (bookingFlagError) return sendError(res, "db_error", bookingFlagError.message);
 
   return res.json({ ok: true });
@@ -5467,7 +5467,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   const { error: checkRequestedError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (checkRequestedError) return sendError(res, "db_error", checkRequestedError.message);
 
   // Private prompt — returned to traveler ONLY. Buddy is never informed.
@@ -5526,7 +5526,7 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     city, country, categories = [], languages = [], motivation, socialLinks = {},
     displayName, bio, hourlyRateUsd, availability, zones, photos,
   } = req.body ?? {};
-  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return;
+  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [photos])) return;
 
   if (motivation) {
     const matches = await scanForPolicyViolations({
@@ -5623,7 +5623,7 @@ router.patch("/rent-a-buddy/me/profile", async (req, res) => {
   const meProfileRollout = await checkRentBuddyAccess({ sc: serviceClient, userId: auth.user.id, action: "read" });
   if (!meProfileRollout.allowed) return res.status(meProfileRollout.httpStatus).json({ error: meProfileRollout.code, message: meProfileRollout.message });
 
-  const body = req.body ?? {};
+  const body = req.body ?? {}; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [body.introVideoUrl, body.coverPhotoUrl, body.galleryUrls])) return;
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
   if (body.displayName !== undefined)  patch.display_name   = body.displayName;
   if (body.tagline !== undefined)       patch.tagline        = body.tagline;
@@ -8096,7 +8096,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
           continue;
         }
 
-        if (newIdx > currentIdx) {
+        if (newIdx > currentIdx) { if (uid === admin.userId) { req.log?.error?.({ userId: uid, reason: pt.reason, events: cnt, wouldBe: pt.riskLevel }, "risk scan: the administrator who runs it has reached a threshold — nothing was changed; a COLLEAGUE has to run the scan or set the status"); continue; } // the raised status would tell them, and it is not theirs to decide
           const { error: updateErr } = await serviceClient.from("rent_buddy_profiles").update({
             risk_review_status: pt.riskLevel,
             risk_review_note: `Auto-elevated: ${pt.reason} (${cnt} events in ${windowDays}d)`,
@@ -9520,20 +9520,6 @@ function confidentialReportContent(reason: unknown, details: unknown, byTraveler
   return { category, details: text ? `[${said}] ${text}` : `[${said}]` };
 }
 
-/**
- * A person's own words as PostgreSQL can keep them. It refuses a NUL character,
- * and half of an emoji cut off by a length limit, in `text` and in `jsonb` alike,
- * and then the whole report is lost over one unreadable character.
- */
-function storable<T>(value: T): T {
-  const clean = (v: any): any =>
-    typeof v === "string" ? v.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "\uFFFD")
-      : Array.isArray(v) ? v.map(clean)
-        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]))
-          : v;
-  return clean(value);
-}
-
 /** Dispute reasons the other person needs in order to answer. Any other reason is an allegation: it reads "other". */
 const PARTY_DISPUTE_REASONS: readonly string[] = ["cash_balance_disagreement", "no_show", "route_violation"];
 
@@ -9734,10 +9720,10 @@ async function keptReasonAfterTheEnd(press: {
   if (press.status !== null && !OVER.includes(press.status)) return {};
   const id = exitAlertId(bookingId, actorId);
   if (exitsBeingStored.has(id)) return {};
-  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id")
+  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id, event_status, metadata")
     .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event_type", "end_early").limit(1);
   if (error) log?.error?.({ err: error, bookingId }, "end-early: it could not be read whether this person's report is stored — it is stored again under the same id");
-  else if (before?.length) return { reportStored: true };
+  else if (before?.length) return { reportStored: await addMissingWords(serviceClient, log, before[0], words) };
 
   const alert = await storeSafetyAlert(serviceClient, log, {
     id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: storable((words as any) ?? {}),
@@ -9772,6 +9758,18 @@ async function isOwnSupportReport(req: any, res: any, client: any, adminId: stri
   if (data && !isOwnCase(data, own, SUPPORT_PEOPLE)) return false;
   sendError(res, "not_found", "Report not found");
   return true;
+}
+
+/** The first press stored no reason and this one brings it: it is added. What is stored already is never replaced. False when it could not be stored. */
+async function addMissingWords(serviceClient: any, log: RouteLog, event: any, words: unknown): Promise<boolean> {
+  const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
+  const stored = event.metadata ?? {};
+  const news = Object.entries(storable((words as any) ?? {})).filter(([key, value]) => !empty(value) && empty(stored[key]));
+  if (news.length === 0) return true;
+  const { error } = await serviceClient.from("rent_buddy_safety_events").update({ metadata: { ...stored, ...Object.fromEntries(news) } }).eq("id", event.id);
+  if (error) log?.error?.({ code: error.code, eventId: event.id }, "end-early: the reason given later was NOT STORED");
+  else if (event.event_status !== "open") log?.error?.({ eventId: event.id, eventStatus: event.event_status }, "end-early: a reason was added to an alert that is no longer in the open list");
+  return !error;
 }
 
 /**

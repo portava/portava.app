@@ -71,7 +71,7 @@ const REPO = resolve(__dir, "../../../..");
 
 const ADMIN    = "a1111111-1111-4111-8111-1111111170a0";
 const REPORTER = "a2222222-2222-4222-8222-2222222270a0";
-const OWNER    = "a3333333-3333-4333-8333-3333333370a0";
+const OWNER    = "a3333333-3333-4333-8333-3333333370a0"; const THIRD = "a4444444-4444-4444-8444-4444444470a0";
 const POST_A   = "b1111111-1111-4111-8111-1111111170a0";
 const POST_B   = "b1111111-1111-4111-8111-1111111170a1";
 const GEM      = "b2222222-2222-4222-8222-2222222270a0";
@@ -125,7 +125,7 @@ function world(): Seed {
     trust_reviews: [
       { id: "e3333333-3333-4333-8333-3333333370a0", user_id: OWNER, review_type: "gaming_suspected", status: "open", source_event_id: null, assigned_to: null, notes: null, metadata: {}, created_at: at(11) },
       { id: "e3333333-3333-4333-8333-3333333370a1", user_id: REPORTER, review_type: "gaming_suspected", status: "open", source_event_id: null, assigned_to: null, notes: null, metadata: {}, created_at: at(12) },
-      { id: "e3333333-3333-4333-8333-3333333370a2", user_id: ADMIN, review_type: "gaming_suspected", status: "in_progress", source_event_id: null, assigned_to: null, notes: null, metadata: {}, created_at: at(13) },
+      { id: "e3333333-3333-4333-8333-3333333370a2", user_id: THIRD, review_type: "gaming_suspected", status: "in_progress", source_event_id: null, assigned_to: null, notes: null, metadata: {}, created_at: at(13) },
     ],
     trips: [{ id: TRIP, owner_id: OWNER, title: "Reported trip", visibility: "public", status: "planning", created_at: at(14) }],
     events: [{ id: EVENT, host_id: OWNER, title: "Reported event", state: "open", visibility: "public", city: "Da Nang", starts_at: at(15), created_at: at(15), featured: false }],
@@ -636,7 +636,7 @@ describe("the trip and event report queues: a report whose parent is gone is SHO
     assert.equal(r.status, 200, r.raw);
     assert.deepEqual([r.body.total, r.body.page, r.body.trips.length], [2, 2, 1]);
     assert.equal(r.body.trips[0].tripId, TRIP, "newest first: page 2 holds the older report");
-    const read = statements.find((s) => s.table === "reports")!;
+    const read = statements.find((s) => s.table === "reports" && s.calls.some(([m, a]) => m === "select" && (a[1] as any)?.count))!; // the read before it asks which reports concern the administrator
     assert.deepEqual(read.calls.find(([m]) => m === "range"), ["range", [1, 1]]);
   });
 

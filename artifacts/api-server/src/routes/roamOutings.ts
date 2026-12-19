@@ -1205,7 +1205,7 @@ router.get(
       respond(res, result);
       return;
     }
-    const { data, error } = await ctx.client.storage
+    if (!isExactObjectPath(result.data.bucket, result.data.path)) { sendError(res, "not_found"); return; } const { data, error } = await ctx.client.storage
       .from(result.data.bucket)
       .createSignedUrl(result.data.path, 15);
     if (error || !data) {
@@ -1279,6 +1279,7 @@ router.post(
 );
 export default router;
 
+import { isExactObjectPath } from "../lib/mediaUrl.js";
 /**
  * PostgreSQL ends one of two calls that wait for each other (40P01) and rolls
  * it back. Nothing of it was stored, so a withdrawal is asked for once more

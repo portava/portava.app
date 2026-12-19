@@ -45,6 +45,10 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
 import { PushRetryQueue, _setTestSendPush } from "../lib/pushRetryQueue.js";
+import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
+// The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
+// exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
+_allowRetryAudience(async () => true);
 import notificationsRouter from "../routes/notifications.js";
 
 const ALICE = "ee000000-0000-4000-8000-00000000000a";
@@ -404,10 +408,28 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
         }],
         notification_devices: devices,
         profiles,
+        // The notice these retries belong to is still in the inbox. A retry for
+        // a notice that is dismissed, expired or gone is not sent at all.
+        notifications: [{ id: "n1", dismissed_at: null, expires_at: null }],
       },
       updated,
       failOn,
     });
+    // This double records writes and does not apply them, so the seed row never shows the claim the
+    // worker has just written. The worker renews its claim directly before the provider request (an
+    // update of updated_at, with the "asked" mark in the payload, guarded by its claim); that one
+    // write is answered here as the claimed row would answer it, and is still recorded.
+    const from = db.from.bind(db);
+    (db as { from: unknown }).from = (table: string) => {
+      const builder = from(table);
+      if (table !== "push_retry_queue") return builder;
+      const held = { eq: () => held, select: async () => ({ data: [{ id: "q1" }], error: null }) };
+      return { ...builder, update: (patch: Record<string, unknown>) => {
+        if (Object.keys(patch).join() !== "updated_at,attempt_count,payload") return builder.update(patch);
+        (updated["push_retry_queue"] ??= []).push(patch);
+        return held;
+      } };
+    };
     return { db, updated };
   }
 
@@ -467,6 +489,9 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
     const q = queue([], [], (ctx) => (ctx.table === "notification_devices" ? DB_DOWN : null));
     await new PushRetryQueue(q.db).processQueue();
     assert.deepEqual(sent, [], "an unreadable registry is not 'nobody else holds this device'");
-    assert.ok((q.updated["push_retry_queue"] ?? []).some((p) => p.status === "queued" && p.attempt_count === 2), "re-queued for the next attempt");
+    // Review of fce629af8: nothing was sent, so no attempt is used (this used to count one, and two
+    // failed reads ended an ordinary push after a single request). The push's lifetime ends the wait.
+    const back = (q.updated["push_retry_queue"] ?? []).filter((p) => p.status === "queued" && String(p.last_error ?? "").startsWith("could not check"));
+    assert.deepEqual(back.map((p) => p.attempt_count), [undefined], "re-queued without counting an attempt");
   });
 });

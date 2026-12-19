@@ -52,7 +52,7 @@ import {
   type ConversationCapabilityName,
   type ResolvedConversationCapabilities,
 } from "../contracts/conversationCapabilities.js";
-import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js";
+import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js"; import { PRIVATE_THREAD_TYPES } from "./transportClass.js";
 
 const log = rootLogger.child({ mod: "telegraphCapabilities" });
 
@@ -375,7 +375,7 @@ export async function resolveConversationCapabilities(
   // canSeeGroupReadReceipts — group threads only. Lead ruling D-24: no Trust
   // restriction's sentence names seen state, so none refuses it. (It used to be
   // refused under ANY restriction, for a reciprocity nothing implemented.)
-  if (conversationType === "direct") deny(d, "canSeeGroupReadReceipts", "TELEGRAPH_POLICY_MEMBERSHIP_DERIVED");
+  if (PRIVATE_THREAD_TYPES.includes(conversationType)) deny(d, "canSeeGroupReadReceipts", "TELEGRAPH_POLICY_MEMBERSHIP_DERIVED");
   // D-24: the restriction term that stood here is removed; see the comment above.
   else grant(d, "canSeeGroupReadReceipts");
 

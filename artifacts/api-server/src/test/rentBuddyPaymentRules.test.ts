@@ -181,6 +181,19 @@ describe("refund decisions (owner 2026-10-04, 'Refunds')", () => {
     assert.equal(!u.ok && u.error, "contact_support");
   });
 
+  it("a booking that was cancelled before its start is refunded in full, also when the capture or the request came later", () => {
+    const at = (cancelledAt: string | null | undefined, now: Date, role: "traveler" | "buddy" = "traveler") => decideRefund({ trigger: "cancelled_before_service", role, booking: { ...booking, cancelledAt }, payment: paid, now });
+    const late = at("2026-08-20T14:59:59.999Z", after);
+    assert.deepEqual(late.ok && [late.amount, late.refundPlatformFee], ["full", true]);
+    for (const [when, why] of [["2026-08-20T15:00:00.000Z", "at the start"], ["2026-08-20T16:00:00.000Z", "after it"], [null, "not cancelled"], [undefined, "not read"], ["", "no time"], ["soon", "no time"]] as const) {
+      const d = at(when, after);
+      assert.equal(!d.ok && d.error, "service_already_started", why);
+      assert.equal(at(when, before).ok, true, `${why}, and it has not started`);
+    }
+    assert.equal(at("2026-08-19T00:00:00.000Z", after, "buddy").ok, false, "the rule is the traveller's");
+    assert.equal(decideRefund({ trigger: "cancelled_before_service", role: "traveler", booking: { startsAt: null, cancelledAt: "2026-08-19T00:00:00.000Z" }, payment: paid, now: after }).ok, false, "nobody knows when it starts");
+  });
+
   it("roles are enforced: a traveller cannot claim the buddy cancelled or a safety upheld", () => {
     assert.equal(decideRefund({ trigger: "provider_cancelled", role: "traveler", booking, payment: paid, now: before }).ok, false);
     assert.equal(decideRefund({ trigger: "safety_issue_upheld", role: "buddy", booking, payment: paid, now: before }).ok, false);

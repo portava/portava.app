@@ -217,6 +217,16 @@ describe('airport form builders', () => {
 });
 
 
+it('a failed deletion keeps the warnings the server sent, and only text', async () => {
+  const { executeDeletionRequest } = require('../adminConsole.ts');
+  const [user, generation, reviewedRequestId] = ['1', '2', '3'].map(n => `${n.repeat(8)}-1111-4111-8111-111111111111`);
+  const session = { owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true, reviewedRequestId };
+  respond(409, { error: 'conflict', message: 'The identity stays', warnings: ['Ask the provider about ref-1', 7, null] });
+  await expect(executeDeletionRequest(user, generation, 'Synthetic review', session)).resolves.toMatchObject({ ok: false, error: 'The identity stays', uncertain: false, warnings: ['Ask the provider about ref-1'] });
+  respond(409, { error: 'conflict', message: 'The identity stays', warnings: 'not a list' });
+  expect((await executeDeletionRequest(user, generation, 'Synthetic review', session)).warnings).toBeUndefined();
+});
+
 describe('terminal deletion receipt reconciliation', () => {
   const session = () => ({ owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true });
   const { reconcileDeletionRequest } = require('../adminConsole.ts');

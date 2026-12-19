@@ -21,6 +21,7 @@ import { _setTestFetch } from "../lib/push.js";
 import { sendPushWithRetry, _setTestClearDeadTokens } from "../lib/pushWithRetry.js";
 import { logger } from "../lib/logger.js";
 
+
 const USER1 = "aa000000-0001-0001-0001-000000000001";
 const USER2 = "aa000000-0002-0002-0002-000000000002";
 const TOKEN1 = "ExponentPushToken[user1]";
@@ -230,33 +231,43 @@ describe("sendPushWithRetry", () => {
     assert.deepEqual(deviceDelete.filter, { column: "push_token", values: [TOKEN1] });
   });
 
-  it("clears dead tokens from all three tables on InvalidCredentials", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials clears the address.
+  it("keeps the token in all three tables on InvalidCredentials (owner decision J)", async () => {
     ticketFor = (to: string) =>
       to === TOKEN1
         ? { status: "error", message: "creds bad", details: { error: "InvalidCredentials" } }
         : { status: "ok", id: "t" };
     const db = makeFakeDb();
-    await sendPushWithRetry(
+    const result = await sendPushWithRetry(
       db,
       [{ userId: USER1, tokens: [TOKEN1] }, { userId: USER2, tokens: [TOKEN2] }],
       PAYLOAD,
     );
 
-    const profileUpdate = db.__updates.find((u: any) => u.table === "profiles");
-    assert.ok(profileUpdate, "profiles.expo_push_token cleared");
-    assert.deepEqual(profileUpdate.values, { expo_push_token: null });
-    assert.deepEqual(profileUpdate.filter, { column: "expo_push_token", values: [TOKEN1] });
+    // The error is still reported to the caller.
+    assert.equal(result.sent, 1);
+    assert.equal(result.errors.length, 1);
 
-    const rentBuddyUpdate = db.__updates.find((u: any) => u.table === "rent_buddy_profiles");
-    assert.ok(rentBuddyUpdate, "rent_buddy_profiles.expo_push_token cleared");
-    assert.deepEqual(rentBuddyUpdate.filter, { column: "expo_push_token", values: [TOKEN1] });
-
-    const deviceDelete = db.__deletes.find((d: any) => d.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices row deleted");
-    assert.deepEqual(deviceDelete.filter, { column: "push_token", values: [TOKEN1] });
+    assert.deepEqual(
+      db.__updates.filter((u: any) => u.table === "profiles"),
+      [],
+      "profiles.expo_push_token must NOT be cleared",
+    );
+    assert.deepEqual(
+      db.__updates.filter((u: any) => u.table === "rent_buddy_profiles"),
+      [],
+      "rent_buddy_profiles.expo_push_token must NOT be cleared",
+    );
+    assert.deepEqual(
+      db.__deletes.filter((d: any) => d.table === "notification_devices"),
+      [],
+      "notification_devices row must NOT be deleted",
+    );
+    assert.equal((db.__inserted["push_retry_queue"] ?? []).length, 0, "and nothing is queued for retry");
   });
 
-  it("clears both DeviceNotRegistered and InvalidCredentials tokens in one pass", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that both addresses are cleared.
+  it("mixed DeviceNotRegistered and InvalidCredentials: clears only the DeviceNotRegistered token; the InvalidCredentials address is kept (owner decision J)", async () => {
     const TOKEN3 = "ExponentPushToken[user3]";
     ticketFor = (to: string) => {
       if (to === TOKEN1) return { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } };
@@ -276,34 +287,76 @@ describe("sendPushWithRetry", () => {
     );
 
     const profileUpdate = db.__updates.find((u: any) => u.table === "profiles");
-    assert.ok(profileUpdate, "profiles.expo_push_token cleared for both bad tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token cleared for the DeviceNotRegistered token");
     assert.deepEqual(
       [...profileUpdate.filter.values].sort(),
-      [TOKEN1, TOKEN3].sort(),
+      [TOKEN1],
     );
+    assert.ok(!profileUpdate.filter.values.includes(TOKEN3), "the InvalidCredentials token must NOT appear in the profiles filter");
 
     const deviceDelete = db.__deletes.find((d: any) => d.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows deleted for both bad tokens");
+    assert.ok(deviceDelete, "notification_devices row deleted for the DeviceNotRegistered token");
     assert.deepEqual(
       [...deviceDelete.filter.values].sort(),
-      [TOKEN1, TOKEN3].sort(),
+      [TOKEN1],
     );
+    assert.ok(!deviceDelete.filter.values.includes(TOKEN3), "the InvalidCredentials token must NOT appear in the notification_devices filter");
+
+    // No call on any table names the kept address.
+    assert.ok(
+      [...db.__updates, ...db.__deletes].every((c: any) => !c.filter.values.includes(TOKEN3)),
+      "no update or delete may name the InvalidCredentials token",
+    );
+  });
+
+  // Added with owner decision J (2026-12-18): keeps "several dead addresses, one clearing call" covered.
+  it("clears two DeviceNotRegistered tokens in one pass", async () => {
+    const TOKEN3 = "ExponentPushToken[user3]";
+    ticketFor = (to: string) =>
+      to === TOKEN2
+        ? { status: "ok", id: "t" }
+        : { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } };
+    const USER3 = "aa000000-0003-0003-0003-000000000003";
+    const db = makeFakeDb();
+    await sendPushWithRetry(
+      db,
+      [
+        { userId: USER1, tokens: [TOKEN1] },
+        { userId: USER2, tokens: [TOKEN2] },
+        { userId: USER3, tokens: [TOKEN3] },
+      ],
+      PAYLOAD,
+    );
+
+    const profileUpdates = db.__updates.filter((u: any) => u.table === "profiles");
+    assert.equal(profileUpdates.length, 1, "profiles: exactly one update for both dead tokens");
+    assert.deepEqual([...profileUpdates[0].filter.values].sort(), [TOKEN1, TOKEN3].sort());
+
+    const rentUpdates = db.__updates.filter((u: any) => u.table === "rent_buddy_profiles");
+    assert.equal(rentUpdates.length, 1, "rent_buddy_profiles: exactly one update for both dead tokens");
+    assert.deepEqual([...rentUpdates[0].filter.values].sort(), [TOKEN1, TOKEN3].sort());
+
+    const deviceDeletes = db.__deletes.filter((d: any) => d.table === "notification_devices");
+    assert.equal(deviceDeletes.length, 1, "notification_devices: exactly one delete for both dead tokens");
+    assert.deepEqual([...deviceDeletes[0].filter.values].sort(), [TOKEN1, TOKEN3].sort());
   });
 
   /**
    * Mixed dead-token batch: 2 ok + 1 DeviceNotRegistered + 1 InvalidCredentials
    *
-   * Verifies that the initial push path (sendPushWithRetry / push.ts) collects
-   * BOTH dead-token codes in a single clearDeadTokens call — matching the
-   * guarantee already tested for PushRetryQueue.processQueue.
+   * Verifies that the initial push path (sendPushWithRetry / push.ts) makes a
+   * single clearDeadTokens call that names only the DeviceNotRegistered token.
+   * Before owner decision J (2026-12-18) this test pinned that the
+   * InvalidCredentials token is in that call too.
+   * Two dead tokens in one call: see "clears two DeviceNotRegistered tokens in one pass" above.
    *
    * Requirements:
    *   - profiles and rent_buddy_profiles each receive exactly ONE update whose
-   *     .in filter contains both dead tokens and neither live token.
-   *   - notification_devices receives exactly ONE delete whose .in filter
-   *     contains both dead tokens and neither live token.
+   *     .in filter contains the DeviceNotRegistered token only: not the
+   *     InvalidCredentials token and neither live token.
+   *   - notification_devices receives exactly ONE delete with the same filter.
    */
-  it("collects DeviceNotRegistered and InvalidCredentials dead tokens in one clearDeadTokens call on the initial send path", async () => {
+  it("collects only the DeviceNotRegistered token in one clearDeadTokens call on the initial send path; the InvalidCredentials address is kept (owner decision J)", async () => {
     const TOKEN3 = "ExponentPushToken[user3-dead-dnr]";
     const TOKEN4 = "ExponentPushToken[user4-dead-ic]";
     const USER3  = "aa000000-0003-0003-0003-000000000003";
@@ -338,21 +391,24 @@ describe("sendPushWithRetry", () => {
     const profileUpdates = db.__updates.filter((u: any) => u.table === "profiles");
     assert.equal(profileUpdates.length, 1, "profiles: exactly one .in() update (single clearDeadTokens call)");
     const profileTokens = [...profileUpdates[0].filter.values].sort();
-    assert.deepEqual(profileTokens, [TOKEN3, TOKEN4].sort(), "profiles filter must contain both dead tokens");
+    assert.deepEqual(profileTokens, [TOKEN3], "profiles filter must contain the DeviceNotRegistered token only");
+    assert.ok(!profileTokens.includes(TOKEN4), "the InvalidCredentials TOKEN4 must NOT appear in profiles filter");
     assert.ok(!profileTokens.includes(TOKEN1), "live TOKEN1 must NOT appear in profiles filter");
     assert.ok(!profileTokens.includes(TOKEN2), "live TOKEN2 must NOT appear in profiles filter");
 
     const deviceDeletes = db.__deletes.filter((d: any) => d.table === "notification_devices");
     assert.equal(deviceDeletes.length, 1, "notification_devices: exactly one .in() delete (single clearDeadTokens call)");
     const deviceTokens = [...deviceDeletes[0].filter.values].sort();
-    assert.deepEqual(deviceTokens, [TOKEN3, TOKEN4].sort(), "notification_devices filter must contain both dead tokens");
+    assert.deepEqual(deviceTokens, [TOKEN3], "notification_devices filter must contain the DeviceNotRegistered token only");
+    assert.ok(!deviceTokens.includes(TOKEN4), "the InvalidCredentials TOKEN4 must NOT appear in notification_devices filter");
     assert.ok(!deviceTokens.includes(TOKEN1), "live TOKEN1 must NOT appear in notification_devices filter");
     assert.ok(!deviceTokens.includes(TOKEN2), "live TOKEN2 must NOT appear in notification_devices filter");
 
     const rentUpdates = db.__updates.filter((u: any) => u.table === "rent_buddy_profiles");
     assert.equal(rentUpdates.length, 1, "rent_buddy_profiles: exactly one .in() update (single clearDeadTokens call)");
     const rentTokens = [...rentUpdates[0].filter.values].sort();
-    assert.deepEqual(rentTokens, [TOKEN3, TOKEN4].sort(), "rent_buddy_profiles filter must contain both dead tokens");
+    assert.deepEqual(rentTokens, [TOKEN3], "rent_buddy_profiles filter must contain the DeviceNotRegistered token only");
+    assert.ok(!rentTokens.includes(TOKEN4), "the InvalidCredentials TOKEN4 must NOT appear in rent_buddy_profiles filter");
     assert.ok(!rentTokens.includes(TOKEN1), "live TOKEN1 must NOT appear in rent_buddy_profiles filter");
     assert.ok(!rentTokens.includes(TOKEN2), "live TOKEN2 must NOT appear in rent_buddy_profiles filter");
 
@@ -701,5 +757,48 @@ describe("sendPushWithRetry", () => {
       throwingError.message,
       "err field must be the thrown error",
     );
+  });
+});
+
+describe("sendPushWithRetry — more than 100 addresses (a cancelled event with a large guest list)", () => {
+  afterEach(() => { _setTestFetch(null); });
+
+  it("101 addresses are sent in two requests, and only the refused request's people are queued for retry", async () => {
+    const people = Array.from({ length: 101 }, (_, i) => ({ userId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, tokens: [`ExponentPushToken[guest-${i}]`] }));
+    const sizes: number[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      sizes.push(n);
+      return n === 100
+        ? { ok: true, status: 200, json: async () => ({ data: Array.from({ length: n }, () => ({ status: "ok" })) }) }
+        : { ok: false, status: 503, headers: new Headers() };
+    }) as never);
+    const db = makeFakeDb();
+    const result = await sendPushWithRetry(db, people, PAYLOAD);
+    assert.deepEqual(sizes, [100, 1], "no request is larger than the provider accepts");
+    assert.equal(result.sent, 100);
+    const queued = db.__inserted["push_retry_queue"] ?? [];
+    assert.deepEqual(queued.map((r: { user_id: string; tokens: string[] }) => [r.user_id, r.tokens]), [[people[100]!.userId, people[100]!.tokens]]);
+  });
+});
+
+describe("sendPushWithRetry — dead addresses are cleared even when another request must be retried", () => {
+  afterEach(() => { _setTestFetch(null); _setTestClearDeadTokens(null); });
+
+  // The dead address was InvalidCredentials before owner decision J (2026-12-18); only DeviceNotRegistered is dead now.
+  it("101 addresses: the answered request named a dead address, the other was refused; both are acted on", async () => {
+    const people = Array.from({ length: 101 }, (_, i) => ({ userId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, tokens: [`ExponentPushToken[guest-${i}]`] }));
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const n = JSON.parse(init.body).length;
+      return n === 100
+        ? { ok: true, status: 200, json: async () => ({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok" })) }) }
+        : { ok: false, status: 503, headers: new Headers() };
+    }) as never);
+    const cleared: string[][] = [];
+    _setTestClearDeadTokens((async (_db: unknown, tokens: string[]) => { cleared.push(tokens); }) as never);
+    const db = makeFakeDb();
+    await sendPushWithRetry(db, people, PAYLOAD);
+    assert.deepEqual(cleared, [["ExponentPushToken[guest-7]"]]);
+    assert.equal((db.__inserted["push_retry_queue"] ?? []).length, 1, "and the refused request's person is still queued");
   });
 });

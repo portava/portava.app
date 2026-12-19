@@ -369,7 +369,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_late_rescue_view()",
     "rab_market_offer_terms()",
     "rab_notify_slot()",
-    "rab_open_gap()",
+    "rab_open_booking_chat()", "rab_open_gap()",
     "rab_pilot_enrollments",
     "rab_pilot_enrollments.arm",
     "rab_pilot_enrollments.id",

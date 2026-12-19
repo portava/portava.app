@@ -62,7 +62,7 @@ import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { appStorageUrlInfo } from '../lib/mediaUrl.js';
-import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js';
+import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
 import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import {
@@ -3311,10 +3311,10 @@ router.post('/threads/:threadId/media', async (req, res) => {
   // The refusal names no other user's id, so it is not an ownership oracle.
   for (const [field, url] of [['mediaUrl', mediaUrl], ['thumbnailUrl', thumbnailUrl]] as const) {
     if (!url) continue;
-    const origin = classifyMemoryMediaUrl(url, user.id);
-    if (origin.verdict === 'foreign_storage') {
+    const origin = classifyMemoryMediaUrl(storedFileAddress(url), user.id); // every address form of our storage, as one path
+    if (origin.verdict === 'foreign_storage' || namesAnotherPersonsFile(url, user.id)) { // also an image the server made for a trip, event or place
       req.log.warn(
-        { field, threadId, senderId: user.id, bucket: origin.bucket },
+        { field, threadId, senderId: user.id, bucket: origin.verdict === 'external' ? null : origin.bucket },
         'thread media send refused: the storage key belongs to another user',
       );
       sendError(res, 'invalid_payload', `${field} is someone else's upload. Upload your own file first.`);

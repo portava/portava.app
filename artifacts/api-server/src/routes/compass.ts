@@ -27,7 +27,7 @@ import { priorCompassCards, compassReasoningPolicy, compassFocusLines } from "..
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { COMPASS_QUICK_ACTION_TYPES } from "../lib/compassDecisionActions.js";
-import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions } from "../lib/exclusionSet.js";
+import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   tripKernelClient,
@@ -5024,13 +5024,13 @@ router.get("/compass/debug/recommendations", async (req, res) => {
   const { client, user } = auth;
 
   // Admin gate: must have profiles.role = 'admin'
-  const { data: profileRow, error: profileErr } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  // and an active account. The shared predicate reads both together
+  // (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator is refused, and so is one whose account cannot be read.
+  // It sends nothing itself, so the refusal below is this route's own.
+  // Nothing is remembered: both are read for every request.
 
-  if (profileErr || !profileRow || (profileRow as any).role !== "admin") {
+  if (!(await isAdmin(client, user.id))) {
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return;
   }

@@ -214,7 +214,7 @@ import {
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
@@ -947,7 +947,7 @@ router.post("/events", async (req, res) => {
 
   const parsed = CreateEventSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
-  const b = parsed.data;
+  const b = parsed.data; if (namesAnotherPersonsFile(b.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the share image shows the cover to anyone; a new event has no generated image yet
 
   if (b.ageMin != null && b.ageMax != null && b.ageMax < b.ageMin) {
     sendError(res, "invalid_payload", "ageMax must be >= ageMin"); return;
@@ -2264,7 +2264,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
     return;
   }
 
-  const b = parsed.data;
+  const b = parsed.data; if (namesAnotherPersonsFile(b.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the share image shows the cover to anyone; a new event has no generated image yet
   if (b.endsAt && b.startsAt && new Date(b.endsAt) <= new Date(b.startsAt)) {
     sendError(res, "invalid_payload", "endsAt must be after startsAt"); return;
   }
@@ -2735,7 +2735,7 @@ router.patch("/events/:id", async (req, res) => {
   // Fetch current event to detect key-detail changes for notifications
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!current) { sendError(res, "not_found", "Event not found"); return; }
-  if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
+  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
   // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
   // open|full|waitlist -> started is a structurally legal pair, but WHO may
@@ -2793,7 +2793,7 @@ router.patch("/events/:id", async (req, res) => {
   const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: (current as any).visibility, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
     .from("events").update(patch).eq("id", id), visGuard).select("*").single();
   if (error && visGuard && (error as any).code === "PGRST116") { sendError(res, "conflict", "The event changed while this request was in flight (it may have been moderated) — reload and try again"); return; } // the guarded write matched no row: nothing written by it
-  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (b.maxAttendees !== undefined) { await syncEventState(sc, id); void pushOfferWithdrawals(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
+  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (role === "co_host" && isOwnStoredRef(b.coverUrl, user.id)) await logEventActivity(sc, id, user.id, COHOST_COVER_ACTION); /* the share image shows a co-host's upload only with this record (lib/sharedCover.ts) */ if (b.maxAttendees !== undefined) { await syncEventState(sc, id); void pushOfferWithdrawals(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
   if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visGuard.from, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
   // Notify attendees if key details changed (fire-and-forget)
   const changed = KEY_FIELDS.some((f) => {

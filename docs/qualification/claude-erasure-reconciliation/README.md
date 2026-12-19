@@ -1,29 +1,117 @@
 # Interrupted account deletion without a repeated erasure
 
-Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. No migration added.
+Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Two provisional migrations: 4397, which only grants a read, and 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner). 4402 is on a branch of its own, `claude/rc-erasure-owner-decisions`.
 
 ## Answer
 
-An interrupted deletion can now be replayed, by the same worker or a competing one, without sending any outside erasure twice. What an attempt could not confirm stays on the receipt through every later attempt. An administrator can read what is proved about one request without changing it.
+**Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [two open defects](#open-defects-outside-the-deletion) that lose a provider's copy, the [records this service cannot read](#what-the-service-cannot-check), the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) and the [gaps that are known and not closed](#not-closed-and-needed-before-deletion-is-on) all come first.
 
-Releasing a claim that never reported back is still **blocked**. Nothing stored proves the worker that took it has stopped.
+An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. An unconfirmed count, stored file or provider answer stays on the receipt through every later attempt. Any other failed removal is either repeated by the next attempt, finished by the removal of the sign-in identity, or stops the deletion before it. An administrator can read what is proved about one request without changing it.
 
-**The code is already on the release branch.** Codex merged a first version in `7b0f09d58` and the corrected one in `522635a7c` and `18673bcab`. Do not release or test deletions from a commit between them. The first version still had these faults:
+Two things stay **blocked**:
 
-- The last three cases in the table below left an account stuck, with its content erased. So did a subgroup-only plan and an approved caption in the person's own moment.
-- A request to the identity vendor that could not be recorded lost the only row that names its reference.
-- The interruption suite could not run on CI. It did not accept `localhost`, the host CI uses, so all 44 of its cases were cancelled.
+- Releasing a claim that never reported back. Nothing stored proves the worker that took it has stopped. The owner has to decide.
+- Finishing a deletion while the identity provider **refuses** to erase its copy, or cannot be asked. The next attempt asks again. Until one succeeds the sign-in identity stays, and so does everything that is only cleared when it goes: trips, highlights, events, location history, emergency contacts, **the e-mail address the person signs in with** and more. Of the 360 tables that the database clears with the identity through a direct link, the deletion code names 62. The other 298 wait. A provider that never **answers** no longer holds anything back.
 
-Three things need an answer before release: the [decisions](#decisions-for-the-owner), the [records this service cannot read](#what-the-service-cannot-check), and the [Storage reply](#storage-says-an-object-is-gone-in-a-way-the-code-does-not-accept) that may stop every deletion with a canonical photo.
+### Two decisions of the owner
+
+The integration lead passed both on, on 18 December 2026. Neither turns deletion on.
+
+1. **If the identity provider never confirms, the deletion is finished all the same.** Only the provider's name and its own reference for the copy are kept, in a table of two columns (`identity_copies_unconfirmed`). No person, request, administrator or time stands beside them. No audit record, receipt, reply or log line of the deletion names the reference any more. The receipt carries the mark `identity-copy-unconfirmed`, which says that there was such a copy and not which one.
+2. **A Buddy booking that is agreed or under way stops the deletion**, for the traveller and for the Buddy. That means `confirmed`, `scheduled`, `in_progress` and `completed_pending_traveler_confirmation`. It is checked before the claim, so nothing is erased and the account can still be recovered. A check that cannot be read stops the deletion as well. From the claim on, nobody can make or agree a booking with that person.
+
+[How it works now](#how-it-works-now) has the details, and [what the decisions leave open](#what-the-two-decisions-leave-open) lists four questions.
+
+**Use this version, not an earlier one.** Codex merged a first version in `7b0f09d58` and a corrected one in `522635a7c` and `18673bcab` ([PR 850](https://github.com/portava/portava.app/pull/850)). A review of that one found more, and this follow-up fixes it:
+
+| Found in the merged version | Now |
+|---|---|
+| A provider that refused, was down or was not configured lost the only record that names its copy, because the deletion went on to remove it | If it refused or was never asked, the deletion stops just before the sign-in identity. If it never answered, its reference is kept without the person, and the deletion finishes |
+| A verification the provider never reported on was skipped, with no warning, although its session id names the copy | It is asked for by its session id |
+| A verification started while the provider was being asked was deleted without being asked for, and the deletion finished as confirmed | Only the verifications that were read are deleted. A later one stops the deletion before the sign-in identity, and the next attempt asks for it |
+| An open Rent-a-Buddy dispute vanished with the traveller's account | It stops the deletion before the claim |
+| A stop just after the claim did not say that recovery was closed | The reply and the report both say so |
+| A failed attempt returned none of its warnings | It returns them, as a finished one does |
+
+A second review found older faults, on the code before this work as well. They are fixed here:
+
+| Found | Now |
+|---|---|
+| Files stayed in Storage after a deletion that reported success. An upload writes up to four files and a row names one. Highlights, albums, passport memories, recordings, event photos, profile photos and covers were not looked up at all, or only under an old address | Every column that can name a file is read, and the copies beside each file go with it |
+| One refused removal of messages, hidden places, notifications about the person, the assistant's notes or place reports left the text behind for good, and the deletion still reported success | The deletion stops before the sign-in identity, says which records remain, and the next attempt tries again |
+| A reported no-show that nobody had settled disappeared with the traveller's account | It counts as an open dispute and stops the deletion before the claim |
+| Agreed or running Buddy bookings disappeared without a word | They stop the deletion before the claim, on either side of the booking |
+| The admin screen dropped the warnings of a failed run | It shows each of them |
+| Nobody with a Buddy profile could be deleted | 4397 opens the one column that is needed |
+
+A third review, of `7135be97a`, found that a deletion could remove **another person's file**. Deletion is off, so nobody was affected. Most of these faults are older than this work, and all are fixed here:
+
+| Found | Now |
+|---|---|
+| A post or a media record of the leaving person could name somebody else's file, and that file was removed. For a media record the copies went too, which this work had added. Such rows can exist, because older migrations such as 2083 copied names that an app had sent | The path decides on every route. A post's file of somebody else stays, with a warning. A media record like that stops the deletion before the claim, because its row cannot go without its file (4041) |
+| A file of theirs written as a resized-image address, a relay address or with a leading slash was passed over in silence | All three are followed, with the same owner check. Any other name that carries their id and leads nowhere marks the receipt `storage-unconfirmed` |
+| One refused group of 100 files left the later groups untried | Every group is tried, and the step still fails |
+| A row that names only a `.feed.jpg`, a `.thumb.jpg` or a poster left the original behind | The original is looked for under every ending an upload can have |
+| The list of file columns was checked by name endings that missed `_ref`, `_key`, `_uri`, `_files`, most `jsonb` columns and rows that only lose their owner | The check reads all of them. Each column is collected or has its reason in [accountFileColumns.ts](../../../artifacts/api-server/src/test/helpers/accountFileColumns.ts) |
+| A photo taken out of a memory was named only by the receipt of the command that had added it, and stayed. So did a file that only the address columns of `post_media` name | Both are read (`memory_command_receipts`, `post_media`) |
+| Open reports against the person were not in the report | `open_reports`, with their number |
+
+The review of those fixes, at `c9cc0b6b6`, found no ordinary case in which another person's file is lost. It found rows of older versions that the check before the claim passed and the step after it refused, because the two did not look at the same list. Now both ask the database for every file of a media record (`media_permanent_purge_paths`, 4041), and both judge each path by the one rule in [purgePaths.ts](../../../artifacts/api-server/src/lib/media/purgePaths.ts):
+
+| Found | Now |
+|---|---|
+| An old post of somebody else names the person's registered photo, or their own post names a copy of somebody else. The report offered the deletion, the claim closed recovery, and every attempt failed while saying that a retry is safe | It stops before the claim, as `held_media_post_conflict` |
+| A photo sent in for somebody else, whose post names copies of that person. The deletion removed those copies and ended as completed | The same stop. Nothing is removed |
+| A path with an empty part, a backslash or a step out of its folder passed the first check only | It stops before the claim, as `held_foreign_media_file` |
+| A post that was taken down had shown a smaller copy, and where that copy lies was never stored | It stops before the claim, as `held_unlocated_media_copy` |
+| A restored record whose first file belonged to somebody else | It stops before the claim, as `held_foreign_media_file` |
+| Their post names a restored file whose record belongs to another account. The file stayed and the receipt was clean | The file still stays. The reply says so and the receipt is marked `storage-unconfirmed` |
+| The smaller copies at a restored photo's first place stayed in Storage with a clean receipt. Found while answering the review | They go with the photo |
+| The removal itself accepted the two paths a media record names without looking at them | `purgeStorage` refuses before its first removal if either belongs to another account than the record's owner. In an account deletion it compares with the person who is leaving, who may be the uploader |
+| A failed deletion leaves a media record that only its next attempt may go on with. The clean-up job for media met it first in every pass and stopped there, so files of other people that an administrator had decided to remove waited for that attempt. Older than this work | The job passes over it and goes on |
+
+Two reviews of that version, `67688b312`, found no way in which another person's file is lost. They found four smaller faults:
+
+| Found | Now |
+|---|---|
+| A path with an escaped step out of its folder (`%2e%2e`) passed the check before the claim. Every attempt then failed after it, with recovery closed and a reply that a retry is safe | Escaped dots and slashes count like plain ones. It stops before the claim, as `held_foreign_media_file` or `held_media_post_conflict` |
+| Storage was asked about a key with a question mark only up to that mark. It answered that there is no such file, so the file stayed and the receipt was clean | The question carries the whole key, escaped. A removal sends its keys in the body, which was right already. A story, message or cover that names such a key is followed as well |
+| An attempt that had removed its 100 media records answered like a failure | The reply says that nothing went wrong, and to continue with the next attempt |
+| [target-check.sql](target-check.sql) did not count an empty thumbnail path, over which the worker stops | It does |
+
+Two reviews of `66074f955` found no fault that loses a file of somebody else. They found one that left a file behind, and four smaller ones:
+
+| Found | Now |
+|---|---|
+| A media record can hold a name as it was given to the upload, while Storage read that name as part of an address: `a%20b.jpg` is stored as `a b.jpg`, `a?v=1.jpg` and `a#1.jpg` as `a`. The deletion then finished with a clean receipt, and the file stayed. The version before this follow-up had stopped there, unfinished | The other name is removed as well, with its smaller copies, when it lies in the person's own folder. A name that another record of theirs has is left to that record, unless the files of that record are gone already. One that a record or a post of somebody else has, or that leads out of the folder, stops the deletion before the claim, as `held_foreign_media_file`. The removal of a record is only called complete when nothing is stored under any of these names, except a name that another record of the same person has. That also holds for a removal that an administrator decided on |
+| With slow storage an attempt reached its time limit before 100 records, and answered like a failure again | It starts no record in the last quarter of its 60 seconds, and the reply says to continue. It always takes at least one record |
+| The clean-up job for media counted a record it may not take like a harmless race, printed `ready` and ended without an error. With more than 200 of them in front, a removal an administrator had decided on never ran, and nobody was told | Such records are counted as `refused`, and the job prints `degraded` and ends with an error. It prints `pending` when it did not get through everything |
+| A path with more than about 1,000 emoji passed the check before the claim and stopped after it, because the two counted its length differently | Both count the same way, and so does [target-check.sql](target-check.sql) |
+| A bucket name that the removal does not accept was not looked at before the claim. The same holds for a size below zero and a version below one | It stops before the claim, as `held_foreign_media_file`. [target-check.sql](target-check.sql) counts such records |
+
+Two reviews of `543ee45f7` had nothing against its push, and named seven points to settle before deletion is turned on. The branch `claude/rc-erasure-owner-decisions` answers them:
+
+| Found | Now |
+|---|---|
+| Only the other name itself was asked about. Its smaller copies, and the original worked out from a copy, were removed even if a record or a post of somebody else had them. A file that only a post names was removed without asking at all | Whatever no row gives and the deletion only works out is asked about first: the other name, its copies, and the original of a copy. For a media record a hit stops the deletion before the claim. For a file that only a post or another row names, the file stays, the reply says so and the receipt is marked `storage-unconfirmed` |
+| An administrator's removal that meets a file under another name failed on every pass, and the reason it gave was wrong | It still fails, and now says what to do. See [Known limits](#known-limits) for who can free it |
+| The count in this page and [target-check.sql](target-check.sql) missed people who are held because of a name in a post | Both read the three paths of a post as well |
+| Thirteen protections could be removed without a test noticing. The most important: an answer that cannot be read must not pass as "nobody has it" | Each has a test now, the unreadable answer first |
+| `1.jpg?sig=a%0Ab` was held, although the file is an ordinary `1.jpg` | What follows the question mark or the hash is no part of a name, so it cannot spoil one |
+| A folder with the person's id in capital letters, named only by a post or a story, stayed with a clean receipt | It counts as theirs everywhere, as it did for media records |
+| Nobody knows whether the hosted Storage also ends a name at a semicolon | Still open. See [Before release](#before-release) |
 
 ## What was wrong
 
-[before-after.test.mts](before-after.test.mts) runs the same eleven cases on any version. The code before this work passes none, the first version (`746b29612`) passes 8, and the corrected one passes all 11. "Before" describes the code before any of this work, at `6b60c992b`.
+[before-after.test.mts](before-after.test.mts) runs the same sixteen cases on any version. The code before this work passes none, the first version (`746b29612`) passes 7, the merged one (`ad229d2e4`) passes 10, the one before the last review (`c9cc0b6b6`) passes 14, and this one passes all 16. "Before" describes the code before any of this work, at `6b60c992b`.
 
 | Case | Before | Now |
 |---|---|---|
 | A step fails after the identity vendor accepted, then a retry | Vendor asked to erase twice | Asked once |
-| The vendor's answer is lost, then a retry | Completes with no warning | Completes, reference named, receipt marked |
+| The vendor's answer is lost, then a retry | Completes with no warning | Not asked again; completes with a warning, receipt marked, the reference kept without the person |
+| The vendor refuses, then a retry | Completes; nothing names the copy any more | Asked again, then completes |
+| A verification with a session id and no report yet | Completes; the vendor is never asked | Asked by its session id |
+| An open dispute on a booking they made | Completes; the dispute is gone | Refused before anything is erased; still recoverable |
 | Post and story objects refused by Storage, then a retry | Completes with objects left and nothing recorded | Completes with a warning, receipt marked |
 | Counts missing from an early attempt, then two more | Last receipt reads as a full total | Marked `earlier-counts-unknown` |
 | Result confirmed just before the identity deletion runs | Deadlock; the identity deletion is cancelled and never sent again | Answers "not yet"; the deletion goes through |
@@ -33,6 +121,8 @@ Three things need an answer before release: the [decisions](#decisions-for-the-o
 | The chat of the person's own circle | Same stuck result | Same early refusal |
 | A post shared into a moment without a caption | Same stuck result | Completes |
 | A post shared to the profile that somebody replied to | Same stuck result | Completes |
+| An old post of somebody else that names their registered photo | Content erased, then stuck | Refused before anything is erased; still recoverable |
+| A photo sent in for somebody else, whose post names copies of that person | The other person's files are removed | They stay; refused before anything is erased |
 
 The Saved collection is the widest. The app creates it for anyone who saves something, and a trigger from 0071 refuses to delete it.
 
@@ -44,18 +134,72 @@ The Saved collection is the widest. The app creates it for anyone who saves some
 - Proved never sent, or refused by the vendor: may be sent again.
 - Could not be recorded: not sent, the attempt stops, and the row that names the reference is kept.
 
+An answer that cannot be stored at once is tried again, and once more before the identity deletion and at the end of the attempt. If it never goes through, the reply says what the vendor answered, without the reference. A later attempt knows only that the vendor was asked, and treats it as no answer.
+
 Canonical media already worked this way. The single Auth deletion is unchanged.
 
-**Receipts.** `worker_version` now carries what the receipt cannot vouch for, such as `2026-12-18.3+storage-unconfirmed`. Every receipt owner already writes that text in the same transaction as its counts. It holds no identifier. The marks are:
+**Before the sign-in identity goes.** Removing it also removes the last records that name a vendor's copy. So the last step before it, `confirm_identity_provider_erasure`, reads those records again and settles each copy. The named steps before that point have all run by then: posts, messages, media, the profile's own fields. Most other tables have no step. They are cleared by the cascade from the identity, so they wait with it.
+
+- Refused, or never sent: the next attempt asks again. Fix the provider or its configuration first.
+- Accepted is not the same as erased. Stripe's documentation says a redaction starts as `processing` and can take days, and Persona's says related records follow later. The receipts and the report say accepted, and nothing looks again.
+- Never answered: it is not asked again. Its reference is written to `identity_copies_unconfirmed`, and the deletion goes on. If that write fails, the identity stays, and the next attempt writes it without asking the vendor again. The table holds one row for each copy however often this runs.
+- If one copy was refused and another never answered, nothing is written yet. The attempt that gets past the refusal does it.
+
+The service role can read that table and add to it. It cannot change or delete a row, and the app roles have no access. The record that named the person beside the reference sits in the admin audit table with the person's profile as its target, so it goes with the profile. A test searches every table of the database for the reference, before and after. Before, it finds it in `identity_verifications`. Afterwards only in the new table. It also reads everything the worker logs at its most detailed level.
+
+The same stop covers our own tables. Most failed steps cost nothing, because the cascade removes the same rows. For five it does not: the database only takes the name off a message, a hidden place or a notification, the assistant's notes have no link to the account at all, and place reports carry a token instead of a name. If one of those steps failed, `confirm_lasting_removals` stops the attempt. A test compares that list with the foreign keys in the live schema.
+
+**Stored files.** `accountFiles.ts` lists the columns that name a file in rows that go with the account, and how to find the copies an upload leaves beside it. Most of these columns take what the app sends, so a row of theirs does not prove that the file is theirs. The path has to show it:
+
+| The path | What happens |
+|---|---|
+| Carries the person's own id, in one of the layouts our uploads use, also in capital letters | Removed, with its copies |
+| Carries somebody else's id | Kept. A `post_media` row gives a warning. Other columns say nothing, because a post may show a picture of somebody else |
+| `_recovered/<media record>/…`, where a restore puts a file | Carries no person. Removed with that media record only. From a `post_media` row it is kept, and the receipt is marked if the record is still there |
+| Carries nobody's id, or climbs out of its folder | Kept. From a `post_media` row, the receipt is marked |
+| Stands in no row and is only worked out: another name Storage may have for the file, its copies, or the original of a copy | Removed if no record and no post of somebody else has it. Otherwise it stops the deletion of a media record before the claim, and from any other row the file stays and the receipt is marked |
+| Any file the database lists for a media record of theirs, if it is neither their own nor one of that record's private files | The deletion stops before the claim. The account can still be recovered |
+
+A test reads the live schema and fails when a column that can name a file is neither collected nor given a reason.
+
+A stop over a media record has one of three reasons. What can be put right today is narrow, because 4041 fixes whose a post's file is, and whose a record is once it was taken down or restored:
+
+| Reason | Can be corrected, with database access | Cannot be corrected today (decision 9) |
+|---|---|---|
+| `held_foreign_media_file` | A record that was never taken down: find out whose file it is, then name that person as owner and uploader, or write the path, the bucket or the size the way Storage has it. The first is possible only while that person still has an account | A record that was taken down or restored. A generated cover, which is nobody's |
+| `held_media_post_conflict` | The person's own post, while it is still up: where it says the copies are | A post of somebody else. Only that person's own deletion removes it |
+| `held_unlocated_media_copy` | Nothing | All of them |
+
+Nobody can put another person into this state with a new post: the row rules refuse one whose file, thumbnail or feed copy is not the writer's own. People can still put themselves into a held state, and in more ways than one: with a path for a copy that the removal does not accept, or with an address for a thumbnail whose place is missing on a post they then take down.
+
+Until the identity goes the person can still sign in, to an account whose named content is gone. Another attempt is always safe: it repeats nothing, and it erases what they added or what a failed step left behind. So the report keeps offering one, next to the decision that is needed.
+
+The code used to say that a vendor never holds back the erasure of what is kept here. V-7 in the [trust plan](../../trust/verified-foundation-plan.md) does not say that: it only says to ask the vendor and then delete our rows. The rule was an engineering choice. The owner has now settled it: silence holds nothing back. A refusal still does, because the vendor can be asked again.
+
+**A booking that is agreed or under way.** The service looks for one with the other holds (below), three times. That alone leaves a gap, because a booking can be agreed between the last look and the claim, and the claim closes recovery for good. So 4402 puts the rule into the database, on both sides:
+
+- The claim itself is refused while such a booking exists. If one is being agreed at that moment, the claim waits for it and then sees it.
+- From the claim on, a new booking with that person is refused, and so is agreeing to one that was waiting. A booking never waits for a deletion, so the two cannot block each other. It can be refused for an instant while the request is being written, even if no claim follows. Trying again then works.
+- This also holds for a request that failed, because recovery is closed there and the next attempt goes on erasing.
+- It holds for both people, whichever way the booking comes about. The guard sits on the booking table itself, behind its other guards, and every way ends in a row there. A test tries a new request, a request the Buddy accepts, an offer the traveller confirms, one a coordinator confirms, a plan over several dates, a team and a handoff, for a traveller and for a Buddy. Each is refused and leaves nothing behind, also where the earlier dates of the plan were already written. The same calls go through once nobody is being deleted.
+- The other person is told `booking_party_unavailable`, and not why or which of the two. Requests, offers, plans, teams and handoffs answer with 409. A rebooking, a package and the older booking form report an ordinary failed booking.
+
+**Without 4402 no deletion starts.** The worker asks for the two names only this migration brings, `account_deletion_rules_ready` and `identity_copies_unconfirmed`. Both are on the server's list of reviewed migrations, so the request is not even sent unless the database has the receipt of exactly this file. With the receipt, the function still has to answer that the two guards are switched on and the table can be written. Anything else refuses the deletion before its claim: nothing is erased, the account can still be recovered, and the administrator reads that the current deletion rules are not installed on this database or could not be checked. A test goes through this with the server's own receipt check: never applied, applied from another version of the file, receipts that cannot be read, a receipt without the function, and a function that finds a rule missing.
+
+Without 4397, a person with a Buddy profile is held before the claim, because one record type cannot be read (`erasure_hold_not_permitted`). Other people are not affected. The interruption suite has that case.
+
+**Receipts.** `worker_version` now carries what the receipt cannot vouch for, such as `2026-12-18.6+storage-unconfirmed`. Every receipt owner already writes that text in the same transaction as its counts. It holds no identifier. The marks are:
 
 | Mark | Meaning |
 |---|---|
 | `earlier-counts-unknown` | An earlier attempt's removals were not counted. The totals are a minimum. |
 | `storage-unconfirmed` | An object may remain, and no row names it any more. |
-| `identity-copy-unconfirmed` | The vendor may still hold its copy. |
+| `identity-copy-unconfirmed` | The vendor never confirmed, and may still hold its copy. Its reference is in `identity_copies_unconfirmed`, and nothing connects the two. |
 | `identity-requests-unrecorded` | An earlier worker may have asked the vendor and kept no record. It is not asked again. |
 
-**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed.
+Every erasing step follows one marker row in the database. Where it is missing, no attempt reached such a step, so there is nothing to be unsure of. The next attempt and the report then ignore the marks of earlier ones.
+
+**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. Three holds go further than the schema. One is a booking that is agreed or under way, and one a media record with a file that the removal would refuse (both above). The third is an unresolved Rent-a-Buddy dispute on the person's own booking, or a reported no-show that nobody has settled, which becomes a dispute when its grace period ends. The database would let it go, but the other party's case goes with it and cannot be brought back. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed.
 
 **Rows that only needed letting go.** None of these is a retention decision; the schema had already made it.
 
@@ -66,7 +210,7 @@ Canonical media already worked this way. The single Auth deletion is unchanged.
 
 **Settlement.** It asks whether the identity is still there before it locks the receipt, so it can no longer cancel a deletion that is running.
 
-**Report.** `GET /admin/deletion-requests/:id/reconciliation`, where `:id` is the request. It returns the phase, what each count means (`total`, `at_least` or `unknown`), the open reasons, the next safe action, and the decision needed if there is one. It writes nothing to the request, calls no provider, and leaves out tokens, people, paths and vendor references. Opening it adds the usual admin access-log row. That row is filed under `profile` with the request id, because a type of its own needs a migration.
+**Report.** `GET /admin/deletion-requests/:id/reconciliation`, where `:id` is the request. It returns the phase, whether the account can still be recovered, what each count means (`total`, `at_least` or `unknown`), the open reasons, the next safe action, and the decision needed if there is one. It writes nothing to the request, calls no provider, and leaves out tokens, people, paths and vendor references. Opening it adds the usual admin access-log row. That row is filed under `profile` with the request id, because a type of its own needs a migration.
 
 ## Every interruption
 
@@ -80,23 +224,23 @@ Canonical media already worked this way. The single Auth deletion is unchanged.
 | Canonical object: removed, not recorded | held, partly erased | One completes; removed once |
 | Canonical object: recorded as absent | held, partly erased | One completes; removed once |
 | Draft upload and remaining objects: before, after, after their rows | held, partly erased | One completes; removed once |
-| Vendor erasure: recorded, not sent | held, vendor outcome unknown | One completes; not sent; receipt marked |
-| Vendor erasure: sent, answer not recorded | held, vendor outcome unknown | One completes; sent once; receipt marked |
+| Vendor erasure: recorded, not sent | held, vendor outcome unknown | Not sent; one completes, the reference is kept once |
+| Vendor erasure: sent, answer not recorded | held, vendor outcome unknown | Sent once; one completes, the reference is kept once |
 | Vendor erasure: answer recorded | held | One completes; sent once |
 | Before the identity fence | held | One completes |
 | Identity deletion: recorded, or about to be sent | held, identity present | Never sent (decision 2) |
 | Identity deletion: sent, before or after settlement, at the finish | confirm the result | Two confirmations, one completion |
 
-"Until released" matters. The product cannot release a claim, so the suite releases it by hand to prove that a replay would be safe if it could.
+"Until released" matters. The product cannot release a claim. The suite does it by hand, to prove that a replay would be safe if it could.
 
 A worker holding an old request, or waking after another finished, changes nothing. An old token cannot finish or release a newer claim. The original token, replayed, counts nothing twice and gets no second dispatch.
 
 ## Decisions for the owner
 
-1. **Releasing a claim that never reported back.** Who may do it, one administrator or two, and on what proof that the worker has stopped? The earlier [proposal](../account-deletion-recovery/README.md) waits 15 minutes. It should also name the single attempt it releases, not only the request. The report shows when an attempt started and whether anything was erased, which is enough to decide one case by hand.
+1. **Releasing a claim that never reported back.** Who may do it, one administrator or two, and on what proof that the worker has stopped? The earlier [proposal](../account-deletion-recovery/README.md) waits 15 minutes. It should also name the single attempt it releases, not only the request. The report shows when an attempt started and whether anything was erased, which is enough to decide one case by hand. A claim also closes recovery for good, even where nothing was erased. Should a release that proves nothing was erased open it again? That needs a migration.
 2. **An identity deletion that was sent and did not happen.** It is never sent again. May an administrator send it again, and on what proof that the first has finished? Accounts already stuck by the Saved collection need this answer.
 3. **A canonical object whose removal was never confirmed.** It may have been sent, refused or lost. May an operator send it again after checking that the object is still there?
-4. **A refused removal of post and story objects.** Should it stop the deletion, or should the paths be kept for a later sweep? Today the paths are lost, and the receipt says so. Who closes a finished deletion that carries such a mark?
+4. **A refused removal of post and story objects.** Should it stop the deletion, or should the paths be kept for a later sweep? Today the deletion finishes as completed, the paths are lost, and the receipt says so. The same holds for a list of files that could not be read. The integration review recommends stopping the deletion. Who closes a finished deletion that carries such a mark?
 5. **Records the database refuses to lose.** For each: erase it, keep it without the name, or keep the account open?
    - Creator and Buddy ledger rows (C-11; [PR 592](https://github.com/portava/portava.app/pull/592) proposes one answer).
    - Rent-a-Buddy booking, payment, support, safety and studio records.
@@ -106,9 +250,30 @@ A worker holding an old request, or waking after another finished, changes nothi
    - The chat of their own circle. **This stops everyone who owns a circle chat.**
    - A plan that belongs only to a subgroup they made.
    - Two captions in somebody else's moment that would become the same nameless row.
-6. **An identity vendor that never answered.** How long is its reference kept once the account is gone, and who checks it? May an operator ask the vendor again?
+   - An unresolved dispute on a booking they made. This one stops the deletion only because nobody has ruled on it. **Some can never clear today.** Either person can report a booking, which opens a dispute and leaves the booking as it was. The only way to resolve one refuses a booking that is not `disputed`. The same tool refuses a `disputed` booking with two open disputes, or with none until one of them reports it. One such report holds the traveller's account until somebody corrects the record.
+   - A booking that is agreed, under way or waiting for confirmation. **Decided:** it stops the deletion of both people, see [above](#two-decisions-of-the-owner).
+   - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go? Today it depends on chance: a cover that also has a `media_assets` row goes with that row, and the event's `cover_url` then points to nothing.
+   - **An open report against the person.** The report stays and leads to nobody once the account is gone. It stops nothing today; the admin report shows it (`open_reports`). Should it hold the deletion until somebody has reviewed it?
+6. **An identity vendor that never answered.** **Decided:** the deletion finishes, and only a reference that leads to nobody is kept, see [above](#two-decisions-of-the-owner). Still open is a vendor that keeps **refusing**. That can be permanent, for instance because it no longer has the copy. Who may close it?
 7. **Old receipts.** May one with no confirmed result be closed by hand after checking the identity provider? And is a finished one from a worker that kept no record checked, or accepted as it is? The report holds both until you say.
 8. **Open commitments this service cannot read** (next section). What should happen to each when the person leaves?
+9. **A media record or an old post that nobody can correct** (the last column of the [table of reasons](#how-it-works-now)). Such a deletion waits for good, and the person can still be recovered. Three ways are open:
+   - An administrator may correct it, with a reason that is kept. 4041 refuses that today even to the database owner, so it needs a migration.
+   - The deletion lets the record go and leaves the file where it is, and the receipt says so. It needs a migration too, because 4041 lets a record go only after its files. A file of the leaving person could then stay for good.
+   - Nothing changes, and each case is settled by hand. An old post of somebody else also goes when that person's account does. The others have no such end.
+
+   Who decides for a generated cover? Other people may still see it on an event or a trip (see also covers in decision 5).
+
+   In one case the person can no longer be recovered: when they break their own post after the last check (first entry under [Known limits](#known-limits)).
+
+### What the two decisions leave open
+
+Each has the answer that was built, so that the owner can change it.
+
+- **A booking that is not agreed yet** (`pending`, `requested`) does not stop a deletion, even where the Buddy has already accepted the price and only the traveller's yes is missing. It goes with the account. It cannot be agreed once the deletion was claimed.
+- **A provider that refuses, or was never asked,** still holds the identity back. Only silence lets the deletion finish.
+- **How long is the anonymous reference kept, and who checks with the provider?** Nothing in the product removes a row or asks about one.
+- **Is the table anonymous enough?** Whoever reads it learns that some person was once checked by that provider, and not who. The provider itself can tell from its own reference. Three things could still connect a row with a person here, all with direct access to the database: a backup from before the deletion; PostgreSQL's internal transaction numbers, which show which rows were written at about the same time; and a table with a single row next to a single receipt with the mark. Writing the rows later and in groups would close the second and make the third harder.
 
 Codex owns whether the marks should move to a column of their own. That needs a migration, so none was added.
 
@@ -117,13 +282,57 @@ Codex owns whether the marks should move to a column of their own. That needs a 
 Some private tables give the service role no read access. Two effects:
 
 - **Trail fares, shared trip funding, Roam outings, parties and trip links, and trip reservation links.** An open one disappears with the account or is left naming a person who is gone. The report lists these under `notChecked` and asks for a look before anyone executes. [target-check.sql](target-check.sql) counts them for open deletions.
-- **`rab_rescue_responses` (4306).** This one would refuse the deletion, so it cannot be skipped. Where the table exists, **no Buddy profile can be deleted** until a migration grants the service role `SELECT (buddy)`.
+- **`rab_rescue_responses` (4306).** This one would refuse the deletion, so it cannot be skipped. Without a read, **nobody with a Buddy profile can be deleted**: every attempt stops before the claim with `erasure_hold_not_permitted`. [4397](../../../artifacts/api-server/src/migrations/4397_rescue_response_deletion_read.sql) opens the one column that is needed, to the service role alone, and refuses to apply if anything wider is open. [The rollback](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) closes it again. A test runs the rollback, sees the deletion stop, applies 4397 twice and then deletes such an account.
 
-Both need a migration, which is Codex's to number.
+The release candidate keeps 4397 and 4402. Target receipts and rollback rehearsal are still required.
+
+## Open defects outside the deletion
+
+The December 19 integration addresses two paths that could lose the reference to a provider copy.
+
+1. The session route checks for an open attempt before it contacts the provider. A concurrent insert may win after that check. The losing request receives 409 unless the saved provider and session match exactly. A link to a different attempt is never returned. A provider may still create an unused session before a failed insert. Reconcile historical orphan sessions with each provider and verify expiry of unused sessions.
+2. Retention deletes eligible mock rows directly. Real attempts require an exclusive reference, a matching provider and mode, and a successful redaction request. Removal checks the original status, timestamp and identifiers again. A refusal, a changed record or an ambiguous reference leaves work pending and raises a maintenance error. A provider request can race with a webhook or another worker. Confirm replay behavior and provider outcomes in a sandbox before rollout.
+
+## Not closed, and needed before deletion is on
+
+The third review named the first six, and the seventh is left from answering it. None is built here, and each is a condition for turning deletion on.
+
+1. **A refused Storage call, or a list of files that cannot be read, still ends as completed.** The receipt carries a mark. Decision 4.
+2. **Files that no row names.** A cover or photo that was replaced, an upload that was never attached, an album that was never sent, a photo in a withdrawn message that only the evidence of a report still names. Listing the person's own folders before the identity goes would find them.
+3. **Content that stays while the receipt is clean.** Trip notes, event reviews, a trip with its private notes, reports the person filed with their photo, `locate_friends_positions`, `map_telemetry_events`. `check:deletion-coverage` counts 312 tables without a ruling (D6). That backlog has to be worked off first.
+4. **An open report against the person does not hold the deletion.** It is in the report. Decision 5. The number counts reports about the account. An older report about one of their posts names only the post, so it is not counted.
+5. **A message written between the messages step and the removal of the identity stays.** From reading the code, `requireUser` still serves an account that is being deleted.
+6. **`media_generation_jobs` and its private bucket have no deletion step.**
+7. **36 columns are listed, not cleared.** In [accountFileColumns.ts](../../../artifacts/api-server/src/test/helpers/accountFileColumns.ts) they carry the reason "nothing was seen to put a file in, but not every writer was read". Read every writer of each. Collect the column if one of them can store a file's name.
 
 ## Known limits
 
-- A hold written after the second read and before the third is met only once the content is gone. Closing that gap needs a database lock.
+- **A person who can still sign in can break their own post after the last check.** They give it a malformed thumbnail path (an empty part is enough), or write an address for a thumbnail without its place and take the post down. The attempt then stops after the claim, at `erase_canonical_account_media`, and recovery is closed. Every later attempt stops at the check before the claim, for the same post. **Who can free it:** while the post is up, the person themselves or somebody with database access, by correcting that path. Once the post was taken down, nobody. 4041 refuses that even to the database owner, so it waits for decision 9. A test does both. The version at `c9cc0b6b6` did not look at such a path and finished. It is not let through here: the Storage client drops empty parts when it uploads, so the file that was meant can lie under another name, and the receipt would call it gone.
+- **One attempt removes at most 100 media records, and starts none after 45 seconds.** It then ends unfinished, with recovery closed, although nothing went wrong. The reply says so and asks for the next attempt, which goes on with the rest. An account with 250 needs three, or more with slow storage, and an administrator has to start each one. A single record that takes longer than the 15 seconds that are left is still cut off. That reply stays "unconfirmed", because the removal may or may not have happened (decision 3).
+- **An address with an unescaped question mark or hash.** A story or message that names a file by a full address or a relay address, with one of these signs inside the file's name, leaves the file behind with a clean receipt. In an address the sign ends the path. Only a reference without an address is followed past it. The app never makes such names.
+- **Names with a sign that an address reads differently.** [target-check.sql](target-check.sql) counts the media records and the posts that have one, under `rows_whose_file_may_have_another_name`. Most of them are removed without trouble. A few are held, because somebody else has the other name, and the check cannot tell which. The upload routes make no such names, but a backfill keeps what it finds, such as `1.jpg?v=2`. Nobody has run this on production. Run it on each target before deletion is turned on, read only. To look at the rows themselves:
+
+  ```sql
+  SELECT 'media_assets' AS place, id, storage_bucket, ARRAY[storage_path, thumbnail_path] AS paths
+  FROM public.media_assets
+  WHERE concat_ws(E'\n', storage_path, thumbnail_path) ~* '[?#]|%[0-9a-f]{2}| (\n|$)'
+  UNION ALL
+  SELECT 'post_media', id, storage_bucket, ARRAY[storage_path, thumbnail_storage_path, feed_storage_path]
+  FROM public.post_media
+  WHERE concat_ws(E'\n', storage_path, thumbnail_storage_path, feed_storage_path) ~* '[?#]|%[0-9a-f]{2}| (\n|$)'
+  ORDER BY place, id;
+  ```
+
+  The paths hold account ids, so the answer stays with whoever runs it.
+- **An administrator's removal does not take a file under another name.** When Storage has `a b.jpg` and the record says `a%20b.jpg`, the clean-up job removes what the record names, finds the other file and marks the record `failed`. It does so on every pass, and prints `degraded`. The file stays, because it may be another photo of the same person, and a removal cannot be undone. The old version called this complete and left the file without a word. **Who can free it:** somebody with access to Storage, by looking at the file and removing it there if it is the same one. The next pass then completes. If a record or a post of somebody else has that name, the removal waits until theirs is corrected or gone (decision 9). A deletion of the whole account takes a free one by itself.
+- **A record whose files were removed, and whose own file is back.** A removal that was once confirmed is never sent a second time, so the deletion of its owner stops at that record, after the claim, on every attempt. Older than this work. **Who can free it:** somebody with access to Storage, by removing that file. The next attempt then goes on.
+- **The clean-up job for media compares with the owner of a record.** When the person who leaves is the one who sent the photo in for somebody else, it refuses, and the record stays `failed`. The deletion keeps no file that way: it cannot finish while the record is there, and its next attempt removes the file. After a worker that vanished, that attempt has to wait for decision 1. An administrator's permanent removal of such a single record is refused as well, every time the job tries it. No code here writes a record whose owner and uploader differ. The job looks at up to 200 failed and 200 waiting records in one pass, the oldest first. It does not look past them, so with 200 refused records in front, what is behind them waits until the next attempts of those deletions. The job says so (`refused`, and `pageExhausted: false`). Looking past them is left for later.
+- **A dispute opened between the last hold read and the identity deletion is lost.** `prepare_account_auth_deletion` checks the keys the database refuses, and a dispute is not one of them. The window is short, and closing it needs a check inside that function, which is a migration. A booking that is under way cannot get in there, because 4402 refuses it from the claim on.
+- **A deletion that an older worker claimed before 4402** can have a booking under way. Its next attempt stops at the first check, with recovery already closed. None should exist, because deletion is off.
+- A hold written after the second read and before the third is met only once the content is gone. Two people with captions on one moment can reach this: when the first is deleted, their caption takes the nameless place, and the second can no longer lose their name. Closing the gap needs a lock or a fence in a migration. Relaxing the unique key instead would let a moment collect nameless duplicates, so do not do that.
+- A verification started between the last vendor check and the identity deletion is not seen. The same lock would close that.
+- A stop just after the claim erases nothing and still closes recovery. Undoing that needs a migration (decision 1).
+- A receipt stamped exactly `2026-12-18.3` cannot vouch for a verification that had only a session id. None should exist, because deletion is off. [target-check.sql](target-check.sql) lists the versions it finds.
 - If Storage refuses a removal and the post list then cannot be read, the rows are kept and a retry removes every object, but the `storage-unconfirmed` mark stays. It asks for a check that is not needed. It never hides a leftover.
 - PostgreSQL rechecks a row that loses two references in one deletion, and refuses if its parent has already gone. Which goes first depends on the order the keys were created in. Eleven tables have that shape. The moment contributions were the only ones an ordinary person could reach, and they are fixed. A test lists the other ten with the reason each is safe, and fails if a new one appears.
 
@@ -141,24 +350,40 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
 
 ## Before release
 
-1. Run [target-check.sql](target-check.sql) on each target as the database owner. It is a read-only transaction that returns counts and object names. It stops with an error rather than count under row-level security. Open every receipt it counts in the report.
-2. Settle the two grants and the Storage reply above.
-3. Deploy one version at a time. A worker from before this change does not read the vendor records or the holds. Let it finish, or stop it, before any retry runs on the new one.
-4. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, Supabase Auth error shapes and timing, and the report on a device. The admin screens do not show it yet.
-5. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
+1. Run [target-check.sql](target-check.sql) on each target as the database owner. It is a read-only transaction that returns counts and object names. It stops with an error rather than count under row-level security. Open every receipt it counts in the report. It also counts, under `rows_naming_a_file_not_known_to_be_theirs`, the media records with a file that would stop the deletion of their person, and the `post_media` rows with a file that such a deletion would leave behind. It asks the database for the same list as the worker. The [table of reasons](#how-it-works-now) says which of them can be corrected first. A cover that the app drew itself (`generated-visuals/…`) can be among them, with the host of the event as its owner. Count again just before deletion is turned on.
+
+   It also answers `blocked` unless the key from a trip to its owner, `trips_owner_id_fkey`, only empties the owner (`confdeltype` is `n`, from 2139). Where that key still cascades, the trip goes with the person, its history refuses that, and the deletion ends stuck after everything else was erased. To look at the key alone, read only:
+
+   ```sql
+   SELECT conname, confdeltype FROM pg_constraint
+   WHERE contype = 'f' AND conrelid = 'public.trips'::regclass AND conname = 'trips_owner_id_fkey';
+   ```
+2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397 and 4402 after release approval. Apply them with the migration runner, because the server looks for the receipt of 4402 and not only for its functions. The target check does not look at receipts. The worker refuses every deletion without 4402. Settle the read for the other private tables and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. 4402 refuses its claim while a booking is under way, but nothing stops it from losing a reference. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
+4. **Correct the Persona adapter before Persona is used.** It sends `POST /api/v1/inquiries/{id}/redact`. Persona documents only `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). A 404 to the wrong address would count as a refusal and stop every deletion of a person Persona checked. No Persona key is certified, so this is not live, and it is not changed here.
+5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
+6. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
+7. Find out whether the hosted Storage ends an address at a semicolon, as some versions of its web framework are said to do. Upload a file to a sandbox bucket with `1;a.jpg` put into the address as it is, and look at the name it got. If that is `1`, a record with such a name leaves its file behind with a clean receipt. `otherReadings` in `purgePaths.ts` and the two patterns in `target-check.sql` then need that sign as well.
 
 ## Rollback
 
-Revert the changes to the files under `src/services/accountDeletion`, `providerErasure.ts` and the report route. The release merges also carry other work, so do not revert those whole. There is no schema to undo. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
+Turn deletion off first, and open the report of every unfinished request before anything is reverted. The report goes with the code.
 
-Two protections stop with it, so do not retry a failed deletion on the older worker until a person has read its report:
+- To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
+- To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
+There are two schema changes. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
+
+**Run no deletion on an older worker, neither a first attempt nor a retry.** The protections stop with the code:
+
+- It erases without looking for holds, or without looking for disputes. A dispute is then gone for good. Before PR 850, a ledger row left the account erased and stuck.
 - It overwrites a marked version with its own and gives no warning, so the mark is lost. This was checked by running the older worker on a marked receipt. Find them first: `SELECT deletion_request_id FROM user_deletion_requests WHERE worker_version LIKE '%+%'`.
-- It can ask the identity vendor a second time.
+- It leaves copies of photos in Storage, and can finish with messages still stored.
+- It can ask the identity vendor a second time, or remove the last record that names the vendor's copy.
 
 ## Commands and results
 
-From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4387. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
+From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4396, and 4397 and 4402. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
 
 ```bash
 node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
@@ -166,31 +391,80 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 
 | Check | Result |
 |---|---|
-| `accountDeletionInterruption.db.test.ts` | 63 pass. The same suite with 61 cases also passed four repeats in a row on a loaded machine |
-| `accountDeletionTargetCheck.db.test.ts` | 8 pass |
-| `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 81 and 58 pass |
-| `accountDeletionReconciliation.test.ts` | 32 pass |
-| Those 32, the other deletion, media, identity and admin unit files, and two citation scans | 30 files, 559 pass |
-| 186 test files that scan the source | Pass. `schemaColumnProductionScan` failed on payments names until `18673bcab`; its failing case was run again there and passes |
+| `accountDeletionInterruption.db.test.ts` | 148 pass |
+| `accountDeletionTargetCheck.db.test.ts` | 16 pass, two of them from the release branch |
+| `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 82 and 58 pass |
+| 832 unit files: every one that loads the code that changed, and those that scan the source | 19,192 pass, 1 skipped, on the version before the answers to the last two reviews. Four files refuse to start without the hosted test database |
+| 226 unit files: every one that loads what those answers changed, on this version | 5,874 pass, 1 skipped. Two of them, `eventFailedReads` and `mediaSqlRunner`, failed on an overloaded computer, the first one twice. Their steps have time limits. Both pass on a quiet one |
+| The other database suites that load the media service: `postcardCanonicalLifecycle`, `postcardCaptureUpload`, `mediaAssetRetirement`, `layoverObjectiveErasure`, `layoverPressedErasure` and `layoverServiceAuditBoundary` | 313, 40, 3, 2, 8 and 7 pass |
+| 20 component test files of the admin app | 396 pass, and the app typecheck is clean. Run at `7135be97a`; the app has not changed since |
+| `accountDeletionMediaBoundary.native.test.ts`, with PostgreSQL 17.11 | 15 pass. One failed on the release branch before `24952fc8b`, see below |
+| `schemaColumnProductionScan.test.ts` and `selectEmbedForeignKeyScan.test.ts` | 22 and 17 pass before the merge of `9cf0f95f6`, 20 and 16 after it. The three that fail name `rentBuddySafetyAlerts.ts`, `adminOwnCases.ts` and `buddySafetyAlertNotifier.ts`, and fail on the release branch too |
 | Source typecheck | Clean |
-| Test typecheck | 867 errors, none in these files |
-| `before-after.test.mts` | 0 of 11 at `6b60c992b`, 8 of 11 at `746b29612`, 11 of 11 now |
+| Test typecheck | 860 errors, two of them in `adminProfileActions.test.ts`, which were there before. After the merge 871. All that go beyond the allowed number are in three Trail files that need the package `fast-check`, which is not installed here |
+| `before-after.test.mts` | 0 of 16 at `6b60c992b`, 7 at `746b29612`, 10 at `ad229d2e4`, 14 at `c9cc0b6b6`, 16 now |
 
-To check that the tests can fail, the code behind a protection was removed in a throwaway copy. Each of 33 removals made the test for that protection fail, 14 of them on the final code.
+To check that the tests can fail, the code behind a protection was removed in a throwaway copy. All 19 removals for the first part of this follow-up, all 18 for the second, all 45 for the third review, all 44 for the one after it, all 9 for the changes that followed, all 21 for the next ones, all 24 for the ones after and all 45 for the two decisions made a test fail. So did all 38 for the answers to the last two reviews, the thirteen that the reviewers had named among them. For 4397 the failing check is its own: it refuses to apply when the grant is wider. Two of the earlier removals, five of those 44 and two of the 45 for the two decisions had survived at first, so a test was added for each. A reviewer found one more without a test, the search for an upload that a media record names only by its smaller copy. It is among the 21.
 
-58 of 61 repository guards pass. The other three are not caused by this work:
+Each of the 78 writes of one deletion was also refused once, last at `66074f955`. 39 of those deletions still finished, and none left a row or a file that the check looks at. In each, the cascade clears the rows the refused step would have removed, or the receipt carries a mark. An earlier version of this page said 79, which counted a read.
 
-- `check:telegraph-inventory`: its migration count is one short since 4386.
-- `check:silent-supabase-writes`: its baseline still counts a write in `routes/events.ts` that has been fixed.
+An earlier version of this page gave 5,054 and 396 passes for the unit files. Those runs used `--test-force-exit`, which can drop tests from the count without saying so. The figures here come from runs without it.
+
+**The release branch at `9cf0f95f6`** is merged into `claude/rc-erasure-owner-decisions`, because the two had changed the same lines of `erasureHolds.ts`. The release had moved its reads to `erasureHoldReads.ts`, one for each table and written out. Both changes are kept, with one more table in that list, `moderation_reports`. Every database suite in the table, the native media suite and the sixteen cases were run again after the merge, with the same results. The unit files were run before the merge, and those next to the conflicts again after it. All others after the merge are left to the hosted run.
+
+On the merged version 58 of 61 repository guards pass. It was 59 before the merge. The other three:
+
+- `check:census-freshness` names `accountDeletionInterruption.db.test.ts`, `accountDeletionTargetCheck.db.test.ts`, `rabPlanWriteDeadline.db.test.ts`, `purgePaths.ts` and `telegraph-phase0-inventory.md`, whose count of migrations includes 4397 and 4402. All five are from this change, and the acknowledgement is Codex's to renew.
+- `check:trust-table-ownership` refuses the read of `trust_restrictions` in `erasureHoldReads.ts`. It fails on the release branch as well, where that file came from, and is left to its author.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
-**For Codex.** The release branch already has the census acknowledgement for the two database suites. Nothing else is owed for this change.
+**Changes to existing tests.** Each one follows a rule that changed, and no threshold moved.
 
-**Changes to existing tests.** Seven older fakes gained one `.is()` builder method. Two ordering assertions now say exactly what may come before the first erasure: reading the receipt and the holds. One warning list in `accountDeletionRecovery.db.test.ts` is fuller. The fake in `mediaEventPrivacy.test.ts` also answers the second hold read. `routesIndexMounting.test.ts` counts the report route. The two schema scans have a ceiling for the new `erasureHolds.ts` file; no existing ceiling moved.
+For the last two reviews:
+
+- `mediaDerivativeCleanup.test.ts`: the two cases about a file under another name are five now. The results they expected are the same. They also look at the reason that is given, and at what happens once the file was removed by hand.
+- `accountDeletionTargetCheck.db.test.ts`: a record with a percent sign in its name made the answer `clear`. It is `review_receipts` now, because the file may have another name.
+- `accountDeletionInterruption.db.test.ts` and `accountDeletionMediaLifecycle.test.ts` have new cases only.
+
+For the two decisions of the owner:
+
+- `accountDeletionInterruption.db.test.ts`: the cases in which a vendor never answered expected the identity to stay, and expect a finished deletion now. The cases in which a booking under way held nothing expect the stop. The stand-in for a recorded vendor answer is gone, because nothing needs one any more.
+- `accountDeletionReconciliation.test.ts` and `adminProfileActions.test.ts`: the same two rules, and the reference may no longer stand in a reply.
+- `accountDeletionCascade.test.ts`, `accountDeletionRecovery.db.test.ts` and two fixtures: one more question is asked before the claim, whether 4402 is in place.
+- `accountDeletionTargetCheck.db.test.ts`: cases for the key from a trip to its owner, for 4402 and its rollback, and for the count of kept references.
+- `rabPlanWriteDeadline.db.test.ts`: a new case, once for the traveller and once for the Buddy, for every way of booking. The file has the plans, teams and handoffs already, and its other cases are unchanged.
+- `rentABuddy.test.ts` and `rabLifecycleTransitions.test.ts`: one new case each, for the 409.
+- `accountDeletionCascade.test.ts` and `capabilityRegistry.test.ts`: a new case and a new row for a database without 4402.
+- `unappliedSchemaReads.json` and `checkProductionDrift.ts` name what 4402 adds, with the reason why it is safe where 4402 is missing.
+
+For the rest of this work:
+
+- `unappliedSchemaReads.json` gives the reason why reading `post_media.recovery_snapshot` and calling `media_permanent_purge_paths` (both 4041) is safe where that migration is missing: the deletion refuses before its claim there, and the report falls back to the record's own two paths.
+- `accountDeletionRecovery.db.test.ts`: the list of calls around a lost claim has the new read before the claim.
+- `telegraphSharedCardReaders.test.ts`: one more reader of message texts is listed, see Hosted CI below.
+- `mediaDerivativeCleanup.test.ts`: its fake can refuse the claim of one record. A new case has a fake of its own.
+- Every fake storage that answers the media service now reads a path the way Storage does, through `helpers/storageAddress.ts`. They used to look up the text they were given, so an escaped key with a letter outside ASCII counted as missing. The Unicode case of `postcardCanonicalLifecycle.db.test.ts` also has a `?` and a `%3F` in its keys now, and fails when the service does not escape them.
+- The in-memory fakes of the deletion tests answer that read. `accountDeletionPostMediaUrls.test.ts` names its restored file the way a restore does. It used to pass a shape that no restore writes, and that one is now reported as unclear.
+- `checkMemoryTableOwnership.ts` asks for a written answer about every file that names one of the two memory logs. The interruption test and `accountFileColumns.ts` have theirs.
+- `accountDeletionRecovery.db.test.ts`: the attempt from before counts were recorded now carries the erasure marker, as every worker that could claim a request wrote it first. Its assertions are the same. A new case covers the same attempt without the marker.
+- `accountDeletionInterruption.db.test.ts` and `accountDeletionReconciliation.test.ts`: earlier attempts that had erased something carry the marker too. A vendor that did not answer now stops the deletion before the identity, so the cases that expected a finished deletion expect that stop. The report offers another attempt there instead of telling the reader to wait.
+- `accountDeletionReconciliation.test.ts`: its media records have a size, a version and a bucket now, as every real one does.
+- `adminProfileActions.test.ts`: its fake can hold a verification and refuse one database function.
+- `accountDeletionOrphanedMedia.test.ts`: it recorded as a known gap that a passport memory's photo is kept, because the row survived. The row goes with the identity now, so it expects the photo to go, and to stay when only content is removed.
+- `accountDeletionEvidenceMedia.test.ts`: the copies of an evidence photo go with it.
+- `accountDeletionPagination.test.ts`: one more read of messages, for albums.
+- `accountDeletionCascade.test.ts`: the profile photo in the fixture has the path the app really writes. The old one carried no owner, and a file without one is not removed.
+- `accountDeletionTargetCheck.db.test.ts`: two cases about a missing Buddy read first take that read away, because 4397 grants it.
+- `accountMediaDeletionFixture.ts`: PR 850 made the settlement ask whether the identity is still there, and the fixture of the native media suite did not pass that question on. One of its 15 tests failed on the release branch until `24952fc8b`, which made the same correction. Only the fixture was wrong. Its media record now lies in the folder of whoever uploaded it, as a real one does.
+- `accountDeletionCascade.test.ts` again: three made-up paths (`p/1.jpg`) now start with the person's id.
+- `accountDeletionMediaDebt.test.ts` and `accountDeletionMediaLifecycle.test.ts`: five cases make one read of `media_assets` fail. They now name the read they mean, because the new hold reads that table earlier.
+- `accountDeletionReconciliation.test.ts`: the sentence about a no-show stands in the text it expects. This file had failed since `7135be97a`, and the earlier list of results on this page missed it.
+
+**Hosted CI.** The [run](https://github.com/portava/portava.app/actions/runs/50398412984) for `c9cc0b6b6` failed. Test by test, its failures are those of the release branch at `03b549b62` ([run](https://github.com/portava/portava.app/actions/runs/50356243129)), and one of our own: `telegraphSharedCardReaders.test.ts` keeps a list of every place that reads message texts, and the deletion's search for album files was not on it. It is now, with its reason. The additions to that file and to `accountDeletionCascade.test.ts` stand on lines that were there before, because other documents cite both files by line. The [run](https://github.com/portava/portava.app/actions/runs/50413172284) for `67688b312` has no failing test that the release branch does not have, and its native media suite passes, which failed on the release branch at that time. The local list of files on this page had missed that test. The [run](https://github.com/portava/portava.app/actions/runs/50431356862) for `66074f955` failed in one job, with three cases of `postcardCanonicalLifecycle.db.test.ts`. The release branch passes them. The service was right to escape the keys, and the fake in that suite did not undo it, see above. The local list had only the database suites that name the deletion. It now has every one that loads the media service. The part after `c9cc0b6b6` was first pushed to a branch of its own without a pull request, where "CI (live DB)" does not start. Five earlier runs of that workflow were cancelled on PR 855 before any step reached the shared database. The owner has since allowed it to run for that pull request, and runs are left to finish. A pull request run applies no migration there, so 4397 stays off the shared database. The [run](https://github.com/portava/portava.app/actions/runs/50448198002) for `543ee45f7` failed in the same three jobs as that of the release branch at `24952fc8b` ([run](https://github.com/portava/portava.app/actions/runs/50423937620)) and skipped the same two, which says nothing about a deletion. Compared line by line, two things differ: 4397 is one more file that waits to be applied, and `check:census-freshness` names the four files of that commit. Both runs stop at 4383, which is not from this change.
 
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 
-**Not run.** `telegraphLinkPreviews.db`, `accountDeletionMediaBoundary.native` and `memoryLifecycleLive`. No real provider, shared database, device or deployment was used.
+**Not run here.** `memoryLifecycleLive`, which needs the hosted test database. No real provider, shared database, device or deployment was used.
 
 ## Buddy deletion preflight on December 18
 

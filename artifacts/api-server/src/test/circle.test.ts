@@ -952,7 +952,11 @@ describe("POST /circle/contexts/:type/:id/need-help", () => {
   it("returns acknowledged=true without emergency details", async () => {
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "I need help" });
     assert.equal(r.status, 200);
-    assert.equal(r.body.acknowledged, true);
+    // Owner decision 2026-12-18: `acknowledged` is true only when a host was alerted. The caller
+    // here IS the trip's host, so nobody was; this assertion pinned `true` before that decision.
+    // (The title is kept so the test keeps its name in reports.)
+    assert.equal(r.body.acknowledged, false);
+    assert.equal(r.body.hostAlerted, false);
     assert.ok(r.body.message);
     // Must not expose needs_help bool or GPS
     assert.equal(r.body.needsHelp, undefined);
@@ -984,7 +988,11 @@ describe("POST /circle/contexts/:type/:id/need-help", () => {
     _setTestServiceClient(tc as any);
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "SOS" }, TARGET_TOKEN);
     assert.equal(r.status, 200, "non-host member need-help should succeed (host-alert fires, not skipped)");
-    assert.equal(r.body.acknowledged, true);
+    // The host-alert branch was reached: the route answered about the HOST, not "you are the host".
+    // This file's client gives the host no push address, so since the review of 352c344f1 the
+    // answer is "your host can't receive alerts", not "alerted" (circleNeedHelpAlertSilence.test.ts
+    // covers a host a push can reach).
+    assert.deepEqual([r.body.acknowledged, r.body.reason], [false, "host_unreachable"]);
     // Restore auth to VIEWER_ID for subsequent tests
     const vc = makeClient(VIEWER_ID);
     _setTestClient(vc as any, true);
@@ -1184,8 +1192,10 @@ describe("Regression: Circle field isolation", () => {
     assert.ok(!("lng"        in r.body), "lng must be absent from need-help response");
     assert.ok(!("gps"        in r.body), "gps must be absent from need-help response");
     assert.ok(!("location"   in r.body), "location must be absent from need-help response");
-    // The only safe fields are acknowledged + message.
-    assert.equal(r.body.acknowledged, true);
+    // The only safe fields are acknowledged + message (and hostAlerted, which says the same).
+    // The caller is the trip's host: nobody was alerted, so this is false (owner decision
+    // 2026-12-18; it pinned `true` before).
+    assert.equal(r.body.acknowledged, false);
     assert.ok(typeof r.body.message === "string");
   });
 

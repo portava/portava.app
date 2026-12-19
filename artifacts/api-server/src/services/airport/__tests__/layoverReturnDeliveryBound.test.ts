@@ -34,7 +34,7 @@ import * as Escalation from "../LayoverReturnEscalation.js";
 import { returnWarningEventType, returnWarningSourceId } from "../LayoverReturnEscalation.js";
 import { shouldNotify, type OpportunityEvent, type ActionUniverseDiff } from "../LayoverEventReplanner.js";
 import { notifyLayoverOpportunity } from "../LayoverOpportunityNotifier.js";
-import { NotificationRouter } from "../../notifications/NotificationRouter.js";
+import { NotificationRouter, _setTestRouterNow } from "../../notifications/NotificationRouter.js";
 import { NotificationDeduplicationService } from "../../notifications/NotificationDeduplicationService.js";
 import * as Budget from "../../notifications/essentialAttemptBudget.js";
 import * as Capability from "../../../lib/pushDeviceCapability.js";
@@ -42,7 +42,7 @@ import { sendPushNotification, _setTestFetch } from "../../../lib/push.js";
 import type { LayoverReturnState } from "../LayoverSafetyEngine.js";
 
 const USER = "aa000000-0000-4000-8000-0000000000aa";
-const T0 = Date.parse("2026-10-12T10:00:00.000Z");
+const T0 = Date.parse("2026-10-12T10:00:00.000Z"); _setTestRouterNow(() => T0); // the notices here carry a fixed date; the router's lifetime check (decision E) reads this clock
 
 const budget = Budget as unknown as {
   _resetEssentialAttemptBudget?: () => void;

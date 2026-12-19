@@ -1,0 +1,39 @@
+/**
+ * The chat settings of a Buddy booking chat. Two people talk there, so the other
+ * one can be reported by name and blocked, as in a direct conversation. Reporting
+ * the conversation instead would hold the person who created it responsible.
+ */
+import React from 'react';
+import { fireEvent, render } from '@testing-library/react-native';
+
+// NOTE: intentional stub — needs native crypto and is not under test here.
+jest.mock('../../screens/SafetyNumberScreen', () => ({ SafetyNumberScreen: () => null }));
+const mockReport = jest.fn();
+// NOTE: intentional exhaustive stub — who is reported is the subject; the module has one component.
+jest.mock('../ReportSheet', () => ({ ReportSheet: (p: any) => { mockReport(p); return null; } }));
+
+import { ThreadSafetySheet } from '../ThreadSafetySheet.tsx';
+
+const props = {
+  visible: true, onClose: jest.fn(), otherUserId: 'user-mira', otherUserName: 'Mira', isMuted: false,
+  onToggleMute: async () => {}, hideAiSuggestions: false, onToggleHideAi: () => {}, onBlock: () => {}, onReport: jest.fn(),
+};
+
+describe('ThreadSafetySheet — Buddy booking chat', () => {
+  beforeEach(() => mockReport.mockClear());
+
+  for (const threadType of ['direct', 'rent_buddy_booking'] as const) {
+    it(`${threadType}: offers Block, and Report names the other person`, async () => {
+      const r = await render(<ThreadSafetySheet {...props} threadType={threadType} />);
+      expect(r.getByText('Block user')).toBeTruthy();
+      await fireEvent.press(r.getByText('Report conversation'));
+      expect(mockReport).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true, subjectType: 'user', subjectId: 'user-mira' }));
+    });
+  }
+
+  it('a trip chat has no Block, and its report stays about the conversation', async () => {
+    const r = await render(<ThreadSafetySheet {...props} threadType="trip" />);
+    expect(r.queryByText('Block user')).toBeNull();
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+});

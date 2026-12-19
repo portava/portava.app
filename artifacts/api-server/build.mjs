@@ -180,6 +180,7 @@ async function buildAll() {
       index: path.resolve(artifactDir, "src/index.ts"),
       runMediaDerivativeWorker: path.resolve(artifactDir, "src/scripts/runMediaDerivativeWorker.ts"),
       runMediaDerivativeCleanup: path.resolve(artifactDir, "src/scripts/runMediaDerivativeCleanup.ts"),
+      runNotificationWorker: path.resolve(artifactDir, "src/scripts/runNotificationWorker.ts"),
     },
     platform: "node",
     bundle: true,

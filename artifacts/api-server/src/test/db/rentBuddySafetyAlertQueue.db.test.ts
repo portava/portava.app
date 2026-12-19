@@ -74,9 +74,9 @@ before(async () => {
     UPDATE public.profiles SET display_name='Synthetic Traveller' WHERE id='${traveler}';
     UPDATE public.profiles SET display_name='Synthetic Buddy' WHERE id='${buddy}';
     UPDATE public.profiles SET display_name='Admin A' WHERE id='${adminA}';
-    INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,status,admin_status) VALUES
-      ('${profile}','${buddy}','Synthetic Buddy','Testville','active','active'),
-      ('${adminProfile}','${adminBuddy}','Synthetic Admin Buddy','Testville','active','active');`, { single: true });
+    INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,status,admin_status,created_at) VALUES
+      ('${profile}','${buddy}','Synthetic Buddy','Testville','active','active',now()),
+      ('${adminProfile}','${adminBuddy}','Synthetic Admin Buddy','Testville','active','active',now()-interval '1 second');`, { single: true });
   const people = Object.fromEntries([traveler, buddy, stranger, adminA, adminB, adminBuddy].map((id) => [id, id]));
   bridge = makeBridge(engine, { url: "https://safety-alert.invalid", tokens: () => people });
   bridge.faults.push(({ method, target, params }) =>
@@ -181,8 +181,26 @@ async function withFault<T>(fault: Parameters<Bridge["faults"]["push"]>[0], run:
   try { return await run(); } finally { bridge.faults.splice(bridge.faults.indexOf(fault), 1); }
 }
 // 500 and not 503: supabase-js repeats a 503 read by itself for seven seconds.
+/** Runs `change` right before the first call that `when` picks. */
+const justBefore = (when: (q: any) => boolean, change: () => void) => { let done = false; return (q: any) => { if (!done && when(q)) { done = true; change(); } return null; }; };
 const failing = (method: string, target: string) => (r: { method: string; target: string }) =>
   r.method === method && r.target === target ? { status: 500, body: { code: "57014", message: "canceling statement" } } : null;
+
+/** The same client, but a call that `hangs` picks, by its table and the words it asks for, never answers. */
+const hanging = (hangs: (table: string, asked: unknown[]) => boolean) => {
+  const watched = (builder: any, table: string, asked: unknown[]): any => new Proxy(builder, {
+    get: (target, key) => {
+      const value = target[key];
+      if (key === "then") return hangs(table, asked) ? () => {} : value.bind(target);
+      return typeof value !== "function" ? value : (...args: any[]) => watched(value.apply(target, args), table, [...asked, ...args.flat()]);
+    },
+  });
+  return new Proxy(bridge.client, { get: (client: any, key) => key !== "from" ? client[key] : (table: string) => watched(client.from(table), table, []) });
+};
+async function through<T>(client: unknown, run: () => Promise<T>): Promise<T> {
+  _setTestServiceClient(client as any);
+  try { return await run(); } finally { _setTestServiceClient(bridge.client); }
+}
 
 describe("what an administrator reads", { skip }, () => {
   const buttons: Array<[string, () => string, string, Row, string]> = [
@@ -300,6 +318,8 @@ describe("an administrator who is a person of the case", { skip }, () => {
     for (const status of ["open", "reviewing", "resolved"]) paths.add(`/rent-a-buddy/admin/safety/events?status=${status}`);
     for (const q of ["?view=all", "?status=open&type=user"]) paths.add(`/admin/reports${q}`);
     for (const q of ["?status=open", "?status=reviewing"]) paths.add(`/admin/moderation/reports${q}`);
+    for (const status of ["dismissed", "actioned"]) paths.add(`/admin/moderation/reports?status=${status}`);
+    for (const p of [`/admin/users?handle=${handleOf(adminBuddy)}`, "/rent-a-buddy/admin/support/reports?status=resolved", "/rent-a-buddy/admin/safety/flags?status=confirmed", "/admin/trust/reviews?status=resolved"]) paths.add(p);
     for (const status of ["watch", "under_review"]) paths.add(`/rent-a-buddy/admin/risk-review?status=${status}`);
     paths.add("/admin/events?reported=true");
     const seen = new Map<string, string>();
@@ -312,6 +332,7 @@ describe("an administrator who is a person of the case", { skip }, () => {
     }));
     return seen;
   }
+  const handleOf = (id: string) => rows<Row>(`SELECT handle FROM public.profiles WHERE id='${id}'`)[0]!.handle as string;
   const changed = (a: Map<string, string>, b: Map<string, string>) => [...a.keys()].filter((k) => a.get(k) !== b.get(k)).sort();
 
   it("nothing they can read changes when the other person reports them; a colleague reads all of it", async () => {
@@ -334,8 +355,8 @@ describe("an administrator who is a person of the case", { skip }, () => {
       INSERT INTO public.rent_buddy_disputes(booking_id,raised_by,reason) VALUES('${own}','${traveler}','harassment');
       INSERT INTO public.moderation_reports(reporter_id,subject_type,subject_id,category,details) VALUES('${stranger}','post','${post}','spam','the owner was never recorded');
       INSERT INTO public.reports(reporter_id,target_type,target_id,reason_code) VALUES('${stranger}','user','${adminBuddy}','harassment'),('${stranger}','post','${post}','spam'),('${traveler}','user','${stranger}','spam');`, { single: true });
-    const told = () => events(own).filter((e) => forUs(notices(e.id)).length === 2).length;
-    assert.equal(await until(told, (n) => n === 1), 1, "the colleagues have been told");
+    const told = () => events(own).filter((e) => forUs(notices(e.id)).length === 2).map((e) => e.event_type).sort();
+    assert.deepEqual(await until(told, (t) => t.length === 2), ["emergency_phrase_triggered", "feel_unsafe"], "the colleagues have been told");
 
     const routes = ["/rent-a-buddy/admin/safety/events?status=open", "/rent-a-buddy/admin/safety/events/count", "/rent-a-buddy/admin/bookings", `/rent-a-buddy/admin/bookings/${own}/sensitive`,
       "/rent-a-buddy/admin/support/reports", "/rent-a-buddy/admin/safety/flags", "/rent-a-buddy/admin/analytics", "/rent-a-buddy/admin/marketplace/analytics", "/rent-a-buddy/admin/buddy-reports",
@@ -350,13 +371,200 @@ describe("an administrator who is a person of the case", { skip }, () => {
     assert.deepEqual(mine.filter((b) => [own, booking].includes(b.id)).map((b) => [b.id === own, b.safetyStatus, b.safetyStatusHidden]).sort(), [[false, "normal", undefined], [true, null, true]]);
   });
 
+  it("nothing they can read says that a colleague handled a report about them, who it was, or what was noted", async () => {
+    const NOTE = `what the colleague wrote ${randomUUID()}`, own = book(adminProfile), post = randomUUID(), trip = randomUUID(), city = randomUUID();
+    const trust = (q: any) => (q.method === "GET" && q.target === "feature_flags" && q.params.get("flag") === "eq.trust_engine_enabled" ? { status: 200, body: { enabled: true } } : null);
+    exec(`INSERT INTO public.posts(id,author_id,content) VALUES('${post}','${adminBuddy}','synthetic post');
+      INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES('${trip}','${adminBuddy}','synthetic trip','Testville');`);
+    assert.equal((await press(traveler, "feel-unsafe", {}, own)).status, 200);
+    assert.equal((await call(traveler, "POST", `/api/rent-a-buddy/bookings/${own}/support/report`, { category: "harassment" })).status, 201);
+    const support = rows<Row>(`SELECT id FROM public.rent_buddy_support_reports WHERE booking_id='${own}'`)[0]!.id;
+    const flag = randomUUID(), legacy = Array.from({ length: 5 }, () => randomUUID()), modern = Array.from({ length: 4 }, () => randomUUID());
+    exec(`SET LOCAL session_replication_role = replica;
+      INSERT INTO public.rent_buddy_policy_flags(id,source_type,category,booking_id,flagged_user_id) VALUES('${flag}','report','harassment','${own}','${adminBuddy}');
+      INSERT INTO public.reports(id,reporter_id,target_type,target_id,reason_code) VALUES ${legacy.map((id, n) => `('${id}','${stranger}','${["user", "profile", "post", "post", "trip"][n]}','${[adminBuddy, adminBuddy, post, post, trip][n]}','spam')`).join(",")};
+      INSERT INTO public.moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES ${modern.map((id, n) => `('${id}','${stranger}','${["user", "user", "post", "user"][n]}','${n === 2 ? post : adminBuddy}','${adminBuddy}','spam')`).join(",")};`, { single: true });
+    try {
+      const before = await everything(adminBuddy, own, city);
+      const ok = async (method: string, path: string, body: Row) => { const a = await call(adminA, method, path, body); assert.ok(a.status < 300, `${path} ${a.text}`); };
+      await withFault(trust, async () => {
+        for (const e of events(own)) { await ok("PATCH", `${EVENTS}/${e.id}`, { action: "take" }); await ok("PATCH", `${EVENTS}/${e.id}`, { action: "resolve", note: NOTE }); }
+        await ok("PATCH", `/api/rent-a-buddy/admin/support/reports/${support}`, { status: "resolved", adminNotes: NOTE });
+        await ok("POST", `/api/rent-a-buddy/admin/safety/flags/${flag}/confirm`, { notes: NOTE });
+        await ok("POST", `/api/rent-a-buddy/admin/users/${adminBuddy}/risk-status`, { status: "watch", note: NOTE });
+        await ok("POST", `/api/admin/reports/${legacy[0]}/resolve`, { action: NOTE, notes: NOTE, upheld: true });
+        await ok("POST", `/api/admin/reports/${legacy[1]}/resolve`, { action: "warn", notes: NOTE }); // the name of a measure, and none was taken
+        await ok("POST", `/api/admin/reports/${legacy[2]}/dismiss`, { notes: NOTE });
+        await ok("POST", `/api/admin/trips/${trip}/report-resolve`, { resolution: "accepted", reason: NOTE });
+        for (const [n, decision] of ["dismissed", "actioned"].entries()) await ok("POST", `/api/admin/moderation/reports/${modern[n]}/review`, { decision, note: NOTE });
+        const ledger = randomUUID(); exec(`INSERT INTO public.trust_events(id,user_id,event_type,source_type,category,status,metadata) VALUES('${ledger}','${adminBuddy}','message_report_confirmed','moderation','communication','pending_review','{"reason":"${NOTE}"}')`);
+        exec(`INSERT INTO public.trust_reviews(user_id,review_type,source_event_id,notes,metadata) VALUES('${adminBuddy}','gaming_suspected','${ledger}','${NOTE}','{"reportId":"${legacy[0]}"}');`);
+        assert.deepEqual(changed(before, await everything(adminBuddy, own, city)).filter((k) => k !== "/admin/compass/dashboard"), [], "answers to reports");
+
+        // Measures may be seen; not why, not by whom, and not that a report led to them.
+        await ok("POST", `/api/admin/users/${adminBuddy}/warn`, { reason: NOTE, report_id: modern[3] });
+        await ok("PATCH", `/api/admin/users/${adminBuddy}/moderation-action`, { action_type: "message_limit", reason: NOTE });
+        await ok("POST", `/api/admin/reports/${legacy[3]}/hide-content`, { reason: NOTE });
+        exec(`INSERT INTO public.trust_restrictions(user_id,restriction_type,reason) VALUES('${adminBuddy}','hosting_restricted','${NOTE}');
+          INSERT INTO public.user_account_states(user_id,state,reason,set_by) VALUES('${adminBuddy}','restricted','${NOTE}','${adminA}');`);
+      });
+      const mine = await everything(adminBuddy, own, city);
+      const said = [NOTE, ...legacy, ...modern, support, flag];
+      const tells = [...mine].filter(([path, text]) => !path.includes("/admin/users/" + traveler) && said.some((w) => text.includes(w))).map(([path]) => path);
+      assert.deepEqual(tells, []);
+      const summary = JSON.parse(mine.get(`/admin/users/${adminBuddy}/summary`)!.slice(4));
+      assert.deepEqual(summary.moderationActions.map((a: Row) => [a.action_type, a.reason, a.performed_by]).sort(), [["content_removed", null, null], ["message_limit", null, null], ["warn", null, null]]);
+      assert.deepEqual([summary.accountStates, summary.trustRestrictions].map((l: Row[]) => l.map((x) => [x.state ?? x.restriction_type, x.reason])), [[["restricted", null]], [["hosting_restricted", null]]]);
+      assert.deepEqual(JSON.parse(mine.get(`/admin/users/${adminBuddy}/moderation-summary`)!.slice(4)).moderationActions, summary.moderationActions);
+
+      const colleague = await everything(adminA, own, city);
+      for (const path of [`/admin/users/${adminBuddy}/summary`, `/admin/users/${adminBuddy}/moderation-summary`, `/admin/users?handle=${handleOf(adminBuddy)}`, `/admin/trust/users/${adminBuddy}`, "/admin/trust/events/pending", "/admin/trust/reviews", "/admin/trust/gaming-flags", "/admin/reports?view=all", "/rent-a-buddy/admin/risk-review?status=watch"]) {
+        assert.ok(said.some((w) => colleague.get(path)!.includes(w)), `a colleague reads it in ${path}`);
+      }
+    } finally {
+      exec(`DELETE FROM public.user_account_states WHERE user_id='${adminBuddy}'; DELETE FROM public.trust_restrictions WHERE user_id='${adminBuddy}'; DELETE FROM public.moderation_actions WHERE target_user_id='${adminBuddy}'; DELETE FROM public.trust_caps WHERE user_id='${adminBuddy}'; DELETE FROM public.trust_reviews WHERE user_id='${adminBuddy}'; DELETE FROM public.trust_events WHERE user_id='${adminBuddy}';
+        DELETE FROM public.reports WHERE reporter_id='${stranger}'; DELETE FROM public.trips WHERE id='${trip}'; UPDATE public.rent_buddy_profiles SET risk_review_status='normal', risk_review_note=NULL WHERE id='${adminProfile}';`);
+    }
+  });
+
+  it("in the record of another person, the answer to a report that is kept from them is left out, and a measure says no reason", async () => {
+    const own = book(adminProfile), legacy = randomUUID(), modern = randomUUID(), free = randomUUID(); // the traveller is the other person on a booking of theirs
+    assert.ok(own);
+    exec(`INSERT INTO public.reports(id,reporter_id,target_type,target_id,reason_code) VALUES('${legacy}','${traveler}','user','${stranger}','spam'),('${free}','${buddy}','user','${stranger}','spam');
+      INSERT INTO public.moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES('${modern}','${traveler}','user','${stranger}','${stranger}','spam');
+      INSERT INTO public.moderation_actions(target_user_id,performed_by,action_type,reason,metadata) VALUES
+        ('${stranger}','${adminA}','report_dismissed','kept note','{"report_id":"${legacy}","report_table":"reports"}'),('${stranger}','${adminA}','report_actioned','kept note','{"report_id":"${modern}"}'),
+        ('${stranger}','${adminA}','warn','kept note','{"report_id":"${modern}","report_table":"moderation_reports"}'),('${stranger}','${adminA}','report_resolved','open note','{"report_id":"${free}","report_table":"reports"}');`);
+    for (const path of ["summary", "moderation-summary"]) {
+      const actions = async (who: string) => ((await call(who, "GET", `/api/admin/users/${stranger}/${path}`)).body.moderationActions as Row[]).map((a) => [a.action_type, a.reason, a.performed_by]).sort();
+      assert.deepEqual(await actions(adminBuddy), [["report_resolved", "open note", adminA], ["warn", null, null]], path);
+      assert.equal((await actions(adminA)).filter(([, reason]) => reason === "kept note").length, 3, path);
+      const blind = await withFault(failing("GET", "moderation_actions"), () => call(adminA, "GET", `/api/admin/users/${stranger}/${path}`));
+      assert.deepEqual([blind.status, blind.body.moderationActions], [500, undefined], path);
+    }
+    exec(`DELETE FROM public.moderation_actions WHERE target_user_id='${stranger}'; DELETE FROM public.reports WHERE id IN ('${legacy}','${free}');`);
+  });
+
+  it("a report that arrives between the two reads is not in the list either", async () => {
+    const post = randomUUID(), trip = randomUUID(), event = randomUUID();
+    exec(`SET LOCAL session_replication_role = replica; INSERT INTO public.posts(id,author_id,content) VALUES('${post}','${adminBuddy}','synthetic post');
+      INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES('${trip}','${adminBuddy}','synthetic trip','Testville');
+      INSERT INTO public.events(id,host_id,title) VALUES('${event}','${adminBuddy}','synthetic event');`, { single: true });
+    const cases: Array<[string, string, string, string, (b: Row) => number | null]> = [
+      ["/api/admin/reports", "reports", "user", adminBuddy, (b) => b.total], ["/api/admin/reports?view=all", "reports", "post", post, (b) => b.total],
+      [`/api/admin/users/${stranger}/summary`, "reports", "post", post, () => null], [`/api/admin/users/${stranger}/moderation-summary`, "reports", "user", adminBuddy, () => null],
+      ["/api/admin/media/reported", "reports", "post", post, (b) => b.pagination.total], ["/api/admin/trips", "reports", "trip", trip, (b) => b.total],
+      ["/api/admin/events?reported=true", "reports", "event", event, (b) => b.total], ["/api/admin/moderation/reports", "moderation_reports", "user", adminBuddy, (b) => b.total],
+    ];
+    for (const [path, table, type, id, total] of cases) {
+      const before = await call(adminBuddy, "GET", path), late = randomUUID();
+      assert.equal(before.status, 200, before.text);
+      // The read of the list is the one that asks for more than who and what.
+      const arrives = justBefore((q) => q.method === "GET" && q.target === table && /severity|category/.test(q.params.get("select")), () => exec(table === "reports"
+        ? `INSERT INTO public.reports(id,reporter_id,target_type,target_id,reason_code) VALUES('${late}','${stranger}','${type}','${id}','spam')`
+        : `INSERT INTO public.moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES('${late}','${stranger}','${type}','${id}','${id}','spam')`));
+      const after = await withFault(arrives, () => call(adminBuddy, "GET", path));
+      assert.deepEqual([after.status, total(after.body), after.text.includes(late)], [200, total(before.body), false], path);
+      assert.equal(rows(`SELECT 1 FROM public.${table} WHERE id='${late}'`).length, 1, "it did arrive");
+      const colleague = await call(adminA, "GET", path);
+      assert.ok(colleague.text.includes(late) || colleague.text.includes(id), `a colleague reads it in ${path}`);
+      exec(`DELETE FROM public.${table} WHERE id='${late}'`);
+    }
+    exec(`SET LOCAL session_replication_role = replica; DELETE FROM public.trips WHERE id='${trip}'; DELETE FROM public.events WHERE id='${event}';`, { single: true });
+  });
+
+  it("the number of people somebody restricted does not count what a report made", async () => {
+    const count = async (who: string) => (await call(who, "GET", `/api/admin/users/${traveler}/summary`)).body.restrictCount;
+    const before = await count(adminBuddy);
+    const r = await call(traveler, "POST", "/api/reports", { target_type: "user", target_id: adminBuddy, reason_code: "harassment" });
+    assert.ok(r.status < 300, r.text);
+    assert.equal(rows(`SELECT 1 FROM public.user_restrictions WHERE restrictor_id='${traveler}' AND restricted_id='${adminBuddy}'`).length, 1);
+    assert.deepEqual([await count(adminBuddy), await count(adminA)], [before, before]);
+    exec(`INSERT INTO public.user_restrictions(restrictor_id,restricted_id) VALUES('${traveler}','${stranger}')`);
+    assert.equal(await count(adminBuddy), before + 1, "what the person did themselves counts");
+    exec(`DELETE FROM public.user_restrictions WHERE restrictor_id='${traveler}'; DELETE FROM public.user_interaction_cooldowns WHERE target_user_id='${traveler}'; DELETE FROM public.reports WHERE reporter_id='${traveler}';`);
+  });
+
+  it("the risk scan: whoever runs it does not raise their own status, is told nothing, and a colleague's scan does it", async () => {
+    const own = book(adminProfile), at = book(profile);
+    exec(`DELETE FROM public.rent_buddy_safety_events WHERE target_user_id IN ('${buddy}','${adminBuddy}')`); // what the other tests left
+    const status = (id: string) => rows<Row>(`SELECT risk_review_status FROM public.rent_buddy_profiles WHERE id='${id}'`)[0]!.risk_review_status;
+    for (const [where, whom] of [[own, adminBuddy], [own, adminBuddy], [at, buddy], [at, buddy]]) exec(`INSERT INTO public.rent_buddy_safety_events(booking_id,actor_user_id,target_user_id,event_type,event_status) VALUES('${where}','${traveler}','${whom}','harassment_reported','open')`);
+    const unread = (q: any) => (q.method === "GET" && q.target === "rent_buddy_profiles" && /risk_review_status/.test(q.params.get("select")) ? { status: 500, body: { code: "57014", message: "down" } } : null);
+    const scan = (who: string) => call(who, "POST", "/api/rent-a-buddy/admin/run-risk-scan", {});
+    const blind = [await withFault(unread, () => scan(adminBuddy)), await withFault(unread, () => scan(adminA))].map((r) => r.body.skipped.map((s: Row) => s.userId));
+    assert.deepEqual(blind.map((l) => [l.includes(adminBuddy), l.includes(buddy)]), [[false, true], [true, true]]);
+    errors.length = 0;
+    const mine = await scan(adminBuddy);
+    assert.equal(mine.status, 200, mine.text);
+    assert.ok(!mine.text.includes(adminBuddy) && mine.text.includes(buddy));
+    assert.deepEqual([status(adminProfile), status(profile)], ["normal", "under_review"]);
+    assert.match(errors.join(" | "), /a COLLEAGUE has to run the scan/);
+    const theirs = await scan(adminA);
+    assert.ok(theirs.body.flagged.some((f: Row) => f.userId === adminBuddy));
+    const review = async (who: string) => (await call(who, "GET", "/api/rent-a-buddy/admin/risk-review?status=under_review")).body.profiles.map((p: Row) => p.user_id);
+    assert.deepEqual([(await review(adminA)).includes(adminBuddy), (await review(adminBuddy)).includes(adminBuddy), (await review(adminBuddy)).includes(buddy)], [true, false, true]);
+    exec(`UPDATE public.rent_buddy_profiles SET risk_review_status='normal', risk_review_note=NULL WHERE id IN ('${profile}','${adminProfile}'); DELETE FROM public.rent_buddy_safety_events WHERE booking_id IN ('${own}','${at}')`);
+  });
+
+  it("the one who leads the group is a person of the booking", async () => {
+    exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET group_lead_id='${adminBuddy}' WHERE id='${booking}'`, { single: true });
+    const id = store("feel_unsafe", 1);
+    assert.ok(!(await all(adminBuddy)).some((e) => e.id === id));
+    assert.equal((await act(adminBuddy, id, "take")).status, 404);
+    await tellAdministrators(bridge.client, id, log);
+    assert.deepEqual(forUs(notices(id)).map((n) => n.user_id).sort(), [adminA, adminB].sort());
+  });
+
+  it("reports on their own trip and event: not listed, and not closed by their own hand", async () => {
+    const trip = randomUUID(), event = randomUUID(), ids = [randomUUID(), randomUUID()];
+    exec(`SET LOCAL session_replication_role = replica;
+      INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES('${trip}','${adminBuddy}','synthetic trip','Testville'); INSERT INTO public.events(id,host_id,title) VALUES('${event}','${adminBuddy}','synthetic event');
+      INSERT INTO public.reports(id,reporter_id,target_type,target_id,reason_code) VALUES('${ids[0]}','${stranger}','trip','${trip}','spam'),('${ids[1]}','${stranger}','event','${event}','spam');`, { single: true });
+    for (const [path, id] of [["/api/admin/trips", trip], ["/api/admin/events?reported=true", event]]) {
+      assert.deepEqual([(await call(adminBuddy, "GET", path!)).text.includes(id!), (await call(adminA, "GET", path!)).text.includes(id!)], [false, true], path);
+    }
+    const closed = async (who: string) => {
+      const t = await call(who, "POST", `/api/admin/trips/${trip}/report-resolve`, { resolution: "accepted" });
+      const e = await call(who, "PATCH", `/api/admin/events/${event}/moderate`, { action: "hide" });
+      assert.deepEqual([t.status, e.status], [200, 200], t.text + e.text);
+      return [t.body.resolvedCount, e.body.reportsResolved, ...ids.map((id) => rows<Row>(`SELECT status FROM public.reports WHERE id='${id}'`)[0]!.status)];
+    };
+    assert.deepEqual(await closed(adminBuddy), [0, 0, "open", "open"]);
+    exec(`UPDATE public.events SET visibility='public' WHERE id='${event}'`);
+    assert.deepEqual(await closed(adminA), [1, 1, "resolved", "resolved"]);
+    exec(`SET LOCAL session_replication_role = replica; DELETE FROM public.moderation_actions WHERE target_user_id='${adminBuddy}'; DELETE FROM public.reports WHERE id IN ('${ids.join("','")}'); DELETE FROM public.trips WHERE id='${trip}'; DELETE FROM public.event_activity_log WHERE event_id='${event}'; DELETE FROM public.events WHERE id='${event}';`, { single: true });
+  });
+
+  it("what cannot be checked: the reporter is hidden while the owner of the content is unknown, a support report is not changed, and the number of reports on oneself is never one", async () => {
+    const post = randomUUID(), id = randomUUID();
+    exec(`SET LOCAL session_replication_role = replica; INSERT INTO public.posts(id,author_id,content) VALUES('${post}','${buddy}','synthetic post');
+      INSERT INTO public.moderation_reports(id,reporter_id,subject_type,subject_id,category,details) VALUES('${id}','${stranger}','post','${post}','spam','words of the reporter');
+      INSERT INTO public.reports(reporter_id,target_type,target_id,reason_code) VALUES('${stranger}','user','${adminBuddy}','spam');`, { single: true });
+    const list = async () => (await call(adminBuddy, "GET", "/api/admin/moderation/reports?subject_type=post")).body.reports.find((r: Row) => r.id === id);
+    assert.equal((await list()).reporter_id, stranger);
+    const unknown = await withFault(failing("GET", "posts"), list);
+    assert.deepEqual([unknown.reporter_id, unknown.details, unknown.ownerUnknown], [null, null, true]);
+
+    assert.equal((await call(traveler, "POST", `/api/rent-a-buddy/bookings/${booking}/support/report`, { category: "harassment" })).status, 201);
+    const support = rows<Row>(`SELECT id FROM public.rent_buddy_support_reports WHERE booking_id='${booking}'`)[0]!.id;
+    const blind = await withFault(failing("GET", "rent_buddy_support_reports"), () => call(adminBuddy, "PATCH", `/api/rent-a-buddy/admin/support/reports/${support}`, { status: "resolved" }));
+    assert.equal(blind.status, 500);
+    assert.equal(rows<Row>(`SELECT status FROM public.rent_buddy_support_reports WHERE id='${support}'`)[0]!.status, "open");
+
+    const count = async (who: string) => (await call(who, "GET", `/api/admin/users?handle=${handleOf(adminBuddy)}`)).body.openReports;
+    const real = rows<Row>(`SELECT count(*)::int AS n FROM public.reports WHERE target_id='${adminBuddy}' AND status='open'`)[0]!.n;
+    assert.deepEqual([await count(adminBuddy), await count(adminA), real > 0], [null, real, true]);
+    exec(`DELETE FROM public.reports WHERE reporter_id='${stranger}'`);
+  });
+
   it("they cannot act on it either, and are told that it does not exist", async () => {
     const own = book(adminProfile);
     assert.equal((await press(traveler, "feel-unsafe", {}, own)).status, 200);
     assert.equal((await call(traveler, "POST", `/api/rent-a-buddy/bookings/${own}/support/report`, { category: "harassment" })).status, 201);
     const alert = events(own)[0]!.id, report = rows<Row>(`SELECT id FROM public.rent_buddy_support_reports WHERE booking_id='${own}'`)[0]!.id;
-    const flag = randomUUID(), about = randomUUID(), legacy = randomUUID();
-    exec(`SET LOCAL session_replication_role = replica;
+    const flag = randomUUID(), about = randomUUID(), legacy = randomUUID(), post = randomUUID();
+    exec(`SET LOCAL session_replication_role = replica; INSERT INTO public.posts(id,author_id,content) VALUES('${post}','${adminBuddy}','synthetic post');
       INSERT INTO public.rent_buddy_policy_flags(id,source_type,category,booking_id,flagged_user_id) VALUES('${flag}','report','harassment','${own}','${adminBuddy}');
       INSERT INTO public.moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES('${about}','${stranger}','user','${adminBuddy}','${adminBuddy}','spam');
       INSERT INTO public.reports(id,reporter_id,target_type,target_id,reason_code) VALUES('${legacy}','${stranger}','user','${adminBuddy}','spam');`, { single: true });
@@ -366,12 +574,19 @@ describe("an administrator who is a person of the case", { skip }, () => {
       ["POST", `/api/admin/moderation/reports/${m}/review`, { decision: "dismissed" }],
       ["POST", `/api/admin/reports/${l}/resolve`, { action: "none" }], ["POST", `/api/admin/reports/${l}/dismiss`, {}], ["POST", `/api/admin/reports/${l}/hide-content`, {}],
       ["POST", `/api/admin/media/${l}/moderate`, { target: "report", action: "reject" }],
+      ["GET", `/api/admin/moderation/reports/${m}/content/post/${post}/removal`, {}],
     ];
     const none = steps(randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID());
     for (const [n, [method, path, body]] of steps(alert, report, flag, about, legacy).entries()) {
       const refused = await call(adminBuddy, method, path, body), missing = await call(adminBuddy, ...none[n]!);
-      assert.deepEqual([refused.status, missing.status, refused.body.error, refused.body.ok], [404, 404, missing.body.error, undefined], path);
+      assert.deepEqual([refused.status, refused.text], [404, missing.text], `${path}: the same answer, word for word`);
+      assert.equal(missing.status, 404, path);
     }
+    const removal = (id: string) => fetch(`${origin}/api/admin/moderation/reports/${id}/content/post/${post}/removal`, {
+      method: "POST", headers: { authorization: `Bearer ${adminBuddy}`, "content-type": "application/json", "idempotency-key": randomUUID(), connection: "close" },
+      body: JSON.stringify({ reason: "synthetic", expected_content_token: "0".repeat(64), expected_report_token: "0".repeat(64) }) }).then(async (a) => [a.status, await a.text()]);
+    const gone = await removal(randomUUID());
+    assert.deepEqual([gone[0], await removal(about)], [404, gone]);
     assert.equal(events(own)[0]!.event_status, "open");
     for (const table of ["rent_buddy_support_reports", "rent_buddy_policy_flags", "moderation_reports", "reports"]) {
       for (const row of rows<Row>(`SELECT status FROM public.${table} WHERE id IN ('${report}','${flag}','${about}','${legacy}')`)) assert.equal(row.status, "open", table);
@@ -413,7 +628,7 @@ describe("an administrator who is a person of the case", { skip }, () => {
       ? { status: 200, body: [{ id: adminBuddy, account_status: "active", user_account_states: [] }, { id: adminA, account_status: "deleted", user_account_states: [] }] } : null);
     await withFault(alone, async () => {
       assert.equal((await call(adminBuddy, "GET", EVENTS)).status, 200);
-      await until(() => errors.length, (n) => n > 0);
+      await until(() => errors.join(" | "), (said) => /NO OTHER active administrator/.test(said)); // the notice to nobody is logged too, before or after it
     });
     assert.match(errors.join(" | "), /NO OTHER active administrator/);
   });
@@ -447,8 +662,6 @@ describe("working an alert to its end", { skip }, () => {
 
   const status = (id: string) => rows<Row>(`SELECT event_status FROM public.rent_buddy_safety_events WHERE id='${id}'`)[0]!.event_status;
   const history = (id: string) => rows<Row>(`SELECT action, admin_id FROM public.rent_buddy_admin_actions WHERE target_id='${id}' ORDER BY created_at`).map((r) => [r.action.replace("safety_alert_", ""), r.admin_id === adminA ? "A" : "B"]);
-  /** Runs `change` right before the first write that `when` picks. */
-  const justBefore = (when: (q: any) => boolean, change: () => void) => { let done = false; return (q: any) => { if (!done && when(q)) { done = true; change(); } return null; }; };
   const closes = (q: any) => q.method === "PATCH" && q.target === "rent_buddy_safety_events" && q.body?.event_status === "resolved";
 
   it("closing does not override a colleague who took it in between", async () => {
@@ -477,6 +690,34 @@ describe("working an alert to its end", { skip }, () => {
     assert.equal(r.status, 500);
     assert.match(r.body.message, /reads as closed/);
     assert.match(errors.join(" | "), /could NOT BE UNDONE/);
+  });
+
+  it("whoever lost the race is never the one who holds it, even when their row cannot be removed", async () => {
+    const id = store("feel_unsafe", 1);
+    // The loser's row is written first and the colleague is marked as the one who took it.
+    const winner = justBefore((q) => q.method === "PATCH" && q.target === "rent_buddy_safety_events", () => exec(`
+      INSERT INTO public.rent_buddy_admin_actions(admin_id,target_type,target_id,action,details,created_at) VALUES('${adminB}','safety_event','${id}','safety_alert_taken','{"confirmed":true}',clock_timestamp()-interval '1 second');
+      UPDATE public.rent_buddy_safety_events SET event_status='reviewing' WHERE id='${id}'`));
+    const r = await withFault((q: any) => winner(q) ?? failing("DELETE", "rent_buddy_admin_actions")(q), () => act(adminA, id, "take"));
+    assert.equal(r.status, 409);
+    assert.deepEqual(history(id), [["taken", "B"], ["taken", "A"]], "the row stayed, and it is the newer one");
+    assert.match(errors.join(" | "), /could not be removed/);
+    const shown = (await all(adminA, "reviewing")).find((e) => e.id === id)!;
+    assert.deepEqual(shown.history.map((h: Row) => h.by_me), [false], "the list names the colleague only");
+    assert.equal((await act(adminA, id, "resolve", "mine")).status, 409);
+    assert.equal(status(id), "reviewing");
+    assert.equal((await act(adminB, id, "resolve", "called her")).status, 200);
+  });
+
+  it("two steps of which neither is marked: nobody closes it until it is put back", async () => {
+    const id = store("feel_unsafe", 1);
+    for (const who of [adminA, adminB]) exec(`INSERT INTO public.rent_buddy_admin_actions(admin_id,target_type,target_id,action,details,created_at) VALUES('${who}','safety_event','${id}','safety_alert_taken','{"confirmed":false}',clock_timestamp())`);
+    exec(`UPDATE public.rent_buddy_safety_events SET event_status='reviewing' WHERE id='${id}'`);
+    for (const who of [adminA, adminB]) assert.equal((await act(who, id, "resolve", "done")).status, 409);
+    assert.equal((await act(adminA, id, "release")).status, 200);
+    assert.equal((await act(adminA, id, "take")).status, 200);
+    assert.equal((await act(adminB, id, "resolve", "done")).status, 409);
+    assert.equal((await act(adminA, id, "resolve", "done")).status, 200);
   });
 
   it("an alert that reads as taken always has who took it", async () => {
@@ -627,26 +868,27 @@ describe("the notice to administrators", { skip }, () => {
     }
   });
 
-  it("one notice within five minutes about a booking with an open alert, unless the new one is more urgent; all are listed", async () => {
-    const tell = (id: string) => tellAdministrators(bridge.client, id, log);
-    const told = (id: string) => forUs(notices(id)).length;
+  const tell = (id: string) => tellAdministrators(bridge.client, id, log);
+  const told = (id: string) => forUs(notices(id)).length;
+  it("held back only behind an open alert of the same person, told within five minutes, that is at least as urgent; all are listed", async () => {
     const first = store("end_early", 0), same = store("comfort_check_distress", 0);
     await tell(first);
-    assert.deepEqual([await tell(same), told(first), told(same)], [{ complete: true, told: [] }, 3, 0]);
-    const urgent = store("emergency_phrase_triggered", 0), after = store("feel_unsafe", 0), less = store("end_early", 0);
-    for (const id of [urgent, after, less]) await tell(id);
-    assert.deepEqual([told(urgent), told(after), told(less)], [3, 0, 0]);
-    const other = store("end_early", 0, book(profile));
-    await tell(other);
-    assert.equal(told(other), 3, "another booking");
+    const held = await tell(same);
+    assert.deepEqual([held.complete, held.told, held.behind, told(first), told(same)], [true, [], [first], 3, 0]);
+    const urgent = store("feel_unsafe", 0), less = store("end_early", 0), other = store("comfort_check_distress", 0, booking, buddy), elsewhere = store("end_early", 0, book(profile));
+    for (const id of [urgent, less, other, elsewhere]) await tell(id);
+    assert.deepEqual([urgent, less, other, elsewhere].map(told), [3, 0, 3, 3], "more urgent; less urgent; of the other person; another booking");
+    const phrases = [store("emergency_phrase_triggered", 0), store("emergency_phrase_triggered", 0)];
+    for (const id of phrases) await tell(id);
+    assert.deepEqual(phrases.map(told), [3, 3], "the emergency phrase is always told");
     const listed = (await all(adminA)).map((e) => e.id);
-    for (const id of [first, same, urgent, after, less]) assert.ok(listed.includes(id));
+    for (const id of [first, same, urgent, less, other, ...phrases]) assert.ok(listed.includes(id));
 
-    exec(`UPDATE public.notifications SET created_at=now()-interval '5 minutes 5 seconds' WHERE source_id IN ('${first}','${urgent}')`);
+    exec(`UPDATE public.notifications SET created_at=now()-interval '5 minutes 5 seconds' WHERE source_id IN ('${[first, urgent, ...phrases].join("','")}')`);
     const later = store("feel_unsafe", 0);
     await tell(later);
     assert.equal(told(later), 3, "five minutes are over");
-    exec(`UPDATE public.rent_buddy_safety_events SET event_status='reviewing' WHERE id<>'${later}' AND booking_id='${booking}'; UPDATE public.rent_buddy_safety_events SET event_status='resolved' WHERE id='${later}'`);
+    exec(`UPDATE public.rent_buddy_safety_events SET event_status='reviewing' WHERE id='${later}'`);
     const again = store("feel_unsafe", 0);
     await tell(again);
     assert.equal(told(again), 3, "no earlier alert is open");
@@ -660,25 +902,97 @@ describe("the notice to administrators", { skip }, () => {
     assert.equal(told(y), 3, "unknown who knows already: better twice than not at all");
   });
 
-  /** The same client, but every call `hangs` picks never answers. */
-  const hanging = (hangs: (table: string) => boolean) => new Proxy(bridge.client, {
-    get: (client: any, key) => key !== "from" ? client[key] : (table: string) => {
-      if (!hangs(table)) return client.from(table);
-      const never: any = new Proxy(() => never, { get: (_t, k) => (k === "then" ? () => {} : never), apply: () => never });
-      return never;
-    },
+  it("what was held back is told when the earlier alert leaves the open list, at once and by the repeat, and never once it is closed itself", async () => {
+    for (const how of ["take", "elsewhere"]) {
+      const at = book(profile), first = store("feel_unsafe", 0, at), held = store("end_early", 0, at), done = store("end_early", 0, at);
+      await tell(first);
+      await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+      assert.deepEqual([first, held, done].map(told), [3, 0, 0], how);
+      await repeatUntoldAlerts(bridge.client, Date.now() + 3_600_000, log);
+      assert.deepEqual([first, held, done].map(told), [3, 0, 0], "still open: still held back");
+      assert.equal((await act(adminA, done, "take")).status, 200);
+      if (how === "take") {
+        assert.equal((await act(adminA, first, "take")).status, 200);
+        assert.equal(await until(() => told(held), (n) => n === 3), 3);
+      } else { // on another server instance
+        exec(`UPDATE public.rent_buddy_safety_events SET event_status='resolved' WHERE id='${first}'`);
+        await repeatUntoldAlerts(bridge.client, Date.now() + 3_600_100, log);
+        assert.equal(told(held), 3);
+      }
+      assert.equal(told(done), 0);
+      exec(`UPDATE public.rent_buddy_safety_events SET event_status='resolved' WHERE booking_id='${at}'`);
+    }
   });
+
+  it("put back into the open list, it is told once more, but not to the one who put it back", async () => {
+    const id = store("feel_unsafe", 0);
+    await tell(id);
+    const perAdmin = () => [adminA, adminB, adminBuddy].map((who) => forUs(notices(id)).filter((n) => n.user_id === who).length);
+    assert.deepEqual(perAdmin(), [1, 1, 1]);
+    assert.equal((await act(adminA, id, "take")).status, 200);
+    assert.equal((await act(adminA, id, "release")).status, 200);
+    assert.deepEqual(await until(perAdmin, (n) => n[1] === 2 && n[2] === 2), [1, 2, 2]);
+    assert.equal((await act(adminB, id, "take")).status, 200);
+    assert.equal((await act(adminB, id, "resolve", "done")).status, 200);
+    assert.equal((await act(adminBuddy, id, "reopen")).status, 200);
+    assert.deepEqual(await until(perAdmin, (n) => n[0] === 2 && n[1] === 3), [2, 3, 2]);
+    _forgetAlertProgress(); // a restart
+    await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+    assert.deepEqual(perAdmin(), [2, 3, 2], "a repeat adds none");
+  });
+
+  it("an administrator appointed or reactivated later is told of an alert that is still open; so is the first one after nobody was left", async () => {
+    const id = store("feel_unsafe", 0);
+    const set = (sql: string) => exec(`SET LOCAL session_replication_role = replica; ${sql}`, { single: true });
+    // The administrators other suites left in the database are not counted.
+    const ours = (q: any) => (q.method === "GET" && q.target === "profiles" && q.params.get("role") === "eq.admin" ? { status: 200, body: rows<Row>(`
+      SELECT id, account_status, '[]'::jsonb AS user_account_states FROM public.profiles WHERE role='admin' AND id IN ('${[adminA, adminB, adminBuddy, stranger].join("','")}')`) } : null);
+    set(`UPDATE public.profiles SET account_status='deactivated' WHERE id IN ('${adminA}','${adminBuddy}')`);
+    const pass = (later: number) => withFault(ours, () => repeatUntoldAlerts(bridge.client, Date.now() + later, log));
+    const who = () => forUs(notices(id)).map((n) => n.user_id).sort();
+    try {
+      await pass(11_000);
+      assert.deepEqual(who(), [adminB]);
+      set(`UPDATE public.profiles SET role='admin' WHERE id='${stranger}'`);
+      await pass(0);
+      assert.deepEqual(who(), [adminB, stranger].sort(), "appointed");
+      // Everybody who was told is gone, and nobody is left.
+      set(`UPDATE public.profiles SET role='user' WHERE id='${stranger}'; UPDATE public.profiles SET account_status='deleted' WHERE id='${adminB}'`);
+      for (let n = 1; n < 3; n++) {
+        errors.length = 0;
+        await pass(n * 901_000);
+        assert.match(errors.join(" | "), /there is NO administrator who may be told/, `pass ${n}`);
+      }
+      set(`UPDATE public.profiles SET account_status='active' WHERE id='${adminA}'`);
+      await pass(3 * 901_000);
+      assert.ok(who().includes(adminA), "reactivated");
+    } finally { set(`UPDATE public.profiles SET role='user' WHERE id='${stranger}'; UPDATE public.profiles SET account_status='active' WHERE id IN ('${adminA}','${adminB}','${adminBuddy}')`); }
+    await pass(4 * 901_000);
+    assert.equal(who().filter((w) => w !== stranger).length, 3);
+  });
+
+  it("a kept alert whose booking is gone is given up, loudly and once", async () => {
+    const gone = randomUUID();
+    assert.equal(await storeSafetyAlert(bridge.client, log, { booking_id: gone, actor_user_id: traveler, event_type: "feel_unsafe", metadata: {} }), "kept");
+    errors.length = 0;
+    await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+    assert.match(errors.join(" | "), /NEVER STORED/);
+    errors.length = 0;
+    await repeatUntoldAlerts(bridge.client, Date.now() + 61_000, log);
+    assert.deepEqual(errors, []);
+  });
+
   it("a call that never answers holds up neither the other alerts nor the next pass", async () => {
     await repeatUntoldAlerts(bridge.client, Date.now(), log); // the alerts of the other tests are done
     const stuck = store("feel_unsafe", 20), other = store("feel_unsafe", 20, book(profile));
     _setAlertLimits({ attemptMs: 1500 });
     try {
-      let n = 0;
-      const half = hanging((table) => table === "rent_buddy_bookings" && n++ === 0); // the first alert that is worked on
+      const at = rows<Row>(`SELECT booking_id FROM public.rent_buddy_safety_events WHERE id='${stuck}'`)[0]!.booking_id;
+      const half = hanging((table, asked) => table === "rent_buddy_bookings" && asked.includes(at)); // and never by the order of the alerts
       const startedAt = Date.now();
       assert.equal(await repeatUntoldAlerts(half, Date.now(), log), true);
       assert.ok(Date.now() - startedAt < 20_000);
-      assert.deepEqual([forUs(notices(stuck)).length, forUs(notices(other)).length].sort(), [0, 3]);
+      assert.deepEqual([forUs(notices(stuck)).length, forUs(notices(other)).length], [0, 3]);
       assert.match(logged.join(" | "), /no answer within 1500 ms/);
       _setAlertLimits();
       assert.equal(await repeatUntoldAlerts(bridge.client, Date.now() + 31_000, log), true);
@@ -727,7 +1041,7 @@ describe("a distress check-in", { skip }, () => {
           assert.deepEqual([r.status < 300, r.body], [true, answer(r)], word);
           const [alert, ...more] = events(at);
           assert.deepEqual([alert!.event_type, alert!.event_status, alert!.actor_user_id, alert!.target_user_id, alert!.metadata, more],
-            ["comfort_check_distress", "open", who, word === "end_early" ? null : other, { checkin_type: word, response: "Testville" }, []], word);
+            ["comfort_check_distress", "open", who, word === "end_early" || (route === "check-in" && ["contact_support", "start_safe_return"].includes(word)) ? null : other, { checkin_type: word, response: "Testville" }, []], word);
           assert.ok((await all(adminA)).some((e) => e.id === alert!.id));
         }
       }
@@ -753,6 +1067,45 @@ describe("a distress check-in", { skip }, () => {
       assert.equal(forUs(await until(() => notices(events()[0]!.id), (n) => forUs(n).length === 3)).length, 3);
     });
   }
+});
+
+describe("a distress check-in that meets trouble", { skip }, () => {
+  const nameOfBuddy = (table: string, asked: unknown[]) => table === "rent_buddy_profiles" && asked.length === 3 && asked[0] === "user_id" && asked[2] === profile;
+  const distress = () => call(traveler, "POST", `/api/rent-a-buddy/bookings/${booking}/check-in`, { checkinType: "uncomfortable" });
+  it("the Buddy's account does not answer: the alert is stored without the other person, in time, and it is logged", async () => {
+    const startedAt = Date.now();
+    const r = await through(hanging(nameOfBuddy), distress);
+    assert.ok(r.status < 300);
+    assert.ok(Date.now() - startedAt >= 1_400);
+    assert.deepEqual(events().map((e) => [e.event_type, e.target_user_id]), [["comfort_check_distress", null]], "stored before the person was answered");
+    assert.match(errors.join(" | "), /the other person could not be read/);
+  });
+
+  it("the read and the storing share one limit of three seconds", async () => {
+    const startedAt = Date.now();
+    const r = await through(hanging((table, asked) => nameOfBuddy(table, asked) || table === "rent_buddy_safety_events"), distress);
+    const took = Date.now() - startedAt;
+    assert.ok(r.status < 300);
+    const limit = Number(/no answer within (\d+) ms/.exec(logged.find((l) => l.includes("NOT STORED")) ?? "")?.[1]);
+    assert.ok(limit > 500 && limit <= 1_500, `${limit} ms: what the read left of the three seconds`);
+    assert.ok(took >= 2_900, `${took} ms`);
+  });
+
+  for (const route of ["safety/checkin", "check-in"]) it(`POST …/${route}: an answer the database cannot keep as it is, is kept without the unreadable character`, async () => {
+    const r = await call(traveler, "POST", `/api/rent-a-buddy/bookings/${booking}/${route}`, { checkinType: "uncomfortable", response: "he\0 is here \ud83d" });
+    assert.ok(r.status < 300, r.text);
+    assert.deepEqual(rows<Row>(`SELECT response FROM public.rent_buddy_safety_checkins WHERE booking_id='${booking}'`).map((c) => c.response), ["he is here \uFFFD"]);
+    assert.deepEqual(events().map((e) => e.metadata.response), ["he is here \uFFFD"]);
+  });
+
+  it("\"I feel unsafe\" and the phrase do not replace the stronger flag of the booking", async () => {
+    const flag = () => rows<Row>(`SELECT safety_status FROM public.rent_buddy_bookings WHERE id='${booking}'`)[0]!.safety_status;
+    for (const [before, path, after] of [["normal", "feel-unsafe", "uncomfortable"], ["normal", "emergency-phrase", "check_requested"], ["emergency", "feel-unsafe", "emergency"], ["emergency", "emergency-phrase", "emergency"]]) {
+      exec(`UPDATE public.rent_buddy_bookings SET safety_status='${before}' WHERE id='${booking}'`);
+      assert.equal((await press(traveler, path!)).status, 200);
+      assert.equal(flag(), after, `${before} ${path}`);
+    }
+  });
 });
 
 describe("the safety exit and its report", { skip }, () => {
@@ -807,6 +1160,33 @@ describe("the safety exit and its report", { skip }, () => {
     });
   }
 
+  it("a second tap while the first is being stored is not a missing report, and makes no second alert", async () => {
+    const first = through(hanging((table) => table === "rent_buddy_safety_events"), async () => {
+      const pressed = exit(traveler, WORDS);
+      await until(status, (s) => s === "completed");
+      return pressed.then((r) => r); // answered after three seconds
+    });
+    await until(status, (s) => s === "completed");
+    _setTestServiceClient(bridge.client);
+    const second = await exit(traveler, WORDS);
+    assert.deepEqual([second.status, second.body.error, "reportStored" in second.body, events().length], [409, "invalid_transition", false, 0], "nobody knows yet whether it is stored");
+    const r = await first;
+    assert.deepEqual([r.status, r.body.error], [500, "report_not_stored"]);
+    assert.deepEqual([(await exit(traveler, WORDS)).status, events().length], [200, 1]);
+  });
+
+  it("the reason that was missing the first time is stored by pressing again, and never replaced", async () => {
+    assert.equal((await press(traveler, "end-early", {})).status, 200);
+    assert.equal(events()[0]!.metadata.reason ?? null, null);
+    const down = await withFault(failing("PATCH", "rent_buddy_safety_events"), () => exit(traveler, WORDS));
+    assert.deepEqual([down.status, down.body.reportStored], [409, false]);
+    assert.ok(!logged.join().includes("grabbed"));
+    const again = await exit(traveler, WORDS);
+    assert.deepEqual([again.status, again.body.reportStored, events().length, events()[0]!.metadata.reason], [409, true, 1, WORDS]);
+    assert.equal((await exit(traveler, "something else")).status, 409);
+    assert.equal(events()[0]!.metadata.reason, WORDS);
+  });
+
   it("nothing is stored for a session that never took place", async () => {
     for (const s of ["requested", "scheduled", "declined"]) {
       exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET status='${s}' WHERE id='${booking}'`, { single: true });
@@ -835,10 +1215,13 @@ describe("other words nobody read", { skip }, () => {
     const mine = r.body.reviews.find((x: Row) => x.id === review);
     assert.deepEqual(mine.private_notes.map((n: Row) => n.note), ["He asked for my room number"]);
     assert.equal((await call(buddy, "GET", "/api/rent-a-buddy/admin/reviews?page=1")).status, 403);
-    // An administrator who IS the person reviewed learns that there is a note, not what it says.
+    // An administrator who IS the person reviewed reads the same with a note and without one.
     exec(`UPDATE public.rent_buddy_reviews SET reviewee_id='${adminBuddy}' WHERE id='${review}'`);
-    const own = (await call(adminBuddy, "GET", "/api/rent-a-buddy/admin/reviews?page=1")).body.reviews.find((x: Row) => x.id === review);
-    assert.deepEqual([own.private_notes, own.private_notes_hidden], [[], true]);
+    const own = async () => (await call(adminBuddy, "GET", "/api/rent-a-buddy/admin/reviews?page=1")).body.reviews.find((x: Row) => x.id === review);
+    const noted = await own();
+    assert.deepEqual([noted.private_notes, noted.about_you], [[], true]);
+    exec(`DELETE FROM public.rent_buddy_review_notes WHERE review_id='${review}'`);
+    assert.deepEqual(await own(), noted);
     const failed = await withFault(failing("GET", "rent_buddy_review_notes"), () => call(adminA, "GET", "/api/rent-a-buddy/admin/reviews?page=1"));
     assert.deepEqual([failed.status, failed.body.reviews], [500, undefined]);
   });

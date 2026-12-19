@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -18,7 +18,7 @@ import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
-import { affectedRows } from "../lib/affectedRows.js";
+import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
 
@@ -751,13 +751,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/check-in", asyncHandler(async (re
       booking_id: bookingId,
       user_id: auth.user.id,
       checkin_type: checkinType,
-      response: checkinResponse ?? null,
+      response: storable(checkinResponse ?? null),
       created_at: new Date().toISOString(),
     })
     .select()
     .single();
 
-  if (error) return sendError(res, "db_error", error.message); await alertOnDistress(serviceClient, req.log, { bookingId, booking: b, actorId: auth.user.id, type: checkinType, response: checkinResponse }); // one list of distress words with …/safety/checkin; the answer does not depend on it
+  if (error) return sendError(res, "db_error", error.message); await alertOnDistress(serviceClient, req.log, { bookingId, booking: b, actorId: auth.user.id, type: checkinType, response: checkinResponse, unnamed: ["contact_support", "start_safe_return"] }); // these two made no alert here before, so they do not count against the other person (owner question); one list of distress words with …/safety/checkin; the answer does not depend on it
   return res.status(201).json({ checkin: data });
 }));
 
@@ -1033,12 +1033,12 @@ router.get("/rent-a-buddy/admin/buddies/pending", asyncHandler(async (req, res) 
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  // The shared predicate (lib/requireAdmin.ts) reads the role and the state of
+  // the account together: a deleted, deactivated or pending-deletion
+  // administrator is refused here as on every other administrator's route, and
+  // an account that cannot be read is refused too.
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { page = "1", limit = "20" } = req.query as Record<string, string | undefined>;
   const pageNum = Math.max(1, parseInt(page ?? "1", 10));
@@ -1063,12 +1063,12 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  // The shared predicate (lib/requireAdmin.ts) reads the role and the state of
+  // the account together: a deleted, deactivated or pending-deletion
+  // administrator is refused here as on every other administrator's route, and
+  // an account that cannot be read is refused too.
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
@@ -1155,12 +1155,12 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  // The shared predicate (lib/requireAdmin.ts) reads the role and the state of
+  // the account together: a deleted, deactivated or pending-deletion
+  // administrator is refused here as on every other administrator's route, and
+  // an account that cannot be read is refused too.
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { buddyId } = req.params;
   const { reason } = req.body ?? {};
@@ -1197,12 +1197,12 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  // The shared predicate (lib/requireAdmin.ts) reads the role and the state of
+  // the account together: a deleted, deactivated or pending-deletion
+  // administrator is refused here as on every other administrator's route, and
+  // an account that cannot be read is refused too.
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
@@ -1670,8 +1670,8 @@ router.post("/rent-a-buddy/admin/kill-switch", asyncHandler(async (req, res) => 
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { enabled } = req.body ?? {};
   if (typeof enabled !== "boolean") {
@@ -1718,8 +1718,8 @@ router.get("/rent-a-buddy/admin/city-status", asyncHandler(async (req, res) => {
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { data, error } = await serviceClient
     .from("rent_buddy_city_rollouts")
@@ -1737,8 +1737,8 @@ router.patch("/rent-a-buddy/admin/city-status/:city", asyncHandler(async (req, r
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { city } = req.params;
   const { status, notes, buddyCap } = req.body ?? {};
@@ -1781,8 +1781,8 @@ router.get("/rent-a-buddy/admin/category-status", asyncHandler(async (req, res) 
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   // Category-level controls live in rent_buddy_launch_controls where category IS NOT NULL
   const { data, error } = await serviceClient
@@ -1802,8 +1802,8 @@ router.patch("/rent-a-buddy/admin/category-status/:category", asyncHandler(async
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { category } = req.params;
   const { enabled, notes } = req.body ?? {};
@@ -1842,8 +1842,8 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
   if (!auth) return;
   const serviceClient = sc(auth.client);
 
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { bookingId } = req.params;
   const { resolution, note, favorTraveler } = req.body ?? {};
@@ -1992,7 +1992,7 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
       message: "The booking left 'disputed' before this resolution was applied. Refresh and try again.",
     });
   }
-
+  if (newBookingStatus === "cancelled") void stopPaymentsOf(serviceClient, [String(bookingId)]); // what is still open with the payment provider
   // ── B2: completed_count compensation ────────────────────────────────────────
   // completed_count is incremented once, at buddy-mark-complete time
   // (rentABuddy.ts), which moves the booking to
@@ -2000,8 +2000,8 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
   // this resolution favours them, the booking becomes "cancelled" and that
   // earlier +1 is now wrong. Decrement to compensate — but ONLY when the booking
   // actually passed through mark-complete, evidenced by the buddy_marked_complete
-  // booking event. A dispute raised from in_progress, or an end-early transition,
-  // never incremented completed_count, so those must NOT be decremented.
+  // or the ended_early booking event (a safety exit is settled like a completion).
+  // A dispute raised from in_progress never incremented it: NOT decremented.
   // (Query uses only select/eq so every route fake can resolve it; adjustBuddyCounter
   //  clamps at >= 0, so a double-resolve cannot drive the counter negative.)
   if (newBookingStatus === "cancelled" && passedThroughMarkComplete) {
@@ -2047,7 +2047,7 @@ router.post("/rent-a-buddy/me/profile", asyncHandler(async (req, res) => {
   } = req.body ?? {};
   if (!displayName || !city || !country) {
     return res.status(400).json({ error: "invalid_payload", message: "displayName, city, country are required." });
-  }
+  } if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [coverPhotoUrl, galleryUrls])) return;
   const { data, error } = await serviceClient
     .from("rent_buddy_profiles")
     .upsert(
@@ -2203,8 +2203,8 @@ router.get("/rent-a-buddy/admin/buddy-reports", asyncHandler(async (req, res) =>
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { status, limit = "50", offset = "0" } = req.query;
   let query = serviceClient
@@ -2229,8 +2229,8 @@ router.post("/rent-a-buddy/admin/city-status", asyncHandler(async (req, res) => 
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { city, status, notes, buddyCap } = req.body ?? {};
   if (!city || !status) {
@@ -2268,8 +2268,8 @@ router.post("/rent-a-buddy/admin/category-status", asyncHandler(async (req, res)
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { category, enabled, notes } = req.body ?? {};
   if (!category || typeof enabled !== "boolean") {
@@ -2302,8 +2302,8 @@ router.post("/rent-a-buddy/admin/city-status/:city", asyncHandler(async (req, re
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { city } = req.params;
   const { status, notes, buddyCap } = req.body ?? {};
@@ -2340,8 +2340,8 @@ router.post("/rent-a-buddy/admin/category-status/:category", asyncHandler(async 
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { category } = req.params;
   const { enabled, notes } = req.body ?? {};
@@ -2447,8 +2447,8 @@ router.post("/rent-a-buddy/admin/payouts/:payoutId/hold", asyncHandler(async (re
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { payoutId } = req.params;
   const { reason } = req.body ?? {};
@@ -2496,8 +2496,8 @@ router.post("/rent-a-buddy/admin/payouts/:payoutId/release", asyncHandler(async 
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  const { data: profile } = await serviceClient.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-  if ((profile as any)?.role !== "admin") return res.status(403).json({ error: "forbidden" });
+  const mayAdminister = await isAdmin(serviceClient, auth.user.id);
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
 
   const { payoutId } = req.params;
   const { notes } = req.body ?? {};

@@ -1063,7 +1063,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   rab_refund_reconciliations: { classification: "unapplied", note: "Created by 4392_rab_refund_reconciliation.sql: the append-only record of refunds Finance settled from the provider's own records. Absent from the production snapshot." },
   rab_payout_reconciliations: { classification: "unapplied", note: "Created by 4394_rab_single_payout_path.sql: the append-only record of payouts Finance settled from the provider's own records. Absent from the production snapshot." },
   rab_payout_switch: { classification: "unapplied", note: "Created by 4394_rab_single_payout_path.sql: the append-only record of who enabled or disabled Buddy payouts. Written by the database owner only. Absent from the production snapshot." },
-  rab_review_effects: { classification: "unapplied", note: "Created by 4380_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
+  identity_copies_unconfirmed: { classification: "unapplied", note: "4402_account_deletion_owner_rules.sql keeps an identity provider's own reference, without a person, where the provider never confirmed an erasure. Account deletion is off, and its worker refuses to start without this migration. Verify the service role's rights and the two booking guards on the target first." }, rab_review_effects: { classification: "unapplied", note: "Created by 4380_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
 };
 
 /**

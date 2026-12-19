@@ -45,7 +45,7 @@ export async function notifyBookingParty(
       eventType,
       sourceType: "booking",
       sourceId: bookingId,
-      params,
+      params: { bookingId, ...params }, // every booking template builds its link from bookingId; without it the link was /rent-a-buddy/bookings/undefined
     });
     if (row) await nr.route(row);
   } catch (err) {

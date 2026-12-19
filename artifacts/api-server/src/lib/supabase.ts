@@ -49,7 +49,7 @@ function createClient(
   key: string,
   options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } },
 ): SupabaseClient {
-  const client: SupabaseClient = createSupabaseClient(url, key, options);
+  const client: SupabaseClient = guardStorageAddresses(createSupabaseClient(url, key, options)); // a storage path that does not name exactly one file is never sent
   postgrestBackedClients.add(client); markHotPathCacheableClient(client); builtServiceClient = client; // recorded, cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
   return client;
 }
@@ -108,3 +108,5 @@ let builtServiceClient: SupabaseClient | null = null;
 import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPathCache.js";
 
 import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
+
+import { guardStorageAddresses } from "./media/storageAddressGuard.js";

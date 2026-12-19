@@ -153,9 +153,9 @@ export async function persistResult(
     updated_at:     new Date().toISOString(),
   };
   // THE REDACTION HANDLE IS NOT A SUCCESS FIELD. `provider_verification_ref` is
-  // the only handle anyone holds on the VENDOR's copy of the government ID, and
-  // services/identityVerification/providerErasure.ts reads that column and
-  // nothing else — a null one is reported as "nothing to redact". A failed,
+  // the handle on the VENDOR's copy of the government ID that the vendor itself
+  // reports, and services/identityVerification/providerErasure.ts asks by it. It
+  // falls back to the session id only while this column is empty. A failed,
   // expired or canceled attempt uploaded the same document as a verified one,
   // so persisting the handle only on success left those copies unredactable
   // permanently, by us and by the user. Both adapters set it for every state
@@ -232,7 +232,7 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
   }
 
   const appBaseUrl = process.env.APP_RETURN_BASE_URL ?? "travelbuddy://profile/verification"; // app.json scheme + app/profile/verification.tsx
-
+  if (await refuseOpenVerification(sc, user.id, res)) return;
   let session;
   try {
     session = await provider.createSession({
@@ -263,7 +263,7 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
   if (insertError) {
     // Postgres unique-index violation on uq_identity_verifications_active (code 23505)
     if ((insertError as any).code === "23505") {
-      // Return existing active session.
+      // A concurrent request may have committed after the preflight.
       // supabase-js RESOLVES on a DB error, so an unbound `error` made an
       // unreadable identity_verifications look like "the unique index fired but
       // there is no active session" — an impossible state that fell through to
@@ -272,7 +272,7 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
       // the user is stuck unable to start or resume verification.
       const { data: active, error: activeErr } = await sc
         .from("identity_verifications")
-        .select("id, provider_session_id, expires_at, status")
+        .select("id, provider, provider_session_id, expires_at, status")
         .eq("user_id", user.id)
         .in("status", ["created", "pending", "processing"])
         .order("created_at", { ascending: false })
@@ -285,9 +285,9 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
         return;
       }
 
-      if (active) {
-        res.status(200).json({
-          redirectUrl:       session.redirectUrl,   // Return the new session's URL so mock flow still works
+      if (active && (active.provider !== session.provider || active.provider_session_id !== session.providerSessionId)) return verificationInProgress(res);
+      if (active) { res.status(200).json({
+          redirectUrl:       session.redirectUrl,
           providerSessionId: (active as any).provider_session_id,
           expiresAt:         (active as any).expires_at,
           existingSession:   true,
@@ -296,7 +296,7 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
       }
     }
     req.log.error({ err: insertError }, "verification: insert failed");
-    sendError(res, "db_error", insertError.message);
+    sendError(res, "db_error", "Could not save your verification session");
     return;
   }
 
@@ -627,5 +627,23 @@ function refuseWhenProviderNotOperational(req: Request, res: Response): boolean 
     error: "verification_unavailable",
     message: "Identity verification isn't available right now. Please try again later.",
   });
+  return true;
+}
+
+// A redirect can collect documents. Only return one when the saved session
+// belongs to the caller and identifies that exact provider flow.
+function verificationInProgress(res: Response): void {
+  res.status(409).json({ error: "verification_in_progress", message: "A verification is already open. Check its status before starting another." });
+}
+
+async function refuseOpenVerification(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, res: Response): Promise<boolean> {
+  const { data, error } = await sc.from("identity_verifications").select("id")
+    .eq("user_id", userId).in("status", ["created", "pending", "processing"]).limit(1).maybeSingle();
+  if (error) {
+    sendError(res, "db_error", "Could not check your existing verification session");
+    return true;
+  }
+  if (!data) return false;
+  verificationInProgress(res);
   return true;
 }

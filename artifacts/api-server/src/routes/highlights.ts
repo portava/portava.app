@@ -76,7 +76,7 @@ import {
 } from "../services/memory/MemoryDomainService.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
 import { z } from "zod";
-import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js';
+import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { presentPosters, storagePresence } from '../lib/media/storageBackedPostMedia.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -915,7 +915,7 @@ router.post("/highlights", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data;
+  const d = parsed.data; if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
 
   // Reject video highlights longer than 10 seconds, or with missing duration
   if (d.mediaType.startsWith("video/")) {

@@ -107,7 +107,7 @@ export async function sweepForwardMedia(sc:any){
   for(const job of claimed.data){
     // Treat stored paths as data: only this journal's own namespace is deletable.
     const prefix=`${job.forwarder_id}/telegraph-forwards/${job.id}/`;
-    if(!Array.isArray(job.storage_paths) || !job.storage_paths.every((path:unknown)=>typeof path==='string'&&path.startsWith(prefix)&&!path.includes('..')))throw new Error('invalid_forward_cleanup_path');
+    if(!Array.isArray(job.storage_paths) || !job.storage_paths.every((path:unknown)=>typeof path==='string'&&path.startsWith(prefix)&&isExactObjectPath('post-media',path)))throw new Error('invalid_forward_cleanup_path');
     const result=await sc.storage.from('post-media').remove(job.storage_paths);
     if(result.error)throw new Error('forward_media_cleanup_failed');
     const deleted=await sc.from('telegraph_forward_media_jobs').delete().eq('id',job.id).eq('state','abandoned');
@@ -117,3 +117,5 @@ export async function sweepForwardMedia(sc:any){
   if(removed)logger.info({removed},'Removed abandoned or revoked Telegraph media copies');
   return removed;
 }
+
+import { isExactObjectPath } from '../../lib/mediaUrl.js';

@@ -94,7 +94,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400` for 4395. The preflight
+   `4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4` for 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
@@ -141,8 +141,8 @@ sweep does it for what came after.
    payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
    A payer's request to cancel, the operator's list and the sweep do not.
 
-It restores 4385's two definitions and their grants exactly, and keeps seven columns that say who
-asked to cancel what, and which payer was told. Hold migration apply runs for as long as it has to last: the planner offers
+It restores 4385's two definitions and their grants exactly, and keeps nine columns that say who
+asked to cancel what, which payer was told and what the carrier last confirmed. Hold migration apply runs for as long as it has to last: the planner offers
 4395 again.
 
 ## Rolling back 4385

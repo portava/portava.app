@@ -940,7 +940,7 @@ export const CLIENT_SHARED_STORE_RE =
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
   { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
-  // mediaUrl keeps hydrated answers in local state. The subscription moved to useMediaScopeKey.
+  { file: "src/hooks/useHighlightRingState.ts", carries: "DmThreadAvatar passes the other member's user ID. The store publishes the Discovery epoch. The cache holds separately fetched highlights and viewed state and is cleared on scope changes. It receives no message content." },
   { file: "src/hooks/useMediaScopeKey.ts", carries: "The external store exposes the Discovery scope and a numeric credential refresh revision. Thread media uses this key to retire stale answers. No message text, attachment bytes, credentials or draft input enters the store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },

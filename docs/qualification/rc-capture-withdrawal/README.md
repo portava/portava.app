@@ -5,7 +5,7 @@ from `f65e455f8db44881cd80e578f44f2b785ead9122`. The migration, its tests and th
 reviews are in `rumazi/master-v2-upgrade`. A follow-up stops offering a payment that would be
 refused, says why, and adds cases F31 to F33.
 
-Migration 4395 (provisional number, branch `claude/rc-capture-decisions`) carries out the owner's
+Migration 4395 (provisional number, branch `claude/rc-capture-decisions`, shared fares on `claude/rc-trail-shared-fares`) carries out the owner's
 [decisions of 2026-12-18](#decisions): [cancelling a payment and releasing its hold](#cancelling-and-releasing-4395).
 
 **Before.** A worker claims a capture and stalls. The payer withdraws in another session
@@ -80,10 +80,12 @@ payer approved with what the review says now, as the claim does (F31):
 | `capture_blocked` | When | For good? |
 | --- | --- | --- |
 | absent, `can_capture: true` | What was approved still stands | |
-| `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back. While the fares are reviewed, also: the carrier confirms other terms than the ones permitted, such as another end time (K23) | Yes, unless the carrier goes back to them |
-| `share_ended` | Several people share the fare, and somebody else's payment for it has ended, so it cannot be booked any more (K26) | Yes |
+| `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back. Also: the carrier confirms another price, settlement, booking reference, receipt or end time than the ones permitted. That is asked when the fares are reviewed, and kept until the next time (K23, K30) | Yes, unless the carrier goes back to them |
+| `share_ended` | Several people share the fare, and somebody else's payment for it has ended, was refunded in full or was lost in a dispute, so it cannot be booked any more (K26, K28) | Yes |
+| `share_unsettled` | Several people share the fare, and somebody else's payment for it was sent, its permission has ended, and nobody knows yet whether it is taken (K27) | No. If it is taken, this one can go on. If not, it becomes `share_ended` |
+| `released` | The carrier released the booking. The screen offers to let the hold go (K30) | Yes |
 | `expired` | The deadline passed | Yes |
-| `not_now` | An approval is missing, somebody's calendar moved, or the review cannot be read: replaced, the trip closed, or a block or suspension in the party | Not always, so it is not called final |
+| `not_now` | An approval is missing, somebody's calendar moved, the carrier gives no usable answer, or the review cannot be read: replaced, the trip closed, or a block or suspension in the party | Not always, so it is not called final |
 | `unavailable` | 4395 is not installed yet, so every claim would be refused | No |
 
 The payer also reads what ends the hold: it expires, the payer withdraws, or the carrier releases
@@ -91,7 +93,7 @@ it. The wording for `not_now` does not say which cause it is, because one of the
 somebody blocked somebody. A payment whose permission was withdrawn says that instead.
 
 This is a reading, not a promise. The claim still decides, and it can refuse for a reason the
-history does not look at, such as a traveler's budget or the carrier's own record. If the review
+history does not look at, such as a traveler's budget, or what the carrier changed since the fares were last reviewed. If the review
 cannot be read because of an error, history remains visible and the payment action is
 temporarily unavailable. Refreshing the history checks the review again.
 
@@ -115,7 +117,7 @@ refused. No answer, or "no such payment", proves nothing, and the payment stays 
 | Who | Can | Cannot |
 | --- | --- | --- |
 | The payer | Ask to cancel a payment that is being taken, as often as they like | Undo it: the same booking is not charged again |
-| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference: one that is being taken, one that was withdrawn, or one that can't be taken any more (`over: true`, K19): the trip, the review, its time or the payer's place ended, the carrier cancelled the booking, or the terms changed, which sharing limits again does too | Declare an outcome, or end a payment that is still permitted and can still be taken |
+| An operator (administrator) | List payments without an outcome (`GET /admin/trail-payments`), and ask to cancel one under a case reference: one that is being taken, one that was withdrawn, or one that can't be taken any more (`over: true`, K19): the trip, the review, its time or the payer's place ended, the carrier cancelled the booking, the terms changed, which sharing limits again does too, or somebody else's payment for a shared fare has ended (K26, K30). Not while that other payment is unsettled: the hold is good until it has ended (K27) | Declare an outcome, or end a payment that is still permitted and can still be taken |
 
 The payment keeps who asked first and under which case. The admin access log has every read of the list
 and every request, refused ones too.
@@ -135,12 +137,30 @@ have payments of their own (K20).
 **A payment whose capture is on its way has not ended, also when it was withdrawn.** The processor may not
 have answered the cancellation, and the capture can still land. The review then says `payment_pending`, for a
 payment of any of its quotes, and neither names the fare as ended nor sends the payer to new fares. The screen
-warns that paying for new fares before it is settled could mean paying twice. It does not forbid that: the
-owner decided that an old capture does not block a new quote (K25).
+warns that paying for new fares before it is settled could mean paying twice. It does not forbid that (K25).
+The owner's decision 3 has two halves: "An old capture should not block a genuinely new review. The old payment
+must remain independently tracked until resolved, with protection against duplicate charges." The first half is
+what happens here. The second holds for one booking, which is never charged twice, and not yet for an activity
+that was quoted again: the old capture and the payment for the new fares can both be taken. How the new payment
+waits for the old one is an open question below.
 
-**A shared fare is bought whole.** Once one payer's payment for it has ended, the others are not held or charged
-for it, and are not asked for their permission. Their payment says `share_ended`, without saying whose it was. A
-share that is only waiting, was paid, or was withdrawn before it was sent is in nobody's way (K26).
+**A shared fare needs all of its payments, and nothing here makes them happen together.** Each payer's share is a
+payment of its own. Once one of them has ended, the others are not held or charged for the fare any more, and are
+not asked for their permission. The same when it was taken and came back: refunded in full, lost in a dispute, or
+both together. Their payment says `share_ended`, without saying whose it was. A share that is only waiting, was
+paid, or was withdrawn before it was sent is in nobody's way (K26, K28). What was taken before another share ended
+stays taken, and it takes a refund. Whether all shares are taken only once all of them are held is an open
+question below.
+
+**While nobody knows how another share ended, nothing more is taken for the fare, and nothing is let go.** The
+other payment was sent, its permission has ended, and it has no outcome yet. Then the rest get no hold, no capture
+and no new permission (`share_unsettled`), their holds count as good, and an operator can't end them. If the other
+payment is taken after all, they go on. If it is cancelled, `share_ended` applies from then on (K27).
+
+**The review says which fares are dead, and whose doing it was.** `ended_fares` are the ones whose payment the
+reader ended, `share_ended_fares` the ones somebody else ended. With another fare left, the review can still be
+approved. With none, the approval is refused: `payment_ended` if it was all the reader's own, and otherwise
+`share_ended` (409), each with its own text on the screen (K22, K29).
 
 **A permission that was never sent ended no payment.** After its withdrawal the payer can give it again for
 the same booking and the same terms, and it is then held and paid once. If the carrier confirms other terms
@@ -271,7 +291,11 @@ the processor's file, not from what a worker says.
 | A permission withdrawn before it was sent, and given again | K23: held and paid once. One that was sent does not come back |
 | A notice that could not be stored, or a process that stopped before it | K24: told once, whoever does it and however often |
 | Withdrawn or cancelled during a capture that then lands, or never does | K25: called pending until it is settled, no word of new fares before that, and one payment in the end |
-| A fare that two people share, one payment ended | K26: the other is not held or charged, reads why, and can let the hold go |
+| A fare that two people share, one payment ended | K26: the other is not held or charged, reads why, and can let the hold go. An operator sees it and can end it |
+| The same, while nobody knows how the one payment ends | K27: no hold, capture or permission for the other, and nobody can end that good hold. It goes on if the one is taken, and is over if not |
+| The same, after the one payment was taken and came back | K28: refunded in full, lost in a dispute, or partly both. A partial refund, an open dispute and one that was won change nothing |
+| The review when somebody else let a fare go | K29: the fares are named, an approval is taken while another fare is left, and refused with its own reason when none is |
+| The carrier confirms other terms, releases the booking, or does not answer | K30: no button that the claim would refuse, for each of the six. An operator can end the hold, and no longer once the carrier is back at the old terms. One payer's own end time says nothing about another payer's hold |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -293,7 +317,7 @@ payment already taken, a request to cancel and each answer to it, and the hold a
 payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
-Deliberate faults, 34 in 4395, 31 in the server code, five in the screens and one in the test harness,
+Deliberate faults, 57 in 4395, 40 in the server code, five in the screens and one in the test harness,
 were each caught by at least one of these tests.
 
 ## Run it
@@ -323,7 +347,7 @@ TRIPS_RACE_DATABASE_URL=postgresql://postgres@127.0.0.1:54329/postgres bash arti
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference. `roundtrip-4395.sh` does the same
-for 4395, which leaves seven columns.
+for 4395, which leaves nine columns.
 
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
@@ -349,7 +373,12 @@ while it can still be captured. Trip, review, payment and hold are each reported
 - **Who may close a payment that the processor refused to create, and on what proof?** Nobody can today. It
   holds no money, and it stays pending. This has to be settled before a real processor is connected.
 - **Should a plain hold be released by itself when its trip or review ends without a withdrawal?** Today only
-  an operator can have it released.
+  an operator can have it released. The same for a hold on a shared fare that somebody else's payment ended: its
+  payer reads why on the screen, and is not sent a notice.
+- **Should the shares of a shared fare be taken only once all of them are held?** Today each is taken when its
+  payer pays. If another share then ends, the money that was taken has to be refunded.
+- **How does a payment for new fares wait for an old capture of the same activity?** Today it does not. The screen
+  warns, and both can be taken.
 
 ## Before production
 
@@ -370,6 +399,10 @@ payments on any other than the synthetic one.
   "pending". The payer can ask to cancel it.
 - A payment that ended by a withdrawal is not charged again: a payment belongs to one booking and
   one payer. To pay after all, the booking has to be quoted as a new one.
+- A refund of the whole share that was asked for and is not completed yet does not stop the others who share the
+  fare. It counts once it is on record.
+- What the carrier says is asked when somebody reviews the fares. Until then, the payment history and the
+  operators' list go by its last answer. The claim asks again by itself.
 - A payment whose creation the processor refuses for good, each time it is repeated, can't be cancelled
   by anybody. It stays pending and listed until the processor says something about it. See the open questions.
 - A plain hold on a trip or review that ended, which nobody withdrew, is not released by itself and nobody
@@ -380,7 +413,7 @@ payments on any other than the synthetic one.
 - 4385 and 4395 pin the definitions they replace. A later migration that changes the same two
   functions has to be rolled back first.
 - The certification after an apply re-runs the final checks of earlier migrations. 4395 makes two of them
-  untrue as written: 2973 (four of its helpers may not be called by the API's role) and 4385 (it extends two
+  untrue as written: 2973 (seven of its helpers may not be called by the API's role) and 4385 (it extends two
   pinned definitions). `migrationSqlBlocks.ts` declares both, pinned to 4395's name and sha256. If 4395 gets
   another number, change it there, in `v2MigrationContracts.ts`, `v2SchemaCapability.ts`, the rollback script,
   the tests and DRAIN.md. Measured on the whole chain, 845 final checks: 4395 adds no failure.

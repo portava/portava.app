@@ -1086,6 +1086,13 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/notificationWorkerOnly.test.ts',
+    pinnedTestEnv: true,
+    reason: 'The child gets an explicit environment with a dummy key and the HTTP server this test starts on ' +
+      '127.0.0.1, or empty settings for the startup refusal. No inherited database credentials. ' +
+      'This exemption depends on that explicit environment and the fixed loopback host.',
+  },
+  {
     file: 'src/test/db/notificationCutoverWorker.ts',
     reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
       'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +
@@ -1452,6 +1459,16 @@ const EXEMPT = [
       'sends a request, the exemption is void.',
   },
   {
+    file: 'src/test/mediaFileOwnership.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for lib/mediaPathOwnership.ts. Its client is helpers/ownedFilesWorld.ts, whose injected ' +
+      'fetch answers in memory. It sets SUPABASE_URL to a made-up origin to build stored addresses, and hands the ' +
+      'one child it starts (scripts/backfill-media-assets.ts) a loopback URL of its own in-memory server and the key ' +
+      '"dummy", after spreading process.env, so the child cannot inherit a real target. EXEMPTION MEANS UNGUARDED, ' +
+      'NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
+  },
+  {
     file: 'src/test/deploymentEnvironmentGuard.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1547,6 +1564,7 @@ const EXEMPT = [
     ['src/test/compassTripSavedIdeasConsumer.test.ts', 'compassTripSavedIdeasConsumer.test.ts:56 — createClient("http://127.0.0.1:9", "dummy"), injected fetch records any non-loopback or non-GET request as unexpected and answers in memory'],
     ['src/test/helpers/tripCompassDayCountFixture.ts', 'tripCompassDayCountFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/helpers/tripCompassRangeFixture.ts', 'tripCompassRangeFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET and the loopback origin and answers in memory'],
+    ['src/test/helpers/ownedFilesWorld.ts', 'ownedFilesWorld.ts, a helper (imported by mediaFileOwnership.test.ts, named by no script): createClient("http://owned-files.invalid", "not-a-key"), a name reserved never to resolve; the injected fetch answers from in-memory tables and never forwards'],
     ['src/test/layoverMetricsWindowReads.test.ts', 'layoverMetricsWindowReads.test.ts:234 — createClient("https://fixture.invalid", "fixture-key"), a name reserved never to resolve; injected fetch records and answers in memory'],
     ['src/test/mediaDerivativeWorker.test.ts', 'mediaDerivativeWorker.test.ts:222 — createClient("https://synthetic.invalid", "synthetic-key"); injected fetch only captures the abort signal and returns a test-controlled promise'],
     ['src/test/mediaRetainedCaptionTranslationCleanup.test.ts', 'mediaRetainedCaptionTranslationCleanup.test.ts:164 and :179 — createClient("http://127.0.0.1:9", "synthetic-only"); each injected fetch fabricates the Storage upload Response (or throws a synthetic transport error) in memory'],

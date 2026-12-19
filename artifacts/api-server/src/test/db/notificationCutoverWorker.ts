@@ -38,11 +38,17 @@ import { createClient } from "@supabase/supabase-js";
 import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.ts";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
-import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
+import { PushRetryQueue, _setTestNow, _setTestRetryAlarm, _setTestSendPush } from "../../lib/pushRetryQueue.ts";
+import { startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
+import { runNotificationWorker } from "../../scripts/runNotificationWorker.ts";
 import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
+import circle from "../../routes/circle.ts";
+import { notifySafetySignal } from "../../services/telegraph/safetyNotifications.ts";
+import { notifyTrustedCircle } from "../../services/safeReturn/SafeReturnNotificationService.ts";
+import type { SafeReturnContact, SafeReturnSession } from "../../services/safeReturn/SafeReturnService.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
 import { PushRetryQueue as MainPushRetryQueue, _setTestNow as _setMainTestNow } from "./fixtures/legacyPushRetryQueue.ts";
 
@@ -55,6 +61,8 @@ interface Config {
   writer: "guarded" | "unguarded";
   inbox: "cursor" | "offset";
   retry?: "current" | "main";
+  /** Run the worker-only entry (scripts/runNotificationWorker.ts) instead of a server, and exit with its code. */
+  entry?: boolean;
 }
 type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
 
@@ -106,6 +114,10 @@ function pointOf(method: string, path: string, body: string): string | null {
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
   if (method === "DELETE" && path === "/notification_dispatch_pending") return "retire";
+  // A safety push's first dispatch: its started claim stored, turned into the retry, removed.
+  if (method === "POST" && path === "/push_retry_queue" && body.includes('"firstDispatch":true')) return "started";
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"delivery_attempt_id"')) return "turned";
+  if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
   return null;
@@ -148,6 +160,11 @@ _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fet
   body: init?.body as string,
 }))) as typeof fetch);
 
+if (cfg.entry) {
+  // No server and no control port: the entry's own function, its signal handling and its exit code.
+  process.exit(await runNotificationWorker());
+}
+
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
@@ -159,6 +176,19 @@ app.post("/__control/recover", async (_req, res) => {
   try { await recoverNotificationDispatches(client); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
 });
+// Worker-only mode (owner decision B): the production loop, with this harness's client and sink, until nothing is waiting.
+app.post("/__control/worker-only", async (req, res) => {
+  const at = typeof req.body?.now === "string" ? req.body.now : null;
+  _setTestNow(at ? () => at : null);
+  try {
+    const worker = startNotificationWorkerOnly({ db: () => client, exitWhenEmpty: true, pollMs: 50 });
+    const limit = new Promise<"limit">((done) => setTimeout(() => done("limit"), 20_000));
+    const ended = await Promise.race([worker.done, limit]);
+    if (ended === "limit") await worker.stop(5_000);
+    res.json({ ended, startedUnconfirmed: worker.lastBacklog()?.startedUnconfirmed ?? null });
+  } catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+  finally { _setTestNow(null); }
+});
 app.post("/__control/retry", async (req, res) => {
   const at = typeof req.body?.now === "string" ? req.body.now : null;
   const old = cfg.retry === "main";
@@ -167,6 +197,40 @@ app.post("/__control/retry", async (req, res) => {
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { (old ? _setMainTestNow : _setTestNow)(null); }
 });
+// One named pass of the retry worker and nothing else, never a whole tick. Nothing in these two
+// passes sends: a send here fails the request. The alarms the pass raised are returned.
+app.post("/__control/retry-pass", async (req, res) => {
+  const name = req.body?.pass;
+  if (name !== "endOverdueSafetyRows" && name !== "reportOwedAlarms") { res.status(400).json({ ok: false }); return; }
+  const alarms: Array<{ id: unknown; message: string }> = [];
+  _setTestRetryAlarm((fields, message) => { alarms.push({ id: fields.id, message }); });
+  _setTestSendPush(async () => { throw new Error("this pass must never ask a provider"); });
+  try { await (new PushRetryQueue(client) as unknown as Record<string, () => Promise<void>>)[name]!(); res.json({ ok: true, alarms }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+  finally { _setTestRetryAlarm(null); _setTestSendPush(null); }
+});
+// The real Safe Return producer: it stores the alert and hands it straight to the router, with no
+// audience check, as it does in production. The session is synthetic and exists only in this request.
+app.post("/__control/trusted-circle", async (req, res) => {
+  const { travellerId, contactId, sessionId } = req.body as { travellerId: string; contactId: string; sessionId: string };
+  const now = new Date().toISOString();
+  const session = {
+    id: sessionId, userId: travellerId, planItemId: null, tripId: null, status: "missed", triggerReason: null, escalationLevel: 1,
+    timerStartAt: now, timerEndAt: now, lastPromptAt: null, lastSafeConfirmationAt: null, trustedCircleEnabled: true,
+    liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, emergencyNote: null, closedAt: null, createdAt: now, updatedAt: now,
+  } as SafeReturnSession;
+  const contact = { id: sessionId, sessionId, contactUserId: contactId, contactName: null, contactMethod: "in_app" } as unknown as SafeReturnContact;
+  try { res.json({ ok: true, outcome: await notifyTrustedCircle(client, session, [contact]) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+// The real producer of a conversation's help request and ALL CLEAR: it reads the roster and the
+// blocks, stores one notice per member and hands each straight to the router.
+app.post("/__control/safety-signal", async (req, res) => {
+  try { res.json({ ok: true, outcome: await notifySafetySignal(client, { ...req.body, nowMs: Date.now() }, { retryDelaysMs: [] }) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+// The real circle routes, for POST /circle/contexts/:type/:id/need-help.
+app.use("/api", circle);
 if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
 app.use("/api", notifications);
 

@@ -178,7 +178,7 @@ describe("schema-strict: the admin user detail counts the user's open reports", 
     assert.equal(r.body.profile.id, TARGET);
     assert.equal(r.body.openReports, 3);
     assert.deepEqual(r.body.onboardingStatus, { completed: true, completedAt: "2026-09-02T00:00:00.000Z" });
-    assert.deepEqual(reportReads, [COUNT_READ], "one HEAD exact count, the same filters as before");
+    assert.deepEqual(reportReads.filter(([[, args]]) => (args as any)[1]?.count), [COUNT_READ], "one HEAD exact count, the same filters as before (the other read asks which reports concern the administrator)");
   });
 
   it("GREEN before (CONTROL): no open reports is a measured 0", async () => {
