@@ -86,7 +86,7 @@ export async function safeReturnTextNow(db: SupabaseClient, notice: RetryNotice)
  * such a retry; an alert whose state cannot be read is still sent. This is the
  * one place that decides it.
  */
-export const END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE = false;
+export const END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE = true; // owner decision I, 2026-12-18
 let endWhenNoLongerTrue: boolean = END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE;
 /** @internal Only call from tests. Pass null to restore the setting. */
 export function _setTestEndWhenNoLongerTrue(on: boolean | null): void { endWhenNoLongerTrue = on ?? END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE; }

@@ -415,7 +415,10 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
   });
 
-  it("does NOT delete tokens or enqueue when Expo returns MessageRateExceeded", async () => {
+  // Owner decision H (2026-12-18): a rate-limited SAFETY push is queued for retry. Until then
+  // this case pinned "no enqueue" (and its title said so). Nothing was accepted, so a retry
+  // cannot duplicate. Tokens are still kept: a rate limit says nothing about the address.
+  it("does NOT delete tokens when Expo returns MessageRateExceeded, and queues the safety push for retry", async () => {
     _setTestFetch(messageRateExceededFetch);
     const { deletedDeviceTokens, profilesNulled, retryQueueInserts, client } = makeFakeDb({
       deviceToken: TOKEN,
@@ -435,11 +438,8 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       0,
       "MessageRateExceeded must NOT null profiles.expo_push_token",
     );
-    assert.equal(
-      retryQueueInserts.length,
-      0,
-      "MessageRateExceeded must NOT enqueue on push_retry_queue",
-    );
+    assert.equal(retryQueueInserts.length, 1, "a rate-limited safety push is queued once for retry (owner decision H)");
+    assert.ok(retryQueueInserts[0].tokens.length > 0 && retryQueueInserts[0].tokens.every((t: string) => [TOKEN, LEGACY_TOKEN].includes(t)), "for the recipient's own addresses");
   });
 
   it("mixed batch — stale token is deleted while rate-limited token is preserved", async () => {
@@ -482,8 +482,10 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       "profiles.expo_push_token must NOT be nulled for a rate-limited token",
     );
 
-    // Neither token warrants a retry-queue entry
-    assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
+    // Owner decision H (2026-12-18): the rate-limited address is retried; the stale one is not.
+    // This assertion pinned "no enqueue" before that decision.
+    assert.equal(retryQueueInserts.length, 1, "the rate-limited safety push is queued once");
+    assert.deepEqual(retryQueueInserts[0].tokens, [RATE_TOKEN], "only the rate-limited address goes again");
   });
 
   it("mixed batch — DeviceNotRegistered and InvalidCredentials both land in a single DELETE call", async () => {

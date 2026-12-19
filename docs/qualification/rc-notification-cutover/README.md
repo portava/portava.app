@@ -68,6 +68,26 @@ repaired in code or in the steps below. The lettered decisions need the owner.
 | More than 100 addresses went to the provider in one request, which it refuses whole; nothing was queued or recorded | Repaired: requests of at most 100; only a refused request's addresses are queued for retry |
 | A 2xx reply with no ticket was recorded like an accepted send | Partly repaired: it is now reported as unconfirmed and claims no acceptance. The delivery row still says `sent` (**owner decision F**) |
 
+### Decided by the owner on 2026-12-18 (A to K)
+
+The entries A to K below describe each question as it stood. The owner has
+since decided all of them. "Done" means in this branch and tested; the rest is
+decided and not built yet.
+
+| | Decision | State in this branch |
+|---|---|---|
+| A | Keep decision 9, option 1: rolling back past 4387 needs a database restore; the unguarded writer does not come back | The return script stays in the tree as a tested option that is NOT to be used; removing it and enforcing the migration boundary at deployment are not done here |
+| B | Build a worker-only mode (dispatcher and retry worker, no intake or schedulers) | Not built |
+| C | An ordinary push gets three send attempts in total, counted durably before sending, also when a worker dies; calls stay single-attempt | Not built. It replaces the stale-recovery rule pinned by `a900e8562` |
+| D | Up to 15 minutes per provider-requested wait; a longer wait, or one past the remaining useful time, expires the push instead of retrying early | Not built; the cap is still five minutes and a longer wait is still cut short |
+| E | Adopt the owner's lifetimes; read preferences, quiet hours and event validity again before every retry; keep the safety exemptions | Not built. The table of lifetimes has not reached this branch yet |
+| F | Record `accepted_unconfirmed` for a success reply with no ticket; no automatic resend; record and monitor | Not built. A new status value needs a migration, whose number is not claimed here |
+| G | Send again when acceptance is unknown: yes for safety, no for ordinary pushes | Done: `RESEND_WHEN_ACCEPTANCE_UNKNOWN` is `{ safety: true, other: false }` |
+| H | Retry a rate-limited safety push | Done: `RETRY_RATE_LIMITED_SAFETY_PUSH` is `true`; the two pinned cases in `notificationRouterCredentials.test.ts` now expect one queued retry for the rate-limited address |
+| I | End a safety retry when the alert is no longer true | Done: `END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE` is `true`. An alert whose state cannot be read is still sent |
+| J | Page on systemic failures (provider credentials or configuration, as distinct from one bad address), use an eligible fallback channel, deduplicate alarms | Not built. Which pager and which channel is not named yet |
+| K | Reason-specific messages; recommend trying again only where it can help | Not built. The wording has not reached this branch yet |
+
 **A. Is there an application rollback past 4387?** Decision 9 keeps the two
 gates through a rollback. With them in place the upgraded server is refused by
 its own readiness check and the previous server by the insert gate, so nothing

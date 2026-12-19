@@ -166,7 +166,7 @@ export { pushRetryClass, type PushRetryClass };
  */
 export const RESEND_WHEN_ACCEPTANCE_UNKNOWN: Readonly<Record<PushRetryClass, boolean>> = {
   safety: true,
-  other: true,
+  other: false, // owner decision G, 2026-12-18: no second ordinary push when the first may have been accepted
 };
 let resendWhenUnknown: Readonly<Record<PushRetryClass, boolean>> = RESEND_WHEN_ACCEPTANCE_UNKNOWN;
 /** @internal Only call from tests. Pass null to restore the setting. */

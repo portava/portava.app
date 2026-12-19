@@ -4415,10 +4415,20 @@ describe("PushRetryQueue — a provider that never answers", () => {
   const silent: typeof fetch = () => new Promise<Response>(() => { /* never answers, ignores the abort signal */ });
   afterEach(() => { _setTestPushTimeoutMs(null); });
 
-  it("gives up on the request, counts the attempt and queues the row again under its own claim", async () => {
+  it("ordinary push: gives up on the request and ends as outcome unknown, with no second send (owner decision G)", async () => {
     _setTestPushTimeoutMs(25);
     _setTestFetch(silent);
     const client = makeFakeClient([row(1)]);
+    await new PushRetryQueue(client as never).processQueue();
+    const own = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID);
+    assert.equal(own.some((c) => c.patch.status === "queued"), false, "not queued again: the provider may have taken it");
+    assert.deepEqual([own.at(-1)?.patch.status, own.at(-1)?.patch.last_error], ["failed", OUTCOME_UNKNOWN]);
+  });
+
+  it("safety push: gives up on the request, counts the attempt and queues the row again under its own claim", async () => {
+    _setTestPushTimeoutMs(25);
+    _setTestFetch(silent);
+    const client = makeFakeClient([{ ...row(1), payload: { ...BASE_PAYLOAD, data: { category: "safe_return", eventType: "safe_return.missed", priority: "urgent" } } }], { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null } });
     const started = Date.now();
     await new PushRetryQueue(client as never).processQueue();
     assert.ok(Date.now() - started < 5_000, "the worker must not wait for a reply that never comes");
@@ -4757,7 +4767,7 @@ describe("PushRetryQueue — a safety push is not lost to a provider outage", ()
   });
 
   it("no reply at all (the push may have been accepted): still three attempts, and the end state says unknown", async () => {
-    assert.deepEqual(RESEND_WHEN_ACCEPTANCE_UNKNOWN, { safety: true, other: true }, "today's behaviour until the owner decides");
+    assert.deepEqual(RESEND_WHEN_ACCEPTANCE_UNKNOWN, { safety: true, other: false }, "owner decision G, 2026-12-18: yes for safety, no for ordinary pushes");
     // As enqueue() writes it when the first dispatch got no reply.
     const o = outage(SAFETY, Infinity, noReply, { outcomeUnknown: true, lostReplies: 1 });
     await o.run(900);
@@ -4802,9 +4812,11 @@ describe("PushRetryQueue — a retry is not stricter than the first dispatch for
     let seen: Record<string, unknown> = {};
     _setTestSendPush(async (tokens, payload) => { seen = payload as never; return { sent: tokens.length, errors: [] }; });
     const db = makeFakeClient([{
-      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, audienceChecked: true, outcomeUnknown: true },
+      id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, audienceChecked: true, lostReplies: 1, accepted: [] },
       attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
     }]);
+    // (Since owner decision G an ordinary push marked outcomeUnknown is not sent at all, so that
+    // marker is left out here; the claim renewal adds `asked`, which must not be sent either.)
     await new PushRetryQueue(db as never).processQueue();
     assert.deepEqual(Object.keys(seen).sort(), Object.keys(BASE_PAYLOAD).sort());
   });
@@ -5300,17 +5312,18 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     }
   });
 
-  it("an alert that is no longer true is still sent today; the one setting would end it, and an unreadable state still sends", async () => {
+  it("an alert that is no longer true is not sent (owner decision I); with the setting off it was, and an unreadable state still sends", async () => {
     const notice = { id: NOTIF_ID, user_id: USER_ID, source_type: SAFE_RETURN_SOURCE, source_id: "session-1", event_type: "safe_return.missed", dismissed_at: null, expires_at: null };
     const session = { status: "safe" as string | undefined };
     const fake = (): FakeClientOpts => ({ notice, tables: { safe_return_sessions: () => (session.status ? { status: session.status } : null) } });
     const data = { category: "safe_return", eventType: "safe_return.missed", priority: "urgent" };
 
-    const today = life([], { fake: fake(), noticeId: NOTIF_ID, data });
-    await today.run(60);
-    assert.deepEqual([today.item.status, today.sends.length], ["sent", 1], "today's behaviour: sent although the traveller has checked in");
+    _setTestEndWhenNoLongerTrue(false);
+    const before = life([], { fake: fake(), noticeId: NOTIF_ID, data });
+    await before.run(60);
+    assert.deepEqual([before.item.status, before.sends.length], ["sent", 1], "before the decision: sent although the traveller has checked in");
 
-    _setTestEndWhenNoLongerTrue(true);
+    _setTestEndWhenNoLongerTrue(null); // as shipped since owner decision I, 2026-12-18
     const ended = life([], { fake: fake(), noticeId: NOTIF_ID, data });
     await ended.run(60);
     assert.deepEqual([ended.item.status, ended.item.last_error, ended.sends.length, ended.alarms.length], ["failed", "the traveller has checked in since", 0, 0]);

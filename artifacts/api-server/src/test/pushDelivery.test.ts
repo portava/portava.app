@@ -1283,9 +1283,10 @@ describe("sendPushNotification — one limit for the whole provider exchange, an
   ] }), { status: 200 });
   const TOKENS = ["ExponentPushToken[one]", "ExponentPushToken[two]"];
 
-  it("as shipped, a rate-limited safety push is not retried either (the existing pinned behaviour)", async () => {
-    assert.equal(RETRY_RATE_LIMITED_SAFETY_PUSH, false);
+  it("with the setting off, a rate-limited safety push is not retried (the behaviour before owner decision H)", async () => {
+    assert.equal(RETRY_RATE_LIMITED_SAFETY_PUSH, true, "owner decision H, 2026-12-18: on as shipped");
     _setTestFetch(limited);
+    _setTestRetryRateLimited(false);
     const result = await sendPushNotification(TOKENS, { title: "T", body: "B", data: { category: "safe_return", priority: "urgent" } });
     assert.equal(result.retryable, undefined);
   });

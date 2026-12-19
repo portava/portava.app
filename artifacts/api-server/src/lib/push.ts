@@ -396,7 +396,7 @@ export function pushRetryClass(payload: PushPayload | undefined): PushRetryClass
  * urgent safety notice). `true` queues a retry of the refused addresses for a
  * safety push; turning it on means changing that pinned expectation.
  */
-export const RETRY_RATE_LIMITED_SAFETY_PUSH = false;
+export const RETRY_RATE_LIMITED_SAFETY_PUSH = true; // owner decision H, 2026-12-18
 let retryRateLimitedSafetyPush: boolean = RETRY_RATE_LIMITED_SAFETY_PUSH;
 /** @internal Only call from tests. Pass null to restore the setting. */
 export function _setTestRetryRateLimited(on: boolean | null): void { retryRateLimitedSafetyPush = on ?? RETRY_RATE_LIMITED_SAFETY_PUSH; }
