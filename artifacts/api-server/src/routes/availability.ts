@@ -630,7 +630,7 @@ router.get("/circles/:circleId/availability", async (req, res) => {
     .select("other_id")
     .eq("user_id", circleId); if (memRowsErr) { req.log.error({ err: memRowsErr }, "circle availability: members unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; }
 
-  const memberIds = [circleId, ...((memRows ?? []).map((r: any) => r.other_id as string))];
+  const consent = await confirmedCircleMembers(getServiceClient() ?? client, circleId, (memRows ?? []).map((r: any) => r.other_id as string)); if (!consent.ok) { req.log.error({ err: consent.message }, "circle availability: consent unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; } const memberIds = [circleId, ...consent.ids];
 
   const [{ data: avRows, error: c1 }, { data: qsRows, error: c2 }, { data: profiles, error: c3 }] = await Promise.all([
     client.from("user_availability").select("user_id, weekly_days, open_to_meet").in("user_id", memberIds),
@@ -854,3 +854,5 @@ async function crewAvailabilityWithholding(
     invisible: (uid) => uid !== viewerId && (withheld === null || withheld.has(uid)),
   };
 }
+
+import { confirmedCircleMembers } from "../lib/circleConsent.js";

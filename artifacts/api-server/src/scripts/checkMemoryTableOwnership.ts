@@ -140,7 +140,7 @@ const LEGACY_SIDE = new Set([
 ]);
 
 /** Files that touch the COMMAND kernel's log. */
-const KERNEL_SIDE = new Set([ "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
+const KERNEL_SIDE = new Set([ "migrations/4399_client_database_access.sql" /* closes every client right on it; reads and writes no row */, "scripts/lib/clientGrantsClosedBy4399.ts" /* the list of old grants 4399 removed */, "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
   // 4036's source-origin proof asserts the canonical command event and receipt;
   // it does not use the projection family's memory_events log.
   "test/db/memoryCandidateOrigin.db.test.ts",

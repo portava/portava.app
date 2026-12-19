@@ -76,3 +76,6 @@ export function startersOf(sources, targets) {
   while (queue.length) for (const file of importers.get(queue.pop()) ?? []) if (!reached.has(file)) { reached.add(file); queue.push(file); }
   return [...reached].filter((f) => !targets.includes(f)).sort();
 }
+
+/** Data rows without the port a scheduled job was created on. Each replay has its own. */
+export const portless = (d) => Object.fromEntries(Object.entries(d).map(([t, r]) => [t, t === 'cron.job' ? r.map((x) => x.replace(/"nodeport":\d+/, '"nodeport":0')) : r]));

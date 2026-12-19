@@ -361,9 +361,7 @@ describe("5. an ordinary INSERT carrying is_official is refused", { skip: !CREDS
     }
   });
 
-  it("an ordinary signup INSERT (is_official omitted) is NOT blocked", async () => {
-    // Guard the guard: if the INSERT branch rejected normal signups, every
-    // account creation would break. Proves the trigger is not simply denying.
+  it("an ordinary signup INSERT is the API's too: a client has no INSERT (4399)", async () => {
     const sc = adminClient();
     const email = fixtureEmail(`${PREFIX}normal@example.com`);
     const { data: created, error: cErr } = await sc.auth.admin.createUser({
@@ -380,14 +378,17 @@ describe("5. an ordinary INSERT carrying is_official is refused", { skip: !CREDS
       });
       const { data: session } = await anon.auth.signInWithPassword({ email, password: PASSWORD });
       const token = session!.session!.access_token;
-
-      const { error } = await userClient(token).from("profiles").insert({
+      const row = {
         id: normalId,
         handle: fixtureLabel(`${PREFIX}normal`),
         username: fixtureLabel(`${PREFIX}normal`),
         name: "is_official guard normal",
-      });
-      assert.equal(error, null, `ordinary signup INSERT was blocked: ${error?.message}`);
+      };
+      const { error } = await userClient(token).from("profiles").insert(row);
+      assert.equal(error?.code, "42501", error?.message);
+      // Guard the guard: the trigger does not simply refuse every new profile.
+      const { error: svcErr } = await sc.from("profiles").upsert(row, { onConflict: "id" });
+      assert.equal(svcErr, null, `ordinary signup was blocked: ${svcErr?.message}`);
       assert.equal(await readOfficial(normalId), false, "ordinary signup should be non-official");
     } finally {
       await sc.from("profiles").delete().eq("id", normalId);

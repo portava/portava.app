@@ -55,7 +55,7 @@ import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
 import eventsRouter from "../routes/events.js";
 import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js";
 import { orPredicate } from "./helpers/postgrestOrFilter.js";
-import { projectionKeys, projectRow } from "./helpers/selectProjection.js";
+import { projectionKeys, projectRow } from "./helpers/selectProjection.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── people, event, tokens ─────────────────────────────────────────────────────
 const HOST = "d1111111-1111-4111-8111-111111111101";
@@ -466,7 +466,7 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
 describe("Admission must be acknowledged before attendee, trust, queue and notification effects", () => {
   const open = () => {
     const w = world({ state: "open", going: [A1], queue: [], joinRequest: true });
-    w.seed.event_invites.push({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1, status: "pending" });
+    w.seed.event_invites.push({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1, status: "pending" }); w.seed.event_activity_log.push(invitationRecord({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1 }));
     return w;
   };
   const fail = (code: string): Override => calls => isWrite(calls) ? { data: null, error: { code, message: "private failure" } } : null;

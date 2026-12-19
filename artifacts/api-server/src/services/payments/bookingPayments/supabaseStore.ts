@@ -603,5 +603,9 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     markWebhookEventProcessed: (provider, eventId, outcome) =>
       touched(sc.from("payment_webhook_events").update({ processed_at: new Date().toISOString(), outcome }).eq("provider", provider).eq("provider_event_id", eventId).select("provider")),
+    internalHold: async (bookingId) => {
+      const held = await many(sc.from("rab_internal_holds").select("booking_id").eq("booking_id", bookingId).is("released_at", null), (row) => String(row["booking_id"]));
+      return held.ok ? readOk(held.value.length > 0) : held;
+    },
   };
 }

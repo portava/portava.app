@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
-import { _setTestClient } from "../lib/http.js";
+import { _setTestClient } from "../lib/http.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── Fake Supabase builder (same pattern as events.test.ts) ────────────────────
 
@@ -62,7 +62,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     event_posts:           tables.event_posts            ?? { rows: [] },
     event_media:           tables.event_media            ?? { rows: [] },
     event_reports:         tables.event_reports          ?? { rows: [] },
-    event_activity_log:    tables.event_activity_log     ?? { rows: [] },
+    event_activity_log:    tables.event_activity_log     ?? { rows: (tables.event_invites?.rows ?? []).map(invitationRecord) }, // honest invitations, as the route leaves them
     event_reminders:       tables.event_reminders        ?? { rows: [] },
     event_drafts:          tables.event_drafts           ?? { rows: [] },
     event_attendees:       tables.event_attendees        ?? { rows: [] },

@@ -493,3 +493,7 @@ SELECT 'ANON=' || has_column_privilege('anon', 'public.user_stamps', 'zz_3520_ne
     assert.match(added.stdout, /ANON=false AUTH=false SVC=true/, added.stdout);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("user_stamps", "user_friendships");

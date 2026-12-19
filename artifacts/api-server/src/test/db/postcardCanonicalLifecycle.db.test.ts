@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { Client, type QueryResult } from 'pg';
 import { openPressedLayoverDb } from './pressedLayoverDb.js';
 import { cleanupSyntheticMedia, seedUser as seedLocalFixtureUser, deleteUser as deleteLocalFixtureUser } from './localDb.js';
-import { makeBridge, lit } from './postgrestSqlBridge.js';
+import { makeBridge, lit } from './postgrestSqlBridge.js'; import { grantsBefore4399 } from './clientRights.js';
 import { recordMediaAssetDetailed, type RecordAssetInput } from '../../lib/mediaAssets.js';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { activateMediaRestoration, stageMediaRestorationCaption, abortMediaRestoration, copyMediaRestorationDependency, verifyMediaRestorationDependencies, copyMediaRestorationOriginal, prepareRetainedMediaRestoration, removeCopiedMediaOriginal, copyRetainedMediaOriginal, prepareRetainedMediaOriginal, purgeWithdrawnAccountMedia } from '../../services/media/MediaLifecycleService.js';
@@ -170,7 +170,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const raw=await source(false,false,{pending:true});
     // The current Data API grants already refuse client deletion. The service
     // path above separately proves the guard even when DELETE is granted.
-    await assert.rejects(db.asUser(owner,`DELETE FROM post_media WHERE id='${raw.media}' RETURNING id`),/permission denied for table post_media/);
+    await assert.rejects(db.asUser(owner,`DELETE FROM post_media WHERE id='${raw.media}' RETURNING id`),{code:'42501'});
     await db.exec(`SET ROLE service_role; DELETE FROM post_media WHERE id='${raw.media}'; RESET ROLE`);
     assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE id='${raw.media}'`),[]);
   });
@@ -517,7 +517,9 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
       } finally {await a.client.query('ROLLBACK');await waiting?.catch(()=>{});}
     });
 
-  it('owner thumbnail writes keep their active-source permission but cannot bypass retained dependency protection',async()=>{
+  it('owner thumbnail writes, with the rights before 4399 given back, cannot bypass retained dependency protection',async()=>{
+    await db.exec(grantsBefore4399('posts','post_media'));
+    try {
     const s=await source(),recorded=await recordMediaAssetDetailed(db.client,s.input);assert.ok(recorded.assetId);
     const session=await connect(),path=`${s.path}.thumb.jpg`;
     const ownerUpdate=async(value:string)=>{
@@ -533,6 +535,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     await db.exec(`SELECT retire_media_asset('${recorded.assetId}','${owner}')`);
     await assert.rejects(ownerUpdate(`${path}.changed`),/postcard_retained_dependency_immutable/);
     assert.equal((await db.query(`SELECT thumbnail_storage_path FROM post_media WHERE id='${s.media}'`))[0].thumbnail_storage_path,path);
+    } finally {await db.exec('REVOKE ALL ON public.posts,public.post_media FROM anon,authenticated');}
     for(const role of ['anon','authenticated'])assert.equal((await db.query(`SELECT has_function_privilege('${role}','guard_removed_media_legacy_publication()','EXECUTE') AS allowed`))[0].allowed,false);
   });
 

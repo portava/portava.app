@@ -236,8 +236,8 @@ permanent. It is also harmless: the two files touch entirely unrelated objects
 `stamp_artwork_versions`), neither reads or depends on the other, so their
 relative order is immaterial on a fresh replay.
 
-Prefix `2059` is therefore recorded in `DOCUMENTED_COLLISIONS` in
-`src/scripts/checkMigrationPrefixes.ts`. That allowlist matches on the **exact
+Prefix `2059` is therefore recorded in `src/migrations/SHARED_PREFIXES.json`,
+which `src/scripts/checkMigrationPrefixes.ts` reads. That allowlist matches on the **exact
 file set**: a third file taking prefix `2059` fails the check like any other
 collision (proven, not assumed — see below). It excuses only the pair that was
 investigated.
@@ -267,8 +267,8 @@ objects — an RLS policy on `storage.objects` versus a `CHECK` constraint on
 `public.media_assets` — and neither reads or depends on the other, so their
 relative order is immaterial.
 
-Prefix `2089` is recorded in `DOCUMENTED_COLLISIONS` in
-`src/scripts/checkMigrationPrefixes.ts`, which matches on the exact file set: a
+Prefix `2089` is recorded in `src/migrations/SHARED_PREFIXES.json`, which
+`src/scripts/checkMigrationPrefixes.ts` matches on the exact file set: a
 third file taking `2089` fails the check like any other collision.
 
 **The general lesson, since this is the second documented collision:** numeric
@@ -276,6 +276,25 @@ prefixes allocated by two writers who cannot see each other's uncommitted work
 will collide, and no amount of care by either writer prevents it. The check
 catches it after the fact, which is the correct place to catch it — but a repo
 with concurrent agents should expect this class of entry to keep accumulating.
+
+### `4075` and `4076`: one file of each pair is PR 827's, and all four keep their names
+
+| PR 827, recorded on shared CI | Release |
+|---|---|
+| `4075_discovery_shadow_event_retention.sql` | `4075_distribution_stats_classify_enum.sql` |
+| `4076_creator_booking_rate_publication.sql` | `4076_place_contributor_stamp_tiers.sql` |
+
+The two histories were written on separate branches, and the files of a pair touch different objects. On
+2026-12-19 the owner decided to keep every name (decision D2 in
+`docs/qualification/migration-crosswalk-dec18/README.md`). PR 827's files are not in this tree yet.
+
+These are the only numbers the planner may apply twice in one batch. `SHARED_PREFIXES.json` marks them
+`apply_together`, and `assertUnambiguousOrder()` in `scripts/src/apply-migrations.ts` accepts exactly these four
+names, in filename order. It refuses a third file with either number, also when that file is only on disk or only
+in the ledger. `2059` and `2089` are not marked, so the planner would still refuse them if both were pending.
+
+Adding a pair with `apply_together` needs an owner decision, a replay that runs both files in filename order, and
+a change to the test that pins the four names (`scripts/src/migration-order-overrides.test.ts`).
 
 ### The gate
 

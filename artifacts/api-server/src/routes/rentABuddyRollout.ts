@@ -861,7 +861,7 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
         admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds),
         admin.sc.from("rent_buddy_policy_flags").select("id, status").in("booking_id", othersHere),
         admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", othersHere),
-        admin.sc.from("rent_buddy_safety_checkins").select("id").in("booking_id", othersHere),
+        onlyByItsPeople(admin.sc.from("rent_buddy_safety_checkins").select(CHECKIN_WITH_PARTIES).in("booking_id", othersHere)),
       ])
     : ([{ data: [] }, { data: [], error: bookingsRes.error }, { data: [], error: bookingsRes.error }, { data: [] }] as const); // no bookings, or bookings that could not be read
   const openSafetyReports = own && await countOpenSafetyReports(admin.sc, city, ownHere);
@@ -1504,3 +1504,10 @@ async function countOpenSafetyReports(client: any, city: string, leaveOut: strin
 }
 
 export default router;
+
+// Only a check-in by a person on the booking counts.
+const CHECKIN_WITH_PARTIES = "id, user_id, booking:rent_buddy_bookings!inner(traveler_id, buddy:rent_buddy_profiles(user_id))";
+async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
+  const read = await query;
+  return { ...read, data: (read.data ?? []).filter((c: any) => c.user_id && [c.booking?.traveler_id, c.booking?.buddy?.user_id].includes(c.user_id)) };
+}

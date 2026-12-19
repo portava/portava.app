@@ -74,7 +74,7 @@ export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: Owne
     ['rent_buddy_booking_payments', 'booking_id'], ['rent_buddy_policy_flags', 'booking_id'], ['rent_buddy_safety_events', 'booking_id'],
     ['rent_buddy_support_reports', 'booking_id'], ['rab_accepted_segment_terms', 'booking_id'], ['rab_appointment_notices', 'offer_id'],
     ['rab_approach_grants', 'booking_id'], ['rab_cash_reports', 'booking_id'], ['rab_gap_feedback', 'booking_id'],
-    ['rab_gap_recovery_consents', 'booking_id'], ['rab_intro_trials', 'booking_id'], ['rab_introductions', 'booking_id'],
+    ['rab_gap_recovery_consents', 'booking_id'], ['rab_internal_holds', 'booking_id'], ['rab_intro_trials', 'booking_id'], ['rab_introductions', 'booking_id'],
     ['rab_late_rescues', 'offer_id'], ['rab_late_rescues', 'successor'], ['rab_meetup_devices', 'booking_id'],
     ['rab_owner_absences', 'booking_id'], ['rab_owner_operations', 'booking_id'], ['rab_payer_reservations', 'booking_id'],
     ['rab_pilot_delays', 'booking_id'], ['rab_plan_positions', 'origin'], ['rab_referral_requests', 'booking_id'],

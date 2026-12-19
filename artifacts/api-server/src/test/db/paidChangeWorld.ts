@@ -452,27 +452,29 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
    * Start calls that end in a claim, in this order, so that every one of them has measured the
    * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
    * The lock is granted in the order it was asked for, so `calls[0]` claims first.
-   * This world's own connection holds it, so what `between` does there needs no turn. A payment
-   * withdrawal takes the same lock (4385) and would otherwise wait for us while we wait for it.
+   * Anything that takes this lock, such as a withdrawal, must be one of the calls.
    */
-  async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>, target = shared): Promise<T[]> {
+  async function race<T>(calls: Array<() => Promise<T>>, target = shared): Promise<T[]> {
+    const gate = new pg.Client({ connectionString: urlFor(name) });
+    await gate.connect();
     try {
       const key = "hashtextextended($1::text,4104)";
-      await db.query(`SELECT pg_advisory_lock(${key})`, [target]);
+      await gate.query(`SELECT pg_advisory_lock(${key})`, [target]);
       const running: Array<Promise<T>> = [];
       for (const [i, start] of calls.entries()) {
         const run = start();
         run.catch(() => {});
         running.push(run);
-        for (let n = 0; Number(await one("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())")) < i + 1; n++) {
+        // Asked on the gate's own connection: a call that runs on this world's connection blocks it while it waits.
+        const waiting = async () => Number((await gate.query("SELECT count(*) AS n FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())")).rows[0].n);
+        for (let n = 0; await waiting() < i + 1; n++) {
           assert.ok(n < 400, "every call reaches the claim");
           await new Promise((r) => setTimeout(r, 25));
         }
       }
-      await between?.();
-      await db.query(`SELECT pg_advisory_unlock(${key})`, [target]);
+      await gate.query(`SELECT pg_advisory_unlock(${key})`, [target]);
       return await Promise.all(running);
-    } finally { await db.query("SELECT pg_advisory_unlock_all()"); }
+    } finally { await gate.end(); }
   }
   /** The reservations that currently use somebody's limit. */
   const reservations = async () => (await all<{ request: string; payer: string; currency: string; planned: string; uncovered: string }>(

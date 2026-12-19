@@ -155,3 +155,7 @@ describe("3705: the reported content is captured for moderators only, and goes w
     }
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("moderation_reports");

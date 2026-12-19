@@ -155,8 +155,8 @@ SELECT 'OTM=' || count(*) FROM (SELECT open_to_meet FROM public.profiles WHERE f
       assert.match(out.stderr, expected, `${what}: ${out.stderr}`);
     }
 
-    // The narrowing is one column: the friend still reads the owner's handle.
-    const kept = inRolledBackTx(`${OPEN()}${CLOSE()}${asFriend()}SELECT 'H=' || count(*) FROM (SELECT handle FROM public.profiles WHERE id = '${OWNER}') s;`);
+    // The narrowing is one column: a handle still reads (one's own, since 4399).
+    const kept = inRolledBackTx(`${OPEN()}${CLOSE()}${asFriend()}SELECT 'H=' || count(*) FROM (SELECT handle FROM public.profiles WHERE id = '${FRIEND}') s;`);
     assert.equal(kept.status, 0, kept.stderr);
     assert.match(kept.stdout, /H=1/, "3762 took more than open_to_meet");
   });
@@ -193,3 +193,7 @@ SELECT 'OTM=' || count(*) FROM (SELECT open_to_meet FROM public.profiles WHERE f
     assert.match(out.stderr, /PRECONDITION FAILED \(3762\): anon hold\(s\) TABLE-level SELECT on public\.profiles/, out.stderr);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("user_friendships", "circle_memberships", "profiles");

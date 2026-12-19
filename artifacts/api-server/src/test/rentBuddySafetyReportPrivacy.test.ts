@@ -390,7 +390,7 @@ describe("ending a session early", () => {
   });
 });
 
-describe("after a safety exit the other person gets what an ordinary completion sends", () => {
+describe("a safety exit writes what an ordinary completion writes, and sends nothing at that moment", () => {
   /** What reaches somebody or is counted, in the order it was written, without ids and times. */
   const told = () => writes
     .filter(([table]) => ["messages", "notifications", "buddy_booking_events", "rent_buddy_profiles", "trust_events", "message_threads"].includes(table))
@@ -401,23 +401,26 @@ describe("after a safety exit the other person gets what an ordinary completion 
     });
 
   for (const [who, name] of [[TRAVELER, "traveller"], [BUDDY, "Buddy"]] as const) {
-    it(`the same notices, in the same order, when the ${name} ends it`, async () => {
+    it(`the same records, in the same order, when the ${name} ends it`, async () => {
       assert.equal((await post(who, `${CANONICAL}/complete`)).status, 200);
       await settled();
       const ordinary = told();
-      for (const table of ["messages", "notifications", "buddy_booking_events"]) assert.ok(ordinary.some((w) => w.startsWith(`["${table}"`)), `${table} is compared`);
+      for (const table of ["buddy_booking_events", "rent_buddy_profiles"]) assert.ok(ordinary.some((w) => w.startsWith(`["${table}"`)), `${table} is compared`);
+      // What the other person is told comes 15 minutes later, from lib/rentBuddyEndingNotices.ts.
+      assert.deepEqual([db.messages ?? [], db.notifications ?? []], [[], []]);
       seed();
       assert.equal((await post(who, `${CANONICAL}/safety/end-early`, { reason: CONTENT })).status, 200);
       await settled();
       assert.deepEqual(told(), ordinary);
       assert.ok(!told().some((w) => w.includes(CONTENT)));
-      const once = writes.filter(([t]) => t === "messages" || t === "notifications").length;
+      const once = told().length;
 
       for (const family of FAMILIES) {
         for (const p of ["/complete", "/safety/end-early"]) assert.equal((await post(who, family + p)).status, 409);
       }
       await settled();
-      assert.equal(writes.filter(([t]) => t === "messages" || t === "notifications").length, once, "nothing is sent twice");
+      assert.equal(told().length, once, "nothing is written twice");
+      assert.deepEqual([db.messages ?? [], db.notifications ?? []], [[], []]);
     });
   }
 
@@ -435,21 +438,13 @@ describe("after a safety exit the other person gets what an ordinary completion 
     assert.equal(booking().status, "completed_pending_traveler_confirmation");
   });
 
-  it("a notice that breaks off is logged and breaks nothing else", async () => {
-    explode = "user_id, completed_count"; // the first read of what follows a session
-    assert.equal((await post(TRAVELER, `${CANONICAL}/safety/end-early`, { reason: CONTENT })).status, 200);
-    await settled();
-    assert.ok(errors.includes("end-early: the notices of the completion were not all sent"), errors.join(" | "));
-    assert.equal(db.rent_buddy_safety_events!.length, 1);
-  });
-
-  it("the notices go out also when the safety event could not be stored", async () => {
+  it("the session is settled also when the safety event could not be stored", async () => {
     refuse.add("rent_buddy_safety_events");
     const r = await post(TRAVELER, `${CANONICAL}/safety/end-early`, {});
     assert.notEqual(r.body.ok, true, "the person is told that their report is missing");
     assert.equal(booking().status, "completed");
     await settled();
-    assert.ok(writes.some(([t]) => t === "messages") && writes.some(([t]) => t === "notifications"));
+    assert.ok(told().some((w) => w.startsWith('["buddy_booking_events"')) && told().some((w) => w.startsWith('["rent_buddy_profiles"')));
   });
 });
 
@@ -767,4 +762,44 @@ describe("the booking rows behind the two lists", () => {
       assert.doesNotMatch(r.text, /safety_status|uncomfortable|private/);
     }
   });
+});
+
+describe("the shared distress check-in deadline", () => {
+  for (const [scenario, elapsed, expected] of [
+    ["early timeout", 1499, 1500],
+    ["late timeout", 1640, 1360],
+    ["quick answer", 75, 2925],
+  ] as const) {
+    it(`budgets the storage wait for ${scenario}`, async (t) => {
+      const { alertOnDistress } = await import("../lib/rentBuddyDistress.js");
+      let clock = 0;
+      const waits: number[] = [];
+      const targets: unknown[] = [];
+      t.mock.method(performance, "now", () => clock);
+      t.mock.method(globalThis, "setTimeout", (fire: () => void, ms: number) => {
+        waits.push(ms);
+        if (waits.length === 1 && scenario !== "quick answer") queueMicrotask(fire);
+        return undefined;
+      });
+      const lookup = {
+        select: () => lookup, eq: () => lookup,
+        maybeSingle() {
+          clock += elapsed;
+          return scenario === "quick answer" ? { data: { user_id: BUDDY }, error: null } : new Promise(() => {});
+        },
+      };
+      const fake = { from: (table: string) => table === "rent_buddy_profiles" ? lookup : {
+        insert(row: { target_user_id: unknown }) {
+          targets.push(row.target_user_id);
+          return { error: { code: "23505" } }; // stored already, no follow-up delivery
+        },
+      } };
+      await alertOnDistress(fake as any, { error() {} }, {
+        bookingId: BOOKING, booking: { traveler_id: TRAVELER, buddy_id: PROFILE },
+        actorId: TRAVELER, type: "uncomfortable", response: null,
+      });
+      assert.deepEqual(waits, [1500, expected]);
+      assert.deepEqual(targets, [scenario === "quick answer" ? BUDDY : null]);
+    });
+  }
 });

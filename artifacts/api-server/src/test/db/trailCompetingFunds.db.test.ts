@@ -120,6 +120,13 @@ describe("two selections, one limit", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await w.reservations(), []);
     assert.equal((await (await reserve(one, replacement))())?.reserved, true);
     assert.deepEqual(await w.reservations(), [uses(replacement)]);
+    // The other order: the claim lands first, and the withdrawal then releases it.
+    await replacement.unpay("ben");
+    assert.ok(!(await replacement.pay("ben", 1200)).error);
+    assert.deepEqual(await w.reservations(), []);
+    const [early] = await w.race([await reserve(one, replacement), () => replacement.unpay("ben")]);
+    assert.equal(early?.reserved, true);
+    assert.deepEqual(await w.reservations(), []);
     assert.deepEqual(w.operations, []);
   });
 

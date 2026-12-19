@@ -45,7 +45,7 @@ jest.mock('../../lib/supabase', () => ({
   },
 }));
 
-import { getTrip, getTripMemberRole, TripsReadUnavailableError } from '../trips.ts';
+import { fetchTripPrivatePreview, getTrip, getTripMemberRole, TripsReadUnavailableError } from '../trips.ts';
 
 const ROW = {
   id: 't1', owner_id: 'u1', title: 'Lisbon', destination_city: 'Lisbon', destination_country: 'PT',
@@ -93,5 +93,41 @@ describe('getTripMemberRole', () => {
   it('THROWS when the read failed — an outage is not "not a member"', async () => {
     mockReply = { data: null, error: { code: '08006', message: 'connection failure' } };
     await expect(getTripMemberRole('t1')).rejects.toBeInstanceOf(TripsReadUnavailableError);
+  });
+});
+
+describe('fetchTripPrivatePreview', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  const answer = (status: number, body: unknown) => { global.fetch = jest.fn(async () => ({ ok: status < 400, status, json: async () => body })) as any; };
+  // What GET /api/trips/:id answers (artifacts/api-server/src/test/tripPrivacy.test.ts pins it).
+  const open = {
+    id: 't1', title: 'Lisbon', destinationCity: 'Lisbon', destinationCountry: 'Portugal', startDate: '2026-12-20', endDate: null, coverUrl: 'https://x/c.jpg',
+    coverMediaType: 'image', openToMeet: true, allowJoinRequests: true, isPrivate: true, visitorView: true, ownerId: 'u2', ownerHandle: 'mai', ownerDisplayName: null, myJoinRequestStatus: null,
+  };
+
+  it('an open trip is not private, although the server still marks it so for older apps', async () => {
+    answer(200, open);
+    expect(await fetchTripPrivatePreview('t1')).toEqual({
+      isPrivate: false, id: 't1', title: 'Lisbon', coverImageUrl: 'https://x/c.jpg', ownerId: 'u2', ownerHandle: 'mai', ownerDisplayName: null, myJoinRequestStatus: null,
+      visitor: { destination: 'Lisbon, Portugal', startDate: '2026-12-20', endDate: null, openToMeet: true, allowJoinRequests: true },
+    });
+  });
+
+  it('a private trip stays private, and 404 is "no such trip"', async () => {
+    answer(200, { locked: true, tripId: 't1', reason: 'TRIP_PRIVACY_NOT_VISIBLE' });
+    const locked = await fetchTripPrivatePreview('t1');
+    expect([locked?.isPrivate, locked?.visitor, locked?.title]).toEqual([true, undefined, null]);
+    answer(404, { error: 'not_found' });
+    expect(await fetchTripPrivatePreview('t1')).toBeNull();
+  });
+
+  it('any other answer, an unreadable one, and no answer throw', async () => {
+    for (const [status, body] of [[503, {}], [403, {}], [200, null]] as const) {
+      answer(status, body);
+      await expect(fetchTripPrivatePreview('t1')).rejects.toBeInstanceOf(TripsReadUnavailableError);
+    }
+    global.fetch = jest.fn(async () => { throw new Error('offline'); }) as any;
+    await expect(fetchTripPrivatePreview('t1')).rejects.toThrow('offline');
   });
 });

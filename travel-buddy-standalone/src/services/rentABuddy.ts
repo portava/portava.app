@@ -2234,7 +2234,7 @@ export interface CashTransfer {transferId:string;mine:CashReport|null}
 export const readSegmentSettlement=(id:string)=>apiFetch<{statement:SegmentStatement|null;transfers:CashTransfer[]}>(`/api/rent-a-buddy/bookings/${id}/segment-settlement`);
 export const reportSegmentCash=(booking:string,transferId:string,report:CashReport)=>apiFetch<null>(`/api/rent-a-buddy/bookings/${booking}/cash-reports`,{method:'POST',body:JSON.stringify({...report,transferId})});
 export interface ReviewAppealCase {id:string; review_id:string; reason:string; hold_basis?:string|null; opened_at:string}
-export interface SegmentCase {id:string; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
+export interface SegmentCase {id:string; /** Neither person of the booking knows of this hold. */ internal_hold?:boolean; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
 export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-buddy/admin/review-appeals');
 export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
 export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements');

@@ -245,3 +245,7 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
     assert.deepEqual(snaps(exec(SNAPSHOT))[0], live, "the database is untouched by this test");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("posts", "post_media");

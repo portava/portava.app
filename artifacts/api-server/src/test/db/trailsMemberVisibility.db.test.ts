@@ -378,3 +378,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.equal((await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate)).text, first.text);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("events", "route_plans");

@@ -741,7 +741,7 @@ export const TRIP_MEMBERS_REVIEWED_ALLOWLIST: ReadonlyArray<ReviewedAllowlistEnt
   {
     key: "trip_members::trip_members_insert",
     reason:
-      "Policy ON the membership table itself; WITH CHECK gates on trips.owner_id, which governs who may CREATE a membership row. A status gate here would be circular (2337 header, 'FOUR are correct as written').",
+      "Policy ON the membership table itself; WITH CHECK gates on trips.owner_id, which governs who may CREATE a membership row. A status gate here would be circular (2337 header, 'FOUR are correct as written'). Clients hold no INSERT (4399), so the policy admits nobody: the API adds members, with their consent. Do not grant it back.",
     reviewedBy: "migration 2337 (lane 2337) / lane B5",
     date: "2026-09-07",
   },
@@ -864,7 +864,7 @@ export const FOR_ALL_WITHOUT_WITH_CHECK_BASELINE: ReadonlyArray<string> = [
   "rent_buddy_match_preferences::rb_match_prefs_own",
   "rent_buddy_offers::rb_offers_buddy",
   "rent_buddy_package_stops::rb_pkg_stops_own",
-  "rent_buddy_packages::rb_pkg_own",
+  // rent_buddy_packages::rb_pkg_own is GONE: 4399 drops it. It read rent_buddy_profiles, which 4399 closes.
   "rent_buddy_profiles::rb_profiles_own",
   "rent_buddy_requests::rb_requests_own",
   "rent_buddy_safety_checkins::rb_checkin_own",

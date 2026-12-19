@@ -156,9 +156,9 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual(sites.filter((s) => s.unresolved).map((s) => `${s.line} ${s.method}`), []);
   });
 
-  it("the literals name exactly the five 3931 tables (the T_* names) plus the five the store reads", () => {
+  it("the literals name exactly the five 3931 tables (the T_* names) plus the six the store reads", () => {
     const tables = new Set(sites.map((s) => s.table));
-    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rab_finance_decisions", "rab_segment_decisions", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
+    assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rab_finance_decisions", "rab_internal_holds", "rab_segment_decisions", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
   it("every column a 3931 write or read names, as the extractor sees it, exists after 3931, 4344, 4386 and 4393", () => {

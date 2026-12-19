@@ -2,7 +2,7 @@
 // PR 827's files have been added to the release tree.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MIGRATIONS_DIR, listMigrationFiles, readOrderOverrides } from '../../../scripts/src/apply-migrations.ts';
+import { MIGRATIONS_DIR, listMigrationFiles, readOrderOverrides, readSharedPrefixes } from '../../../scripts/src/apply-migrations.ts';
 
 const FIRST_OWN = '4044'; // both trees are the same through 4043
 
@@ -22,6 +22,8 @@ export function readTrees(pr827Dir) {
 export const REPAIR = '4383_restore_service_grants.sql';
 /** The PR 827 files whose access limits 4383 would undo. */
 export const WITHDRAWALS = ['4053_trail_audit_minimization.sql', '4059_discovery_request_event_retention.sql', '4075_discovery_shadow_event_retention.sql', '4076_creator_booking_rate_publication.sql'];
+/** The files that share a number on purpose. Owner decision D2 of 2026-12-19 allows 4075 and 4076. */
+export const shared = readSharedPrefixes(MIGRATIONS_DIR);
 const skipped = (o) => ('skip' in o ? o.skip : null);
 /** The overrides in force. Decision D1 leaves 4383 out, and every order here depends on it. */
 export const overrides = readOrderOverrides(MIGRATIONS_DIR);

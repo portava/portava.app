@@ -332,9 +332,9 @@ export async function loadReachablePeople(
   if (circlesQ.error) {
     return { ok: false, stage: "circles", message: circlesQ.error.message };
   }
-  const circleIds = new Set<string>(
-    (circlesQ.data ?? []).map((r: any) => r.other_id as string).filter(Boolean),
-  );
+  const circleConsent = await confirmedCircleMembers(db, viewerId, (circlesQ.data ?? []).map((r: any) => r.other_id as string).filter(Boolean));
+  if (!circleConsent.ok) return { ok: false, stage: "circles", message: circleConsent.message };
+  const circleIds = circleConsent.ids;
 
   const tripsQ = await db
     .from("trip_members")
@@ -652,3 +652,5 @@ export async function loadReachablePeople(
     heldBack,
   };
 }
+
+import { confirmedCircleMembers } from "../../lib/circleConsent.js";

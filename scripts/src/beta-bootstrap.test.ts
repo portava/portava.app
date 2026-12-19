@@ -96,7 +96,7 @@ import {
   type SeedTableSpec,
 } from "./beta-chain-seeds.js";
 import { preBaselineFlagDefinitions, seededFlagPopulation } from "./beta-config-core.js";
-import { MIGRATIONS_DIR, checksumOf, compareMigrationFilenames, listMigrationFiles, maskNonCode } from "./apply-migrations.js";
+import { FLAG_TABLE_SQL, MIGRATIONS_DIR, TRIAL_FEE_RULE_SQL, checksumOf, compareMigrationFilenames, listMigrationFiles, maskNonCode } from "./apply-migrations.js";
 import { bootstrapTargetRefusal, checkRefusedProblems, parseBootstrapArgs } from "./beta-bootstrap.js";
 import { missingSourceColumns } from "./beta-reference-snapshot.js";
 
@@ -1471,6 +1471,9 @@ describe("beta-db.yml apply-pending mode — only what beta lacks, never a reset
         `    const rows = readFileSync(${JSON.stringify(ledgerJson)}, "utf8");`,
         `    return { ok: true, status: 200, text: async () => rows, json: async () => JSON.parse(rows) };`,
         `  }`,
+        // The planner's other two reads: is there a flag table, and is PR 827's trial fee rule on in it (decision D3)?
+        `  const answer = q === ${JSON.stringify(FLAG_TABLE_SQL)} ? '[{"present":true}]' : q === ${JSON.stringify(TRIAL_FEE_RULE_SQL)} ? "[]" : null;`,
+        `  if (answer !== null) return { ok: true, status: 200, text: async () => answer, json: async () => JSON.parse(answer) };`,
         `  appendFileSync(${JSON.stringify(sent)}, q.replace(/\\s+/g, " ").slice(0, 160) + "\\n");`,
         `  return { ok: true, status: 200, text: async () => "[]", json: async () => [] };`,
         `}) as unknown as typeof fetch;`,

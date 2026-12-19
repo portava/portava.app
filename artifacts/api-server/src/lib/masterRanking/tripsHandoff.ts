@@ -73,7 +73,7 @@ const worker = fileURLToPath(new URL(typeof __PORTAVA_PACKAGED_API__ !== 'undefi
 type Evaluation = { status: 'FEASIBLE' | 'INFEASIBLE' | 'NEEDS_INFORMATION' | 'INVALID';
   proposal_only: true; actual_trips_called: true; trips_source_sha256: string; result: Record<string, unknown> };
 type Refusal = { error: string };
-let active = 0;
+let active = 0, workerLimitMs = 5000;
 export async function evaluateReviewedTrip(job: TripsJob | {whole_trail: Record<string, unknown>; now: number}): Promise<Evaluation | Refusal> {
   return runTripsWorker<Evaluation>(job,4);
 }
@@ -112,7 +112,7 @@ async function runTripsWorker<T>(job:unknown,concurrency:number):Promise<T|Refus
   active++;
   try {
     return await new Promise((resolve, reject) => {
-      const child = execFile('python3', ['-I', '-B', worker], { timeout: 5000, killSignal: 'SIGKILL',
+      const child = execFile('python3', ['-I', '-B', worker], { timeout: workerLimitMs, killSignal: 'SIGKILL',
         maxBuffer: 65536, encoding: 'utf8' }, (error, stdout) => {
         if (error) { reject(new Error('Trips evaluator unavailable')); return; }
         try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Invalid Trips result')); }
@@ -136,3 +136,6 @@ export async function checkSelectedTrip(selection: Selection, read = readJob, no
       finalized >= job.proposal.expires_s) return { error: 'FRESH_PROPOSAL_REQUIRED' };
   return result;
 }
+
+/** Tests only: a busy machine can need longer than the product's limit to start Python. null restores the limit. */
+export function _setTripsWorkerLimitForTest(ms: number | null): void { workerLimitMs = ms ?? 5000; }

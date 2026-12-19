@@ -130,7 +130,7 @@ describe("B2-CREW L202 presence scope on every door", { skip: PRESSED_SKIP_REASO
       assert.equal(pol[0].n, 0, "a layover_sessions policy lets anon read without an owner check");
     });
 
-    it("A3 AUTHENTICATED NON-MEMBER, direct PostgREST: the stranger's own client reads no other traveller's session row and gets a refusal on every other presence table", async () => {
+    it("A3 AUTHENTICATED NON-MEMBER, direct PostgREST: the stranger's own client reads no other traveller's session row and gets a refusal on every other presence table", () => withSessionRead(async () => {
       const client = db.userClient(x.id);
       const s = await client.from("layover_sessions").select("id, user_id, share_city_status");
       assert.equal(s.error, null, JSON.stringify(s.error));
@@ -140,9 +140,9 @@ describe("B2-CREW L202 presence scope on every door", { skip: PRESSED_SKIP_REASO
         assert.ok(r.error || (Array.isArray(r.data) && r.data.length === 0), `${t}: ${JSON.stringify(r.data)?.slice(0, 200)}`);
         if (await db.hasTable(t)) assert.ok(r.error, `${t}: the authenticated role could read the table at all`);
       }
-    });
+    }));
 
-    it("A4 a SHARER's own client reads only their own session row — never another sharer's presence — and cannot write a presence row", async () => {
+    it("A4 a SHARER's own client reads only their own session row — never another sharer's presence — and cannot write a presence row", () => withSessionRead(async () => {
       const client = db.userClient(a.u.id);
       const s = await client.from("layover_sessions").select("id, user_id");
       assert.equal(s.error, null, JSON.stringify(s.error));
@@ -151,7 +151,7 @@ describe("B2-CREW L202 presence scope on every door", { skip: PRESSED_SKIP_REASO
         const w = await client.from("layover_presence").insert({ session_id: b.sid, intents: ["food"] });
         assert.ok(w.error, "a client wrote a presence row");
       }
-    });
+    }));
 
     it("A5 AUTHENTICATED NON-MEMBER through the routes: someone else's session is 404 on every presence route", async () => {
       for (const p of routes(a)) {
@@ -173,3 +173,10 @@ describe("B2-CREW L202 presence scope on every door", { skip: PRESSED_SKIP_REASO
     it("A7 the bridge saw no unmodelled request shape", () => { assert.deepEqual(db.bridge.unmodelled, []); });
   });
 });
+
+/** 4399 took the client's read of layover_sessions; the row policy behind it is shown with the read given back. */
+async function withSessionRead(body: () => Promise<void>) {
+  assert.equal((await db.userClient(x.id).from("layover_sessions").select("id")).error?.code, "42501");
+  await db.exec("GRANT SELECT ON public.layover_sessions TO authenticated");
+  try { await body(); } finally { await db.exec("REVOKE SELECT ON public.layover_sessions FROM authenticated"); }
+}

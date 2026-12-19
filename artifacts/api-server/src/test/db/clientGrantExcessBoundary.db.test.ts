@@ -301,3 +301,7 @@ describe("3741: trip_presence_current reads trip_presence as the caller (databas
     assert.match(refused.stderr, /ERROR:\s+3741 POSTCONDITION FAILED: public\.trip_presence_current is not security_invoker/, refused.stderr);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_presence_current", "trip_presence", "profiles", "media_assets", "media_processing_attempts", "media_asset_lifecycle_events");

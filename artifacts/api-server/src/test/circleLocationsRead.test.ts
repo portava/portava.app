@@ -130,8 +130,14 @@ function baseState(over: FakeState = {}): FakeState {
   };
 }
 
+/** Every member in these tests accepted the circle invitation, unless a test lists its own invites. */
+function withCircleInvites(state: FakeState): FakeState {
+  const members = Array.isArray(state.circle_memberships) ? state.circle_memberships : [];
+  return { circle_invites: members.map((m: any) => ({ owner_id: m.user_id, recipient_id: m.other_id, status: "accepted" })), ...state };
+}
+
 async function read(state: FakeState) {
-  return readCircleLocations(makeClient(state) as any, VIEWER);
+  return readCircleLocations(makeClient(withCircleInvites(state)) as any, VIEWER);
 }
 
 /** Ids served, sorted — the assertion most of these tests want. */
@@ -166,6 +172,13 @@ function withStatus(status: unknown): FakeState {
 describe("circleLocationsRead — fixture sanity", () => {
   it("serves the base member, so a 0-length result elsewhere means the gate fired", async () => {
     assert.deepEqual(await servedIds(baseState()), [MEM_A]);
+  });
+
+  it("gives no position of a member who never accepted the invitation, and none when the invitations cannot be read", async () => {
+    // A membership row alone does not show that the person in it agreed.
+    assert.deepEqual(await servedIds(baseState({ circle_invites: [] })), []);
+    assert.deepEqual(await servedIds(baseState({ circle_invites: [{ owner_id: VIEWER, recipient_id: MEM_A, status: "pending" }] })), []);
+    assert.deepEqual(await read(baseState({ circle_invites: { error: { message: "down" } } })), { ok: false, stage: "circle", message: "down" });
   });
 
   it("still coarsens: the raw coordinate never survives the reader", async () => {

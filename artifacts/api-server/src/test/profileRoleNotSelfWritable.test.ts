@@ -193,24 +193,16 @@ after(async () => {
 // ── 1. Not simply locked ──────────────────────────────────────────────────────
 
 describe("1. a user CAN still update permitted profile fields", { skip: !CREDS_AVAILABLE }, () => {
-  it("updates bio and name through PostgREST as the row owner", async () => {
-    const marker = `role-guard bio ${Date.now()}`;
+  it("does not update bio and name through PostgREST either: the API does (4399)", async () => {
+    const before = await adminClient().from("profiles").select("bio, name").eq("id", attackerId).single();
     const { error } = await userClient(attackerToken)
       .from("profiles")
-      .update({ bio: marker, name: "Renamed By Owner" })
+      .update({ bio: "direct", name: "Renamed By Owner" })
       .eq("id", attackerId);
-
-    assert.ifError(error);
-
-    const { data } = await adminClient()
-      .from("profiles")
-      .select("bio, name")
-      .eq("id", attackerId)
-      .single();
-
-    // If the fix over-reached into a blanket REVOKE UPDATE, this is what fails.
-    assert.equal((data as any).bio, marker, "permitted column bio must still be writable");
-    assert.equal((data as any).name, "Renamed By Owner", "permitted column name must still be writable");
+    assert.equal(error?.code, "42501", error?.message);
+    const after = await adminClient().from("profiles").select("bio, name").eq("id", attackerId).single();
+    assert.ifError(after.error);
+    assert.deepEqual(after.data, before.data);
   });
 });
 

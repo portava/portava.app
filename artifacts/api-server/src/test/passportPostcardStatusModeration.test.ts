@@ -117,18 +117,18 @@ describe("passport_postcards moderation-status boundary", { skip: !CREDS_AVAILAB
     assert.equal(c?.status, "reported");
     assert.equal(c?.caption, "before", "content change must not apply either");
   });
-  it("owner CAN still edit content (note, visibility, pinned_at, caption)", async () => {
+  it("owner cannot edit content directly either: the API does (4399)", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).update({ note: "n", visibility: "private", caption: "mine" }).eq("id", cardId);
-    assert.ifError(error);
-    const c = await readCard(cardId);
-    assert.equal(c?.note, "n");
-    assert.equal(c?.caption, "mine");
+    assertDenied(error, "update-content");
+    assert.notEqual((await readCard(cardId))?.caption, "mine");
   });
-  it("normal postcard creation still works (client omits status -> default active)", async () => {
+  it("a postcard is created through the API only, and starts active (4399)", async () => {
     const postId = await makePost(ownerId);
-    // Insert WITHOUT .select() so PostgREST uses return=minimal (the can_see_postcard SELECT policy is stricter on a brand-new row).
-    const { error } = await userClient(ownerToken).from(TABLE).insert({ post_id: postId, user_id: ownerId, media_url: "https://x/new.jpg", caption: "c" });
-    assert.ifError(error);
+    const row = { post_id: postId, user_id: ownerId, media_url: "https://x/new.jpg", caption: "c" };
+    const { error } = await userClient(ownerToken).from(TABLE).insert(row);
+    assertDenied(error, "insert");
+    const { error: svcErr } = await adminClient().from(TABLE).insert(row);
+    assert.ifError(svcErr);
     const { data } = await adminClient().from(TABLE).select("status").eq("post_id", postId).single();
     assert.equal((data as any)?.status, "active", "the created postcard must get the safe default status");
   });

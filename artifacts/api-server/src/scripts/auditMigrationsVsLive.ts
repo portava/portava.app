@@ -70,7 +70,7 @@ import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.j
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
-import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js";
+import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -578,6 +578,7 @@ const ALLOWLIST = new Set([
   // Delete these two if 4396 is ever reversed, in the same change.
   "policy:trip_invite_links.trip_invite_links_owner",
   "policy:trip_invite_links.trip_invite_links_public_read",
+  ...CLIENT_GRANTS_CLOSED_BY_4399, // lib/clientGrantsClosedBy4399.ts says why
 ]);
 
 // ── Environment ───────────────────────────────────────────────────────────────

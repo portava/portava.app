@@ -1522,3 +1522,7 @@ it(
     test.diagnostic("Verified pilot scenarios on disposable PostgreSQL: " + pilotCases.join(", "));
   },
 );
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("rent_buddy_reviews", "buddy_reviews");

@@ -728,3 +728,7 @@ SELECT 'INSERT_BACK=' || has_table_privilege('authenticated', 'public.rent_buddy
     } finally { useDatabase(null); await history.close(); }
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("buddy_bookings", "buddy_profiles", "rent_buddy_bookings", "rent_buddy_offers", "rent_buddy_profiles", "rent_buddy_requests", "buddy_booking_requests");

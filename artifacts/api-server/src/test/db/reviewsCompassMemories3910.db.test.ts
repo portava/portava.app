@@ -114,3 +114,7 @@ describe("3910 — production's 2096 and 2099 (compass_memories RLS, visibility-
     assert.deepEqual(reads(AUTHOR), [PUBLIC_REVIEW, ANON_REVIEW], "the author still reads their own anonymous review");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("reviews");

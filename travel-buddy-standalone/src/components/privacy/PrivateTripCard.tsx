@@ -7,7 +7,8 @@
  * owner display name and @handle, and a Request Access / Requested button.
  *
  * Deliberately does NOT render dates, hotel, route, members, itinerary,
- * destination details, or any other restricted field.
+ * destination details, or any other restricted field. The one exception is an
+ * OPEN trip (`visitor`, from the server): where, when, and no word "private".
  *
  * WP-10 TRIP-F06 (census-trips §77): a pending requester can withdraw the
  * request. The request id comes from the join-request route itself, which
@@ -22,14 +23,13 @@ import {
 import { CachedImage } from '../CachedImage.tsx';
 import { Lock, Plane, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { requestTripAccess } from '../../services/trips.ts';
+import { requestTripAccess, type VisitorTripDetails } from '../../services/trips.ts'; import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
 import { sendJoinRequest, cancelJoinRequest } from '../../features/trips/joinRequests/tripJoinRequests.ts';
 import { writeFailureText } from '../../features/trips/shared/tripApi.ts';
 
-/** Minimal safe fields returned by the private-trip sentinel. */
-export interface PrivateTripPreview {
-  /** Discriminant — always true when this shape is returned. */
-  isPrivate: true;
+/** Minimal safe fields returned by the private-trip sentinel. `visitor` is set, and isPrivate false, for an open trip. */
+export interface PrivateTripPreview { visitor?: VisitorTripDetails;
+  isPrivate: boolean;
   id: string;
   /** Trip title — safe to expose (public-facing). */
   title: string | null;
@@ -61,7 +61,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const ownerLine = trip.ownerDisplayName ?? (trip.ownerHandle ? `@${trip.ownerHandle}` : 'Unknown');
-  const ownerHandle = trip.ownerHandle ? `@${trip.ownerHandle}` : null;
+  const ownerHandle = trip.ownerHandle && trip.ownerDisplayName ? `@${trip.ownerHandle}` : null; const open = trip.visitor;
 
   async function handleRequest() {
     if (pending || busy) return;
@@ -113,17 +113,20 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
           </View>
         )}
         {/* Private trip badge */}
-        <View style={s.coverBadge}>
-          <Lock size={11} color="#fff" />
-          <Text style={s.coverBadgeText}>Private Trip</Text>
-        </View>
+        {open ? null : (
+          <View style={s.coverBadge}>
+            <Lock size={11} color="#fff" />
+            <Text style={s.coverBadgeText}>Private Trip</Text>
+          </View>
+        )}
       </View>
 
       <View style={s.body}>
         {/* Trip title */}
         <Text style={s.title} numberOfLines={2}>
-          {trip.title ?? 'Private Trip'}
+          {trip.title ?? (open ? 'Trip' : 'Private Trip')}
         </Text>
+        {open ? <OpenTripFacts trip={open} /> : null}
 
         {/* Owner info */}
         <View style={s.ownerRow}>
@@ -136,9 +139,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
 
         {/* Wall message */}
         <Text style={s.wallText}>
-          {pending
-            ? 'Your request is pending. The trip owner must approve you before you can see trip details.'
-            : 'This is a private trip. Request access to see the itinerary, dates, and members.'}
+          {wallMessage(pending, open)}
         </Text>
 
         {/* CTA */}
@@ -159,25 +160,50 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
               {busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.cancelLinkText}>Withdraw request</Text>}
             </Pressable>
           </>
-        ) : (
+        ) : open && !open.allowJoinRequests ? null : (
           <Pressable
             style={({ pressed }) => [s.btn, s.btnRequest, pressed && { opacity: 0.8 }]}
             onPress={handleRequest}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Request access to this trip"
+            accessibilityLabel={open ? 'Ask to join this trip' : 'Request access to this trip'}
           >
             {busy
               ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />
-              : <Lock size={15} color="#fff" />
+              : open ? null : <Lock size={15} color="#fff" />
             }
             <Text style={[s.btnText, s.btnTextRequest]}>
-              {busy ? 'Sending…' : 'Request Access'}
+              {busy ? 'Sending…' : open ? 'Ask to join' : 'Request Access'}
             </Text>
           </Pressable>
         )}
         {notice ? <Text style={s.notice} testID="private-trip-request-notice">{notice}</Text> : null}
       </View>
+    </View>
+  );
+}
+
+function wallMessage(pending: boolean, open?: VisitorTripDetails): string {
+  if (!open) {
+    return pending
+      ? 'Your request is pending. The trip owner must approve you before you can see trip details.'
+      : 'This is a private trip. Request access to see the itinerary, dates, and members.';
+  }
+  if (pending) return 'You asked to join. The host decides who comes along.';
+  return open.allowJoinRequests
+    ? 'You can see the plans and the people once you are on this trip.'
+    : 'Only people on this trip see its plans, and the host is not taking requests to join.';
+}
+
+/** Where and when, as far as the host shows them. A part the host hides is left out, not explained. */
+function OpenTripFacts({ trip }: { trip: VisitorTripDetails }) {
+  const dates = trip.startDate ? formatTripDateRange(trip.startDate, trip.endDate) : null;
+  if (!trip.destination && !dates && !trip.openToMeet) return null;
+  return (
+    <View testID="open-trip-facts">
+      {trip.destination ? <Text style={s.wallText}>{trip.destination}</Text> : null}
+      {dates ? <Text style={s.wallText}>{dates}</Text> : null}
+      {trip.openToMeet ? <Text style={s.wallText}>Open to meeting other travelers</Text> : null}
     </View>
   );
 }

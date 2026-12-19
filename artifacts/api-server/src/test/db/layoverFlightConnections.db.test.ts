@@ -269,7 +269,7 @@ describe("B1-F flight data and connections — PRESSED (3826/3827/3828 + flags O
     assert.equal(m.detected_source, "manual");
     assert.equal(m.arrival_segment_id, null);
     // Production before 3620 hands the client role UPDATE on its own rows (0127's FOR ALL policy). Simulate that grant.
-    await db.exec("GRANT UPDATE ON public.layover_sessions TO authenticated");
+    await db.exec("GRANT SELECT, UPDATE ON public.layover_sessions TO authenticated"); // and 4399 closed the read as well
     try {
       await assert.rejects(db.asUser(ana.id, `UPDATE public.layover_sessions SET state = 'COMPLETED' WHERE id = '${anaSession}' RETURNING id`), (e: any) => e?.code === "42501" && /server only/.test(String(e?.message)));
       await assert.rejects(db.asUser(ana.id, `UPDATE public.layover_sessions SET departure_segment_id = NULL WHERE id = '${anaSession}' RETURNING id`), (e: any) => e?.code === "42501");
@@ -277,7 +277,7 @@ describe("B1-F flight data and connections — PRESSED (3826/3827/3828 + flags O
       const fine = await db.asUser(ana.id, `UPDATE public.layover_sessions SET share_city_status = true WHERE id = '${manual.body.session.id}' RETURNING id`);
       assert.equal(fine.length, 1, "the guard is column-specific: other columns are 0127's business");
     } finally {
-      await db.exec("REVOKE UPDATE ON public.layover_sessions FROM authenticated");
+      await db.exec("REVOKE SELECT, UPDATE ON public.layover_sessions FROM authenticated");
     }
     assert.equal((await sessionRow(db, anaSession)).state, "DETECTED");
   });

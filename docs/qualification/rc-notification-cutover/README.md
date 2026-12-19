@@ -83,7 +83,7 @@ reads before every retry. None of it has run against a real provider.
 | | Decision | State in this branch |
 |---|---|---|
 | A | Keep decision 9, option 1: rolling back past 4387 needs a database restore; the unguarded writer does not come back | The return script stays in the tree as a tested option that is NOT to be used; removing it and enforcing the migration boundary at deployment are not done here |
-| B | Build a worker-only mode (dispatcher and retry worker, no intake or schedulers) | Done on branch `claude/rc-notification-worker-only`: `lib/notificationWorkerOnly.ts` and the entry `scripts/runNotificationWorker.ts` (`pnpm run notification:worker`, bundled as `dist/runNotificationWorker.mjs`). It runs the dispatcher's recovery pass and the push retry pass, the same code the full server runs on its timer, and nothing else: no port, no scheduler. SIGTERM or SIGINT starts no further pass and waits up to 25 seconds for the one in flight; exit code 0 when it ended, 1 when it did not (its retry rows are then taken by stale recovery on another worker after two minutes, and a first dispatch that had started needs reconciliation as in D4). With `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true` it ends by itself with exit code 0 once no handoff row is unstarted and no retry row is queued or in processing; a retry that is not due yet counts as waiting, and a backlog that cannot be read is not taken as empty. Database case B1 drains a waiting first dispatch and a queued retry through it. After a signal only the result of the stop decides the exit code: a stop that falls between two passes waits for a first dispatch that is still sending (review of `d688d2632`; database case B2 runs the entry as a real process against a held provider request, inside and beyond the limit). Exit codes: 0 ended with no pass in flight; 1 a pass outlasted the stop limit (`NOTIFICATION_WORKER_STOP_LIMIT_MS`, default 25000) or the worker could not start; 2 ended empty but started first dispatches were never confirmed. **Exit 0 or "emptied" is not "safe to roll back" by itself:** a started, unconfirmed first dispatch is never sent again by any worker, so the loop cannot drain it; it counts them (`startedUnconfirmed`, also for a process that is sending right now), prints the number and exits 2. While draining it logs what is left on the first pass and then once a minute. Not built: a way to run the full server WITHOUT these two workers (an intake-only mode), a way to stop intake on the full server, a drain on the full server's own shutdown, and any deployment configuration: **nothing starts this entry yet**. See "Draining today" below |
+| B | Build a worker-only mode (dispatcher and retry worker, no intake or schedulers) | Done on branch `claude/rc-notification-worker-only`: `lib/notificationWorkerOnly.ts` and the entry `scripts/runNotificationWorker.ts` (`pnpm run notification:worker`, bundled as `dist/runNotificationWorker.mjs`). It runs the dispatcher's recovery pass and the push retry pass, the same code the full server runs on its timer, and nothing else: no port, no scheduler. Every five seconds it starts a retry pass whether the one before has ended or not, as the full server's timer does, and at most one recovery pass at a time; a pass that hangs holds nothing else up and is counted in the report. A stop (SIGTERM, SIGINT, SIGHUP) starts no further pass, claim or send and waits for the sends in flight; how it ended, what is left and the exit code are in "Draining today" below. With `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true` it ends by itself once no handoff row is unstarted, no retry row is queued or in processing and no pass of its own is running, read twice; a retry that is not due yet counts as waiting, and a backlog that cannot be read is not taken as empty. **"Emptied" is not "safe to roll back" by itself:** a started, unconfirmed first dispatch is never sent again by any worker; the loop counts them (`startedUnconfirmed`) and exits 2. It refuses to start without the receipts of 4362 and 4387. Database cases B1 to B4 and the unit file run it, also as a real process. Not built: a way to run the full server WITHOUT these two workers (an intake-only mode), a way to stop intake on the full server, a drain on the full server's own shutdown, and any deployment configuration: **nothing starts this entry yet** |
 | C | An ordinary push gets three send attempts in total, counted durably before sending, also when a worker dies; calls stay single-attempt | Done. The attempt is counted in the row by the write made just before the provider is asked (the claim renewal, which also sets `asked`), so no column was needed. A worker that dies after that write has used the attempt up: the next claim finds `asked` and, for an ordinary push, ends the row as "outcome unknown" without sending (decision G); a safety push is sent again. A worker that dies between the claim and the count leaves the count unchanged and the row is sent on the next claim. A row whose count has reached `max_attempts` is ended at the claim. This replaces the rule pinned by `a900e8562` (stale recovery did not count; 29 repeats in an hour): that test now carries the row across deaths and gives one send. Safety pushes keep their own rules. A call is ended by its 45 seconds before any second send, and a call row that comes back marked `asked` is ended as unknown. Not covered: the FIRST dispatch is attempt 1 and is counted when the retry row is stored, not before the provider is asked; a death there is the started-delivery case of D4, which is never replayed. A retry worker from before this branch does not count before sending |
 | D | Up to 15 minutes per provider-requested wait; a longer wait, or one past the remaining useful time, expires the push instead of retrying early | Done: `MAX_PROVIDER_WAIT_MS` is 15 minutes. A wait inside it and inside the remaining useful time is kept as given. A longer one ends the row as failed with "expired: the provider asked to wait longer than the limit or than this push stays useful", with the alarm for a safety push. When the first dispatch gets such a wait, it ends the push itself: the attempt is written as failed with that reason and no retry row is stored (a worker of an older server does not know the mark and sent such a row after five seconds). A wait the server cannot read (a fraction, a list, another date format, a number too large to add) counts as too long. Unit cases and database case S7 |
 | E | Adopt the owner's lifetimes; read preferences, quiet hours and event validity again before every retry; keep the safety exemptions | Partly done. Built: before every retry the worker reads the recipient's push preferences, category mute and quiet hours again, through the first dispatch's own filter (`filterChannels`), so the exemption is the same one: an urgent notice or the admin category goes out whatever they say, unless the recipient switched the exemption off. Push off, category muted or quiet time ends the retry as failed with "the recipient has turned this push off, or it is their quiet time, at the time of the retry" and no alarm; unreadable preferences make an ordinary retry wait without using an attempt, and an exempt one is sent. Event validity was already read again (notice dismissed, expired or gone; account, block, trip membership, conversation; with I, a safety alert that is no longer true). Only rows the first dispatch put through that filter are checked (the router stores the notice's priority in the payload; calls and withdrawals do not). **Reading taken, for the owner to confirm:** a retry that falls in quiet hours is ended, as the first dispatch suppresses a push in quiet hours; it is not held until they end. The Compass attention gate (`evaluateNotification`) is NOT run again: it writes a decision record on every call. The lifetimes are on branch `claude/rc-notification-lifetimes` (no PR; reviewed apart from the decisions branch; push stays off until it is merged). The owner confirmed the table on 2026-12-18. As built: call 45 s and one attempt (never queued for a retry; a call found queued is ended unsent); every layover return warning (`layover.return.*`) 10 min; Need Help 15; Safe Return missed check-in 30; any other safety alert 30; ALL CLEAR 15; ordinary 15; a push with no notice behind it 5, unless its data names an event or a trip (event cancelled, event postponed, a trip invitation), which has something behind it and gets 15 (`PUSH_USEFUL_FOR_MS`, `pushLifetimeMs`, `pushIsBacked`). The kind is the notice's OWN event type, stored with the retry as `eventKind`: the `data.eventType` sent to the phone can be a producer's (a leave-now warning travels as `flight_delay`). Only the lifetime read the event type from the data; the safety class and the preference re-check read `data.category` and `data.priority`, which a producer's metadata could overwrite in the same way, and no producer found does. The lifetime counts from the original event and a retry never extends it. The event time is the notice's `created_at`: stored in the retry payload as `eventAt` by the first dispatch; for rows queued before that, read from the notice; for a push with no notice, the retry row's own `created_at`, which the database always sets, so a time is never missing. The start is never later than the queueing: an event time in the future does not lengthen the life. With decision D this means a provider wait usually expires an ordinary push: 15 minutes of life, a wait of up to 15, and a wait that ends after the lifetime ends the push. A safety alert that expires with no address having accepted it leaves an operational failure record: `operationalFailure: true` on its delivery attempt, beside the alarm line. Readings taken: `safe_return.cleared` counts as ALL CLEAR with `telegraph.safety_all_clear`; "Need Help" is `circle.need_help_host_alert` and `needs_help_triggered`. The first dispatch and its recovery pass apply the same lifetimes (`noticePushExpired` in `NotificationRouter.sendPush`): before the review of 352c344f1 they had no age rule at all, and a notice left pending for two days was pushed. A safety alert that is past its lifetime there, refused for good, or has no address to go to, carries the same record and raises the alarm. Not built: "or until the relevant event" for layover warnings (the retry has no reader for that event); no separate table for operational failures |
@@ -100,27 +100,63 @@ Nothing in a deployment starts the worker-only entry, the full server cannot
 stop taking requests while it keeps running, and it has no clean shutdown: a
 full server that is stopped is cut off in whatever pass it is in. Until those
 exist, an operator who must drain before a rollback or a cutover does this by
-hand:
-
-1. Stop every full server. A pass that was cut off leaves retry rows in
-   `processing` (taken again after two minutes by any worker) and possibly a
-   first dispatch that was started and not confirmed.
-2. Start ONE worker-only process against the same database:
-   `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true pnpm run notification:worker`.
-   No request can arrive, because nothing is listening.
-3. Wait for it to end. A retry that is not due yet keeps it running, for up to
-   the push's useful time (an hour today) plus a provider wait of up to 15
-   minutes. Its log says once a minute what is left.
-4. Read the exit code. 0: nothing is waiting and nothing was started without a
-   confirmation. 2: nothing is waiting, but `startedUnconfirmed` first
-   dispatches need a decision each, with
-   [reconcile-started-deliveries.sql](reconcile-started-deliveries.sql) and
-   `resolve_notification_dispatch`. 1: do not go on; run it again.
-5. Only then run the rollback. It checks the same things itself and refuses
-   when one is left (cases R1 to R3).
+hand. This is the one procedure; "Rollback and restoration" below starts from
+its result.
 
 For an ordinary deployment that keeps the database as it is, no drain is
 needed: a new server takes up what the old one left.
+
+1. Stop every full server. **From here the app is down**, and a Safe Return
+   timer that runs out is not noticed until a server is back: keep this short.
+   A pass that was cut off leaves retry rows in `processing` (taken again
+   after two minutes by any worker) and possibly a first dispatch that was
+   started and not confirmed.
+2. In `artifacts/api-server`, with the server's environment and a current
+   build (`pnpm run build` writes `dist/runNotificationWorker.mjs`), start ONE
+   worker-only process against the same database:
+   `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true pnpm run notification:worker`.
+   No request can arrive, because nothing is listening. It prints
+   `{"state":"started",…}` with the stop limit in use. It refuses to start,
+   with exit code 1 and a reason, when the database has no matching receipt
+   for migration 4362 or 4387 or the receipts cannot be read.
+3. Wait for it to end. A retry that is not due yet keeps it running, for up to
+   the push's useful time (decision E: 30 minutes at most; a wait the provider
+   asks for cannot extend it, decision D). After the first five seconds and then once a minute it logs
+   "this is what is left", with the counts, the push switch and how many
+   passes are running.
+   **With push switched off (`push_notifications_enabled`) the drain does not
+   end:** queued retries are kept, not sent. The line then says
+   `drainCannotEnd`. Turn push on, or decide what happens to those rows,
+   before going on.
+4. Read the last line it prints, `{"state":"ended",…}`, and the exit code:
+
+   | Exit | Meaning |
+   | --- | --- |
+   | 0 with `"emptied":true` | Nothing is waiting and nothing was started without a confirmation. Read twice, a moment apart. This is the only answer a rollback may rely on |
+   | 2 | Nothing is waiting, but `startedUnconfirmed` first dispatches need a decision each, with [reconcile-started-deliveries.sql](reconcile-started-deliveries.sql) and `resolve_notification_dispatch` ("Reconcile a stranded send") |
+   | 3 | It was stopped by a signal while something was waiting, or what is waiting could not be read. `left` says what. Not drained: start it again |
+   | 1 | A pass outlasted the stop limit, or it could not start. Do not go on; read `left` and run it again |
+   | 0 without `"emptied":true` | It was stopped by a signal and one read found nothing waiting. Not a finished drain: run it again with the switch |
+
+   `left.retriesAsked` counts retry rows in `processing` whose send was started
+   and has no result. When no other worker is running they were cut off. The
+   next worker takes them after two minutes: an ordinary push among them is
+   ended as "outcome unknown" and **is not sent again** (decision G); a safety
+   push is sent again.
+5. Only then run the rollback. Its script refuses while a handoff is waiting
+   or started and unreconciled. **It does not look at `push_retry_queue`:**
+   exit code 0 with `"emptied":true` in step 4 is the check for retries.
+   Decision A stands: rolling back past 4387 needs a database restore, the
+   unguarded writer does not come back, and no server and no worker is started
+   against the rolled-back database (the worker refuses by itself; see step 2).
+
+Stopping the worker: SIGTERM, SIGINT or SIGHUP. It starts no further pass, a
+pass in flight makes no further claim and starts no further send, and a row
+it already holds and has not sent goes back as it was, with no attempt
+counted. It then waits for the sends already with the provider, up to
+`NOTIFICATION_WORKER_STOP_LIMIT_MS` (default 25000, never more than 300000).
+A second signal changes nothing; one Ctrl-C through `pnpm run` arrives twice.
+
 ### Changed after the review of `fce629af8`
 
 Order of installation, which the review found could go wrong:
@@ -228,7 +264,7 @@ has been tested, not a recommended step.
 retry worker, Safe Return and every other scheduler in each API process. The
 steps below therefore stop whole processes. A mode that runs the dispatcher
 and retry worker without intake or schedulers would let a drain run with
-producers off. Not built.
+producers off. Not built. (Built since: decision B in the table above.)
 
 **C. A worker that dies after every send.** Stale-claim recovery does not
 count an attempt, on purpose (`a900e8562`), and that is unchanged. The useful
@@ -386,6 +422,27 @@ Still open after L, not changed here:
 - **An alarm that a dead worker left** is written to the attempt with the same lost-alert record a living worker writes.
 - **Found by the hosted type check of `d61fe61b8`:** the alarm for a safety push whose send path throws named a helper that was not imported. At run time it would have ended in an error and raised no alarm. Repaired, with a test that reaches it. The local `tsc` in a sparse checkout stops at two missing workspace packages and reports nothing else, so it is not a type check; a narrow check of the changed files with the test configuration is what was run locally, and the hosted run is the real one.
 
+### Changed on the worker-only branch after the review of `8d950dfe9`
+
+| Finding | What changed |
+| --- | --- |
+| A second signal of the same kind ended the worker in the middle of a send; one Ctrl-C through `pnpm run` delivers two | The handlers stay for the life of the process, also for SIGHUP. A second signal is written to stderr as ignored. A real process is sent the same signal twice (unit file, database case B3) |
+| Exit code 0 after a signal though work was left | A signal with something still waiting, or with a backlog that cannot be read, ends with exit code 3. The last line always carries `left`. 0 is "drained" only together with `"emptied":true` |
+| One push that hung, or one database answer that never came, stopped every retry | Every tick starts a retry pass, as the full server's timer does. The running passes are kept for the stop and for the "is it empty" answer. More than three running at once is logged as an error. What is left is logged from a timer of its own, also without the switch |
+| It did not load the deployment environment guard, and it ran against a database behind the boundary of decision A | The guard is the entry's first import, as in `index.ts`. The entry asks once at its start and refuses, with exit code 1 and a reason, when the receipt of 4362 or 4387 is missing or cannot be read |
+| A pass in flight went on claiming and sending after the stop | Both passes ask just before each claim; the retry pass asks once more just before the send and puts the row back as it was, with no attempt counted (`PushRetryQueue` and `recoverNotificationDispatches` take the question as an optional argument; the full server does not pass one) |
+| Started through a symbolic link, the entry did nothing and ended with exit code 0 | Real paths are compared |
+| Smaller points | The stop limit is capped at five minutes and printed at the start. "Empty" needs two reads that agree. An unreadable backlog is logged as an error. The entry installs the handler for rejected promises that `index.ts` has |
+| Hosted checks | The `notification:worker` script sits at the end of the scripts block, so line 254 of `package.json` is `check:migration-ledger` again. The unit file has a written exemption from the hosted-project guard, of the kind the media tests have (it sets a loopback address for the processes it starts; the guard itself refuses to load under the unit command). The two files that read `notification_dispatch_pending` are in the unapplied-schema ledger with their gate: the service client's receipt check, and the start check |
+
+Choices made here that nobody decided: the exit code 3; the cap of five
+minutes; that receipts which cannot be read also refuse the start (the worker
+then ends and whatever started it must start it again); that a retry pass is
+started on every tick with no upper limit on how many run at once.
+
+Not changed: the full server's own timer (`lib/pushRetryWorker.ts`) and its
+shutdown. A full server still has no clean stop.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or
@@ -503,16 +560,14 @@ acceptance can leave identical records. Missing evidence cannot settle D4.
 
 ## Rollback and restoration
 
-1. Hold migration apply jobs and expiry. Cut external traffic at the edge and
-   stop all upgraded API processes but one. That last process still runs its
-   own schedulers, so it can still produce a notice; it also dispatches it.
-   Wait until no handoff is waiting, and, if the previous server is to be
-   brought back (decision A, option 2), until no retry is `queued` or
-   `processing`. Then stop the last process. From here nothing runs, and a
-   Safe Return timer that expires is not noticed until a server is back.
+1. Hold migration apply jobs and expiry. Cut external traffic at the edge.
+   Drain as in "Draining today" above, steps 1 to 4, until the worker-only
+   process ends with exit code 0 and `"emptied":true`, or with 2. From its
+   step 1 nothing serves the app, and a Safe Return timer that expires is not
+   noticed until a server is back.
 2. Reconcile every started handoff as above. Run the report again and
-   require zero rows. Live retries may stay in the queue unless the previous
-   server is to be brought back.
+   require zero rows. The retry queue is already empty: the drain does not
+   end before it is.
 3. Run the [coupled rollback](../../../db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql)
    with visibility into other sessions. Investigate any refusal before retrying.
    The script cannot detect a request still in transit to the database.

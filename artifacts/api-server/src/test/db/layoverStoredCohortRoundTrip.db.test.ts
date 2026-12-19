@@ -168,6 +168,7 @@ describe("stored Layover decisions — written, collected in another process, fr
 
   it("through RLS a traveller reads their own decisions and none of anyone else's", async () => {
     const all = await db.query<{ snapshot_id: string; user_id: string }>("SELECT snapshot_id, user_id::text FROM public.layover_certified_computations");
+    await db.exec("GRANT SELECT ON public.layover_certified_computations TO authenticated"); // the row policy behind the rights 4399 took
     for (const t of ["traveller-01", "traveller-14", "traveller-15"]) {
       const id = travellerIdOf(t);
       const { data, error } = await db.userClient(id).from("layover_certified_computations").select("snapshot_id,user_id").in("snapshot_id", all.map((r) => r.snapshot_id));

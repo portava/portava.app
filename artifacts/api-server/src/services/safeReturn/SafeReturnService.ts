@@ -331,7 +331,7 @@ export async function createSession(
       escalationLevel: session.escalationLevel,
       timerMinutes: input.timerMinutes ?? null,
       contactsRequested,
-      contactsSaved,
+      contactsSaved, tripId: input.tripId ?? null, // the route checked the trip: it counts there also after the traveller leaves it (trips-expansion.ts, sessionsOfTrip)
     });
 
     return {

@@ -213,7 +213,7 @@ function circleState(over: FakeState = {}): FakeState {
       { id: MEM_A, account_status: "active", name: "Ada", avatar_url: "https://cdn/a.jpg" },
       { id: MEM_B, account_status: "active", name: "Bo", avatar_url: null },
     ],
-    circle_memberships: [{ user_id: USER, other_id: MEM_A }],
+    circle_memberships: [{ user_id: USER, other_id: MEM_A }], circle_invites: [MEM_A, MEM_B, USER].map((m) => ({ owner_id: USER, recipient_id: m, status: "accepted" })),
     location_preferences: [
       { user_id: MEM_A, trusted_circle_share: true, location_mode: "nearby", sharing_paused: false, discovery_visibility: null },
     ],

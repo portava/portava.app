@@ -257,3 +257,7 @@ describe("3502 — a PERMANENT Highlight is reachable, owner first", { skip: !HA
     assert.equal(visibleToAnon(ids.pastPub), 0, "highlights_select lost its expiry test");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("highlights", "circle_memberships", "user_friendships");

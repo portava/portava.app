@@ -129,6 +129,10 @@ export interface SchemaStrictClient {
 
 const PG_UNDEFINED_COLUMN = "42703";
 
+/** `column->>key`: a key inside a JSON column, as text. The column itself is checked. */
+const jsonKey = (col: string) => /^(\w+)->>(\w+)$/.exec(col)?.slice(1) as [string, string] | undefined;
+const jsonText = (r: Row, [col, key]: [string, string]) => ((r[col] as Row | null)?.[key] ?? null) as string | null;
+
 /** PostgREST's answer when `application/vnd.pgrst.object+json` sees != 1 row. */
 function pgrst116(n: number) {
   return {
@@ -413,8 +417,8 @@ export function makeSchemaStrictClient(
         return b;
       },
       eq: (col: string, val: unknown) => {
-        note([col], `eq("${col}")`);
-        filters.push((r) => r[col] === val); return b;
+        const key = jsonKey(col); note([key ? key[0] : col], `eq("${col}")`);
+        filters.push(key ? (r) => jsonText(r, key) === val : (r) => r[col] === val); return b;
       },
       neq: (col: string, val: unknown) => {
         note([col], `neq("${col}")`);
@@ -450,7 +454,12 @@ export function makeSchemaStrictClient(
         filters.push((r) => (v === null ? r[col] != null : r[col] !== v)); return b;
       },
       like:  (col: string) => { note([col], `like("${col}")`);  return b; },
-      ilike: (col: string) => { note([col], `ilike("${col}")`); return b; },
+      ilike: (col: string, val?: unknown) => {
+        const key = jsonKey(col); note([key ? key[0] : col], `ilike("${col}")`);
+        // Inside JSON the whole text without wildcards is compared; on a plain column it still only checks the name.
+        if (key) { if (/[%_*]/.test(String(val))) throw new TypeError("The schema fixture only supports ilike without wildcards on a JSON key"); filters.push((r) => jsonText(r, key)?.toLowerCase() === String(val).toLowerCase()); }
+        return b;
+      },
       order: (col: string, o?: { ascending?: boolean }) => {
         note([col], `order("${col}")`);
         orderKeys.push({ key: col, asc: o?.ascending !== false }); return b;

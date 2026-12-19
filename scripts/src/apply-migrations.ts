@@ -49,9 +49,10 @@
  *      therefore cannot interleave ambiguously, and check:migration-prefixes
  *      enforces it on every build.
  *   4. Ambiguity WITHIN a prefix is the remaining case, and this script refuses
- *      it rather than picking a side — see assertUnambiguousOrder() below. The
- *      two documented collisions (2059, 2089) are both fully applied, so they
- *      are in the ledger and never enter the pending set.
+ *      it rather than picking a side: see assertUnambiguousOrder() below. The
+ *      exceptions are the pairs that SHARED_PREFIXES.json marks `apply_together`.
+ *      Two older documented collisions (2059, 2089) are both fully applied, so
+ *      they are in the ledger and never enter the pending set.
  *   5. Byte order is NOT always the order the reference database received. The
  *      cases where it was measured not to be — a file applied to portava-ci
  *      before a file that sorts ahead of it, so that a clean replay in byte
@@ -476,18 +477,75 @@ export function prefixOf(filename: string): string | null {
   return m ? m[1] : null;
 }
 
+/** The files that share a number on purpose. check:migration-prefixes reads the same file. */
+export const SHARED_PREFIXES_FILE = "SHARED_PREFIXES.json";
+
+export interface SharedPrefix {
+  /** Every file that may carry this number, in filename order. */
+  files: string[];
+  /** True: one batch may apply them all, in this order. False: they are only excused on disk. */
+  apply_together: boolean;
+  why: string;
+}
+
+/** Validate the parsed SHARED_PREFIXES.json. Pure; throws naming the first problem. */
+export function parseSharedPrefixes(raw: unknown): SharedPrefix[] {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+  const stop = (what: string): never => {
+    throw new Error(`${SHARED_PREFIXES_FILE}: ${what}`);
+  };
+  if (!isObject(raw)) return stop("the top level must be an object");
+  for (const key of Object.keys(raw)) if (key !== "shared" && !key.startsWith("_")) stop(`unknown top-level key "${key}"`);
+  if (!Array.isArray(raw.shared)) return stop('"shared" must be an array');
+  const seen = new Set<string>();
+  return raw.shared.map((entry: unknown, idx): SharedPrefix => {
+    const at = `shared[${idx}]`;
+    if (!isObject(entry)) return stop(`${at} must be an object`);
+    const { files, apply_together, why } = entry;
+    for (const key of Object.keys(entry)) if (!["files", "apply_together", "why"].includes(key)) stop(`${at}: unknown key "${key}"`);
+    if (!Array.isArray(files) || files.length < 2 || !files.every((f): f is string => typeof f === "string" && /^\d+_[^/]+\.sql$/.test(f))) {
+      return stop(`${at}: "files" must name two or more migrations (*.sql)`);
+    }
+    if (files.some((f, i) => i > 0 && compareMigrationFilenames(files[i - 1], f) >= 0)) stop(`${at}: "files" must be in filename order, each once`);
+    const prefix = prefixOf(files[0]) as string;
+    if (files.some((f) => prefixOf(f) !== prefix)) stop(`${at}: "files" must share one number`);
+    if (seen.has(prefix)) stop(`${at}: ${prefix} has an earlier entry; one entry per number`);
+    seen.add(prefix);
+    if (typeof apply_together !== "boolean") return stop(`${at}: "apply_together" must be true or false`);
+    if (typeof why !== "string" || why.trim() === "") return stop(`${at}: "why" must say why they share a number`);
+    return { files: [...files], apply_together, why };
+  });
+}
+
+/** Read and validate `<dir>/SHARED_PREFIXES.json`. A missing file is an error, not "none shared". */
+export function readSharedPrefixes(dir: string = MIGRATIONS_DIR): SharedPrefix[] {
+  return parseSharedPrefixes(JSON.parse(readFileSync(join(dir, SHARED_PREFIXES_FILE), "utf8")));
+}
+
 /**
  * Refuse to apply a set whose relative order is undefined.
  *
- * check:migration-prefixes already fails the build on any undocumented
- * collision, and the two DOCUMENTED collisions (2059, 2089) are both fully
- * applied — so they sit in the ledger and never reach the pending set. This is
- * therefore not a duplicate of that check: it is the applier refusing to act on
- * an order it cannot justify, scoped to exactly the files it is about to write.
+ * Two pending files with one number have no order this script can justify, so it
+ * refuses them. check:migration-prefixes fails the build on a collision nobody
+ * documented. This is not a duplicate of that check: it is scoped to exactly the
+ * files about to be written, and being documented is not enough for it.
  *
- * Returns a list of human-readable problems; empty means the order is defined.
+ * The exception is a number whose entry in SHARED_PREFIXES.json says
+ * `apply_together`. It holds only while every file with that number, on disk, in
+ * the ledger or pending, is one the entry names, and only in filename order. A
+ * third file, or one of them under another name, is refused even when it is the
+ * only one pending.
+ *
+ * `known` is every filename on disk and in the ledger. Without `shared` there is
+ * no exception. Returns a list of human-readable problems; empty means the order
+ * is defined.
  */
-export function assertUnambiguousOrder(pending: readonly string[]): string[] {
+export function assertUnambiguousOrder(
+  pending: readonly string[],
+  known: readonly string[] = [],
+  shared: readonly SharedPrefix[] = [],
+): string[] {
   const byPrefix = new Map<string, string[]>();
   for (const f of pending) {
     const p = prefixOf(f);
@@ -498,6 +556,22 @@ export function assertUnambiguousOrder(pending: readonly string[]): string[] {
   }
   const problems: string[] = [];
   for (const [prefix, files] of byPrefix) {
+    const pair = shared.find((s) => s.apply_together && prefixOf(s.files[0]) === prefix);
+    if (pair) {
+      const strangers = [...new Set([...known, ...files])].filter((f) => prefixOf(f) === prefix && !pair.files.includes(f));
+      if (strangers.length > 0) {
+        problems.push(
+          `prefix ${prefix} belongs to ${pair.files.join(" and ")} only (${SHARED_PREFIXES_FILE}), ` +
+            `and ${strangers.join(", ")} has it too. Give the new file a number of its own.`,
+        );
+      } else if (files.some((f, i) => i > 0 && compareMigrationFilenames(files[i - 1], f) >= 0)) {
+        problems.push(
+          `prefix ${prefix}: ${files.join(", ")} may be applied together only in filename order ` +
+            `(${SHARED_PREFIXES_FILE}), and an entry in ${ORDER_OVERRIDES_FILE} changes it.`,
+        );
+      }
+      continue;
+    }
     if (files.length > 1) {
       problems.push(
         `prefix ${prefix} is shared by ${files.length} PENDING files (${files.join(", ")}). ` +
@@ -1409,13 +1483,26 @@ export const PR827_OBJECTS_SQL =
   ") as m(filename, rel) where to_regclass('public.' || m.rel) is not null order by 1";
 
 /**
+ * PR 827's trial fee rule (4079): the platform's fee counts as earned only after the traveller
+ * confirms the service. Owner decision D3 of 2026-12-19 keeps it off in this release. Bookings made
+ * under it cannot be paid out, and the release's server does not support them. A run stops if it
+ * finds the switch on, before its first write and again after its last file. Nothing here changes it.
+ *
+ * This outlives the release hold below. Remove it when the owner decides to use the rule.
+ */
+export const TRIAL_FEE_RULE = "rab_verified_booking_commission";
+export const FLAG_TABLE_SQL = "select to_regclass('public.feature_flags') is not null as present";
+export const TRIAL_FEE_RULE_SQL = `select flag from public.feature_flags where flag = '${TRIAL_FEE_RULE}' and enabled is distinct from false`;
+
+/**
  * RELEASE HOLD: no pending file reaches a database that holds PR 827's history until a person
  * lifts this on purpose.
  *
  * live-db.yml runs the real apply on every push to main, every day and on request, with no backup
  * and with writers running. While 4383 was pending, serviceGrantConflicts() happened to refuse
  * every batch there. Owner decision D1 leaves 4383 out, so that refusal can no longer fire, and
- * this says openly what it did by accident. Decisions D2 and D3 are still open.
+ * this says openly what it did by accident. D2 and D3 were decided on 2026-12-19. That does not lift
+ * this: the steps below come first, and the owner approves the apply to shared CI separately.
  *
  * TO LIFT IT, follow steps 7 and 11 under "Rollback" in
  * docs/qualification/migration-crosswalk-dec18/README.md: remove this function, the two constants
@@ -1440,7 +1527,7 @@ export function releaseHold(
   if (marks.length === 0) return null;
   return (
     `RELEASE HOLD. No pending file was applied. This database or this batch holds PR 827's history (${marks.join(", ")}), and ` +
-    `${pending.length} file(s) are pending. They must not be applied before owner decisions D2 and D3 are settled, writers are ` +
+    `${pending.length} file(s) are pending. They must not be applied before the owner approves it, writers are ` +
     "stopped and a backup was restored and compared. Step 7 under \"Rollback\" in docs/qualification/migration-crosswalk-dec18/README.md " +
     "says how to lift the hold. If the release is already applied here, the hold was only left behind: merge the commit that lifts it (step 11), and ordinary migrations apply again."
   );
@@ -1546,6 +1633,13 @@ async function main(): Promise<never> {
       `::error::apply-migrations: the declared apply-order overrides in ` +
         `${join(MIGRATIONS_DIR, ORDER_OVERRIDES_FILE)} were refused: ${(err as Error).message}`,
     );
+    process.exit(2);
+  }
+  let shared: SharedPrefix[];
+  try {
+    shared = readSharedPrefixes();
+  } catch (err) {
+    console.error(`::error::apply-migrations: the list of shared numbers was refused: ${(err as Error).message}`);
     process.exit(2);
   }
 
@@ -1655,6 +1749,26 @@ async function main(): Promise<never> {
     process.exit(1);
   };
 
+  /** Owner decision D3. `when` says what had already been written. */
+  const stopIfTrialFeeRuleIsOn = async (when: string): Promise<void> => {
+    let on: boolean;
+    try {
+      const [table] = await query<{ present: boolean }>(FLAG_TABLE_SQL);
+      if (typeof table?.present !== "boolean") throw new Error("the database gave no answer");
+      on = table.present && (await query(TRIAL_FEE_RULE_SQL)).length > 0;
+    } catch (err) {
+      console.error(`::error::apply-migrations: could not read whether ${TRIAL_FEE_RULE} is on: ${(err as Error).message}. ${when}`);
+      process.exit(2);
+    }
+    if (!on) return;
+    console.error(
+      `::error::apply-migrations: the switch ${TRIAL_FEE_RULE} is on here. ${when} Owner decision D3 keeps PR 827's trial fee rule off ` +
+        "in this release, because bookings made under it cannot be paid out. Find out who turned it on, and look for bookings with " +
+        "hold_booking_commission, before turning it off. See D3 in docs/qualification/migration-crosswalk-dec18/README.md.",
+    );
+    process.exit(1);
+  };
+
   if (bootstrapping) {
     const readFile = (f: string) => readFileSync(join(MIGRATIONS_DIR, f), "utf8");
     const bootstrapFile = listMigrationFiles().find((f) =>
@@ -1683,6 +1797,7 @@ async function main(): Promise<never> {
     }
 
     await stopIfHeld(listMigrationFiles()); // before the ledger itself is written
+    await stopIfTrialFeeRuleIsOn("Nothing was applied.");
     console.log(
       `\n${LEDGER_TABLE} does not exist — bootstrapping with ${bootstrapFile} before anything else.`,
     );
@@ -1779,7 +1894,7 @@ async function main(): Promise<never> {
     process.exit(1);
   }
 
-  const orderProblems = assertUnambiguousOrder(plan.pending);
+  const orderProblems = assertUnambiguousOrder(plan.pending, [...files, ...ledger.map((r) => r.filename)], shared);
   if (orderProblems.length > 0) {
     console.error("::error::apply-migrations: the pending set has no defined order.");
     for (const p of orderProblems) console.error(`  ✖ ${p}`);
@@ -1833,6 +1948,7 @@ async function main(): Promise<never> {
 
   // The same place, for the same reason: also before the skip receipts.
   await stopIfHeld(plan.pending);
+  await stopIfTrialFeeRuleIsOn("Nothing was applied.");
 
   if (dryRun) {
     const refusals = plan.pending.filter((f) => classify(f).kind === "refuse");
@@ -1945,6 +2061,8 @@ async function main(): Promise<never> {
         `  not attempted           : ${plan.pending.length - outcomes.length}`,
     );
   } else {
+    // A file of this batch could have turned it on.
+    await stopIfTrialFeeRuleIsOn(`All ${outcomes.length} pending file(s) had been applied and recorded.`);
     console.log(
       `\napply-migrations PASSED — ${outcomes.length} migration(s) applied and ` +
         `recorded in ${LEDGER_TABLE}, each in one transaction with its ledger row.`,

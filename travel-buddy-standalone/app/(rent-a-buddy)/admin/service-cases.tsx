@@ -119,6 +119,10 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
       <Text>
         Reviewed booking total · {item.reviewed_total_minor} {served.currency} minor units
       </Text>
+      {item.internal_hold && (
+        <Text>Confidential hold. Neither person can see it, so do not mention it to them. Keeping the full amount releases it
+          without a trace. Any other amount opens a case that both can see.</Text>
+      )}
       <Button
         title="Read payment evidence"
         onPress={async () => {
@@ -214,7 +218,7 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
         placeholder="Amount due in minor units"
         value={due}
         keyboardType="number-pad"
-        editable={!recorded && !milestones.length && served.agreed_minor == null}
+        editable={!recorded && !milestones.length && (served.agreed_minor == null || !!item.internal_hold)}
         onChangeText={setAmount}
       />
       <TextInput

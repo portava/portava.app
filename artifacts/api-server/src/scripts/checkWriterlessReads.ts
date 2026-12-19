@@ -60,7 +60,7 @@
  * Exit 0 → every writerless read is on the ratchet with a stated reason.
  * Exit 1 → a new one appeared, or a ratcheted one was fixed and not struck off.
  */
-import { resolve, dirname, relative } from "node:path";
+import { resolve, dirname, relative } from "node:path"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; // one line so cited lines hold
 import { fileURLToPath } from "node:url";
 import {
   extractTableAccess,
@@ -206,24 +206,6 @@ export const KNOWN_WRITERLESS_READS: Record<
   // pending owner decision (which scope, on what evidence), not a missing lane.
 
   // ── EXTERNALLY SEEDED REFERENCE DATA ──────────────────────────────────────
-  // Two VIEWS, not tables. PR #827's 4075 declares them and it is installed on
-  // shared CI, but outside this migration chain, so extractViewNames cannot see
-  // them. The one reader falls back to discovery_shadow_serves where both are
-  // absent. When 4075 joins src/migrations these entries go stale and must go.
-  discovery_shadow_retention_policy: {
-    readers: 1,
-    classification: "external-seed",
-    note:
-      "View declared by PR #827's 4075 (pinned copy: src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql). " +
-      "lib/discoveryShadowDivergenceRead.ts reads its cutoff before any shadow comparison.",
-  },
-  discovery_shadow_serves_visible: {
-    readers: 1,
-    classification: "external-seed",
-    note:
-      "View over discovery_shadow_serves declared by PR #827's 4075 (same pinned copy). The base table has a " +
-      "writer; lib/discoveryShadowDivergenceRead.ts reads the base table only where 4075 is not installed.",
-  },
   fsq_places: {
     readers: 3, // 3 since 2026-10-17: lib/inputAssistance/providerFederation.ts (Input G222/G237), a bounded read behind fsq_places_enabled (seeded FALSE), ranked below every Portava row
     classification: "external-seed",
@@ -370,6 +352,30 @@ export function partition(
   return { fresh, known, stale, miscounted };
 }
 
+/**
+ * Views that exist only where PR 827 is installed (shared CI), so no migration
+ * in this tree declares them. Read from the exact copy of its file, pinned by
+ * digest, so nobody can excuse a real table by adding a CREATE VIEW there.
+ * discovery_shadow_serves_visible selects from discovery_shadow_serves, which
+ * lib/discoveryShadow.ts writes. discovery_shadow_retention_policy computes one
+ * row from the retention flag. The reader falls back to the base table when
+ * both are missing and the retention receipt is absent.
+ */
+export const REHEARSAL_VIEW_FILES: Readonly<Record<string, string>> = {
+  "src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql":
+    "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3",
+};
+
+export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): Set<string> {
+  return extractViewNames(Object.entries(files).map(([file, digest]) => {
+    const path = resolve(root, file);
+    if (createHash("sha256").update(readFileSync(path)).digest("hex") !== digest) {
+      throw new Error(`${file} differs from the pinned PR 827 copy`);
+    }
+    return path;
+  }));
+}
+
 async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose");
 
@@ -378,7 +384,7 @@ async function main(): Promise<void> {
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
   // A VIEW is never written directly; reading one with no writer is not a defect.
-  const views = extractViewNames(sqlFiles);
+  const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
   const writtenAnywhere = new Set<string>([
     ...server.writes.keys(),

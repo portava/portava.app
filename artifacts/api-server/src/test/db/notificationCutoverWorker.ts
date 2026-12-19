@@ -63,6 +63,8 @@ interface Config {
   retry?: "current" | "main";
   /** Run the worker-only entry (scripts/runNotificationWorker.ts) instead of a server, and exit with its code. */
   entry?: boolean;
+  /** The entry's clock, so that a retry queued a moment ago is due. */
+  now?: string;
 }
 type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
 
@@ -109,7 +111,10 @@ async function steered(point: string | null, send: () => Promise<Response>): Pro
   throw new TypeError("fetch failed"); // lose-reply: the database kept it, the caller never heard
 }
 
-function pointOf(method: string, path: string, body: string): string | null {
+function pointOf(method: string, path: string, body: string, search = ""): string | null {
+  // The two reads and writes a pass makes before it sends: the recovery pass's page of waiting rows, the retry pass's claim.
+  if (method === "GET" && path === "/notification_dispatch_pending" && search.includes("notice")) return "pending-read";
+  if (method === "PATCH" && path === "/push_retry_queue" && search.includes("next_retry_at") && body.includes('"status":"processing"')) return "retry-claim";
   if (method === "POST" && path === "/rpc/notification_insert_unless_duplicate") return "guarded-store";
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
@@ -133,7 +138,7 @@ const gatewayFetch: typeof fetch = async (input, init) => {
       message: "Could not find the function public.notification_insert_unless_duplicate in the schema cache",
     }), { status: 404, headers: { "content-type": "application/json" } });
   }
-  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : ""), () => fetch(url, { ...init, redirect: "error" }));
+  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : "", url.search), () => fetch(url, { ...init, redirect: "error" }));
 };
 
 // The service client's own readiness check, as lib/supabase.ts installs it: a
@@ -162,6 +167,7 @@ _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fet
 
 if (cfg.entry) {
   // No server and no control port: the entry's own function, its signal handling and its exit code.
+  if (cfg.now) { const now = cfg.now; _setTestNow(() => now); }
   process.exit(await runNotificationWorker());
 }
 

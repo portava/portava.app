@@ -176,6 +176,7 @@ describe("v2 migration checks on the service client", () => {
     ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
       'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4405', ['rpc/rab_open_booking_chat']],
+    ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],
     ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],
@@ -258,6 +259,25 @@ describe("v2 migration checks on the service client", () => {
       const response = await guarded(url + "post_entity_mentions", { method, body: method === "POST" ? "[]" : undefined });
       assert.equal(response.status, mode === "verified" ? 200 : 503);
       assert.equal(sent, mode === "verified" ? 1 : 0);
+    }
+  });
+  it("holds the push retry claim and the in-app notice behind 4387, and leaves enqueueing open", async () => {
+    for (const mode of ["missing", "wrong", "verified"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4387_") && mode !== "verified"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(String(input));
+        return Response.json([]);
+      });
+      const call = async (path: string, method: string, body: unknown) => (await guarded(url + path, { method, body: JSON.stringify(body) })).status;
+      const expected = mode === "verified" ? 200 : 503;
+      // The bodies PushRetryQueue.processQueue and insertInAppNotice send.
+      assert.equal(await call("push_retry_queue?status=eq.queued&select=*", "PATCH", { status: "processing", claim_nonce: "n" }), expected);
+      assert.equal(await call("rpc/notification_insert_unless_duplicate", "POST", { p_row: {}, p_fence: [] }), expected);
+      assert.equal(sent.length, mode === "verified" ? 2 : 0, "a refused write never reaches the database");
+      assert.equal(await call("push_retry_queue", "POST", { status: "queued", attempt_count: 1 }), 200);
     }
   });
   it("requires the exact Telegraph receipt before writing a request introduction", async () => {

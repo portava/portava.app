@@ -730,15 +730,24 @@ export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }
   }
 }
 
+/** What an open trip (public, or of a mutual follow) shows somebody who is not on it. The server applies the host's switches. */
+export interface VisitorTripDetails {
+  destination: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  openToMeet: boolean;
+  allowJoinRequests: boolean;
+}
+
 /**
- * Fetch a minimal private-trip preview when the viewer does not have access.
- * Returns null when the trip is public (full data available via getTrip) or
- * when the endpoint is not yet implemented by the backend.
+ * What GET /api/trips/:id says about a trip this person is not on: an open trip
+ * (`visitor` is set), a private one, or null when there is no such trip. An
+ * answer that did not arrive throws: it is neither "private" nor "not found".
  *
- * The preview shape matches PrivateTripPreview from the privacy components.
+ * The shape matches PrivateTripPreview from the privacy components.
  */
 export async function fetchTripPrivatePreview(tripId: string): Promise<{
-  isPrivate: true;
+  isPrivate: boolean;
   id: string;
   title: string | null;
   coverImageUrl: string | null;
@@ -746,29 +755,33 @@ export async function fetchTripPrivatePreview(tripId: string): Promise<{
   ownerHandle: string | null;
   ownerId: string | null;
   myJoinRequestStatus: 'pending' | null;
+  visitor?: VisitorTripDetails;
 } | null> {
-  try {
-    const token = await freshToken();
-    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${apiBase}/api/trips/${tripId}`, { headers });
-    if (!res.ok) return null;
-    const d = await res.json();
-    if (d?.isPrivate === true || d?.locked === true) {
-      return {
-        isPrivate: true,
-        id: d.id ?? d.tripId ?? tripId,
-        title: d.title ?? null,
-        coverImageUrl: d.coverImageUrl ?? d.coverUrl ?? null,
-        ownerDisplayName: d.ownerDisplayName ?? d.owner?.displayName ?? null,
-        ownerHandle: d.ownerHandle ?? d.owner?.handle ?? null,
-        ownerId: d.ownerId ?? d.owner?.id ?? null,
-        myJoinRequestStatus: d.myJoinRequestStatus ?? d.myAccessRequestStatus ?? null,
-      };
-    }
-    return null;
-  } catch {
-    return null;
+  const token = await freshToken();
+  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${apiBase}/api/trips/${tripId}`, { headers });
+  if (res.status === 404) return null;
+  const d = res.ok ? await res.json().catch(() => null) : null;
+  if (!d) throw new TripsReadUnavailableError('This trip', res.status);
+  if (d?.isPrivate === true || d?.locked === true) {
+    const open = d.visitorView === true; // the server keeps isPrivate on an open trip for older apps
+    return {
+      isPrivate: !open,
+      ...(open ? { visitor: {
+        destination: [d.destinationCity, d.destinationCountry].filter(Boolean).join(', ') || null,
+        startDate: d.startDate ?? null, endDate: d.endDate ?? null,
+        openToMeet: d.openToMeet === true, allowJoinRequests: d.allowJoinRequests === true,
+      } } : {}),
+      id: d.id ?? d.tripId ?? tripId,
+      title: d.title ?? null,
+      coverImageUrl: d.coverMediaType === 'video' ? null : d.coverImageUrl ?? d.coverUrl ?? null,
+      ownerDisplayName: d.ownerDisplayName ?? d.owner?.displayName ?? null,
+      ownerHandle: d.ownerHandle ?? d.owner?.handle ?? null,
+      ownerId: d.ownerId ?? d.owner?.id ?? null,
+      myJoinRequestStatus: d.myJoinRequestStatus ?? d.myAccessRequestStatus ?? null,
+    };
   }
+  return null;
 }
