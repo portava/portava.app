@@ -10,11 +10,14 @@
  * Once for each payer. The payment keeps that its payer was told (4395), so a repeated request tells
  * only whoever was missed, and so does the release sweep, which runs every minute: the notice could
  * not be stored, the process stopped in between, or the place ended in some other way.
+ *
+ * The sweep also tells payers what became of a shared fare without their doing (tellFareNews): they paid
+ * and somebody else's share cannot follow, or their hold will not be charged.
  */
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../../../lib/logger.js";
-import { farePayerTold, pendingFarePayers, untoldFarePayers, type PendingPayer } from "../../../services/payments/trailFareAuthority.js";
+import { fareNewsTold, farePayerTold, pendingFarePayers, untoldFareNews, untoldFarePayers, type FareNews, type PendingPayer } from "../../../services/payments/trailFareAuthority.js";
 import { NotificationService, type NotificationRow } from "../../../services/notifications/NotificationService.js";
 import { sendTripPush } from "./tripPush.js";
 
@@ -85,6 +88,35 @@ export async function tellMissedPayers(db: SupabaseClient): Promise<void> {
   const trips = new Map<string, PendingPayer[]>();
   for (const { trip, ...due } of await untoldFarePayers()) trips.set(trip, [...trips.get(trip) ?? [], due]);
   for (const [tripId, payers] of trips) await tell(db, tripId, payers);
+}
+
+const NEWS_EVENT = "trip.shared_payment";
+/** Who else it was is never said. Nothing is called refunded or released here: the payment's own page says what is. */
+const NEWS: Record<FareNews["news"], (trip: string) => { title: string; body: string }> = {
+  others_unpaid: (trip) => ({ title: "A shared Trail fare was not fully paid", body: `You paid your share for ${trip}, but somebody else's share can't be paid any more. Your money has not been refunded. Our support team has this on its list.` }),
+  hold_ended: (trip) => ({ title: "Your Trail hold has ended", body: `The hold for your fare on ${trip} ended before it was charged. You were not charged. Booking this now takes new fares.` }),
+  share_ended: (trip) => ({ title: "A shared Trail fare can't go ahead", body: `Somebody else's share of a fare for ${trip} has ended, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
+  time_over: (trip) => ({ title: "The time to pay a shared Trail fare is over", body: `Not everybody's share for ${trip} was paid in time, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
+};
+/** For the sweep. Each thing once for each payment: it is marked after the notice is stored, and a notice that is there already is not stored again. */
+export async function tellFareNews(db: SupabaseClient): Promise<void> {
+  const notices = new NotificationService(db);
+  for (const { instruction, trip: tripId, payer: userId, news } of await untoldFareNews()) {
+    try {
+      const { data: trip } = await db.from("trips").select("title").eq("id", tripId).maybeSingle();
+      const said = { ...NEWS[news]((trip as { title?: string } | null)?.title || "a trip"), actionUrl: `/trip/${tripId}?show=payments` }, sourceId = `${instruction}:${news}`;
+      const kept = async () => !!(await db.from("notifications").select("id").eq("user_id", userId).eq("event_type", NEWS_EVENT).eq("source_id", sourceId).limit(1)).data?.length;
+      const before = await kept();
+      const stored = before ? null : await notices.createDetailed({ userId, eventType: NEWS_EVENT, category: "trips", priority: "important", channels: ["in_app", "push"],
+        ...said, sourceType: "trail_payment", sourceId, essential: true });
+      if (!before && !stored?.row && !(await kept())) { logger.error({ refusal: stored?.refusal, tripId }, "Trail payment news not stored"); continue; }
+      await fareNewsTold(instruction, news);
+      if (!stored?.row) continue;
+      const { data: profile } = await db.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle();
+      await sendTripPush(db, { userId, tokens: [(profile as any)?.expo_push_token] }, { title: said.title, body: said.body,
+        data: { type: "trail_payment_pending", tripId, actionUrl: said.actionUrl, notificationId: stored.row.id } });
+    } catch (err) { logger.warn({ err, tripId }, "Trail payment news not told"); }
+  }
 }
 
 /** After the owner cancelled, archived or deleted a trip. `repeated`: it had already ended. Before 4395 nobody is notified again then. */

@@ -94,7 +94,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4` for 4395. The preflight
+   `4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381` for 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
@@ -117,7 +117,8 @@ Two things it still gets wrong, so do not leave one running and do not start one
 - **It does not say what it claims for.** A hold it claims a second time counts as a
   capture. The payer can then capture it or ask to cancel it, or wait for the carrier or the processor.
 
-A process from between 4385 and 4395 may keep running while 4395 is installed. It leaves the hold in
+A process from between 4385 and 4395 may keep running while 4395 is installed. The database refuses its charges until
+every share is on hold and no earlier payment is in the way, and its screen can offer one all the same. It leaves the hold in
 place after a withdrawal, and a newer process releases that within a minute or so. The same goes for a
 review withdrawal that was confirmed before 4395, or while it was being installed: it left the payment's
 permission standing. The migration ends that permission for everything on record, and every run of the
@@ -141,8 +142,12 @@ sweep does it for what came after.
    payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
    A payer's request to cancel, the operator's list and the sweep do not.
 
-It restores 4385's two definitions and their grants exactly, and keeps nine columns that say who
-asked to cancel what, which payer was told and what the carrier last confirmed. Hold migration apply runs for as long as it has to last: the planner offers
+**It takes two protections away.** With 4395 gone nothing stops a shared fare from being charged before everybody's share
+is on hold, nor a second charge for the same activity. New processes refuse every charge without 4395. A process from
+between 4385 and 4395 does not, so start none.
+
+It restores 4385's two definitions and their grants exactly, and keeps twelve columns that say who
+asked to cancel what, which payer was told what, what each payment is for and what the carrier last confirmed. Hold migration apply runs for as long as it has to last: the planner offers
 4395 again.
 
 ## Rolling back 4385

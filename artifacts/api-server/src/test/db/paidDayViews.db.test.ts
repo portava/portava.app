@@ -298,7 +298,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
   it("E11 a member who is removed keeps their own payment history and can read nobody else's", async () => {
     const tour = await (await w.day("Tour", { currency: "USD", hour: 6, budget: 5000, crew: ["ana", "ben", "cam"] })).offer({ shares: { ana: 1000, ben: 700 } });
     await tour.share(); await tour.agree(); tour.confirm("tour");
-    const hers = await w.buy(worker, tour, "ana"), his = await w.buy(worker, tour, "ben");
+    const [hers, his] = await w.buyShared(worker, tour, ["ana", "ben"]) as [string, string];
     const review = `/trips/${w.trip}/plan/whole-trails`;
     const sees = async (who: string) => {
       const [mine, herEntries, request, payments, list] = await Promise.all(["/payments/me/entries", `/payments/me/entries?causeKind=trail_fare&causeId=${hers}`, `${review}/${tour.request}`, `${review}/${tour.request}/fare-payments`, review].map((p) => get(who, p)));

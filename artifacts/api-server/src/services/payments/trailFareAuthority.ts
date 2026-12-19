@@ -38,12 +38,15 @@ const observation=z.object({at:z.string().datetime({offset:true}),captured:n,ref
 // client sends trail_fare_instruction only once 4320's receipt is present.
 const fareDispute=z.object({state:z.enum(['needs_response','under_review','won','lost']),amount_minor:amount,currency,
   at:z.string().datetime({offset:true})});
+// 4395: another payment of the payer's for the same activity, from other fares, may still be taken or was taken.
+const earlierPayment=z.enum(['pending','taken']).nullable().optional();
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
   binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement,valid_until:n.optional()}),void_requested:z.boolean(),
   // 4385: a capture was claimed and the processor's answer to it is not on record yet.
   // 4395: somebody asked to cancel it. A request, never an outcome.
-  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),
+  share_waiting:z.boolean().optional(),others_unpaid:z.boolean().optional(),earlier_payment:earlierPayment,intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
@@ -271,12 +274,14 @@ export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,
   }));
   return {...run,...z.object({waiting:n,since:z.string().nullable()}).parse(await rpc('trail_fare_unreleased',{}))};
 }
-// `over`: the trip, the review or its terms have ended, so it cannot be taken any more.
+// `over`: the trip, the review or its terms have ended, so it cannot be taken any more. `taken`: it was, and waits for
+// somebody to settle it, because the others' shares cannot follow or because the payer's new fare waits for the refund.
 const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:name,amount,currency,linked:z.boolean(),over:z.boolean(),
   capture_started_at:z.string().nullable(),permission_ended_at:z.string().nullable(),cancel_requested_at:z.string().nullable(),
   operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
-  last_verified:z.object({at:z.string(),state:z.string()}).nullable()});
-/** For operators: payments without an outcome, fifty at a time. */
+  last_verified:z.object({at:z.string(),state:z.string()}).nullable(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
+  share_waiting:z.boolean(),earlier_payment:earlierPayment});
+/** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
 export async function openFarePayments(after:string|null) {
   const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));
   return {payments,next:payments.length===50 ? payments.at(-1)!.instruction : null};
@@ -290,6 +295,30 @@ export async function operatorCancelFare(operator:string,instructionId:string,ca
   const asked=await rpc('trail_fare_operator_cancel',{operator,instruction_id:instructionId,case_ref:caseRef});
   if(asked?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(asked.error)};
   return {state:await releaseOne(dueRelease.parse(asked),owners)};
+}
+/**
+ * Reads again at the processor what was sent and has no outcome yet, so that a hold that ran out while it
+ * waited is noticed without a webhook. The database spaces the readings out. Reading charges nobody.
+ */
+export async function readWaitingPayments(owners:TrailFareOwners|undefined,{most=20,limitMs=15_000,unfinished}:{most?:number;limitMs?:number;
+  unfinished?:(instruction:string,why:unknown)=>void}={}):Promise<number> {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return 0;
+  const list=z.array(dueRelease).parse(await rpc('trail_fare_due_reads',{most}));
+  for(let start=0;start<list.length;start+=4) await Promise.all(list.slice(start,start+4).map(async due=>{
+    try {
+      const row=await ownRow({actor:due.payer,target:due.trip,request_id:due.request},due.instruction);
+      if(row) await within(limitMs,paymentStatus(row,provider));
+    } catch(why) {unfinished?.(due.instruction,why); /* It is read again later. */}
+  }));
+  return list.length;
+}
+// What a payer has to hear about a payment although they did nothing themselves (4395 says what each one means).
+const fareNews=z.object({instruction:id,trip:id,payer:id,news:z.enum(['others_unpaid','hold_ended','share_ended','time_over'])});
+export type FareNews=z.infer<typeof fareNews>;
+export async function untoldFareNews() {return z.array(fareNews).parse(await rpc('trail_fare_untold_news',{}));}
+export async function fareNewsTold(instructionId:string,news:FareNews['news']) {
+  await rpc('trail_fare_news_told',{instruction_id:instructionId,news});
 }
 // `told`: their notice about this trip is on record as stored. `since`: when the first payment without one was started.
 const pendingPayer=z.object({trip:id,payer:id,told:z.boolean(),since:z.string().nullable()});
@@ -342,7 +371,8 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   // Once the review carries other terms than the ones approved, it never carries those again. Every other refusal may
   // pass: a missing approval, a calendar that moved, a block or a suspension. Unread reviews keep the history visible but cannot support a payment offer.
   const reviews=new Map<string,ReturnType<typeof current>>();
-  const collectionBlocked=async(row:History)=>{
+  // A hold may be placed while the others' shares or the payer's earlier payment are not ready. A charge may not.
+  const collectionBlocked=async(row:History,charge:boolean)=>{
     if(row.share_ended) return 'share_ended' as const;
     if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
     if(row.terms_changed) return 'terms_changed' as const; // what the carrier said when somebody last reviewed this fare
@@ -353,11 +383,13 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
       if(!ctx) return 'not_now' as const;
       if(!approved || !isDeepStrictEqual(allocation.parse(row.binding),approved.allocation)) return 'terms_changed' as const;
       if(row.share_unsettled) return 'share_unsettled' as const; // may pass, so after everything that does not
+      if(charge && row.earlier_payment) return row.earlier_payment==='taken' ? 'earlier_taken' as const : 'earlier_pending' as const;
+      if(charge && row.share_waiting) return 'share_waiting' as const;
       return ctx.can_authorize ? null : 'not_now' as const;
     } catch {return 'not_now' as const;}
   };
   const summarize=async(row:History)=>{
-    const {intent:_,binding:__,share_ended:_ended,share_unsettled:_unsettled,terms_changed:_changed,...summary}=row;
+    const {intent:_,binding:__,share_ended:_ended,share_unsettled:_unsettled,terms_changed:_changed,share_waiting:_waiting,...summary}=row;
     const status=await paymentStatus(row,provider);
     const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
       owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
@@ -373,7 +405,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const holdable=local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
       !row.withdrawn && !row.native_canceled && !past;
     // Until 4395 is installed the claim is refused, whatever the review says. It also adds cancel_requested to the row.
-    const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : canVoid ? 'released' as const : await collectionBlocked(row);
+    const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : canVoid ? 'released' as const : await collectionBlocked(row,takeable);
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
       hold:holdState(row,status),can_request_cancel:Boolean(open) && row.cancel_requested===false,
@@ -915,7 +947,7 @@ export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
     const answer=await carrierAnswer(ctx,l,owners);
     const saved=answer && await rpc('trail_fare_instruction',{...scope,op:'observe',
       p:answer==='other' ? {quote:ctx.quote,line:l.line,other_terms:true} : answer.p});
-    return [l.line,answer && answer!=='other' && saved?.observed===true ? {...answer,ended:saved.share_ended===true,unsettled:saved.share_unsettled===true} : null] as const;
+    return [l.line,answer && answer!=='other' && saved?.observed===true ? {...answer,ended:saved.share_ended===true,unsettled:saved.share_unsettled===true,earlier:earlierPayment.parse(saved.earlier_payment)} : null] as const;
   })));
   const rows=await history(scope.actor,scope.target,scope.request_id), summaries=await summarizeFares(rows,owners);
   const offers=ctx.lines.map(l=>{
@@ -932,6 +964,8 @@ export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
       : {kind:terms.service.kind,from_stop:terms.stop,to_stop:terms.stop,depart_from:terms.start,depart_until:terms.end}),
       party:terms.passengers.length,
       amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded || why?null:proof?.token??null,...(recorded?{}:why??{}),
+      // It can be approved and held all the same. It is only charged after that one is settled.
+      ...(!recorded && !why && proof?.earlier?{earlier_payment:proof.earlier}:{}),
       booking:proof?.p.booking??null,until:proof?.p.until??ctx.valid_until};
   });
   // The owner read can take time. Recheck grants, quote and group facts before exposing results.
@@ -971,11 +1005,24 @@ async function fareCredit(row:History,owners?:TrailFareOwners) {
 
 function creditKey(instruction:string,credit:string) {return 'trail-fare-credit:'+rankingDigest([instruction,credit]);}
 
+/**
+ * Whether everybody else's share of this fare is on hold or paid, as the processor has it now. What it says is put on
+ * record, and the claim decides by that (4395). A share that cannot be read counts as not ready.
+ */
+async function othersReady(scope:FareScope,shares:Record<string,number>,row:History,provider:PaymentProvider) {
+  for(const payer of Object.keys(shares).filter(each=>each!==scope.actor && shares[each]!>0)) {
+    const theirs=(await history(payer,scope.target,scope.request_id)).find(r=>r.quote===row.quote && r.line===row.line);
+    const status=theirs && await paymentStatus(theirs,provider);
+    if(!status || !('captured' in status) || !(status.fullHold || status.captured)) return false;
+  }
+  return true;
+}
 // The claim says what it is for. A capture claim is marked before the processor is asked (4385):
 // from then on no withdrawal of this payment is confirmed until its outcome is on record.
 async function claimCollection(scope:FareScope,row:History,purpose:'hold'|'capture',owners?:TrailFareOwners) {
   const ctx=await current(scope), line=ctx?.lines.find(l=>l.line===row.line);
   if(!ctx || !line || ctx.quote!==row.quote || ctx.version!==row.version) return null;
+  if(purpose==='capture' && !(owners?.payments && await othersReady(scope,line.shares,row,owners.payments))) return null;
   const funding=await reviewPartyFunding(scope,ctx,row.currency,owners);
   const proof=funding && await verified(ctx,line,owners);
   if(!proof) return null;

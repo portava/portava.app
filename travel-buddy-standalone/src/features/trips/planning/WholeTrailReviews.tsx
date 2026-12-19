@@ -36,6 +36,8 @@ const detail = z.object({
   payment_sent:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
   // The same for fares that they share, through somebody else's payment. `share_ended`: with those, none is left.
   share_ended:z.boolean().optional(),share_ended_fares:z.array(integer).nullable().optional(),
+  // Theirs is on hold and somebody else's share is not yet. And fares for an activity that another payment of theirs is for: not settled, or taken and not refunded.
+  share_waiting_fares:z.array(integer).nullable().optional(),earlier_pending_fares:z.array(integer).nullable().optional(),earlier_taken_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
   legs: z.array(z.object({ from_stop: id, to_stop: id, fare: integer, mode: z.string(), provider: z.string(),
@@ -59,7 +61,13 @@ const endedFares = (mine: number[], shared: number[], noneLeft: boolean) => [
   mine.length ? `Your payment for ${faresOf(mine)} has ended and cannot be started again.` : '',
   shared.length ? `Somebody else's payment for ${faresOf(shared)} has ended, so ${shared.length > 1 ? 'they' : 'it'} cannot be booked any more.` : '',
   noneLeft ? 'Paying for this review takes new fares.' : 'You can still approve and pay your other fares. Completing this review takes new fares.'].filter(Boolean).join(' ');
-const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
+const capital = (said: string) => said[0]!.toUpperCase()+said.slice(1);
+/** What is said about fares that can be approved and held, and are not charged yet. None of them is called paid. */
+const waitingFares = (others: number[], pending: number[], taken: number[]) => [
+  others.length ? `${capital(faresOf(others))}: held, waiting for the others. Nobody is charged before everybody's share is on hold.` : '',
+  pending.length ? `${capital(faresOf(pending))}: waits for your earlier payment for the same activity, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.` : '',
+  taken.length ? `${capital(faresOf(taken))}: your earlier payment for the same activity went through. You are only charged for this one once that one was refunded in full.` : ''].filter(Boolean).join(' ');
+const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. New fares for the same activity are only charged after it is settled. Check your fare payments.';
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
@@ -545,6 +553,8 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
         {(review.payment_ended || !!review.ended_fares?.length || !!review.share_ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED
           : endedFares(review.ended_fares ?? [], review.share_ended_fares ?? [], !!review.share_ended)}</Text>}
+        {!!waitingFares(review.share_waiting_fares ?? [], review.earlier_pending_fares ?? [], review.earlier_taken_fares ?? []) && <Text style={ds.notice}>{
+          waitingFares(review.share_waiting_fares ?? [], review.earlier_pending_fares ?? [], review.earlier_taken_fares ?? [])}</Text>}
         {canApprove && !review.payment_ended && !review.share_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
           <>{!review.payment_ended && !review.share_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}

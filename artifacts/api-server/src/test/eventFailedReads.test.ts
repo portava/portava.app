@@ -3882,14 +3882,14 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.deepEqual(mixedOwners.counts(),[2,2]);
             const unfunded=await compass(scopedViewer);
             assert.deepEqual([unfunded.commitment,unfunded.funding,unfunded.departure_ready],['confirmed','unverified',false]);
-            async function captureShare(member:string,actor:string,serviceMinor:number,amount:number){
+            async function captureShare(member:string,actor:string,serviceMinor:number,amount:number,others?:()=>Promise<void>,known?:string){
               const token=(await call('GET',fare,member)).body.offers.find((o:{line:number})=>o.line===1).token;
-              const instruction=actor===ADMIN ? carrierInstruction : (await post(fare,member,{action:'authorize',line:1,token})).instruction;
+              const instruction=actor===ADMIN ? carrierInstruction : known ?? (await post(fare,member,{action:'authorize',line:1,token})).instruction;
               assert.ok(instruction);
               const {idempotencyKey,reference,payerProfileId,capture,...price}=await buildCharge({key:'fare-'+actor,recipientRef:null,serviceMinor,chargeModel:'platform'});
               assert.equal(price.amount.amountMinor,amount);
               const hold={action:'place_hold',instruction};
-              await post(fare,member,hold,409);
+              if(!known) await post(fare,member,hold,409);
               app.locals.trailFareOwners={...owners,checkout:async(scope:{actor:string},key:string,invoice:{native_receipt:string})=>{
                 assert.deepEqual([scope.actor,key,invoice.native_receipt],[actor,instruction,accepted.receipt]);
                 return {pricing:price,paymentMethodRef:'pm'};
@@ -3930,12 +3930,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 return result.status==='ok'?{...result,value:{...result.value,amountCapturableMinor:amount-1}}:result;
               }}};
               await post(fare,member,collect,409);
-              app.locals.trailFareOwners=owners;
+              app.locals.trailFareOwners=owners;if(others) {await post(fare,member,collect,409);await others();} // 4395: nobody is charged before everybody's share is held
               assert.equal((await post(fare,member,collect)).state,'captured');
               assert.equal((await post(fare,member,collect)).state,'captured');
               return {intent,instruction,event:payments.control.webhooks.deliver().at(-1)!};
             }
-            const {intent,instruction,event:captureEvent}=await captureShare('admin',ADMIN,82,90);
+            let viewerHold='';const {intent,instruction,event:captureEvent}=await captureShare('admin',ADMIN,82,90,async()=>{const token=(await call('GET',fare,scopedViewer)).body.offers.find((o:{line:number})=>o.line===1).token;viewerHold=(await post(fare,scopedViewer,{action:'authorize',line:1,token})).instruction;const {idempotencyKey,reference,payerProfileId,capture,...price}=await buildCharge({key:'fare-'+VIEWER,recipientRef:null,serviceMinor:27,chargeModel:'platform'});app.locals.trailFareOwners={...owners,checkout:async()=>({pricing:price,paymentMethodRef:'pm'})};assert.equal((await post(fare,scopedViewer,{action:'place_hold',instruction:viewerHold})).state,'held');app.locals.trailFareOwners=owners;});
             await db.exec('RESET ROLE');
             const reservations=await db.query<{payer:string;planned:string}>('SELECT payer,planned FROM trail_party_funding WHERE version=$1 ORDER BY planned',[version]);
             assert.deepEqual(reservations.rows.map(r=>[r.payer,Number(r.planned)]),[[ADMIN,90],[VIEWER,330]]);
@@ -3950,7 +3950,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               paymentsOperational:()=>({operational:false,reason:'fixture'}),bookingParties:async()=>{throw new Error('Unexpected booking read');},personVerified:async()=>('unreadable' as const)};
             assert.equal((await processPaymentWebhook(hooks,captureEvent)).httpStatus,200);
             assert.equal((await compass(scopedViewer)).departure_ready,false);
-            const secondPayer=await captureShare(scopedViewer,VIEWER,27,30);
+            const secondPayer=await captureShare(scopedViewer,VIEWER,27,30,undefined,viewerHold);
             assert.equal((await compass(scopedViewer)).departure_ready,false);
             assert.equal((await processPaymentWebhook(hooks,secondPayer.event)).httpStatus,200);
             const ready=await compass(scopedViewer);

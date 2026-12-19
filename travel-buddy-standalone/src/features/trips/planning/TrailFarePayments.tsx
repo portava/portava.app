@@ -22,6 +22,17 @@ const holds = {
 };
 // Once a payment was sent, ending its permission ends it for good (4395).
 export const endsForGood=(step:string)=>step+' ends the payment you started for these fares. It cannot be started again for them.';
+// On hold and not charged yet, because something else has to be ready or settled first (4395). It is never called paid.
+const waits = {
+  share_waiting:'Held, waiting for the others. Nobody is charged before everybody\'s share of this fare is on hold. If a hold runs out first, nobody is charged and booking it takes new fares.',
+  earlier_pending:'Held, waiting for your earlier payment for this activity. Nobody knows yet whether that one goes through. This one can only be paid if that one was not taken, or after it was refunded in full.',
+  earlier_taken:'Held, waiting for a refund. Your earlier payment for this activity went through. This one can be paid once that one was refunded in full.',
+};
+const isWait=(why:string|undefined): why is keyof typeof waits=>!!why && why in waits;
+const EARLIER = {
+  pending:'You have an earlier payment for this activity, and nobody knows yet whether it goes through. You can still reserve this fare. You are only charged for it if the earlier one was not taken, or after it was refunded in full.',
+  taken:'Your earlier payment for this activity went through. You can still reserve this fare. You are only charged for it once the earlier one was refunded in full.',
+};
 const unsent: readonly string[] = ['authorized_by_payer','expired'];
 // Why a held payment is not offered. Only the first four are for good, as far as anybody knows now.
 const blocked = {
@@ -31,9 +42,10 @@ const blocked = {
   not_now:' now. An approval may be missing, somebody\'s plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.',
   unavailable:' right now. Payments are being updated. Try again later.',
 };
-const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','not_now','unavailable']).optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
+const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','not_now','unavailable','share_waiting','earlier_pending','earlier_taken']).optional().catch(undefined), earlierPayment = z.enum(['pending','taken']).nullable().optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
+  others_unpaid:z.boolean().optional(),earlier_payment:earlierPayment,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:blockedReason,hold_blocked:blockedReason,refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
   last_verified:z.object({at:z.string(),captured:n,refunded:n}).nullable().optional(),
   state:z.enum(Object.keys(states) as [keyof typeof states,...(keyof typeof states)[]]),captured:n.optional(),refunded:n.optional(),processorExposure:n});
@@ -41,7 +53,7 @@ const cursor=z.object({before:z.string().datetime({offset:true}),id});
 type Cursor=z.infer<typeof cursor>;
 const history = z.object({instructions:z.array(instruction),next:cursor.nullable().optional()});
 const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),amount:n,currency,from_stop:id,to_stop:id,depart_from:n,depart_until:n,
-  party:n,recorded:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
+  party:n,recorded:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),earlier_payment:earlierPayment,booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
@@ -121,6 +133,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       <Text>{o.party} riding · Depart {time(o.depart_from)} – {time(o.depart_until)}</Text>
       <Text>Your fare share {money(o.amount,o.currency)} · Valid until {time(o.until)}</Text>
       {o.booking && <Text>Booking {o.booking}</Text>}
+      {o.earlier_payment && <Text>{EARLIER[o.earlier_payment]}</Text>}
       {o.token && o.until*1000>Date.now() && head
         ? <Button label={'Authorize '+money(o.amount,o.currency)+' for fare '+(o.line+1)} onPress={()=>{
           if(o.until*1000<=Date.now()) {void update();return;}
@@ -142,8 +155,11 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
       {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}
       {(row.hold==='released' || row.hold==='releasing') && <Text>{holds[row.hold]}</Text>}
-      {row.hold_blocked && <Text>You cannot place this hold{blocked[row.hold_blocked]}{row.hold_blocked==='released' ? ' '+row.provider+' has released it.' : ''}{row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : ''}</Text>}
-      {row.capture_blocked && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
+      {row.can_place_hold && row.earlier_payment && <Text>{EARLIER[row.earlier_payment]}</Text>}
+      {row.others_unpaid && <Text>You paid your share, but somebody else's share of this fare cannot be paid any more. Your money was not refunded. Our support team has this on its list.</Text>}
+      {row.hold_blocked && !isWait(row.hold_blocked) && <Text>You cannot place this hold{blocked[row.hold_blocked]}{row.hold_blocked==='released' ? ' '+row.provider+' has released it.' : ''}{row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : ''}</Text>}
+      {isWait(row.capture_blocked) && <Text>{waits[row.capture_blocked]} You can wait, or withdraw your permission below to release the hold.</Text>}
+      {row.capture_blocked && !isWait(row.capture_blocked) && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
         ? row.provider+' has released it. Ask for the release below to end the hold.'
         : row.capture_pending ? row.can_request_cancel ? 'You can ask to cancel this payment below.' : 'It stays pending until its outcome is confirmed.'
         : row.capture_blocked==='unavailable' ? NOTHING_TAKEN.trim() : row.capture_blocked==='share_unsettled' ? 'You can wait for that, or withdraw your permission below to release the hold.' : row.hold!==undefined ? 'Withdraw your permission below to release the hold.' : 'You can withdraw your permission below.'}</Text>}

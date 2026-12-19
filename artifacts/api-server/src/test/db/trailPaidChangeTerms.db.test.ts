@@ -8,6 +8,9 @@
  *   authorized  she has accepted it; nothing has reached the processor
  *   held        the processor holds USD 1000
  *   captured    the processor has taken USD 1000
+ *
+ * A changed booking for the same activity is charged to the same payer only after what they paid for the first
+ * one has come back in full (4395, the owner's decision of 2026-12-19). It is approved and held before that.
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -21,14 +24,15 @@ type Worker = Awaited<ReturnType<World["worker"]>>;
 type Person = "ana" | "ben" | "cam";
 
 const BUDGET = 9000;
-const CHANGES: Record<string, { payer?: Person; currency?: string; make: (d: Day, b: Booking) => Promise<Booking> }> = {
+const CHANGES: Record<string, { payer?: Person; currency?: string; another?: true; make: (d: Day, b: Booking) => Promise<Booking> }> = {
   "the payer": { payer: "ben", make: (d) => d.offer({ shares: { ben: 1000 } }) },
   "a traveler": { make: (d) => d.offer({ shares: { ana: 1000 }, crew: ["ana", "cam"] }) },
   "the time": { make: (d, b) => d.offer({ shares: { ana: 1000 }, start: b.start + 900 }) },
   "the date": { make: (d, b) => d.offer({ shares: { ana: 1000 }, hour: b.hour + 24 }) },
   "the quote": { make: (_, b) => b.requote() },
   "the currency": { currency: "EUR", make: (d) => d.offer({ shares: { ana: 1000 }, currency: "EUR" }) },
-  "the service occurrence": { make: (d) => d.offer({ shares: { ana: 1000 }, occurrence: "another-occurrence" }) },
+  // Another one each day: one name for two dates would count as the same activity.
+  "the service occurrence": { another: true, make: (d, b) => d.offer({ shares: { ana: 1000 }, occurrence: `another-occurrence-${b.hour}` }) },
 };
 
 describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
@@ -86,13 +90,24 @@ describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
       // The desk lets the unpaid originals go. The held one is released at the processor, never captured.
       for (const stage of ["reviewed", "authorized", "held"]) old[stage]!.booking.cancel(`${stage}-released`);
       const paid: string[] = [];
-      for (const stage of stages) { await next[stage]!.share(); await next[stage]!.agree(); paid.push(await w.buy(worker, next[stage]!, payer)); }
+      const captured = old["captured"]!, waits = payer === "ana" && !change.another;
+      for (const stage of stages) {
+        const now = next[stage]!;
+        await now.share(); await now.agree();
+        if (stage !== "captured" || !waits) { paid.push(await w.buy(worker, now, payer)); continue; }
+        const instruction = await w.hold(worker, now, payer), capture = () => worker.call("decide", now.scope(payer), { action: "capture", instruction });
+        assert.equal(await capture(), null, "she has paid for this activity already");
+        assert.deepEqual(await w.receipts(captured.instruction!), kept, "what she paid before is unchanged, row for row");
+        assert.deepEqual([await w.refund(worker, captured.booking, "ana", captured.instruction!, 1000), await capture()], [{ state: "refunded" }, { state: "captured" }]);
+        await w.deliver(worker);
+        paid.push(instruction);
+      }
       assert.equal(new Set([...paid, ...stages.map((s) => old[s]!.instruction)]).size, 8);
-      const expected: Record<string, number> = { "ana USD": 1000 };
+      const expected: Record<string, number> = { "ana USD": waits ? 0 : 1000 };
       expected[`${payer} ${unit}`] = (expected[`${payer} ${unit}`] ?? 0) + 4000;
       assert.deepEqual(await w.balances(), expected);
       assert.deepEqual(w.operations.filter((o) => o.method === "capturePaymentIntent").map((o) => o.key), [old["captured"]!.instruction, ...paid].map((i) => `trail-fare-capture:${i}`));
-      assert.deepEqual(await w.receipts(old["captured"]!.instruction!), kept, "what she paid before is unchanged, row for row");
+      if (!waits) assert.deepEqual(await w.receipts(captured.instruction!), kept, "what she paid before is unchanged, row for row");
       assert.equal((await w.standing(old["held"]!.instruction!))?.captured, 0);
       assert.deepEqual(await worker.call("bridge"), { unmodelled: [], failed: [] });
     });
@@ -181,15 +196,18 @@ describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
     const day = await w.day("Museum", { currency: "USD", hour: 1, budget: BUDGET, crew: ["ana", "ben"] });
     const original = await day.offer({ shares: { ben: 1000 } });
     await original.share({ ben: 1000 }); await original.agree(); original.confirm("original");
-    await w.buy(worker, original, "ben");
+    const first = await w.buy(worker, original, "ben");
     const replacement = await day.offer({ shares: { ben: 1200 } });
     for (const [limit, fits] of [[1200, false], [2199, false], [2200, true]] as const) {
       await replacement.share({ ben: limit }); await replacement.agree();
       assert.equal((await worker.call("reserve", replacement.scope("ben"), await replacement.terms("ben")))?.reserved ?? false, fits, `limit ${limit}`);
     }
     replacement.confirm("replacement");
-    await w.buy(worker, replacement, "ben");
-    assert.deepEqual(await w.balances(), { "ben USD": 2200 });
+    const second = await w.hold(worker, replacement, "ben"), capture = () => worker.call("decide", replacement.scope("ben"), { action: "capture", instruction: second });
+    assert.deepEqual([await capture(), await w.balances()], [null, { "ben USD": 1000 }], "nor is he charged for the same visit twice");
+    assert.deepEqual([await w.refund(worker, original, "ben", first, 1000), await capture()], [{ state: "refunded" }, { state: "captured" }]);
+    await w.deliver(worker);
+    assert.deepEqual(await w.balances(), { "ben USD": 1200 });
   });
 
   /** Three bookings on one trip: one paid, one held, one only agreed. */
