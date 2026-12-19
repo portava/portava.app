@@ -4587,7 +4587,7 @@
         "artifacts/api-server/src/test/db/trailPaidReplacement.db.test.ts": "b5d2d4c32cfd3eb9b22b664d0637c88123f74ccf",
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "c3dbcff0f35760974384fa09082696cbf43f0027",
         "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "1c31b38b4b4130b19ddb80e1bcea20380d53c715",
-        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "e6186f140fe76a85d9692034a9648e4389754e68",
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "0eeb28833877636ea9fe2f8554f873c7103e5013",
         "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "f8a0a22a92d05f072fd224278084f9aec4d51118",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanSettingsSheet.tsx": "72964f64fab53f1f64100a6922d298a64f988f18",
         "travel-buddy-standalone/src/components/trip/NeighborhoodMatchSheet.tsx": "6f7420ec421b8651f371d99fbcc69b37cfaabac1",
@@ -4644,7 +4644,7 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "91ab7940191b974ca05c5caf394400ef82d63196",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "8df58bef01e6825607db93372722853618a285fd",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "aa36c1b292278df5d5711f49923e2810f7783605",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "f7fd855018d26967f68a37d1c76193beba1d79b4",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "a72d1ca13086c92e93c6280f05b8c7622b75d284",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "3512fd7da10ab813e1d2a8501e524d91bb1bdfa7",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "e67f3d875007ed5228cff2dab3699fa3c4acafce",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
@@ -4662,7 +4662,7 @@
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "b4a776d55ab3b1ebe5211b8fb1a594f7b33b8623",
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "5122e9d8f4d8bd683300fef25c4b135b080bd18a",
-        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "573d78b933f2872b5650d36da846c2948425d64d",
+        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "0b76624ea580e3f4bcce54cd65858d88736d59ae",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
         "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "dc930c68e4190d1a184b2a6490da7101868c7af6",
         "artifacts/api-server/src/test/db/rabCancelledBookingStop.db.test.ts": "9242b8114e4a57fc6d01e258a5b9024fed8382a9",
@@ -4777,7 +4777,8 @@
       "review20261219PaymentFixtures": "Two new SQL suites exercise Buddy cancellation, processor timeout, interrupted workers, refund requests and concurrent capture against synthetic fixtures. Neither suite changes Trips production behavior or the census verdicts.",
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content. The two SQL fixtures cover report visibility and claim races, and compare ordinary completion to safety exit using the booking chat RPC. They change no Trips runtime.",
       "review20261219DeletionRecovery": "Fixtures cover interrupted erasure and vendor replies, the trips owner foreign key, rollback of 4402 and booking races for both parties while deletion is claimed. These tests do not change trip ownership or invitation policy.",
-      "review20261219RollbackPaths": "The interruption and target-check suites now read 4397 and 4402 rollbacks from db/rollback, matching the sparse crosswalk checkout. Their SQL bytes and trip ownership checks are unchanged."
+      "review20261219RollbackPaths": "The interruption and target-check suites now read 4397 and 4402 rollbacks from db/rollback, matching the sparse crosswalk checkout. Their SQL bytes and trip ownership checks are unchanged.",
+      "review20261219SharedTrailFares": "K27\u2013K30 exercise unsettled shares, refunds, changed carrier terms and cancellation. The component tests check how held fares explain unavailable actions. The amendment suite checks all three new internal helpers. These fixtures do not alter Trip membership or destination ownership. Shared fare execution and rollback remain pending hosted SQL."
     },
     {
       "census": "census-map.md",
