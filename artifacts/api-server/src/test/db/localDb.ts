@@ -178,13 +178,16 @@ export function cleanupSyntheticMedia(userIds: readonly string[]): void {
 }
 
 /** Remove this synthetic owner's reservations before trips: the append-only event guard
- * permits cascade only after its reservation parent is gone. Keep that guard active. */
+ * permits cascade only after its reservation parent is gone. Keep that guard active.
+ * A linked reservation is cancelled instead of deleted (4307), and whether the trip's own
+ * cascade then reaches it before its history depends on constraint trigger names, which
+ * carry OIDs. Unlink first, as the harness owner: no client role can write the links. */
 export function deleteUser(id: string): void {
   // service_role owns the public rows; auth.users is GoTrue's and the service
   // role has no privilege on it (true on Supabase too), so that one delete runs
   // as the harness superuser after RESET ROLE.
   exec(
-    `SET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`,
+    `DELETE FROM public.trip_reservation_links WHERE reservation IN (SELECT r.id FROM public.trip_reservations r JOIN public.trips t ON t.id = r.trip_id WHERE t.owner_id = '${id}');\nSET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`,
     { single: true },
   );
 }

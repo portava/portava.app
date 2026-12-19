@@ -15,7 +15,7 @@ import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
 const databaseUrl = process.env.BOOKING_OWNER_DB!;
-if (!process.send || !/^postgres(ql)?:\/\/[^@]*@127\.0\.0\.1:\d+\/booking_owner_[a-z0-9_]+$/.test(databaseUrl))
+if (!process.send || !/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost):\d+\/booking_owner_[a-z0-9_]+$/.test(databaseUrl))
   throw new Error("bookingOwnerBuddyApiProcess runs only against a booking-owner throwaway database on loopback");
 
 const outside: string[] = [];

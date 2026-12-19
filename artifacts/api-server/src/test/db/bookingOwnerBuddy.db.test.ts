@@ -558,7 +558,7 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
       const done = await api.post(a.coordinator, path, { action: "execute", operation: op });
       // Exactly one push was attempted, for the buddy's confirmation notice. The process refused it at its boundary;
       // production records that as a transient failure and queues one retry.
-      const PUSH = "https://exp.host/--/api/v2/push/send", queued = [{ status: "pending", error_message: "transient failure — queued for retry" }];
+      const PUSH = "https://exp.host/--/api/v2/push/send", queued = [{ status: "pending", error_message: "transient failure — retry requested" }];
       assert.deepEqual([(await api.report()).outside, await pushes()], [[PUSH], queued]);
       assert.equal(await w.root.one("SELECT count(*)::int FROM public.push_retry_queue WHERE user_id=$1", [a.providers[0]]), 1);
       d = await a.durable();

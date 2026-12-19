@@ -2620,8 +2620,10 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
   for(const mode of ['pending','hung'])it(`${mode} dependency writes reconcile without a second dispatch`,async()=>{
     await dependencyCopyFixture(async(r,state,reservation)=>{
       const path=reservation.dependencies[0]!.sourcePath;state.dependencySource=path;state.restorePath=dependencyDestination(r,reservation.id,path);state.mode=mode;
-      const run=()=>copyMediaRestorationDependency(db.client,r.admin,r.id,r.generation,reservation.id,path,{operationTimeoutMs:30,timeoutMs:1000});
-      await assert.rejects(run());assert.equal(state.copies,2);await assert.rejects(run());assert.equal(state.copies,2);
+      // Only the hung copy needs a short limit. It applies to every database call too, so reconciliation keeps the normal one.
+      const run=(options={})=>copyMediaRestorationDependency(db.client,r.admin,r.id,r.generation,reservation.id,path,options);
+      await assert.rejects(run(mode==='hung'?{operationTimeoutMs:1000}:{}),/object identity unavailable/);assert.equal(state.copies,2);
+      await assert.rejects(run(),/outcome unknown; reconciliation required/);assert.equal(state.copies,2);
       state.complete();assert.equal((await run()).sourcePath,path);assert.equal(state.copies,2);
     });
   });

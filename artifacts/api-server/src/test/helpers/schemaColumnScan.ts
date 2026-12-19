@@ -864,7 +864,7 @@ export function provenance(): Provenance {
   // PR #827 is installed on shared CI, but outside the release migration
   // chain. Only count the report views declared by its pinned rehearsal SQL.
   // They remain class B until the production catalog records them.
-  for (const name of ["4059_discovery_request_event_retention.sql", "4075_discovery_shadow_event_retention.sql"]) {
+  for (const name of ["pr827_4059_discovery_request_event_retention.sql", "pr827_4075_discovery_shadow_event_retention.sql"]) {
     const rel = "src/test/db/proposals/" + name;
     const sql = fs.readFileSync(path.join(API_ROOT, rel), "utf8");
     for (const view of declarationsIn(sql).views) {
@@ -872,7 +872,7 @@ export function provenance(): Provenance {
       out.views.add(view);
     }
   }
-  const audit = "src/test/db/proposals/4053_trail_audit_minimization.sql";
+  const audit = "src/test/db/proposals/pr827_4053_trail_audit_minimization.sql";
   const auditSql = fs.readFileSync(path.join(API_ROOT, audit), "utf8");
   if (createHash("sha256").update(auditSql).digest("hex") !== "3c79fc48041d2f9b315b8750c7f8cb772288364abb73bcec563899596192e3c4") {
     throw new Error("Trail audit rehearsal SQL differs from PR 827 at 6417cb3cc");
