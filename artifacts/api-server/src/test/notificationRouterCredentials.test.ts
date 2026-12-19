@@ -378,6 +378,23 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
   });
 
+  // Owner decision F (2026-12-18).
+  it("a success reply without a ticket is recorded as accepted_unconfirmed, not as sent, and is not queued for another send", async () => {
+    _setTestFetch((async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })) as never);
+    const { retryQueueInserts, deliveryAttempts, client } = makeFakeDb({ deviceToken: TOKEN, legacyToken: null });
+    await new NotificationRouter(client).route(BASE_NOTIF);
+    const push = deliveryAttempts.filter((a) => a.channel === "push");
+    assert.deepEqual(push.map((a) => [a.status, a.metadata?.pushTicketAccepted, a.metadata?.ticketsMissing]), [["accepted_unconfirmed", undefined, 1]]);
+    assert.equal(retryQueueInserts.length, 0, "a missing ticket alone is no reason to send again");
+  });
+
+  it("a success reply with its ticket is still recorded as sent", async () => {
+    _setTestFetch(makeTicketFetch(() => ({ status: "ok", id: "ticket-1" })));
+    const { deliveryAttempts, client } = makeFakeDb({ deviceToken: TOKEN, legacyToken: null });
+    await new NotificationRouter(client).route(BASE_NOTIF);
+    assert.deepEqual(deliveryAttempts.filter((a) => a.channel === "push").map((a) => [a.status, a.metadata?.pushTicketAccepted]), [["sent", true]]);
+  });
+
   it("enqueues on a transient failure and does NOT delete tokens", async () => {
     _setTestFetch(transient503Fetch);
     const { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, client } = makeFakeDb({

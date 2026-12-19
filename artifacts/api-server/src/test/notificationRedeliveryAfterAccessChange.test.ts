@@ -425,7 +425,7 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
       if (table !== "push_retry_queue") return builder;
       const held = { eq: () => held, select: async () => ({ data: [{ id: "q1" }], error: null }) };
       return { ...builder, update: (patch: Record<string, unknown>) => {
-        if (Object.keys(patch).join() !== "updated_at,payload") return builder.update(patch);
+        if (Object.keys(patch).join() !== "updated_at,attempt_count,payload") return builder.update(patch);
         (updated["push_retry_queue"] ??= []).push(patch);
         return held;
       } };

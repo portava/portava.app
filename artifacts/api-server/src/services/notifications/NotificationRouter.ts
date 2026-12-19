@@ -458,9 +458,11 @@ export class NotificationRouter {
           );
         }
       } else {
-        await this.logAttempt(notification.id, userId, 'push', 'sent', undefined, {
-          tokenCount: tokens.length, ...pushEvidence(pushResult),
+        await this.logAttempt(notification.id, userId, 'push', pushResult.unconfirmed ? 'accepted_unconfirmed' : 'sent', undefined, {
+          tokenCount: tokens.length, ...pushEvidence(pushResult), ...(pushResult.ticketsMissing ? { ticketsMissing: pushResult.ticketsMissing } : {}),
         });
+        // Owner decision F: success without a ticket is recorded apart from `sent`, not sent again, and counted here.
+        if (pushResult.unconfirmed) logger.warn({ notificationId: notification.id, userId, ticketsMissing: pushResult.ticketsMissing }, 'NotificationRouter: MONITOR — the provider answered with success and no ticket; recorded as accepted_unconfirmed');
       }
     } catch (err) {
       if (err instanceof UnconfirmedPushRetry) {
@@ -621,7 +623,7 @@ export class NotificationRouter {
     notificationId: string,
     userId: string,
     channel: string,
-    status: 'pending' | 'sent' | 'delivered' | 'failed' | 'suppressed',
+    status: 'pending' | 'sent' | 'delivered' | 'failed' | 'suppressed' | 'accepted_unconfirmed',
     errorMessage?: string,
     metadata: Record<string, unknown> = {},
   ): Promise<void> {
@@ -636,7 +638,7 @@ export class NotificationRouter {
     notificationId: string,
     userId: string,
     channel: string,
-    status: 'pending' | 'sent' | 'delivered' | 'failed' | 'suppressed',
+    status: 'pending' | 'sent' | 'delivered' | 'failed' | 'suppressed' | 'accepted_unconfirmed',
     errorMessage?: string,
     metadata: Record<string, unknown> = {},
   ): Promise<string | null> {
