@@ -14,9 +14,20 @@ import { ownerFromPath } from '../mediaAccess.js';
  * `malformed`: Storage would read it differently from how it is written. */
 export type PurgePath = 'person' | 'record' | 'nobody' | 'somebody_else' | 'malformed';
 
+// The storage client puts a path into an address, as it is. There an escaped dot
+// counts like a plain one, and Storage undoes an escaped slash, so every spelling
+// is judged alike. target-check.sql counts by the same rule.
+const UNREADABLE = /[\\\x00-\x1f\x7f]/, EMPTY_PART_OR_STEP = /(?:^|\/|%2f)(?:\.|%2e){0,2}(?:$|\/|%2f)/i;
+/** Whether a path steps out of one of its folders, escaped or not. */
+export const leavesItsFolder = (path: string): boolean => /(?:^|\/|%2f)(?:\.|%2e){1,2}(?:$|\/|%2f)/i.test(path);
+
+/** A key as the address of one object needs it. Unescaped, a question mark ends the
+ * key there, and the answer is about another object. A removal sends its keys in
+ * the body, where they must stay as they are. */
+export const keyInAddress = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
+
 export function purgePathOf(path: unknown, assetId: string, personId: string): PurgePath {
-  if (typeof path !== 'string' || !path || Array.from(path).length > 2048 || /[\\\x00-\x1f\x7f]/.test(path)
-    || path.split('/').some(part => !part || part === '.' || part === '..')) return 'malformed';
+  if (typeof path !== 'string' || Array.from(path).length > 2048 || UNREADABLE.test(path) || EMPTY_PART_OR_STEP.test(path)) return 'malformed';
   const owner = ownerFromPath(path);
   if (owner) return owner.toLowerCase() === personId.toLowerCase() ? 'person' : 'somebody_else';
   const [namespace, id, operation, kind, object, ...extra] = path.split('/');

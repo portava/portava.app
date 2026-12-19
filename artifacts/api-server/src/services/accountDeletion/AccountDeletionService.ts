@@ -112,9 +112,9 @@ import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } f
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
 import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
-import { fileTargets, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
+import { fileTargets, keyWithQuestion, looksLikeTheirs, objectsOf, plainReference, unnamedOriginals, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
-import { restoredRecordOf } from "../../lib/media/purgePaths.js"; import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE } from "./accountMediaDeletion.js";
+import { restoredRecordOf } from "../../lib/media/purgePaths.js"; import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from "./accountMediaDeletion.js";
 
 const logger = rootLogger.child({ service: "AccountDeletionService" });
 
@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.4";
+export const DELETION_WORKER_VERSION = "2026-12-18.5";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -231,7 +231,7 @@ function collectOwnedReference(
     if (ref.kind !== "path") continue;
     const objects = objectsOf(ref.path, userId, bucket);
     if (typeof objects === "string") { if (objects === "unclear" && looksLikeTheirs(value, userId)) targets.unclear += 1; return false; }
-    for (const path of objects) targets.push({ bucket, path });
+    for (const path of [...objects, ...keyWithQuestion(value, bucket, userId)]) targets.push({ bucket, path });
     return true;
   }
   if (looksLikeTheirs(value, userId)) targets.unclear += 1; return false;
@@ -574,7 +574,7 @@ async function executeAccountDeletionSteps(
       onVerified: removed => { deletedCounts.media_assets = removed; }, // set on each verified removal, so a failed attempt still reports them
     }));
   if (!mediaOk) {
-    warnings.push(steps.at(-1)?.error === FOREIGN_MEDIA_FILE ? `${FOREIGN_MEDIA_FILE}. Another attempt stops in the same place until that is settled` : "Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
+    warnings.push(steps.at(-1)?.error === FOREIGN_MEDIA_FILE ? `${FOREIGN_MEDIA_FILE}. Another attempt stops in the same place until that is settled` : steps.at(-1)?.error === MORE_MEDIA_RECORDS ? `Media cleanup unconfirmed for the records that are left. ${MORE_MEDIA_RECORDS}` : "Media cleanup unconfirmed — the account deletion is unfinished; retry is safe");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 

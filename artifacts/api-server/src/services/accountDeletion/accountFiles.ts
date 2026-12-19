@@ -6,7 +6,7 @@
  * account, fails there until it is listed here or given a reason. */
 import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
-import { purgePathOf } from '../../lib/media/purgePaths.js';
+import { leavesItsFolder, purgePathOf } from '../../lib/media/purgePaths.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
 const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
@@ -46,7 +46,7 @@ export function unnamedOriginals(paths: readonly string[], userId: string): stri
   return [...found];
 }
 
-const ownerOf = (path: string): string | null => path.split('/').some(part => part === '.' || part === '..') ? null : ownerFromPath(path);
+const ownerOf = (path: string): string | null => leavesItsFolder(path) ? null : ownerFromPath(path);
 
 /** Whose file a stored path names, and what goes with it: the objects to remove if
  * it is this person's, `other` if the path carries somebody else's id, `unclear` if
@@ -58,6 +58,14 @@ export function objectsOf(path: string, userId: string, bucket: string): string[
   // A link carries its name encoded, and a stored key may contain a percent sign.
   let decoded = path; try { decoded = decodeURIComponent(path); } catch { /* it is a key, then */ }
   return [path, ...(decoded !== path && ownerOf(decoded) === userId ? [decoded] : []), ...(bucket === 'post-media' ? uploadSiblings(path, userId) : [])];
+}
+
+/** A reference without an address may hold a key with a question mark in it. The one
+ * reference parser (lib/storagePath) ends the path there, as it has to for a link,
+ * so the key as it is written is added. Its folder is compared all the same. */
+export function keyWithQuestion(value: string, bucket: string, userId: string): string[] {
+  const key = value.startsWith(`${bucket}/`) && value.includes('?') ? objectsOf(value.slice(bucket.length + 1), userId, bucket) : [];
+  return typeof key === 'string' ? [] : key;
 }
 
 /** Whether a media asset may take this object with it: it carries this person's id,

@@ -151,6 +151,10 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       ['a first file of somebody else', record(`_recovered/${at}/original.jpg`) + was(`${theirs}/1.jpg`), records],
       ['a first file of their own', record(`_recovered/${at}/original.jpg`) + was(`${mine}/1.jpg`), clear],
       ['a path with an empty part', record(`${mine}//1.jpg`), records],
+      ['an empty place for the thumbnail', `${record(`${mine}/1.jpg`)} UPDATE media_assets SET thumbnail_path='' WHERE id='${asset}';`, records],
+      ...['%2e%2e', '%2E', '.%2e', '%2E.'].map(step => [`a path with the escaped step ${step}`, record(`${mine}/${step}/${theirs}/1.jpg`) + shown(mine, `${mine}/${step}/${theirs}/1.jpg`), both]),
+      ['a path with an escaped slash around a step', record(`${mine}/a%2f..%2F1.jpg`) + shown(mine, `${mine}/a%2f..%2F1.jpg`), both],
+      ['a name with a percent sign, an escaped dot or an escaped slash in it', record(`${mine}/50%.jpg`) + shown(mine, `${mine}/1%2ejpg`, ',feed_storage_path', `,'${mine}/a%2Fb.feed.jpg'`), clear],
       ['a path with a backslash', record(`${mine}/a\\1.jpg`), records],
       ['a path that leaves its folder', record(`_recovered/${asset}/../../${mine}/1.jpg`), records],
       ['a restored file of their own', record(`_recovered/${at}/original.jpg`) + shown(mine, `_recovered/${at}/original.jpg`), clear],
@@ -160,7 +164,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     ] as Array<[string, string, unknown]>) assert.deepEqual(rows(world), expected, what);
     // A database before 4041 has no list. The record's own two paths still count.
     const before = 'DROP FUNCTION public.media_permanent_purge_paths(uuid) CASCADE;';
-    for (const [world, expected] of [[record(`${theirs}/1.jpg`), records], [record(`${mine}/1.jpg`), clear], [stranger, posts]] as const) assert.deepEqual(rows(world + before), expected);
+    for (const [world, expected] of [[record(`${theirs}/1.jpg`), records], [`${record(`${mine}/1.jpg`)} UPDATE media_assets SET thumbnail_path='' WHERE id='${asset}';`, records], [record(`${mine}/1.jpg`), clear], [stranger, posts]] as const) assert.deepEqual(rows(world + before), expected);
   });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}

@@ -27,7 +27,7 @@
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
 import { logger } from '../../lib/logger.js';
-import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
+import { MORE_MEDIA_RECORDS } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
@@ -263,7 +263,7 @@ const REFUSALS: Record<string, string> = {
  * fixes whose record or post it is once the record was taken down or restored, and
  * for every post (4041), so only what can still be corrected is called that. */
 export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: string]> = [
-  ['foreign_media_file', 'A media record of theirs names a file that is not known to be theirs, or names it in a way the removal does not accept. Deleting the record would delete that file. Somebody with database access can correct the record as long as it was never taken down or restored. Otherwise, and for a generated cover, no correction exists, and the owner has to decide.'],
+  ['foreign_media_file', 'A media record of theirs names a file that is not known to be theirs, or names it in a way the removal does not accept. Deleting the record would delete that file. Somebody with database access can correct the record as long as it was never taken down or restored and the person it has to name still has an account. Otherwise, and for a generated cover, no correction exists, and the owner has to decide.'],
   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];
@@ -279,14 +279,15 @@ const lastingRecords = (error: string) => (!error.startsWith(`${LASTING_RECORDS}
 
 interface Stopped { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }
 /** The words for an operator when an attempt stopped for a reason it can name:
- * before its first removal, or just before the sign-in identity. */
+ * before its first removal, with media records left for the next attempt, or just
+ * before the sign-in identity. */
 export function erasureHoldRefusal(outcome: Stopped): string | null {
   if (outcome.ok) return null;
   const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
   const early = heldBy(first?.error ?? '');
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
   const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
-    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : null;
+    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

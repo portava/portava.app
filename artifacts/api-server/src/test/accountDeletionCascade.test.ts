@@ -142,8 +142,7 @@ function makeClient(opts: {
       const failing = opts.rpcError && opts.rpcError === fn;
       if (!failing && fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
       if (!failing && fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
-      if (!failing && fn === 'advance_media_object_purge') return purge(args);
-      if (!failing && fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
+      if (!failing && fn === 'advance_media_object_purge') return purge(args); if (!failing && fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
       if (!failing && fn === 'settle_account_auth_deletion' && !authDeleted.includes(USER_ID)) return {data:{ok:false,error:'auth_deletion_unsettled'},error:null};
       if (!failing) { const receipt = authorization(fn, args); if (receipt) return receipt; }
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };

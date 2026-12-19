@@ -20,7 +20,7 @@ function fixture(root: string) {
   const state = { assets: [source()] as Record<string, any>[], dubbing: [] as Record<string, any>[], jobs: [] as Record<string, any>[],
     schema: true, installed: new Set(["media_derivative_jobs", "media_dubbing_artifacts"]), failTable: "", failRpc: "", failStorage: false, loseCompletion: false, ambiguousCompletion: false, cancelAccepted: true,
     hangTable: "", hangStorage: false, signals: [] as AbortSignal[], calls: [] as string[], removed: [] as string[], beforeRemove: () => {},
-    audits: [] as Record<string, any>[] };
+    audits: [] as Record<string, any>[], refuseClaim: {} as Record<string, string> };
   const purge = mediaObjectPurgeFixture(id => state.assets.find(row => row.id === id), state.audits);
   const client = {
     from(table: string) {
@@ -48,6 +48,8 @@ function fixture(root: string) {
               : table === "feature_flags" ? (state.schema ? [{ flag: "media_derivative_jobs_enabled", enabled: false }] : []) : [];
             let rows = collection.filter(row => filters.every(filter => filter(row))).slice(0, limit);
             if (update) {
+              const refused = table === "media_assets" && rows.map(row => state.refuseClaim[row.id]).find(Boolean);
+              if (refused) return { data: null, error: { code: "P0001", message: refused } };
               if (state.loseCompletion && update.purge_status === "completed") rows = [];
               for (const row of rows) Object.assign(row, update, { version: row.version + 1 });
               if (state.ambiguousCompletion && update.purge_status === "completed") return { data: null, error: new Error("ambiguous completion transport") };
@@ -214,6 +216,23 @@ for (const [what, changes, completes] of [
   assert.deepEqual([result.completed, result.failed, asset.purge_status], completes ? [1, 0, "completed"] : [0, 1, "failed"]);
   assert.deepEqual(input.state.removed.length > 0, completes);
   assert.equal(input.state.audits.some(event => event.event_type === "purge_object_started"), completes);
+}));
+
+// A deletion that failed leaves its record in this queue, and the database lets
+// only the next attempt go on with it (4041). It stays the oldest until then.
+const queued = (n: number, changes: Record<string, unknown> = {}) => { const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`; return { ...source(), id, storage_path: `${ownerId}/${n}.mp4`, updated_at: "2024-01-01T00:00:00.000Z", ...changes }; };
+for (const [what, before, refusal, expected] of [
+  ["records it may not go on with", Array.from({ length: 60 }, (_, n) => queued(n + 1)), "media_permanent_deletion_requires_admin", { attempted: 1, completed: 1, failed: 0, skipped: 60 }],
+  ["a claim refused for another reason", [queued(1)], "connection lost", /retry claim unconfirmed/],
+  ["a record it cannot read", [queued(1, { moderation_status: "approved" })], "", /Invalid media purge retry source/],
+] as const) test(`a retry that meets ${what} ${expected instanceof RegExp ? "stops" : "goes on to the next"}`, async () => withFixture(async input => {
+  input.state.schema = false; input.state.assets.unshift(...before);
+  if (refusal) for (const { id } of before) input.state.refuseClaim[id] = refusal;
+  await mkdir(join(input.root, "post-media", ownerId), { recursive: true });
+  await writeFile(join(input.root, "post-media", source().storage_path), "synthetic original");
+  const run = lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });
+  if (expected instanceof RegExp) await assert.rejects(run, expected); else assert.deepEqual(await run, expected);
+  assert.deepEqual(input.state.removed.length, expected instanceof RegExp ? 0 : 1);
 }));
 
 test("failed retry stays withdrawn, cools down, and resumes retained dubbing", async () => withFixture(async input => {
@@ -490,3 +509,24 @@ test("missing original adaptive or image volumes cannot be created empty and ack
   await assert.rejects(purgeDerivedMedia(input.sc, image, { MEDIA_IMAGE_VARIANTS_ROOT: missingImages }));
   await assert.rejects(lstat(missingImages), { code: "ENOENT" });
 }));
+
+test("an original whose key holds a question mark is measured by its whole key", async () => {
+  const path = `${ownerId}/1700000000009?v=1#a.jpg`, generation = randomUUID(), objectId = randomUUID(), asked: string[] = [];
+  // Like the Storage client: the path goes into the address as it is given.
+  const name = (what: string, given: string) => { const found = new URL(`https://storage.invalid/${given}`).pathname.slice(1).split("/").map(decodeURIComponent).join("/"); asked.push(`${what} ${found}`); return found; };
+  const answer = (data: unknown) => { const query: any = { select: () => query, eq: () => query, maybeSingle: () => query, abortSignal: () => query, then: (resolve: any, reject: any) => Promise.resolve({ data, error: null }).then(resolve, reject) }; return query; };
+  const sc = {
+    from: () => answer({ id: assetId, storage_bucket: "post-media", storage_path: path, size_bytes: 10, deleted_at: old, purge_status: "retained", recovery_generation: generation, recovery_snapshot: {} }),
+    rpc: (_: string, sent: Record<string, unknown>) => answer({ ok: true, receipt: { id: randomUUID(), generation, bucket: "post-media", sourcePath: path, retainedPath: `_retained/${assetId}/${generation}/original`,
+      objectId: sent.p_object_id, objectVersion: sent.p_object_version, sha256: sent.p_sha256, size: sent.p_size } }),
+    storage: {
+      getBucket: async () => ({ data: { id: "post-media", public: false }, error: null }),
+      from: () => ({
+        info: async (given: string) => ({ data: { id: objectId, version: "synthetic", bucketId: "post-media", name: name("info", given), size: 10 }, error: null }),
+        download: (given: string) => ({ asStream: async () => { name("download", given); return { data: new Response(new Uint8Array(10)).body, error: null }; } }),
+      }),
+    },
+  } as unknown as SupabaseClient;
+  const receipt = await lifecycle.prepareRetainedMediaOriginal(sc, assetId, generation);
+  assert.deepEqual([receipt.size, asked], [10, [`info ${path}`, `download ${path}`, `info ${path}`]]);
+});

@@ -104,15 +104,16 @@ WITH retired AS (
 ), media_record AS (
   -- The worker asks the database for every object of a media record (4041) and holds
   -- the account, for its owner and its uploader alike, over one entry it may not
-  -- take: an empty one, a malformed one, or one that carries neither the person's id
-  -- nor the key of that record (purgePaths.ts). An older database has no such list.
+  -- take: an empty one, a malformed one, escaped dots included, or one that carries neither the person's id
+  -- nor the key of that record (purgePaths.ts). An older database has no such list,
+  -- and the list leaves out an empty thumbnail, over which the worker stops as well.
   SELECT (xpath('/row/n/text()',query_to_xml(format($list$SELECT count(DISTINCT m.id) AS n
       FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p CROSS JOIN LATERAL %s AS f(path)
-      WHERE p.person IS NOT NULL AND (f.path IS NULL OR char_length(f.path)>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~ '(^|/)([.][.]?)?(/|$)'
+      WHERE p.person IS NOT NULL AND (f.path IS NULL OR char_length(f.path)>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~* '(^|/|%%2f)([.]|%%2e){0,2}(/|%%2f|$)'
         OR (lower(split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END))<>p.person::text
           AND f.path !~ ('^(_recovered/'||m.id||'/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})|_retained/'||m.id||'/[0-9a-f-]{36}/original|manual-captions/'||m.id||'/v[1-9][0-9]*-[0-9a-f]{64}[.]json)$')))$list$,
     CASE WHEN to_regprocedure('public.media_permanent_purge_paths(uuid)') IS NULL THEN '(SELECT m.storage_path UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path IS NOT NULL)'
-      ELSE 'public.media_permanent_purge_paths(m.id)' END),false,true,'')))[1]::text::bigint AS n
+      ELSE '(SELECT listed FROM public.media_permanent_purge_paths(m.id) listed UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path='''')' END),false,true,'')))[1]::text::bigint AS n
 ), post_file AS (
   -- A post's row holds nobody by itself. Its file is kept, and the receipt says so
   -- where the path does not name the person: a restored file names its record only.
@@ -121,7 +122,7 @@ WITH retired AS (
   WHERE m.user_id IS NOT NULL AND f.path IS NOT NULL AND CASE
     WHEN f.path ~ '^_recovered/[0-9a-f-]{36}/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})$' THEN EXISTS(SELECT 1 FROM public.media_assets a
       WHERE a.id::text=split_part(f.path,'/',2) AND a.owner_user_id IS DISTINCT FROM m.user_id AND a.uploader_user_id IS DISTINCT FROM m.user_id)
-    ELSE f.path ~ '(^|/)[.][.]?(/|$)'
+    ELSE f.path ~* '(^|/|%2f)([.]|%2e){1,2}(/|%2f|$)'
       OR split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END)<>m.user_id::text END
 ), foreign_file AS (
   SELECT 'media_records' AS kind, n FROM media_record WHERE n>0 UNION ALL SELECT 'post_media_rows', n FROM post_file WHERE n>0

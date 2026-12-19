@@ -2,9 +2,9 @@ import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthor
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
-import { purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
-import { eraseAccountMedia, FOREIGN_MEDIA_FILE } from '../services/accountDeletion/accountMediaDeletion.js';
-import { readErasureHolds } from '../services/accountDeletion/erasureHolds.js';
+import { keyInAddress, leavesItsFolder, purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
+import { eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from '../services/accountDeletion/accountMediaDeletion.js';
+import { erasureHoldRefusal, readErasureHolds } from '../services/accountDeletion/erasureHolds.js';
 import { accountMediaFixture, accountId, otherId, assetId, receiptId, source, translation, dubbing, type Operation, type Row } from './helpers/accountMediaDeletionFixture.js';
 import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js';
 
@@ -171,10 +171,22 @@ test('bounded full inventory retains remaining sources and request for another p
   assert.equal(fixture.rows.media_assets!.length, 1);
   assert.deepEqual(fixture.state.authDeleted, []);
   assert.deepEqual(mediaDeltas(fixture), [['failed', 100]]);
+  assert.deepEqual(first.steps.find(step => !step.ok), { step: 'erase_canonical_account_media', ok: false, error: MORE_MEDIA_RECORDS });
+  assert.match(erasureHoldRefusal(first)!, /nothing went wrong\. Continue: start the next attempt.*can no longer be recovered/);
+  assert.ok(first.warnings.some(text => /records that are left\..*Continue: start the next attempt/.test(text)), JSON.stringify(first.warnings));
   const retry = await execute(fixture);
   assert.equal(retry.ok, true);
   assert.equal(retry.deletionRequestId, first.deletionRequestId);
   assert.deepEqual(mediaDeltas(fixture), [['failed', 100], ['prepared', 1]]);
+});
+test('exactly as many records as one attempt takes is finished, and an unread rest is no reason to continue', async () => {
+  const all = accountMediaFixture({ media_assets: inventory(100), feature_flags: [] }), done = await execute(all);
+  assert.deepEqual([done.ok, done.deletedCounts.media_assets], [true, 100]);
+  const fixture = accountMediaFixture({ media_assets: inventory(101), feature_flags: [] }); let pages = 0;
+  fixture.state.before = operation => operation.table === 'media_assets' && operation.filters.some(filter => filter[0] === 'gt') && ++pages === 4
+    ? { data: null, error: new Error('Rest unavailable') } : undefined;
+  const outcome = await execute(fixture);
+  assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)!.error, erasureHoldRefusal(outcome)], [false, 'Account Media cleanup unconfirmed; retry required', null]);
 });
 test('later page read failure does not clear identity after partial cleanup', async () => {
   const fixture = accountMediaFixture({ media_assets: inventory(26), feature_flags: [] });
@@ -348,8 +360,16 @@ test('which objects may go with a media record', () => {
     [`manual-captions/${otherId}/v1-${hash}.json`, 'somebody_else'], [`elsewhere/${at}/original.jpg`, 'nobody'], ['generated-visuals/event/1/hero.webp', 'nobody'],
     [null, 'malformed'], ['', 'malformed'], [7, 'malformed'], [`${accountId}//1.jpg`, 'malformed'], [`/${accountId}/1.jpg`, 'malformed'], [`${accountId}/1.jpg/`, 'malformed'], [`${accountId}\\1.jpg`, 'malformed'], [`${accountId}/\u00001.jpg`, 'malformed'],
     [`${accountId}/./1.jpg`, 'malformed'], [`${accountId}/../${otherId}/1.jpg`, 'malformed'], [`_recovered/${asset}/../../${otherId}/1.jpg`, 'malformed'], [`${accountId}/${'a'.repeat(2048)}`, 'malformed'],
+    // Escaped the way an address reads them, and names that only contain such signs.
+    ...['%2e%2e', '%2E', '.%2e', '%2E.', 'a%2f..%2fb', 'a%2F%2Fb'].map(step => [`${accountId}/${step}/${otherId}/1.jpg`, 'malformed'] as [string, PurgePath]), [`${accountId}/1.jpg%2F`, 'malformed'],
+    ...['50%.jpg', '1%2ejpg', 'a%2fb.jpg', '%2e%2e%2e', '1.jpg?v=1', '1#2.jpg', '%252e%252e/1.jpg'].map(name => [`${accountId}/${name}`, 'person'] as [string, PurgePath]),
   ];
   for (const [path, names] of cases) assert.equal(purgePathOf(path, asset, accountId), names, String(path).slice(0, 120));
+  for (const [path, leaves] of [['a/%2e%2E/b', true], ['a/../b', true], ['%2e/b', true], ['a%2f..', true], ['a//b', false], ['a/b..c', false], ['a/%2e%2e%2e/b', false]] as const) assert.equal(leavesItsFolder(path), leaves, path);
+  for (const name of ['1.jpg', '1?v=1.jpg', '1#2.jpg', '50%.jpg', 'a b+c&d.jpg', '%2e%2e', 'ü.jpg']) {
+    const asked = new URL(`https://storage.invalid/object/info/post-media/${keyInAddress(`${accountId}/${name}`)}`);
+    assert.deepEqual([asked.search, asked.hash, asked.pathname.split('/').slice(4).map(decodeURIComponent).join('/')], ['', '', `${accountId}/${name}`]);
+  }
   const lettered = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
   for (const path of [lettered, lettered.toUpperCase()]) for (const person of [lettered, lettered.toUpperCase()]) assert.equal(purgePathOf(`${path}/1.jpg`, asset, person), 'person', 'a uuid is the same in either case');
   for (const [path, record] of [[`_recovered/${at}/original.jpg`, asset], [`_recovered/${at}/objects/${hash}`, asset], [`_retained/${at}/original`, null], [`_recovered/${asset}/../original.jpg`, null], [`_recovered/elsewhere/${receiptId}/original.jpg`, null], [`${accountId}/1.jpg`, null]] as const) assert.equal(restoredRecordOf(path), record, path);

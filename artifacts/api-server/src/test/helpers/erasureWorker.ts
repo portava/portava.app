@@ -11,6 +11,7 @@ import pg from 'pg';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import { readDeletionReconciliation } from '../../services/accountDeletion/DeletionReconciliation.js';
+import { retryFailedMediaPurges } from '../../services/media/MediaLifecycleService.js';
 import { lit, makeBridge, type BridgeEngine } from '../db/postgrestSqlBridge.js';
 
 const [databaseUrl, providerUrl, name] = process.argv.slice(2) as [string, string, string];
@@ -83,6 +84,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   reconcile: (request, opts) => reconcileAccountDeletion(client, request, opts),
   report: (request, generation) => readDeletionReconciliation(client, request, generation),
   rpc: async (fn, args) => (await client.rpc(fn, args)).data,
+  retryMediaPurges: limit => retryFailedMediaPurges(client, { limit, env: {} }),
 };
 process.on('message', async (message: { run?: number; command?: string; args?: unknown[]; stops?: Stop[]; resume?: true }) => {
   if (message.resume) { resume?.(); return; }

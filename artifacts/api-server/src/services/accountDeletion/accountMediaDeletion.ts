@@ -38,6 +38,8 @@ type EraseOptions = Options & { receipt?: AccountMediaClaim; onVerified?: (remov
 function unavailable(): never { throw new Error('Account Media cleanup unconfirmed; retry required'); }
 /** Trying again does not help here: the record has to be corrected first. */
 export const FOREIGN_MEDIA_FILE = 'A media record of this account names a file that is not known to be theirs. The file was kept, and so was the record';
+/** Not a fault: there are more records than one attempt takes. */
+export const MORE_MEDIA_RECORDS = 'This attempt removed as many media records as one attempt takes, and nothing went wrong. Continue: start the next attempt, which goes on with the rest';
 /** A row may name this person and lead to the file of another: a backfill could
  * replace the owner of a row that was already there (scripts/backfill-media-assets).
  * So the file's own path decides, before anything about the row changes. */
@@ -199,6 +201,10 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
         onVerified?.(deleted);
       }
       if (listed.data.length < SOURCE_PAGE) break;
+      if (pass < SOURCE_PASSES - 1) continue;
+      const rest = await sc.from('media_assets').select('id').or(`owner_user_id.eq.${userId},uploader_user_id.eq.${userId}`).gt('id', cursor!).limit(1);
+      if (rest.error || !Array.isArray(rest.data)) unavailable();
+      if (rest.data.length > 0) throw new Error(MORE_MEDIA_RECORDS);
     }
     for (const table of tables) {
       const witness = await sc.from(table).select('id').eq('owner_user_id', userId).limit(1);
@@ -211,5 +217,5 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
     }
     await assertEmpty(sc, userId);
     return deleted;
-  }, options).catch(error => { if (error instanceof Error && error.message === FOREIGN_MEDIA_FILE) throw error; return unavailable(); });
+  }, options).catch(error => { if (error instanceof Error && [FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS].includes(error.message)) throw error; return unavailable(); });
 }
