@@ -4654,8 +4654,8 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "15c59a79f57e1a2aaa1106859ae436293ece05c5",
-        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "a7caf2ae8b718f55fb56bfc7563d7844eba92678",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "0831666a70aca2a1d8d545bd4e5c65b575c8d72f",
+        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "a7c2bad8379b61208e95d95624e40d100baf3f44",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
         "artifacts/api-server/src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql": "4b428285553e0bc4901f3eb956b98bf0ea3cecd8",
@@ -4814,7 +4814,8 @@
       "review20261219SharedTrailFares": "K27\u2013K30 exercise unsettled shares, refunds, changed carrier terms and cancellation. The component tests check how held fares explain unavailable actions. The amendment suite checks all three new internal helpers. These fixtures do not alter Trip membership or destination ownership. Shared fare execution and rollback remain pending hosted SQL.",
       "review20261219CIRepairs": "Buddy booking fixtures isolate the local API child and reject pending requests on exit. The paid-change fixture holds a dedicated database connection for competing claims. Withdrawal and replacement tests cover both orders without changing booking ownership.",
       "review20261219ClientAndEndings": "Safe Return retains the validated trip reference. Trip detail distinguishes public preview and failed reads. Earlier policy suites restore their historical grants temporarily. Buddy safety parity exercises booking chat via 4405 and compares immediate and delayed outcomes for ordinary and safety endings with service plans.",
-      "review20261219AccessFixtures": "VisitorTripView names the limited trip preview. Tests cover host switches, anonymous views, server-recorded Safe Return after leaving, the direct client access list and restoration of prior grants when exercising subgroup and transport policies."
+      "review20261219AccessFixtures": "VisitorTripView names the limited trip preview. Tests cover host switches, anonymous views, server-recorded Safe Return after leaving, the direct client access list and restoration of prior grants when exercising subgroup and transport policies.",
+      "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed."
     },
     {
       "census": "census-map.md",
