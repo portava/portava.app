@@ -728,5 +728,5 @@ export async function stopPaymentsOfCancelledBookings(
 ): Promise<number> {
   const [{ stopCancelledPayments, supabaseCancelledPayments }, { handToSupport, supabaseRefundRequestStore }] = await Promise.all([import("../services/payments/bookingPayments/cancelledBookingStop.js"), import("../services/payments/bookingPayments/refundRequests.js")]);
   const d = deps ?? (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
-  return stopCancelledPayments(d, supabaseCancelledPayments(db), (b) => handToSupport(d, supabaseRefundRequestStore(db), b));
+  return stopCancelledPayments(d, supabaseCancelledPayments(db), (found) => handToSupport(d, supabaseRefundRequestStore(db), found));
 }

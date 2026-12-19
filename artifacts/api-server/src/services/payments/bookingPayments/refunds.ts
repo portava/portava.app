@@ -128,6 +128,8 @@ function proportionFits(p: BookingPaymentRecord, amount: "full" | number, approv
 
 export interface RefundRequest {
   readonly bookingId: string;
+  /** Only this payment of the booking (cancelledBookingStop.ts): the others are not looked at. */
+  readonly paymentId?: string;
   readonly actorUserId: string;
   /** Decided by the ROUTE from the verified token and the booking, never from the body. */
   readonly actorIsAdmin: boolean;
@@ -157,6 +159,11 @@ async function priorPayoutRefusal(deps: PaymentSliceDeps, payment: BookingPaymen
     ? refusal(409, "prior_payout_review", `The Buddy has already been paid for this booking, or is being paid now. Finance must decide who covers this refund before it is sent. ${asked ? "It was asked for before that, and was not asked again." : "Nothing was refunded."}`)
     : null;
 }
+
+const paymentsAskedFor = async (deps: PaymentSliceDeps, req: RefundRequest): ReturnType<PaymentSliceDeps["store"]["listPaymentsForBooking"]> => {
+  const all = await deps.store.listPaymentsForBooking(req.bookingId);
+  return all.ok && req.paymentId ? { ok: true, value: all.value.filter((p) => p.id === req.paymentId) } : all;
+};
 
 /** The key a reviewed settlement asks under (settleReviewedSegment). The review is bound to its request through it. */
 const reviewKey = (bookingId: string): string => `segment/${bookingId}`;
@@ -265,7 +272,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     return refusal(409, "refund_terms_changed", "This request key belongs to a Finance review. Nothing was changed or sent.", { changed: ["review"] });
   }
 
-  const ps = await deps.store.listPaymentsForBooking(booking.bookingId);
+  const ps = await paymentsAskedFor(deps, req);
   if (!ps.ok) return READ_FAILED;
   // Who asked is recorded by ROLE and, for a traveller or a buddy, by their
   // payment party — never by profile id (OD-PAY-8). Support is recorded as a role.

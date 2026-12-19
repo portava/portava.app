@@ -105,7 +105,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
   }
 
   const { request, mayAsk } = view;
-  const payment = buddyCancelledPaymentText(view.payment) ?? buddyCancelledPaymentText('unknown')!;
+  const payment = buddyCancelledPaymentText(view.payment, view.moneyBack) ?? buddyCancelledPaymentText('unknown')!;
   const needsWords = reason === 'other' && !details.trim();
   const ready = reason !== null && !needsWords && busy === null;
   return (
@@ -136,7 +136,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
           </View>
           <TextInput style={s.input} accessibilityLabel="What happened" value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline
             placeholder={reason === 'other' ? 'Tell us what happened' : 'Tell us what happened (optional)'} placeholderTextColor={color.mute} />
-          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, or your Buddy cancelled it, money that was taken is refunded. In all other cases our support team decides.</Text>
+          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, or your Buddy cancelled it, money that was taken is refunded. If your Buddy cancelled and a refund failed or the payment was disputed, our support team checks it first. In all other cases our support team decides.</Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} style={({ pressed }) => [s.send, !ready && { opacity: 0.4 }, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => void once(send)}>
             <Text style={s.sendText}>{busy === 'send' ? 'Sending…' : 'Send request'}</Text>

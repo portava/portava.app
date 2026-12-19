@@ -37,7 +37,7 @@ export type BookingPaymentOutcome = "none" | "ended" | "returned" | "pending" | 
 export type Attempt = Pick<BookingPaymentRecord, "state" | "intentRef" | "intentState" | "amountCapturedMinor" | "amountRefundedMinor" | "providerCancelOwed"> & { readonly lostMinor?: number };
 
 /** A lost dispute takes money back by another way than a refund, and not always all of it. */
-const keptMoney = (p: Attempt) => p.amountCapturedMinor > p.amountRefundedMinor + (p.lostMinor ?? 0);
+export const keptMoney = (p: Attempt) => p.amountCapturedMinor > p.amountRefundedMinor + (p.lostMinor ?? 0);
 
 export function paymentOutcome(attempts: readonly Attempt[]): Exclude<BookingPaymentOutcome, "unknown"> {
   const open = attempts.some(mayStillBeTaken), taken = attempts.some((p) => p.amountCapturedMinor > 0);
@@ -47,7 +47,7 @@ export function paymentOutcome(attempts: readonly Attempt[]): Exclude<BookingPay
 }
 
 /** What lost disputes took back from an attempt, or null when that is not recorded. */
-function lostMinor(disputes: unknown): number | null {
+export function lostMinor(disputes: unknown): number | null {
   const lost = Object.values((disputes ?? {}) as Record<string, { accepted?: { state: string; amountMinor: number } | null }>).flatMap((d) => d.accepted?.state === "lost" ? [d.accepted.amountMinor] : []);
   return lost.length ? lost.reduce((sum, n) => sum + n, 0) : null;
 }
@@ -106,22 +106,44 @@ export async function cancelledBookingPayment(sc: any, booking: { id: string; st
 }
 
 let testDeps: ((sc: any) => PaymentSliceDeps) | null = null;
-/** Tests only: the processor and the store that `stopPaymentsOf` uses. */
+/** Tests only: the processor and the store that the functions below use. */
 export const _setTestStopDeps = (make: typeof testDeps): void => { testDeps = make; };
+const depsFor = async (sc: any): Promise<PaymentSliceDeps> => (testDeps ?? (await import("../../../routes/rentABuddyPayments.js")).productionPaymentDeps)(sc);
+
+/**
+ * For the payer of a booking that its Buddy cancelled, while money of it is still here: does it go back by itself, or does
+ * support look at it first (refundRequests.ts, moneyBack)? Undefined when that cannot be said. The payment code is loaded
+ * only then, and the booking's page does not wait longer than PAYMENT_READ_LIMIT_MS for it.
+ */
+export async function cancelledBookingMoneyBack(sc: any, booking: { id: string; status: string }, payment: BookingPaymentOutcome | null): Promise<"by_itself" | "support" | undefined> {
+  if (booking.status !== "cancelled_by_buddy" || (payment !== "captured" && payment !== "captured_and_pending")) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), PAYMENT_READ_LIMIT_MS); });
+  const work = (async () => {
+    const { moneyBack, supabaseRefundRequestStore } = await import("./refundRequests.js"), deps = await depsFor(sc), b = await deps.store.loadBooking(booking.id);
+    if (!b.ok || !b.value) return undefined;
+    const rows = await supabaseRefundRequestStore(sc).list(b.value.bookingId, b.value.travelerId);
+    return rows.ok ? await moneyBack(deps, b.value, rows.value, payment) ?? undefined : undefined;
+  })().catch((err) => { unread(booking.id, err); return undefined; });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
 
 /**
  * Ask the processor now to end what is open for these bookings, or for those of a service plan, as far as they are
- * cancelled. The cancellation is stored already and stands: this never throws and does not wait longer than
- * PAYMENT_STOP_LIMIT_MS, and the sweep asks again for what is left. The payment code is loaded only here, because the
- * booking's page has nothing to do with it.
+ * cancelled, and for the money that goes back by itself. The cancellation is stored already and stands: this never throws
+ * and does not wait longer than PAYMENT_STOP_LIMIT_MS, and the sweep asks again for what is left. The payment code is loaded
+ * only here, because the booking's page has nothing to do with it.
  */
 export async function stopPaymentsOf(sc: any, which: readonly string[] | { readonly planId: string }): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((r) => { timer = setTimeout(r, PAYMENT_STOP_LIMIT_MS); });
   const work = (async () => {
-    const { bookingsOfPlan, stopCancelledBooking } = await import("./cancelledBookingStop.js");
-    const deps = (testDeps ?? (await import("../../../routes/rentABuddyPayments.js")).productionPaymentDeps)(sc);
-    for (const id of "planId" in which ? await bookingsOfPlan(sc, which.planId) : which) await stopCancelledBooking(deps, id);
+    const { bookingsOfPlan, stopCancelledBooking } = await import("./cancelledBookingStop.js"), { handToSupport, supabaseRefundRequestStore } = await import("./refundRequests.js");
+    const deps = await depsFor(sc);
+    for (const id of "planId" in which ? await bookingsOfPlan(sc, which.planId) : which) {
+      const found = await stopCancelledBooking(deps, id);
+      if (found) await handToSupport(deps, supabaseRefundRequestStore(sc), found);
+    }
   })().catch((err) => { logger.warn({ err, which }, "the payment of a cancelled booking awaits the next sweep"); });
   await Promise.race([work, late]);
   clearTimeout(timer);

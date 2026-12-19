@@ -14,12 +14,16 @@ Owner decisions of 2026-12-18:
    stored and repeated until it is confirmed, and until then the payer reads "pending". A capture at the same moment
    goes to the normal refund rules.
 
-Owner decision of 2026-12-19:
+Owner decisions of 2026-12-19:
 
 6. **The Buddy cancels after the start: the full refund goes out by itself, with no person first.** This is OD-PAY-5
    (`docs/ops/owner-decisions-20261004.md`): "Refund in full when the provider cancels, the service is unavailable, or a
    safety issue is upheld." **When the time of the start is missing, nothing is refunded by itself**: support decides, and
    the traveller reads that somebody will look at it. A missing time of the cancellation is treated in the same way.
+7. **The Buddy cancels: money that was already paid goes back too, without a request**, before and after the start and
+   whenever it was paid. **If an earlier refund of it failed, or there was a dispute about the payment, a person looks at it
+   first**, also when the dispute is closed or Portava won it. When anybody else cancels, only what was taken after the
+   cancellation goes back by itself, and the traveller asks for what was paid before, as until now.
 
 Proved with synthetic people, a local database and the fake processor. No hosted database, real processor or device was
 used. There is no migration.
@@ -41,6 +45,18 @@ sent to the Buddy.
 | `captured_and_pending` | The same, and another attempt can still be captured | The same. Another payment is still pending and may also go through |
 | `returned_and_pending` | The money came back, and another attempt can still be captured | The money was returned. Another payment is still pending and may still go through |
 | `unknown` | The payments could not be read, or not within 2 seconds | We could not check it. One that was already started may still go through |
+
+When the Buddy cancelled and money is still here (`captured`, `captured_and_pending`), a second field, `moneyBack`, says what
+becomes of it. It is on the cancelled booking and on the refund page, for the traveller only:
+
+| `moneyBack` | When | The payer reads, after the text above |
+| --- | --- | --- |
+| `by_itself` | Nothing is in the way. It uses the same checks as the code that asks for the refund | Your Buddy cancelled, so the money that was taken is being returned to you. You do not need to ask for it |
+| `support` | An earlier refund failed, there is or was a dispute, a time is missing, or support has it for another reason | Your Buddy cancelled. Our support team checks this payment before any money is returned. You do not need to ask for it |
+| Not sent | Support has closed it and the money is still here, it was cancelled more than 30 days ago, or it cannot be read within 2 seconds | Nothing more |
+
+It never says that the money was returned before it was. Before cancelling, the Buddy reads that the traveller's money is
+returned without a request, and when support looks at it first. The payment page says the same.
 
 Money comes back by a refund or by a lost dispute. A dispute can be over a part only, so the amounts that were lost are
 read from the dispute record, and the rest still counts as taken.
@@ -64,6 +80,8 @@ way in which a payment is ended.
 4. An attempt that did not end is marked `provider_cancel_owed`, which the Finance branch's report names
    `payment_end_not_confirmed`.
 5. **Taken all the same**: the refund process is asked once it is on record, by its own rules.
+6. **Paid before, and the Buddy cancelled**: it is asked for in the same turn, at once by the route and otherwise by the sweep.
+   Each payment of the booking is decided and asked for by itself (`RefundRequest.paymentId`).
 
 ### Every way a Buddy booking becomes cancelled
 
@@ -97,11 +115,33 @@ No open payment can exist, or nothing is cancelled:
 
 | Cancelled | Taken after that | Paid before that |
 | --- | --- | --- |
-| Before the start, by anybody | Refunded in full, once | The traveller asks for it. Refunded in full |
-| After the start, by the Buddy | Refunded in full, once (`provider_cancelled`) | The traveller asks for it. Refunded in full |
-| After the start, by anybody else | The rules refuse it. The traveller is offered to ask, and support decides | The same |
-| The time of the start is not known | Put into the support queue, once | The traveller asks for it. Support decides |
-| The time of the cancellation is not known | Put into the support queue once the start has passed, because nobody can say whether it was paid before. Until then all of it is due when the traveller asks | The same |
+| By the Buddy, before the start | Refunded in full, once | **The same, without a request** |
+| By the Buddy, after the start | Refunded in full, once (`provider_cancelled`) | **The same, without a request** |
+| By anybody else, before the start | Refunded in full, once | The traveller asks for it. Refunded in full |
+| By anybody else, after the start | The rules refuse it. The traveller is offered to ask, and support decides | The same |
+| By the Buddy, and the time of the start or of the cancellation is not known | Put into the support queue, once | The same |
+| By anybody else, and the time of the start is not known | Put into the support queue, once | The traveller asks for it. Support decides |
+| By anybody else, and the time of the cancellation is not known | Put into the support queue once the start has passed, because nobody can say whether it was paid before. Until then all of it is due when the traveller asks | The same |
+
+### When a person looks first
+
+Whatever would go back by itself according to this table goes to the support queue instead, once, when for that payment
+
+- any refund failed or was cancelled at the provider, also one that support made, or
+- there is any dispute on record, open or closed, won or lost, or
+- the refund process refuses it for good, such as when the Buddy was already paid.
+
+**A dispute that Portava won** puts the payment back to `succeeded`, as if there had been none. It is recognised by its entry
+in the dispute record (`disputes`, migration 4344), which stays. Disputes that were closed before 4344 have no entry there.
+What a lost dispute took is not counted as money that is still here, so a payment that was lost whole needs nobody.
+
+The entry is written with its reason in one write, so an interruption cannot leave one that the sweep would take for a
+request of the traveller. A request of the traveller that is under way is enough. After support has closed it, it is not put
+there again. If a person has asked for the refund again in the meantime, it is on its way and nobody is called.
+
+It makes no difference who is first: when the Buddy cancelled, a request of the traveller does not go around the person
+either. When somebody else cancelled, the traveller's own request still goes through the rules as before, also after a
+dispute. One payment that waits for a person, or that cannot be read, does not hold up another one of the same booking.
 
 **"Taken after that" is read from the books.** The entry of a capture (`payment_transactions`, key
 `rabpay:<payment>:captured:<n>…`) holds the provider's time of the first report of that capture, and the time at which it was
@@ -110,12 +150,12 @@ itself only if it was booked since the cancellation, **and** taken no earlier th
 two clocks that differ. So money that was paid before the cancellation goes back when the traveller asks, whenever the report
 reaches us. If the times cannot be read, nothing is refunded on a guess, and the next sweep tries again.
 
-Whether money that was paid **before** the Buddy cancelled should also go back without a request is a question for the owner.
-`goesBackByItself` in `cancelledBookingStop.ts` is the one place that decides it.
+For the Buddy's cancellation these times do not matter. `goesBackByItself` in `cancelledBookingStop.ts` is the one place that
+decides what goes back without a request.
 
-A payment is looked at for 30 days after it was last written. A refund that the provider gave up on is not sent again by
-itself: the sweep does not ask after **any** refund of the payment failed, also one by support. It passes `worker: true`, so the
-Finance branch refuses it too (`refund_failed_before`).
+A payment is looked at for 30 days after it was last written, and when the Buddy cancelled for 30 days after the cancellation,
+however long ago it was paid. A refund that the provider gave up on is never sent again by itself. The system passes
+`worker: true`, so the Finance branch refuses it too (`refund_failed_before`).
 
 ### The times that the rules use cannot move afterwards
 
@@ -126,6 +166,9 @@ Finance branch refuses it too (`refund_failed_before`).
   cancellation, also over `cancelled_by_buddy`. For the traveller who then asks, an early cancellation by the Buddy looks like a
   late one by the system, and support has to decide. The closing has its own worker, which asks for the full refund
   (`service_unavailable`), so the money does not depend on it. Keeping the first time and status needs a migration.
+  Until then there is one gap: the Buddy had cancelled, the refund was stored, the provider did not answer, and the late
+  booking is closed before the next sweep. The sweep then no longer counts it as cancelled by the Buddy, and the rescue
+  worker's own refund waits behind the stored one. Finance's report names a refund without an answer.
 
 ### Who asked for the refund
 
@@ -135,7 +178,7 @@ Finance branch refuses it too (`refund_failed_before`).
 | --- | --- | --- |
 | The traveller, with a refund request | `traveler` | The traveller |
 | The Buddy, through the older refund route | `buddy` | The Buddy |
-| The system, in the sweep | `admin` | None |
+| The system, when the booking is cancelled or in the sweep | `admin` | None |
 | Support | `admin` | None |
 
 The reason stays the cancellation: `provider_cancelled` or `cancelled_before_service`. The system has no role of its own,
@@ -165,11 +208,11 @@ POST /api/rent-a-buddy/bookings/:bookingId/refund-request   { reason, details?, 
 | | What happens by itself | What a person decides |
 | --- | --- | --- |
 | Cancelled before its start, whenever it was asked or captured | Open attempts ended, money refunded in full, once | Nothing |
-| Cancelled by the Buddy after the start | Open attempts ended, money refunded in full, once | Nothing |
+| Cancelled by the Buddy, at any time | Open attempts ended, money refunded in full, once, also without a request | Nothing, unless a refund failed or there was a dispute |
 | Otherwise cancelled after the start | Open attempts ended | The refund |
 | The time of the start or of the cancellation is not known, whoever cancelled | Open attempts ended. If money was taken and nobody asked, the request is put into the queue | The refund |
 | Not cancelled | Attempts from before the request ended. A payment started later is left alone. If it is then cancelled before its start, the refund goes on by itself | The refund |
-| A second payment was taken as well, and the refund process covers only the first | The first is refunded | The second. The note says that money is held that no refund is on its way for |
+| A second payment was taken as well | Each is refunded, once | Only one that has something in its way. If money is held that no refund is on its way for, the note says so |
 | A refund that support made was never answered by the provider | Nothing is refunded, because it may have gone out. It goes on once Finance has settled it | Finance: `refund_outcome_unknown` in the report after an hour, `reconcile-refund` after 24 hours |
 | The provider gave up on the refund | Nothing more is sent | Whether it is sent again |
 | No payment on record, or settled before it was asked for | Nothing | What the traveller means |
@@ -209,14 +252,16 @@ Nothing waits for ever. The sweep goes on asking, and a person is told to look a
 | `buddyCancelledPayment.test.ts` | The message over HTTP: every state, no trip, a deleted trip, no Trail, several attempts, disputes over a part, a read that never answers, two cancellations at once, the Buddy's view. Every route that cancels asks the processor, after the cancellation was stored, and not when it was refused |
 | `rentABuddyAdminResolveDisputeFavorTraveler.test.ts`, last block | The same for a dispute: only when the booking is cancelled by it |
 | `rentBuddyPaymentSlice.test.ts`, last block | The real checkout: a late and repeated webhook, a lost answer to a cancellation, a confirmation that arrives after the processor ended the payment |
-| `buddyRefundRequest.test.ts` | The routes over HTTP with the real checkout, refund and webhook code: failed and several attempts, a processor that does not answer, a capture that arrives first or only after the start, a second payment taken, a refund that was never answered, an attempt without a reference, more than a day, words that are added, an interruption at each step, support taking over, a pile of reports by others, who may ask. Cancelling without a request: each canceller, a processor that is down or never answers, an interruption before it was asked, a capture before, during and after, two attempts both taken, after the start, a refund that failed, a checkout still at work, a request at the same time, hundreds that never end. Paid before: one more report of the same amounts, a failed refund, a dispute that was won, 30 seconds and 3 seconds before, reported late. The clocks. Times that cannot be read or are missing. Who asked, also at the same moment |
-| `db/rabCancelledBookingStop.db.test.ts` | The same on the migrated schema with separate worker processes: cancelled in the app and in the database alone, each route and each database function in the list above, with Rent a Buddy switched off during the sweep, a worker stopped before and after the processor ended the payment, two cancellations and two sweeps at once with a capture, the books after the refund, a capture from before that is reported late, a missing start, the 30 days, 450 attempts in front |
+| `buddyRefundRequest.test.ts` | The routes over HTTP with the real checkout, refund and webhook code: failed and several attempts, a processor that does not answer, a capture that arrives first or only after the start, a second payment taken, a refund that was never answered, an attempt without a reference, more than a day, words that are added, an interruption at each step, support taking over, a pile of reports by others, who may ask. Cancelling without a request: each canceller, a processor that is down or never answers, an interruption before it was asked, a capture before, during and after, two attempts both taken, after the start, a refund that failed, a checkout still at work, a request at the same time, hundreds that never end. Paid before: one more report of the same amounts, a failed refund, a dispute that was won, 30 seconds and 3 seconds before, reported late. The Buddy cancels after it was paid: before and after the start, paid months before, the traveller asks first, a dispute that is open, won or lost, a refund that failed before or after, a Buddy who was paid already, a missing time, records that cannot be read, an entry for support that cannot be stored. Two payments taken, before and after the cancellation, for each canceller. The two lists of the sweep, page by page. The clocks. Times that cannot be read or are missing. Who asked, also at the same moment |
+| `db/rabCancelledBookingStop.db.test.ts` | The same on the migrated schema with separate worker processes: cancelled in the app and in the database alone, each route and each database function in the list above, with Rent a Buddy switched off during the sweep, a worker stopped before and after the processor ended the payment, two cancellations and two sweeps at once with a capture, the books after the refund, a capture from before that is reported late, a missing start, the 30 days, 450 attempts in front. The Buddy cancels after it was paid: before and after the start, a worker that stops while it asks for the refund, paid 90 days before, a dispute that is open or won, a refund that failed, two payments taken |
 | `db/rabRefundRequests.db.test.ts` | The same on the migrated schema with separate worker processes: a worker stopped before and after the processor ended the payment, two workers and two sweeps at once, the books after a refund, support taking over in the middle, a capture after the start, 700 reports by somebody else with ids, notes and dates of their own, words added by two workers at once |
 | `rentBuddyPaymentRules.test.ts` | The refund rule: cancelled before, at and after the start, and without a time |
 | `refundRequest.component.test.tsx`, `bookingWrites.component.test.tsx`, `lateRescue.component.test.tsx` | The page, the booking and the late rescue panel: every state, two taps, lost replies, refusals, words that did not get in, who is offered it, and no "cleared" while a payment can still be taken |
 
 The new tests fail on the code before this change. Every deliberate fault was caught: for the message and the refund
-request 60 on the server and 20 in the app, for ending the payment on cancellation 38.
+request 60 on the server and 20 in the app, for ending the payment on cancellation 38, and for the money that goes back when
+the Buddy cancelled 32 of 33. The last one only drops a check that saves the booking page three reads, and another check has
+the same effect.
 
 Run the database suite on a migrated local database:
 
@@ -228,14 +273,19 @@ LOCAL_DB_URL=… SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy
 ## For integration
 
 - **This goes in with or after the Finance branch (`claude/finance-attempts`).** `openAttempts.ts` is byte for byte its
-  file of commit `265f5bcc2` (sha256 `d712a14a8713…`), so both can be merged. With that branch the refund process
-  covers every payment of a booking. Without it, only the first, and the request for a second one goes to a person.
+  file of commit `265f5bcc2` (sha256 `d712a14a8713…`), so both can be merged.
   `RefundRequest.worker` is declared here with that branch's own words, and is read only there.
+- `RefundRequest.paymentId` is new, and is the only change in `refunds.ts` for decision 7: one function that reads the
+  payments asked for, and one line that calls it. Nothing else in the refund process knows about it. Without it, a request
+  for a booking with two captured payments took the first one (this branch) or both (Finance), so a payment from before the
+  traveller's cancellation went back together with one from after it.
 - **The release must not have this branch without Finance.** Only there is the race with a checkout that is still at work closed.
-- A trial merge with Finance commit `a8208bbc9` conflicts only in the `test` line of `package.json` (keep both sides). On it the
-  server type-checks, 603 tests around Buddy payments pass, and with migrations 4392 to 4396 installed so do both
-  database suites here and Finance's suites for failed refunds, refunds by hand, refund reconciliation, payout claims, reviewed
-  refunds, disputes and disputed payouts. Finance's other database suites were not run on it.
+- A trial merge with Finance commit `515993801` conflicts in the `test` line of `package.json` and in the list
+  `unappliedSchemaReads.json` (keep both sides of each). On it the server type-checks, 536 tests around Buddy payments
+  pass, and with its migrations up to 4406 installed so do all 17 database suites about Buddy refunds, payments, disputes,
+  losses and payouts, both suites here among them. Finance's other database suites were not run on it.
+- There a refund that a server was just sending is left alone for 3 minutes (`REFUND_LEASE_MS`), also when that server stopped. The next
+  sweep after that goes on with it.
 - `refunds.ts` is edited in two rules. `decideRefund`: a booking that was cancelled before its start. `decideRefund` and
   `refundPermission`: the traveller may ask for `provider_cancelled` when our own record says that the Buddy cancelled, with
   both times. Before, that request was sent in the Buddy's name. `ledgerPostings.ts` and `ledgerAdapter.ts` can also read the
@@ -252,8 +302,6 @@ LOCAL_DB_URL=… SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy
 ## Not changed, and open
 
 - If the first report of a capture never reaches the books, the time of a later one counts as the time it was taken.
-- With two captured payments, one from before the cancellation and one from after it, the refund process covers both
-  (Finance branch), so the first goes back with the second.
 - **No button in the app issues a refund that support decides on.** Support sees the request there, and has to send
   `POST …/payment/refund` with `support_decision` by other means.
 - No screen starts a Buddy payment yet.

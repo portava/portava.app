@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { CANCELLABLE_STATUSES } from "../../../lib/rentBuddyBookingStatus.js";
 import { readPaymentOutcome, type BookingPaymentOutcome } from "./cancelledBookingPayment.js";
-import { cancelledInTime, isByTheRules, isCancelled, nothingIsTaken, refundByTheRules, refundRule } from "./cancelledBookingStop.js";
+import { asksAgain, cancelledInTime, isByTheRules, isCancelled, LOOKED_AT_FOR_MS, nothingIsTaken, refundByTheRules, refundRule, whyNotByItself, type ForSupport } from "./cancelledBookingStop.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, Write } from "./model.js";
 import { CHECKOUT_LEASE_MS, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
@@ -57,7 +57,7 @@ export interface RefundRequestRow {
 export interface RefundRequestStore {
   /** This person's refund requests on this booking, newest first. */
   list(bookingId: string, reporterId: string): Promise<Read<readonly RefundRequestRow[]>>;
-  /** `conflict: true` when a request with this id is stored already. */
+  /** With its notes. `conflict: true` when a request with this id is stored already. */
   insert(row: RefundRequestRow): Promise<Write>;
   /** Only while it is open and its notes are as they were read: `conflict: true` when somebody changed it. */
   note(held: RefundRequestRow, patch: { readonly notes: string; readonly status?: "resolved"; readonly updatedAt: string }): Promise<Write>;
@@ -88,8 +88,14 @@ const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.ge
 /** A person is needed, alone or beside the waiting. */
 const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
+/** In the support queue without a request of the traveller. */
+const BY_THE_SYSTEM = "Added by Portava: this booking was cancelled, and money was taken for it.";
+/** Also after the traveller has added to it. */
+const addedBySystem = (r: RefundRequestRow) => r.details?.startsWith(BY_THE_SYSTEM) === true;
+
 const SETTLED: readonly BookingPaymentOutcome[] = ["none", "ended", "returned"];
 const settledNote = (o: BookingPaymentOutcome) => `${AUTOMATIC}: ${o === "ended" ? "the payment provider ended the payment. Nothing was taken." : "the money was returned."}`;
+const closedByItself = (r: RefundRequestRow) => r.status === "resolved" && (r.notes === settledNote("ended") || r.notes === settledNote("returned"));
 
 /**
  * Which attempts this request is about. A booking that still stands can be paid again after the request, and that
@@ -107,7 +113,7 @@ const STILL_HELD = "still_held";
 function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown, now: Date): string {
   const facts = [
     b.status === "cancelled_by_buddy" ? `The Buddy cancelled it${refundRule(b, now) ? ", which is a full refund by the rules" : ""}.` : "",
-    b.startsAt && Date.parse(r.createdAt) < Date.parse(b.startsAt) ? "It was asked for before the start." : "",
+    !addedBySystem(r) && b.startsAt && Date.parse(r.createdAt) < Date.parse(b.startsAt) ? "It was asked for before the start." : "",
     cancelledInTime(b) ? "It was cancelled before the start, which is a full refund by the rules." : "",
   ].filter(Boolean).join(" ");
   const why = !isCancelled(b) ? `the booking is not cancelled (${b.status})`
@@ -115,6 +121,7 @@ function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown, no
     : error === "for_support" || error === "contact_support" ? `the time of ${b.startsAt ? "the cancellation" : "the start of the booking"} is not known`
     : error === "prior_payout_review" ? "the Buddy was already paid, so Finance decides who covers it"
     : error === "nothing_to_refund" ? "the payment is disputed with the payer's bank"
+    : error === "disputed" ? "there is, or was, a dispute about the payment with the payer's bank"
     : error === STILL_HELD ? "money for this booking is held that no refund is on its way for, such as a second payment"
     : error === "refund_given_up" ? "Finance decided that the refund is not asked for again"
     : error === "refunded_by_hand" ? "money went back on this payment by hand, and Finance says whether that was this refund"
@@ -122,9 +129,8 @@ function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown, no
     : `the automatic refund was refused (${String(error)})`;
   return `needs a decision: ${why}.${facts ? ` ${facts}` : ""}`;
 }
-
-/** The provider or our records may still answer, and asking again cannot refund twice. */
-const asksAgain = (r: SliceOutcome) => r.httpStatus < 300 || r.httpStatus >= 500 || ["refund_in_progress", "payment_reconciling", "cancel_failed"].includes(String(r.body["error"]));
+/** The same as a note, which is a person's from then on. */
+const decision = (why: string) => `${why[0]!.toUpperCase()}${why.slice(1)}`;
 
 /**
  * What became of the refund of each payment that held money when it was asked for. Null: it is on its way.
@@ -203,7 +209,7 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
   if (decide) {
     const open = after !== "captured", later = !isCancelled(b) && mayStillCancel(b, deps.now());
     const goesOn = [open ? "Another payment attempt is still being ended." : "", later ? "If it is cancelled before its start, the refund goes on by itself." : ""].filter(Boolean).join(" ");
-    await note(goesOn ? automatic(`, and ${decide} ${goesOn}`) : `${decide[0]!.toUpperCase()}${decide.slice(1)}`);
+    await note(goesOn ? automatic(`, and ${decide} ${goesOn}`) : decision(decide));
     return;
   }
   if (missing) { await look(LOOK.unanswered); return; }
@@ -229,6 +235,24 @@ const windowClosed = (deps: PaymentSliceDeps, b: BookingForPayment): boolean =>
   b.completedAt !== null && deps.now().getTime() - Date.parse(b.completedAt) > REFUND_REQUEST_WINDOW_HOURS * 3_600_000;
 
 /**
+ * The Buddy cancelled, and money of the booking is still here (owner, 2026-12-19): it goes back "by_itself", or "support"
+ * looks at it first. The same checks as when it is asked for (refundByTheRules), so this does not promise what nobody does.
+ * Null when neither can be said: a person has decided about it since, it was cancelled too long ago, or something cannot
+ * be read.
+ */
+export type MoneyBack = "by_itself" | "support";
+export async function moneyBack(deps: PaymentSliceDeps, b: BookingForPayment, rows: readonly RefundRequestRow[], payment: BookingPaymentOutcome): Promise<MoneyBack | null> {
+  if (b.status !== "cancelled_by_buddy" || (payment !== "captured" && payment !== "captured_and_pending")) return null;
+  if (rows.some((r) => unfinished(r) && needsPerson(r, deps.now()))) return "support";
+  const since = Date.parse(b.cancelledAt ?? "");
+  if (rows.some((r) => !unfinished(r) && !closedByItself(r) && !(Date.parse(r.updatedAt) < since))) return null;
+  try {
+    if (await whyNotByItself(deps, b)) return "support";
+    return deps.now().getTime() - since <= LOOKED_AT_FOR_MS ? "by_itself" : null;
+  } catch (err) { logger.warn({ err, bookingId: b.bookingId }, "whether the money of a cancelled booking goes back by itself could not be read"); return null; }
+}
+
+/**
  * What the traveller sees. `progress`:
  *   waiting    the payment provider has not confirmed yet
  *   support    a person decides
@@ -237,9 +261,9 @@ const windowClosed = (deps: PaymentSliceDeps, b: BookingForPayment): boolean =>
 async function view(deps: PaymentSliceDeps, requests: RefundRequestStore, b: BookingForPayment, httpStatus: number, answer: { readonly received?: boolean } = {}): Promise<SliceOutcome> {
   const all = await requests.list(b.bookingId, b.travelerId);
   if (!all.ok) return UNREADABLE;
-  const r = all.value.find(unfinished) ?? all.value[0];
+  const r = all.value.find(unfinished) ?? all.value[0], payment = await readPaymentOutcome(deps.store, b.bookingId), back = await moneyBack(deps, b, all.value, payment);
   return outcome(httpStatus, {
-    payment: await readPaymentOutcome(deps.store, b.bookingId), bookingCancelled: isCancelled(b),
+    payment, ...(back ? { moneyBack: back } : {}), bookingCancelled: isCancelled(b),
     request: r ? { id: r.id, createdAt: r.createdAt, details: r.details, progress: !unfinished(r) ? "finished" : needsPerson(r, deps.now()) ? "support" : "waiting" } : null,
     mayAsk: !(r && unfinished(r)) && !windowClosed(deps, b),
     windowHours: REFUND_REQUEST_WINDOW_HOURS, ...answer,
@@ -319,20 +343,21 @@ export async function submitRefundRequest(
   return view(deps, requests, b, stored ? 201 : 200, { received });
 }
 
-const BY_THE_SYSTEM = "Added by Portava: this booking was cancelled, and money was taken for it.";
 /**
- * Money was taken for a cancelled booking, and only support can say what is due (refundRule). Nobody asked for it, so it is
- * put into the support queue here, once: a person looks at it, and the traveller reads that on the booking's refund page. A
- * request of the traveller that is under way is enough.
+ * Money of a cancelled booking that only a person can decide about (stopCancelledBooking). Nobody asked for it, so it is
+ * put into the support queue here, once, with the reason in the same write: nothing about it is automatic. The traveller
+ * reads on the booking's refund page that support has it. A request of the traveller that is under way is enough.
  */
-export async function handToSupport(deps: PaymentSliceDeps, requests: RefundRequestStore, b: BookingForPayment): Promise<void> {
-  const before = await requests.list(b.bookingId, b.travelerId);
-  if (!before.ok) throw new Error(before.detail);
-  if (before.value.some((r) => unfinished(r) || r.details === BY_THE_SYSTEM)) return;
-  const at = deps.now().toISOString();
-  const row: RefundRequestRow = { id: requestId(b, before.value[0]?.id ?? null), bookingId: b.bookingId, reporterId: b.travelerId, status: "open", notes: null, createdAt: at, updatedAt: at, details: BY_THE_SYSTEM };
-  const w = await requests.insert(row);
-  if (w.ok) await work(deps, requests, b, row); // what it could not finish goes on like any other request
+export async function handToSupport(deps: PaymentSliceDeps, requests: RefundRequestStore, { booking: b, why }: ForSupport): Promise<void> {
+  const list = async () => { const r = await requests.list(b.bookingId, b.travelerId); if (!r.ok) throw new Error(r.detail); return r.value; };
+  const before = await list();
+  if (before.some((r) => unfinished(r) || addedBySystem(r))) return;
+  const at = deps.now().toISOString(), blank: RefundRequestRow = { id: requestId(b, before[0]?.id ?? null), bookingId: b.bookingId, reporterId: b.travelerId, status: "open", notes: null, createdAt: at, updatedAt: at, details: BY_THE_SYSTEM };
+  const row = { ...blank, notes: decision(whyPerson(b, blank, why, deps.now())) };
+  let w = await requests.insert(row);
+  // Another sweep stored it, or the traveller's own request got this id. If neither, somebody else took the id, as in submitRefundRequest.
+  if (!w.ok && w.conflict) w = (await list()).some((r) => r.id === row.id) ? { ok: true } : await requests.insert({ ...row, id: deps.newId() });
+  if (!w.ok) throw new Error(w.detail);
 }
 
 /** How many bookings one sweep works on, and how many requests it looks at to find them: so many of each kind, so often. */
@@ -396,7 +421,7 @@ export function supabaseRefundRequestStore(sc: any): RefundRequestStore {
   return {
     list: (bookingId, reporterId) => many(table().select(COLUMNS).eq("booking_id", bookingId).eq("reporter_id", reporterId).eq("category", "refund_request").order("created_at", { ascending: false })),
     insert: (r) => written(table().insert({
-      id: r.id, booking_id: r.bookingId, reporter_id: r.reporterId, category: "refund_request", details: r.details, status: r.status, created_at: r.createdAt, updated_at: r.updatedAt,
+      id: r.id, booking_id: r.bookingId, reporter_id: r.reporterId, category: "refund_request", details: r.details, status: r.status, admin_notes: r.notes, created_at: r.createdAt, updated_at: r.updatedAt,
     }).select("id")),
     note: (held, patch) => {
       const q = table().update({ admin_notes: patch.notes, updated_at: patch.updatedAt, ...(patch.status ? { status: patch.status, resolved_at: patch.updatedAt } : {}) }).eq("id", held.id).eq("status", "open");
