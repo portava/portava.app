@@ -1,5 +1,5 @@
 /**
- * Current registry: 76 schedulers; 26 reported, 13 durable, 48 with no trace (the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
+ * Current registry: 78 schedulers; 28 reported, 13 durable, 48 with no trace (the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -84,7 +84,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startDiscoveryCacheCleanup" },
   { start: "startDiscoveryCacheWarmer" },
   { start: "startDiscoveryServeLogRetentionScheduler", reportedAs: ["discoveryServeLogRetention"], persists: ["discoveryServeLogRetention"] },
-  { start: "startDiscoveryTrendRebuildScheduler" },
+  { start: "startDiscoveryTrendRebuildScheduler" }, { start: "startEndingNoticeScheduler", reportedAs: ["rentBuddyEndingNotices"] }, // 4406; line-neutral
   { start: "startEventLifecycleScheduler" },
   { start: "startEventWaitlistSweeper", reportedAs: ["eventWaitlistSweeper"] },
   { start: "startFxRefreshLoop" },

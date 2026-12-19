@@ -176,6 +176,7 @@ describe("v2 migration checks on the service client", () => {
     ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
       'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4405', ['rpc/rab_open_booking_chat']],
+    ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],
     ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],

@@ -55,3 +55,16 @@ it('reviews a fixed milestone, requires its tax credit receipt and restores the 
     expect(decideSegmentCase).toHaveBeenCalledTimes(2);
   } finally {alert.mockRestore();}
 });
+
+it('says that a hold is confidential, and lets Finance change its amount',async()=>{
+  const served={began_at:'2040-08-01T10:00Z',ended_at:'2040-08-01T13:00Z',currency:'USD'};
+  (listServiceAppeals as jest.Mock).mockResolvedValue({ok:true,data:[]});
+  (listSegmentCases as jest.Mock).mockResolvedValue({ok:true,data:[
+    {id:'hidden',internal_hold:true,reviewed_total_minor:6000,rab_served_segments:{...served,agreed_minor:6000}},
+    {id:'ordinary',internal_hold:false,reviewed_total_minor:5000,rab_served_segments:{...served,agreed_minor:5000}}]});
+  await render(<ServiceCases/>);
+  await fireEvent.press(await screen.findByText('Settlement'));
+  expect(await screen.findAllByText(/Confidential hold\. Neither person can see it/)).toHaveLength(1);
+  const [hidden,ordinary]=screen.getAllByLabelText('Service amount due in minor units');
+  expect([hidden.props.value,hidden.props.editable,ordinary.props.value,ordinary.props.editable]).toEqual(['6000',true,'5000',false]);
+});

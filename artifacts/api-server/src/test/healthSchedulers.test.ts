@@ -62,7 +62,7 @@ const EXPECTED_JOBS = [
   "inviteSlotReconciler",
   "zombieTokenSweeper",
   "eventWaitlistSweeper",
-  "rentBuddyRequestSweeper",
+  "rentBuddyRequestSweeper", "rentBuddyEndingNotices",
   "inviteSlotSweeper",
   "callSweepScheduler",
   "tripCrewLiveShareScheduler",

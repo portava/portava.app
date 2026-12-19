@@ -40,7 +40,7 @@ import { runSchemaDriftCheck } from "./lib/schemaDriftCheck";
 import { startCreatorActivityScoreScheduler } from "./lib/creatorActivityScoreScheduler"; import { startPlaceCooccurrenceRebuildScheduler } from "./lib/discoveryPlaceCooccurrence.js"; /* census-discovery §95 (DV-72): hourly, one flag read until discovery_place_cooccurrence_enabled (3496, FALSE) */ import { startCreatorAttributionScheduler } from "./lib/creatorAttributionScheduler"; import { startDiscoveryTrendRebuildScheduler } from "./lib/discoveryTrendRebuildScheduler.js"; // census-discovery §52 (DV-56); §84 (DC-07)
 import { startRankingFatigueSweeper } from "./lib/rankingFatigueSweeper";
 import { startTrustMaintenanceScheduler } from "./lib/trustMaintenanceScheduler";
-import { startBuddyRequestSweeper } from "./lib/rentBuddyRequestSweeper";
+import { startBuddyRequestSweeper } from "./lib/rentBuddyRequestSweeper"; import { startEndingNoticeScheduler } from "./lib/rentBuddyEndingNotices";
 import { startNotificationMaintenanceScheduler } from "./lib/notificationMaintenanceScheduler.js";
 import { startPostPlaceBackfillWorker } from "./lib/places/postPlaceBackfillWorker";
 import { startMediaDedupWorker } from "./lib/media/mediaDedupWorker.js"; import { startMediaProcessingWorker } from "./lib/media/mediaProcessingWorker.js"; import { startPendingUploadSweepScheduler } from "./lib/media/pendingUploadSweepScheduler.js"; import { startMessageMediaPartsSweepScheduler } from "./lib/messageMediaPartsSweep.js"; // census-telegraph T223 (3656)
@@ -343,6 +343,7 @@ app.listen(port, (err) => {
   // dispute window closes (so a completed booking never auto-confirms), and no
   // reported no-show ever escalates to a dispute.
   startBuddyRequestSweeper();
+  startEndingNoticeScheduler(); // what both people of a Buddy booking are told, 15 minutes after any ending (4406)
   // Drives the notification pipeline's two scheduled jobs. Neither had a
   // driver: NotificationDigestService.runForAllUsers and
   // NotificationService.expireOldNotifications were reachable ONLY from

@@ -43,6 +43,8 @@ type Op = keyof BookingPaymentStore;
 
 export interface MemoryStore extends BookingPaymentStore {
   readonly bookings: Map<string, BookingForPayment>;
+  /** Bookings with an open internal hold (rab_internal_holds, 4406). */
+  readonly internalHolds: Set<string>;
   readonly recipients: Map<string, RecipientRecord>;
   readonly payments: Map<string, BookingPaymentRecord>;
   readonly refunds: Map<string, RefundRecord>;
@@ -63,6 +65,7 @@ export interface MemoryStore extends BookingPaymentStore {
 
 export function createMemoryStore(): MemoryStore {
   const bookings = new Map<string, BookingForPayment>();
+  const internalHolds = new Set<string>();
   const recipients = new Map<string, RecipientRecord>();
   const payments = new Map<string, BookingPaymentRecord>();
   const refunds = new Map<string, RefundRecord>();
@@ -99,7 +102,7 @@ export function createMemoryStore(): MemoryStore {
       : null;
 
   const store: MemoryStore = {
-    bookings, recipients, payments, refunds, payouts, events, disputeEvidence, bookingStatusWrites, parties,
+    bookings, internalHolds, recipients, payments, refunds, payouts, events, disputeEvidence, bookingStatusWrites, parties,
     failNext(op, times = 1) { failing.set(op, times); },
     partyOf: (profileId) => partyIdFor(profileId),
     removeIdentity(profileId) { parties.delete(profileId); },
@@ -113,6 +116,7 @@ export function createMemoryStore(): MemoryStore {
     }),
 
     loadBooking: (id) => r("loadBooking", () => clone(bookings.get(id) ?? null)),
+    internalHold: (id) => r("internalHold", () => internalHolds.has(id)),
     setBookingPaymentStatus: (id, status, expectedStatus) => w("setBookingPaymentStatus", () => {
       const b = bookings.get(id);
       if (!b) return { ok: false, conflict: false, detail: "no booking" };
