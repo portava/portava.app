@@ -4620,8 +4620,8 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "bb52619ad13af72d1d2ed86fdf72fe4e97ee5a0b",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "5625f7339e489b9ff4b1bd0dc5ff65d50e1e94ca",
-        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "87bae8c89b48ca8695ef939e3f65cec7bdb59955",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "15c59a79f57e1a2aaa1106859ae436293ece05c5",
+        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "a7caf2ae8b718f55fb56bfc7563d7844eba92678",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
         "artifacts/api-server/src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql": "4b428285553e0bc4901f3eb956b98bf0ea3cecd8",
@@ -4652,7 +4652,7 @@
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "5122e9d8f4d8bd683300fef25c4b135b080bd18a",
         "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "573d78b933f2872b5650d36da846c2948425d64d",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
-        "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "da16c8dc45bae90879284b84d565da60e6d77461"
+        "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "dc930c68e4190d1a184b2a6490da7101868c7af6"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -4756,7 +4756,8 @@
       "review20261218TripInvites": "The invite-link routes ask whether the link's creator may invite, with the create route's own canEditTrip rule and the trip's event log (inviteLinkAuthority.ts). Migration 4396 leaves trip_invite_links to the API, drops trips_insert_test and cancels the links that exist. Accept names an ended trip with preview's reason, trip_inactive. TR104 (who may invite) and TR112 (client writes denied by default) stay C: both rules now also cover invite links, and nobody gains access. The two tripInviteAccess suites and their copy helper run on disposable local databases. No deployment.",
       "review20261219TrailAndInvites": "The payment tests cover cancellation against capture, release of holds, shared fare recovery, stale notices and order-dependent postconditions. The payer alone receives the pending notice. Its push respects quiet hours and is independent of the ordinary trip notification budget. The cancelled trip still routes to outstanding payment follow-up. The invite-link policy and SQL fixtures are reviewed separately. No live processor result is inferred.",
       "review20261219BuddyChat": "The Buddy booking chat SQL suite checks concurrent accept and open, partial failure, retry, membership and inbox delivery. It does not change trip planning or assert the combined database already passed.",
-      "review20261219Notification": "The shared push helper now retains the retry class and retries only affected tokens. Cutover tests require the local gateway origin and reject redirects. The local worker exercises claims and delivery recovery. No provider or physical device result follows from those fixtures."
+      "review20261219Notification": "The shared push helper now retains the retry class and retries only affected tokens. Cutover tests require the local gateway origin and reject redirects. The local worker exercises claims and delivery recovery. No provider or physical device result follows from those fixtures.",
+      "review20261219ChatAndRecovery": "Booking chat fixtures now check restoration, safety removal, inbox links and older servers. Notification fixtures test progress past withheld rows and use isolated worker controls for overdue and alarm passes without provider calls. These changes affect test coverage only."
     },
     {
       "census": "census-map.md",
