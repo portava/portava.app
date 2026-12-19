@@ -15,7 +15,11 @@ import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
 const databaseUrl = process.env.BOOKING_OWNER_DB!;
-if (!process.send || !/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost):\d+\/booking_owner_[a-z0-9_]+$/.test(databaseUrl))
+// Loopback by any of its names: CI reaches its service container as localhost. A query string
+// is refused because pg would take another host from it.
+const target = new URL(databaseUrl);
+if (!process.send || !/^postgres(ql)?:$/.test(target.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
+  || !/^\/booking_owner_[a-z0-9_]+$/.test(target.pathname) || target.search || target.hash)
   throw new Error("bookingOwnerBuddyApiProcess runs only against a booking-owner throwaway database on loopback");
 
 const outside: string[] = [];
@@ -83,4 +87,6 @@ process.on("message", (m: { ask: number; command: string; args: unknown[] }) => 
     catch (err) { process.send!({ answer: m.ask, error: (err as Error).stack ?? String(err) }); }
   })();
 });
+// The listener and the pool would outlive a suite that died without stopping this process.
+process.once("disconnect", () => process.exit(1));
 process.send({ ready: true });

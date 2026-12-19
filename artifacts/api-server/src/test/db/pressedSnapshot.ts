@@ -61,7 +61,9 @@ export async function assertSnapshotFixturesEmpty(db: {
 /** A row whose foreign key points at nothing (a suite that deleted its parents
  * with constraints off) dumps cleanly and cannot be restored: the database
  * would stay empty, and every later suite would fail for it. Name it here,
- * while nothing has been cleared. */
+ * while nothing has been cleared. Not handled, because no foreign key through
+ * 4390 needs it: MATCH FULL, tables that inherit, and columns whose collations
+ * differ from the referenced ones. */
 export async function assertSnapshotRestorable(db: {
   query(sql: string): Promise<{ rows: { orphans?: unknown; constraint?: unknown }[] }>;
 }) {
@@ -102,7 +104,8 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
   if (recovery && !recoveryChecksum) throw new Error(`Unfinished pressed recovery; inspect ${marker} before another replay`);
   if (recoveryChecksum && (!recovery || recovery.checksum !== recoveryChecksum || recovery.identity.cluster !== identity.cluster || recovery.identity.name !== name || recovery.baseline !== join(root, 'recovery.dump'))) throw new Error('Explicit recovery does not match the recorded fixture identity and checksum');
   await assertSnapshotFixturesEmpty(db);
-  await assertSnapshotRestorable(db);
+  // Recovery saves nothing from this state: it discards it and restores the recorded baseline.
+  if (!recovery) await assertSnapshotRestorable(db);
   if ((await db.query("SELECT 1 FROM pg_extension WHERE extname='pg_cron'")).rowCount &&
     (await db.query("SELECT current_setting('cron.launch_active_jobs',true) AS value")).rows[0].value !== 'off') throw new Error('Pressed replay requires the disposable scheduler to be disabled');
 

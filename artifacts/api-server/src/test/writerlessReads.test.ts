@@ -48,6 +48,7 @@ import {
   findWriterless,
   partition,
   findUnreachableProducers,
+  rehearsalViews,
 } from "../scripts/checkWriterlessReads.js";
 
 /** Write `files` into a throwaway dir and extract from it. */
@@ -347,5 +348,29 @@ describe("findUnreachableProducers — a producer nothing invokes", () => {
 
   it("leaves tables with no writer to the plain writerless check", () => {
     assert.deepEqual(findUnreachableProducers(reads, new Map(), () => false), []);
+  });
+});
+
+describe("rehearsalViews - views that only PR 827 creates", () => {
+  it("names exactly the two shadow report views", () => {
+    assert.deepEqual([...rehearsalViews()].sort(), [
+      "discovery_shadow_retention_policy", "discovery_shadow_serves_visible",
+    ]);
+  });
+
+  it("does not excuse a table that the copy only alters", () => {
+    const reads = new Map([["discovery_shadow_serves", [{ file: "lib/x.ts", line: 1 }]]]);
+    assert.equal(findWriterless(reads, rehearsalViews()).length, 1);
+  });
+
+  it("refuses a copy that was edited or is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "writerless-rehearsal-"));
+    try {
+      writeFileSync(join(dir, "copy.sql"), "CREATE VIEW public.circles AS SELECT 1;", "utf8");
+      assert.throws(() => rehearsalViews({ "copy.sql": "0".repeat(64) }, dir), /differs from the pinned/);
+      assert.throws(() => rehearsalViews({ "gone.sql": "0".repeat(64) }, dir), /ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

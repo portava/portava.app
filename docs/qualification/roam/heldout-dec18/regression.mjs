@@ -34,8 +34,17 @@ function normalized(row) {
   return misses;
 }
 // Only compare by value when the original fingerprint can be reproduced.
-// The frozen scorer serializes rows from an unordered SQL query.
+// The frozen scorer serializes rows from an unordered SQL query, so any journey
+// where two parties share an outing can change its fingerprint and no value.
 const baselineStates = JSON.parse(readFileSync(join(here, 'baseline-states.json'), 'utf8'));
+// Journeys whose one allowed history can be serialized in more than one order.
+function orderSensitive(batch) {
+  const misses = new Set(batch.misses);
+  return JSON.parse(readFileSync(join(here, 'expected' + batch.suffix + '.json'), 'utf8'))
+    .filter(c => (c.branches.length === 1 || misses.has(c.id))
+      && c.branches.some(steps => steps.some(step => Object.values(step.state.outings).some(o => Object.keys(o.parties).length > 1))))
+    .map(c => c.id);
+}
 function checkHistory(baseline, row, states) {
   const prior = baselineStates[row.id];
   if (!prior || row.trace === baseline.trace) {
@@ -122,14 +131,17 @@ if (process.argv[2] === '--self-test') {
       assert.throws(() => verify(batch, data));
     }
   }
+  // A missing history would turn a harmless change of row order into a failure.
+  assert.deepEqual(Object.keys(baselineStates).sort(), batches.flatMap(orderSensitive).sort());
+  const recorded = batches.flatMap(batch => reference(batch).results);
   for (const [id, states] of Object.entries(baselineStates)) {
-    const baseline = reference(batches[0]).results.find(row => row.id === id);
+    const baseline = recorded.find(row => row.id === id);
     validateStates(baseline, states);
     const withTrace = values => ({ ...baseline, trace: createHash('sha256').update(JSON.stringify(values)).digest('hex').slice(0, 16) });
     const reordered = states.map(state => Object.fromEntries(Object.entries(state).reverse()));
     checkHistory(baseline, withTrace(reordered), reordered);
     const altered = structuredClone(reordered);
-    altered[0].outings.O.remaining++;
+    Object.values(altered[0].outings)[0].remaining++;
     assert.throws(() => checkHistory(baseline, withTrace(altered), altered), /changed state values/);
     assert.throws(() => checkHistory(baseline, withTrace(altered), reordered));
   }

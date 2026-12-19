@@ -48,7 +48,7 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import {linkedOptionalBooking} from './helpers/linkedOptionalBooking.js';
 import { readTrailFundedOptions } from "../lib/masterRanking/wholeTrail.js";
-import { checkSelectedTrip, type TripsJob } from "../lib/masterRanking/tripsHandoff.js";
+import { checkSelectedTrip, _setTripsWorkerLimitForTest, type TripsJob } from "../lib/masterRanking/tripsHandoff.js";
 import { rankMasterMenu, scoreMasterCandidates, rankingDigest } from "../lib/masterRanking/rank.js";
 import express from "express";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -242,7 +242,7 @@ const writesTo = (d: Rig, table: string) => d.strict.writes.filter((w) => w.tabl
 // ── the server, the logs, the pushes ──────────────────────────────────────────
 let server: http.Server;
 let base = "";
-const logs: Array<{ level: string; msg: string }> = [];
+const logs: Array<{ level: string; msg: string }> = []; const comparisons = { started: 0, ended: 0 }; // each accepted whole-Trail review starts one after its reply; only one may run at a time
 const pushes: unknown[] = [];
 const origLogger = { warn: logger.warn, error: logger.error };
 const app = express();
@@ -253,7 +253,7 @@ before(async () => {
   app.use((req: any, _res, next) => {
     const cap = (level: string) => (o: unknown, m?: string) => { logs.push({ level, msg: String(m ?? o) }); };
     req.log = { error: cap("error"), warn: cap("warn"), info(data:{outcome?:string},message?:string) {
-      if (message==='Whole Trail proposal review') logs.push({level:'info',msg:'whole '+data.outcome});
+      if (message==='Whole Trail proposal review') { comparisons.started++; logs.push({level:'info',msg:'whole '+data.outcome}); } else if (message?.startsWith('Whole Trail ')) comparisons.ended++;
       if (message==='Whole Trail optional comparison') logs.push({level:'info',msg:JSON.stringify(data)});
     }, debug() {} };
     next();
@@ -288,7 +288,7 @@ async function call(method: string, path: string, token: string, body?: unknown,
   return { status: r.status, body: parsed, raw, etag:r.headers.get('etag'), cacheControl:r.headers.get('cache-control') };
 }
 /** Fire-and-forget work the route started after answering. */
-const settle = () => new Promise((r) => setTimeout(r, 60));
+const settle = () => new Promise((r) => setTimeout(r, 60)); _setTripsWorkerLimitForTest(60_000); // these cases are about the comparison, not about how fast Python starts
 const logged = (re: RegExp, level?: string) => logs.some((l) => re.test(l.msg) && (!level || l.level === level));
 
 /** (a)/(b): refused — 503 degraded_unavailable, retryable, naming the input that could not be read. */
@@ -1963,7 +1963,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       quote:{minor:600,currency:'USD',party:2}};
     const sourcePath=(e:string)=>`/events/${e}/reviewed-menu-source`;
     const post=async (path:string,token:string,body:object,status=200,h:Record<string,string>={})=>{
-      const reply=await call('POST',path,token,body,h); assert.equal(reply.status,status,JSON.stringify([path,reply.raw]));return reply.body;
+      const reply=await call('POST',path,token,body,h); assert.equal(reply.status,status,JSON.stringify([path,reply.raw])); for(let i=0;i<1100 && comparisons.ended<comparisons.started;i++) await settle(); return reply.body;
     };
     await post(sourcePath(EV),'viewer',source,403);
     const editorPath=`/admin/events/${EV}/source-review`;
@@ -2134,7 +2134,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         const answer=new Promise<Observation>(resolve=>{receive=resolve;});
         const reply=await call('GET',menuPath,scopedViewer);
         assert.equal(reply.status,200,reply.raw);
-        const timeout=AbortSignal.timeout(5000);
+        const timeout=AbortSignal.timeout(60_000);
         const [result,diagnostic]=await Promise.race([answer,new Promise<never>((_,reject)=>timeout.addEventListener('abort',
           ()=>reject(new Error('Shadow observer was not reached')),{once:true}))]);
         assert.equal(result.status,'ranked',JSON.stringify(result));
@@ -2215,7 +2215,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           assert.equal(response.status,200,response.raw);
           assert.ok(response.body.events.every((row:{id:string})=>row.id!==place && row.id!==trail));
           const [result,receipt]=await Promise.race([observed,new Promise<never>((_,reject)=>
-            AbortSignal.timeout(5000).addEventListener('abort',()=>reject(Error('missing mixed observation'))))]);
+            AbortSignal.timeout(60_000).addEventListener('abort',()=>reject(Error('missing mixed observation'))))]);
           assert.equal(mixedReads,2);
           if (race) { assert.deepEqual(result,{status:'unavailable',reason:'FRESH_RANKING_REQUIRED'}); return; }
           assert.equal(result.status,'ranked',JSON.stringify(result));
@@ -2353,7 +2353,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         assert.ok(comparison.menu.result.items.some(r=>r.candidate_id===EV));
         assert.equal(detail.status,200,detail.raw);
         assert.doesNotMatch(detail.raw,/proposal_digest|actual_trips_called|calendar_complete/);
-        const result=await Promise.race([verdict,new Promise<never>((_,reject)=>AbortSignal.timeout(5000)
+        const result=await Promise.race([verdict,new Promise<never>((_,reject)=>AbortSignal.timeout(60_000)
           .addEventListener('abort',()=>reject(Error('missing selection observation'))))]);
         assert.ok('status' in result && result.status==='FEASIBLE',JSON.stringify(result));
         const job=selectedJob as TripsJob|null;
@@ -4490,7 +4490,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               const reply=await post(selectionPath,scopedViewer,original);
               assert.deepEqual(reply,{scope:'whole_trail',proposal_only:true,...original,reviewed:true});
               const completed=()=>logs.slice(before).find(l=>l.msg.includes('"served":false'));
-              for(let i=0;i<100 && !completed();i++) await settle();
+              for(let i=0;i<1100 && !completed();i++) await settle();
               assert.deepEqual(calls,Array(2).fill({actor:VIEWER,device:FIXTURE_SESSION,item:trail,version,now:evaluation}));
               const record=JSON.parse(completed()?.msg??'{}');
               assert.equal(record.status,'OPTIMAL',JSON.stringify(record));
@@ -4532,7 +4532,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               const reply=await post(selectionPath,scopedViewer,original);
               assert.deepEqual(reply,{scope:'whole_trail',proposal_only:true,...original,reviewed:true});
               const completed=()=>logs.slice(before).find(l=>l.msg.includes('"served":false'));
-              for(let j=0;j<100 && !completed();j++) await settle();
+              for(let j=0;j<1100 && !completed();j++) await settle();
               const summary=JSON.parse(completed()?.msg??'{}');
               assert.equal(summary.status,'OPTIMAL',JSON.stringify(summary));
               assert.deepEqual(Object.keys(summary).sort(),['certificate','complete','mode','nodes','served','status']);
@@ -4659,11 +4659,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           assert.equal(opened.raw,ordinary.raw);
           assert.equal(lastClaim,undefined,'native detail should wait for the in-flight shortlist privately');
           release();
-          await Promise.race([ranking,new Promise<never>((_,reject)=>AbortSignal.timeout(5000)
+          await Promise.race([ranking,new Promise<never>((_,reject)=>AbortSignal.timeout(60_000)
             .addEventListener('abort',()=>reject(Error(kind+' shortlist was not evaluated'))))]);
           const shortlist=await db.query('SELECT item FROM trip_native_suggestions WHERE response=$1 AND item=$2',[selection.response,item]);
           assert.equal(shortlist.rows.length,1,kind+' must be protected');
-          const answer=await Promise.race([outcome,new Promise<never>((_,reject)=>AbortSignal.timeout(4500)
+          const answer=await Promise.race([outcome,new Promise<never>((_,reject)=>AbortSignal.timeout(60_000)
             .addEventListener('abort',()=>reject(Error(kind+' detail produced no evaluation; claim='+lastClaim))))]);
           assert.ok('status' in answer && answer.status==='FEASIBLE',JSON.stringify(answer));
           nativeCases.push({surface,kind,job:selectedJob,result:answer});

@@ -471,6 +471,9 @@ it(schedule+' retires only the cancelled occurrence across joined and linked cal
       assert.equal(cal.complete,true);assert.deepEqual(cal.commitments,[]);
     }
   }finally{
+    // Deleting a linked reservation only cancels it (4307), and a row that stays can refuse the deletion of its
+    // trip: which cascade runs first depends on the order the foreign keys were built in. So the link goes first.
+    exec(`DELETE FROM trip_reservation_links WHERE trip='${linked}'`);
     deleteUser(ana); deleteUser(ben);
     exec(`DELETE FROM places WHERE id IN ('${dock}','${home}')`);
   }

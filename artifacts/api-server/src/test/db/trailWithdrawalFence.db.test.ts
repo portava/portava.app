@@ -382,14 +382,14 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       it(`F15 ${door} and a capture at the same moment, ${first} reaching the lock first: one of them wins, never both`, async () => {
         const p = await held();
         if (first === "the withdrawal") {
-          const [told, captured] = await w.race<any>([() => p.ask(door, other), () => p.act("capture", worker)], undefined, p.trip);
+          const [told, captured] = await w.race<any>([() => p.ask(door, other), () => p.act("capture", worker)], p.trip);
           assert.deepEqual([told.confirmed, captured, captures(p).length], [true, null, 0], JSON.stringify(told));
           return;
         }
         // The claim wins the lock and the capture is then held, so the withdrawal behind it is answered while nothing is on record.
         const late = w.stall("capturePaymentIntent");
         const [captured, told] = await w.race<any>([() => p.act("capture", worker),
-          () => p.ask(door, other).then(async (r) => ({ ...r, asked: captures(p).length, ...(await p.recorded()) })).finally(() => late.release())], undefined, p.trip);
+          () => p.ask(door, other).then(async (r) => ({ ...r, asked: captures(p).length, ...(await p.recorded()) })).finally(() => late.release())], p.trip);
         assert.deepEqual([told.confirmed, told.asked, told.captured, told.canceled], [false, 0, false, false], JSON.stringify(told));
         assert.deepEqual([captured, taken(p)], [{ state: "captured" }, 1]);
       });
