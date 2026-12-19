@@ -768,3 +768,43 @@ describe("the booking rows behind the two lists", () => {
     }
   });
 });
+
+describe("the shared distress check-in deadline", () => {
+  for (const [scenario, elapsed, expected] of [
+    ["early timeout", 1499, 1500],
+    ["late timeout", 1640, 1360],
+    ["quick answer", 75, 2925],
+  ] as const) {
+    it(`budgets the storage wait for ${scenario}`, async (t) => {
+      const { alertOnDistress } = await import("../lib/rentBuddyDistress.js");
+      let clock = 0;
+      const waits: number[] = [];
+      const targets: unknown[] = [];
+      t.mock.method(performance, "now", () => clock);
+      t.mock.method(globalThis, "setTimeout", (fire: () => void, ms: number) => {
+        waits.push(ms);
+        if (waits.length === 1 && scenario !== "quick answer") queueMicrotask(fire);
+        return undefined;
+      });
+      const lookup = {
+        select: () => lookup, eq: () => lookup,
+        maybeSingle() {
+          clock += elapsed;
+          return scenario === "quick answer" ? { data: { user_id: BUDDY }, error: null } : new Promise(() => {});
+        },
+      };
+      const fake = { from: (table: string) => table === "rent_buddy_profiles" ? lookup : {
+        insert(row: { target_user_id: unknown }) {
+          targets.push(row.target_user_id);
+          return { error: { code: "23505" } }; // stored already, no follow-up delivery
+        },
+      } };
+      await alertOnDistress(fake as any, { error() {} }, {
+        bookingId: BOOKING, booking: { traveler_id: TRAVELER, buddy_id: PROFILE },
+        actorId: TRAVELER, type: "uncomfortable", response: null,
+      });
+      assert.deepEqual(waits, [1500, expected]);
+      assert.deepEqual(targets, [scenario === "quick answer" ? BUDDY : null]);
+    });
+  }
+});
