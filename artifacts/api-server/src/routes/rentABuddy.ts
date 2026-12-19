@@ -106,7 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -2122,13 +2122,13 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
 
   // Test booking guard — only admins can create test bookings
   if (req.body?.is_test_booking) {
-    const { data: callerProfile } = await serviceClient
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
-    const callerRole = (callerProfile as any)?.role ?? "";
-    if (callerRole !== "admin" && callerRole !== "owner") {
+    // The role and the state of the account, read together by the shared
+    // predicate (lib/requireAdmin.ts): a deleted, deactivated or
+    // pending-deletion administrator is refused, and so is one whose account
+    // cannot be read.
+    //
+    const callerIsAdmin = await isAdmin(serviceClient, user.id, ["admin", "owner"]);
+    if (!callerIsAdmin) {
       return res.status(403).json({
         error: "forbidden",
         message: "Only admins can create test bookings.",
@@ -3720,12 +3720,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
   }); await settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus, nowMs }); return res.json({ ok: true, status: finalStatus }); });
 /** Everything that follows a session's end, for /complete and for the safety exit alike: one copy, so the other person cannot tell the two apart. */ async function settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus, nowMs }: EndedSession): Promise<void> {
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
-  const { data: profRow } = await serviceClient
+  const { data: profRow, error: profRowError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("user_id, completed_count")
     .eq("id", (booking as any).buddy_id)
     .maybeSingle();
-
+  if (profRowError) logger.error({ err: profRowError, bookingId }, "session ended: the Buddy's profile could not be read — no completion stamps, trust event or notice for the Buddy");
   const buddyUserId: string = (profRow as any)?.user_id ?? "";
   // Pre-increment value — used below to decide which stamps to award.
   const currentCount: number = (profRow as any)?.completed_count ?? 0;
@@ -5201,7 +5201,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
     booking_id: bookingId,
     user_id: auth.user.id,
     checkin_type: checkinType,
-    response: checkinResponse ?? null,
+    response: storable(checkinResponse ?? null),
   }); if (checkinErr) { req.log?.error?.({ err: checkinErr, bookingId, checkinType }, "rent_buddy_safety_checkins insert failed"); return res.status(500).json({ error: "db_error", message: "Could not record the check-in." }); }  // never ok:true over a check-in that did not land
 
   // Which check-ins mean distress, and the alert they make, is one list for this
@@ -5230,7 +5230,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
   await alertOnDistress(serviceClient, req.log, {
     bookingId,
     booking,
-    actorId: auth.user.id,
+    actorId: auth.user.id, buddyUserId: party.buddyUserId,
     type: checkinType,
     response: checkinResponse,
   });
@@ -5279,7 +5279,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", async (req, 
   const { error: bookingFlagError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (bookingFlagError) return sendError(res, "db_error", bookingFlagError.message);
 
   return res.json({ ok: true });
@@ -5467,7 +5467,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   const { error: checkRequestedError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
-    .eq("id", bookingId);
+    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
   if (checkRequestedError) return sendError(res, "db_error", checkRequestedError.message);
 
   // Private prompt — returned to traveler ONLY. Buddy is never informed.
@@ -8096,7 +8096,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
           continue;
         }
 
-        if (newIdx > currentIdx) {
+        if (newIdx > currentIdx) { if (uid === admin.userId) { req.log?.error?.({ userId: uid, reason: pt.reason, events: cnt, wouldBe: pt.riskLevel }, "risk scan: the administrator who runs it has reached a threshold — nothing was changed; a COLLEAGUE has to run the scan or set the status"); continue; } // the raised status would tell them, and it is not theirs to decide
           const { error: updateErr } = await serviceClient.from("rent_buddy_profiles").update({
             risk_review_status: pt.riskLevel,
             risk_review_note: `Auto-elevated: ${pt.reason} (${cnt} events in ${windowDays}d)`,
@@ -9520,20 +9520,6 @@ function confidentialReportContent(reason: unknown, details: unknown, byTraveler
   return { category, details: text ? `[${said}] ${text}` : `[${said}]` };
 }
 
-/**
- * A person's own words as PostgreSQL can keep them. It refuses a NUL character,
- * and half of an emoji cut off by a length limit, in `text` and in `jsonb` alike,
- * and then the whole report is lost over one unreadable character.
- */
-function storable<T>(value: T): T {
-  const clean = (v: any): any =>
-    typeof v === "string" ? v.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "\uFFFD")
-      : Array.isArray(v) ? v.map(clean)
-        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]))
-          : v;
-  return clean(value);
-}
-
 /** Dispute reasons the other person needs in order to answer. Any other reason is an allegation: it reads "other". */
 const PARTY_DISPUTE_REASONS: readonly string[] = ["cash_balance_disagreement", "no_show", "route_violation"];
 
@@ -9734,10 +9720,10 @@ async function keptReasonAfterTheEnd(press: {
   if (press.status !== null && !OVER.includes(press.status)) return {};
   const id = exitAlertId(bookingId, actorId);
   if (exitsBeingStored.has(id)) return {};
-  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id")
+  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id, event_status, metadata")
     .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event_type", "end_early").limit(1);
   if (error) log?.error?.({ err: error, bookingId }, "end-early: it could not be read whether this person's report is stored — it is stored again under the same id");
-  else if (before?.length) return { reportStored: true };
+  else if (before?.length) return { reportStored: await addMissingWords(serviceClient, log, before[0], words) };
 
   const alert = await storeSafetyAlert(serviceClient, log, {
     id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: storable((words as any) ?? {}),
@@ -9772,4 +9758,16 @@ async function isOwnSupportReport(req: any, res: any, client: any, adminId: stri
   if (data && !isOwnCase(data, own, SUPPORT_PEOPLE)) return false;
   sendError(res, "not_found", "Report not found");
   return true;
+}
+
+/** The first press stored no reason and this one brings it: it is added. What is stored already is never replaced. False when it could not be stored. */
+async function addMissingWords(serviceClient: any, log: RouteLog, event: any, words: unknown): Promise<boolean> {
+  const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
+  const stored = event.metadata ?? {};
+  const news = Object.entries(storable((words as any) ?? {})).filter(([key, value]) => !empty(value) && empty(stored[key]));
+  if (news.length === 0) return true;
+  const { error } = await serviceClient.from("rent_buddy_safety_events").update({ metadata: { ...stored, ...Object.fromEntries(news) } }).eq("id", event.id);
+  if (error) log?.error?.({ code: error.code, eventId: event.id }, "end-early: the reason given later was NOT STORED");
+  else if (event.event_status !== "open") log?.error?.({ eventId: event.id, eventStatus: event.event_status }, "end-early: a reason was added to an alert that is no longer in the open list");
+  return !error;
 }

@@ -710,12 +710,12 @@ export async function adminResolveReview(
  */
 export async function getPendingEvents(
   db: SupabaseClient,
-  limit = 50,
+  limit = 50, notAbout?: string, // the administrator who reads: an event of their own account is a colleague's work
 ): Promise<any[]> {
-  const { data, error } = await db
+  const pending = db
     .from("trust_events")
-    .select("id, user_id, event_type, category, delta, severity, source_type, metadata, created_at")
-    .eq("status", "pending_review")
+    .select("id, user_id, event_type, category, delta, severity, source_type, metadata, created_at").eq("status", "pending_review");
+  const { data, error } = await (notAbout ? pending.neq("user_id", notAbout) : pending)
     .order("created_at", { ascending: true })
     .limit(limit);
   if (error) throw new Error(`getPendingEvents: trust_events read failed — ${error.message ?? error.code ?? "db_error"}`);

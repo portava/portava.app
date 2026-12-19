@@ -99,7 +99,7 @@ export default function AdminReviews() {
               </View>
               {item.body ? <Text style={c.body}>{item.body}</Text> : <Text style={c.meta}>(No written review)</Text>}
               {(item.private_notes ?? []).map((n) => <Text key={n.created_at} style={c.body}>Private note, only for administrators: “{n.note}”</Text>)}
-              {item.private_notes_hidden ? <Text style={c.meta}>This review is about you and has a private note. Another administrator can read it.</Text> : null}
+              {item.about_you ? <Text style={c.meta}>This review is about you. If it has a private note, only other administrators see it.</Text> : null}
               <Text style={c.meta}>
                 Safety {item.safety_score ?? '–'} · Communication {item.communication_score ?? '–'} · Punctuality {item.punctuality_score ?? '–'}
               </Text>

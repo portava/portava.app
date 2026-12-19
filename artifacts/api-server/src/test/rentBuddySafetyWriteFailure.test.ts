@@ -46,7 +46,7 @@ function makeClient() {
   function builder(table: string): any {
     const b: any = {
       select: () => b,
-      eq: () => b,
+      eq: () => b, neq: () => b,
       order: () => b,
       limit: () => b,
       maybeSingle: () => {
@@ -84,7 +84,7 @@ function makeClient() {
           ? { data: null, error: DB_ERROR }
           : { data: null, error: null };
         const chain: any = Object.assign(Promise.resolve(settled), {
-          eq: () => chain,
+          eq: () => chain, neq: () => chain,
           select: () => Object.assign(Promise.resolve(settled), { single: () => Promise.resolve(settled) }),
         });
         return chain;

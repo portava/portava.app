@@ -490,7 +490,7 @@ describe("T220d — countRestrictRows: the count's definition of record", () => 
     const reads: Call[][] = [];
     const r = await countRestrictRows(dossierWorld({ kind: "healthy", count: 2 }, reads), TARGET);
     assert.deepEqual(r, { ok: true, count: 2 });
-    assert.deepEqual(reads, [[["select", ["id", { count: "exact", head: true }]], ["eq", ["restrictor_id", TARGET]]]]);
+    assert.deepEqual(reads, [[["select", ["id", { count: "exact", head: true }]], ["eq", ["restrictor_id", TARGET]], ["not", ["options", "cs", '{"auto_restricted_by_report":true}']]]], "not those a report made: the number would tell its reader of the report");
   });
   it("a measured 0 is ok:true, count 0", async () => {
     assert.deepEqual(await countRestrictRows(dossierWorld({ kind: "healthy", count: 0 }), TARGET), { ok: true, count: 0 });

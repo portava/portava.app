@@ -41,7 +41,7 @@
  */
 
 import { requireUser } from "./http";
-import { getServiceClient } from "./supabase";
+import { getServiceClient, isPostgrestBackedClient } from "./supabase";
 
 export type AdminRole = "admin" | "owner";
 
@@ -97,8 +97,8 @@ export async function requireAdmin(
   const { client, user } = auth;
 
   const columns = opts.withDisplayName
-    ? "role, display_name, username, handle"
-    : "role";
+    ? "role, account_status, display_name, username, handle"
+    : "role, account_status";
 
   // Read the role through the caller's own client, not the service client:
   // the profile row is the caller's own, so RLS is not an obstacle, and using
@@ -141,6 +141,18 @@ export async function requireAdmin(
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return null;
   }
+  const standing = accountStanding(data, client);
+  if (standing === "unknown") {
+    (req.log?.error ?? console.error).call(
+      req.log ?? console, { userId: user.id }, "requireAdmin: the role was read without the account's state — denying",
+    );
+    res.status(503).json({ error: "db_error", message: "Could not verify admin role" });
+    return null;
+  }
+  if (standing === "closed") {
+    res.status(403).json({ error: "forbidden", message: "This administrator account is not active" });
+    return null;
+  }
 
   // Prefer the real service client in production; fall back to the user client
   // so routes stay fully testable without service credentials.
@@ -158,7 +170,7 @@ export async function requireAdmin(
  * response. For call sites that have already begun composing their own reply
  * and must not have a 403 written underneath them (hiddenGems.ts).
  *
- * Fails closed: any error, missing row, or unmatched role returns false.
+ * Fails closed: any error, missing row, unmatched role or account that is not active returns false.
  */
 export async function isAdmin(
   sc: any,
@@ -167,10 +179,32 @@ export async function isAdmin(
 ): Promise<boolean> {
   const { data, error } = await sc
     .from("profiles")
-    .select("role")
+    .select("role, account_status")
     .eq("id", userId)
     .maybeSingle();
 
   if (error || !data) return false;
-  return roles.includes((data as any).role);
+  return roles.includes((data as any).role) && accountStanding(data, sc) === "active";
+}
+
+/**
+ * Whether an administrator's account may act. `profiles.role` stays 'admin' when
+ * an account is deactivated, waits for its deletion or is deleted, and requireUser
+ * serves all three to their owner. So both forms above read `account_status` in the
+ * SAME read and accept only 'active'. Banned and suspended accounts never get here
+ * (requireUser). A restricted account (user_account_states) is not refused: the
+ * owner decides. A route that asks for the role itself uses `isAdmin`, never a read
+ * of its own (adminAccountState.test.ts finds one).
+ *
+ * `account_status` is NOT NULL with a
+ * CHECK (active, deactivated, pending_deletion, deleted), so every other answer of
+ * the database is not this column's: "unknown", and the door stays closed. Only an
+ * injected test double that models the role alone reads as active, by the rule of
+ * the gate in lib/accountStateGate.ts (readGateInputs).
+ */
+function accountStanding(row: any, client: unknown): "active" | "closed" | "unknown" {
+  const status = row?.account_status;
+  if (status === "active") return "active";
+  if (typeof status === "string") return "closed";
+  return isPostgrestBackedClient(client) ? "unknown" : "active";
 }

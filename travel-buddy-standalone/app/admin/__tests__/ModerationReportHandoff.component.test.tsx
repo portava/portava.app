@@ -675,5 +675,20 @@ describe('the administrator reads their own account', () => {
     expect(screen.queryByText(/Reports about this user \(/)).toBeNull();
     await searchUser('second');
     expect(await screen.findByText('Reports about this user (0)')).toBeTruthy();
+    expect(screen.queryByText(/This is your own account/)).toBeNull();
+    expect(screen.getByText('No moderation actions recorded.')).toBeTruthy();
+  });
+  it('says that the log leaves out why a measure was taken and how reports were answered', async () => {
+    const action = { id: 'a1', action_type: 'message_limit', reason: null, performed_by: null, created_at: '2026-12-18T10:00:00Z' };
+    const own = (moderationActions: object[]) => (call: Parameters<typeof defaultReply>[0]) => call.url.pathname === `/api/admin/users/${USER_ONE}/summary` ? { status: 200, body: { ...summary(USER_ONE), ownAccount: true, moderationActions } } : defaultReply(call);
+    respond = own([]);
+    await render(<UserModerationScreen />);
+    await searchUser('first');
+    expect(await screen.findByText(/Only measures are listed here\. Their reasons, and how reports about you were answered, are only shown to other administrators\./)).toBeTruthy();
+    expect(screen.getByText('No measures on this account.')).toBeTruthy();
+    respond = own([action]);
+    await searchUser('first');
+    expect(await screen.findByText('message limit')).toBeTruthy();
+    expect(screen.queryByText('No measures on this account.')).toBeNull();
   });
 });
