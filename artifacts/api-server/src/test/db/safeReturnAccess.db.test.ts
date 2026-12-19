@@ -435,6 +435,38 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     }
   });
 
+  it("a subgroup of another trip, written into the session by hand, silences nobody: the trip's own crew is told", async () => {
+    const host = await user("srhost"), owner = await user("srcrew"), mate = await user("srmate"), other = await user("srother");
+    await here(owner);
+    const t = await trip([owner, mate], host), elsewhere = await trip([], other);
+    const [g] = await sql<{ id: string }>(`INSERT INTO public.trip_subgroups (trip_id,name,created_by) VALUES ('${elsewhere}','Elsewhere','${other}') RETURNING id`);
+    await sql(`INSERT INTO public.trip_subgroup_members (subgroup_id,user_id) VALUES ('${g!.id}','${other}')`);
+    const id = await timer(owner, { tripId: t, escalationLevel: 3, notifyTripCrewEnabled: true });
+    await sql(`UPDATE public.safe_return_sessions SET subgroup_id='${g!.id}' WHERE id='${id}'`);
+    await overdue(id); await processExpiredSessions(bridge.client);
+    assert.ok((await alerts(mate)).some((a) => a.body.includes(AREA)), "the crew of the session's own trip");
+    assert.deepEqual(await alerts(other), [], "the group has nothing to do with this trip");
+  });
+
+  it("a crew member who does not get the trip still reads, extends, confirms and cancels the timer tied to it", async () => {
+    const host = await user("srhost"), owner = await user("srcrew");
+    const t = await trip([owner], host);
+    const ask = async (id: string, verb: string, body?: unknown) => (await call("POST", `/me/safe-return/sessions/${id}/${verb}`, owner, body)).status;
+    const first = await timer(owner, { tripId: t });
+    await block(host, owner);
+    assert.equal((await call("GET", `/trips/${t}`, owner)).status, 404, "CONTROL: the trip itself is not found");
+    await overdue(first); await processExpiredSessions(bridge.client);
+    const active = (await call("GET", "/me/safe-return/sessions/active", owner)).body.session;
+    assert.deepEqual([active.id, active.tripId, active.status], [first, t, "missed"]);
+    assert.equal(await ask(first, "extend", { minutes: 15 }), 200);
+    assert.equal(await ask(first, "cancel"), 200);
+    const second = await timer(owner);
+    await sql(`UPDATE public.safe_return_sessions SET trip_id='${t}' WHERE id='${second}'`);
+    await overdue(second); await processExpiredSessions(bridge.client);
+    assert.equal(await ask(second, "confirm"), 200);
+    assert.equal((await call("GET", "/me/safe-return/sessions/active", owner)).body.session, null);
+  });
+
   it("an alert across a block still goes out, without the place", async () => {
     const owner = await user("sralert"), friend = await user("srblocked"), ok = await user("srok");
     await here(owner);

@@ -6335,7 +6335,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 // ── Review of 77eb62e79: the place on a Safe Return retry follows the first dispatch's rule ──
 describe("safeReturnAlertWithoutPlace — who may still be sent the place", () => {
   const T = "aaaaaaaa-1111-4111-8111-111111111111", R = "bbbbbbbb-2222-4222-8222-222222222222", TRIP = "cccccccc-3333-4333-8333-333333333333", OWNER = "dddddddd-4444-4444-8444-444444444444";
-  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; host?: boolean }
+  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; foreignGroup?: boolean; host?: boolean }
   /** Answers the reads the function makes, table by table. `fail` makes one table answer an error. */
   function world(w: World) {
     const from = (table: string) => {
@@ -6345,6 +6345,7 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
         if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, subgroup_id: w.subgroup ? "ffffffff-6666-4666-8666-666666666666" : null, trusted_circle_enabled: !w.circleOff, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
         if (table === "blocks") { const data = w.blocked ? [{ id: "b1", blocker_id: T, blocked_id: R }] : []; return { data, count: data.length, error: null }; }
         if (table === "safe_return_contacts") return { data: w.contact && (w.contactMethod ?? "in_app") === eq.contact_method ? [{ id: "c1" }] : [], error: null };
+        if (table === "trip_subgroups") return { data: w.foreignGroup ? null : { id: eq.id }, error: null };
         if (table === "trip_subgroup_members") return { data: w.inSubgroup ? [{ user_id: R }] : [], error: null };
         if (table === "trips") return { data: { owner_id: w.host ? R : OWNER }, error: null };
         if (table === "trip_members") {
@@ -6409,5 +6410,8 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
     assert.equal(await place({ ...onTrip, inSubgroup: false }), "hidden", "left the subgroup since, or was never in it");
     assert.equal(await place({ ...onTrip, inSubgroup: false, host: true }), "kept", "the host is alerted whatever the subgroup");
     assert.equal(await place({ ...onTrip, inSubgroup: true, recipientOnTrip: false }), "hidden");
+    assert.equal(await place({ ...onTrip, foreignGroup: true }), "kept", "a group of another trip: the whole crew was told");
+    assert.equal(await place({ ...onTrip, foreignGroup: true, recipientOnTrip: false }), "hidden");
+    assert.equal(await place({ ...onTrip, inSubgroup: true, fail: "trip_subgroups" }), "hidden");
   });
 });

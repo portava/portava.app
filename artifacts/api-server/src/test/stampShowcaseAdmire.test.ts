@@ -229,6 +229,19 @@ describe("Stamp showcase routes", () => {
     assert.equal(body.items[0].userStampId, S_PUB);
   });
 
+  it("neither view shows somebody else's stamp in a row written by hand, nor a revoked one", async () => {
+    // The route refuses both on writing; before migration 4399 a person could write the row directly.
+    for (const [rank, stamp] of [S_BOB, S_REV, S_PUB].entries()) db.user_stamp_showcase.push({ id: randomUUID(), user_id: ALICE, user_stamp_id: stamp, rank });
+    const shown = async (as: string, path: string) => {
+      useClient(as);
+      const { status, body } = await req(server, "GET", path);
+      assert.equal(status, 200);
+      return body.items.map((i: any) => i.userStampId);
+    };
+    assert.deepEqual(await shown(ALICE, "/api/stamps/showcase"), [S_PUB]);
+    assert.deepEqual(await shown(BOB, "/api/users/alice/stamp-showcase"), [S_PUB]);
+  });
+
   it("public view 404s for unknown usernames", async () => {
     useClient(BOB);
     const { body } = await req(server, "GET", "/api/users/nobody/stamp-showcase");
