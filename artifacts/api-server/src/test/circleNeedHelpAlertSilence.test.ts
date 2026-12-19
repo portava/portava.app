@@ -71,6 +71,11 @@ let failNoticeInserts = 0;
 let loseNoticeReplies = 0;
 /** How many of the next reads of a notice by its id fail, and what a refused insert of a stored id answers. */
 let failNoticeReadBacks = 0;
+/** How many reads of a notice by its id were made, and whose notice a read answers (default: as stored). */
+let noticeReadBacks = 0;
+/** How long a notice insert takes to answer. */
+let noticeInsertDelayMs = 0;
+let readBackOwner: string | null = null;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
@@ -90,7 +95,9 @@ function makeClient(o: { failReads?: string[] }) {
         return { data: row, error: null };
       }
       if (op === "select" && table === "notifications" && typeof eq.id === "string") {
+        noticeReadBacks++;
         if (failNoticeReadBacks > 0) { failNoticeReadBacks--; return { data: null, error: DB_ERROR }; }
+        if (readBackOwner) { const n = storedNotices.find((x) => x.id === eq.id); return { data: n ? { ...n, user_id: readBackOwner } : null, error: null }; }
         return { data: storedNotices.find((n) => n.id === eq.id) ?? null, error: null };
       }
       if (op !== "select") return { data: null, error: null };
@@ -103,8 +110,9 @@ function makeClient(o: { failReads?: string[] }) {
     const b: any = new Proxy({}, {
       get(_t, prop) {
         if (typeof prop === "symbol") return undefined;
-        if (prop === "then") return (res: any, rej: any) => Promise.resolve(settle()).then(res, rej);
-        if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(settle());
+        const slow = async () => { if (op === "insert" && table === "notifications" && noticeInsertDelayMs > 0) await new Promise((r) => setTimeout(r, noticeInsertDelayMs)); return settle(); };
+        if (prop === "then") return (res: any, rej: any) => slow().then(res, rej);
+        if (prop === "maybeSingle" || prop === "single") return () => slow();
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {
           return (...a: any[]) => { if (op === "select") { op = String(prop); written = a[0] ?? null; } return b; };
         }
@@ -121,7 +129,7 @@ function makeClient(o: { failReads?: string[] }) {
 }
 
 function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number; failNoticeReadBacks?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0;
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0;
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -333,6 +341,36 @@ describe("POST /circle/contexts/trip/:id/need-help — a store nobody could conf
     } finally { NEED_HELP_CONFIRM.waitMs = 1_000; }
   });
 
+  // Review of 42928f715.
+  it("the late read is made only after a read-back failed: a store that plainly fails is read three times, not four", async () => {
+    install({ failNoticeInserts: 99 });
+    const r = await post(PATH);
+    assert.deepEqual([r.body.acknowledged, noticeReadBacks], [false, 3]);
+    assert.equal(errorLogs.some((l) => /reached NOBODY/.test(l)), true);
+  });
+
+  it("the time limit reached first: the log says the store is still trying, not that the alert reached nobody; the notice is still stored", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.limitMs = 40;
+    try {
+      install({});
+      noticeInsertDelayMs = 200;
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, false, false], "the answer to the person stays as it is");
+      assert.equal(errorLogs.some((l) => /not confirmed within its time limit .* still trying/.test(l)), true, errorLogs.join(" | "));
+      assert.equal(errorLogs.some((l) => /reached NOBODY/.test(l)), false);
+      await new Promise((res) => setTimeout(res, 300));
+      assert.equal(storedNotices.length, 1, "the late notice is stored");
+    } finally { NEED_HELP_CONFIRM.limitMs = 5_000; noticeInsertDelayMs = 0; }
+  });
+
+  it("a notice found under the id but for somebody else is not taken as the host's", async () => {
+    install({ loseNoticeReplies: 99 });
+    readBackOwner = "eeeeeeee-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, false, false]);
+  });
+
   it("a 'duplicate' answer counts as stored only when the notice is there", async () => {
     const { storeNeedHelpHostAlert } = await import("../routes/circle.js");
     // A client whose guarded insert answers "duplicate" (as a consent rule could) and stores nothing.
@@ -385,7 +423,10 @@ describe("storeNeedHelpHostAlert — the asker does not wait on a slow store", (
     const stored: Array<Record<string, unknown>> = [];
     const pushed: unknown[] = [];
     const started = Date.now();
-    await assert.rejects(storeNeedHelpHostAlert(slowClient(250, stored), HOST, PARAMS, USER, (row) => { pushed.push(row); }, 60), /not stored within 60 ms/);
+    // Review of 42928f715: at the limit the store step is still running, so the error says so
+    // (`stillTrying`) and the route logs that text, not "reached NOBODY".
+    await assert.rejects(storeNeedHelpHostAlert(slowClient(250, stored), HOST, PARAMS, USER, (row) => { pushed.push(row); }, 60),
+      (err: Error & { stillTrying?: boolean }) => /not stored within 60 ms/.test(err.message) && err.stillTrying === true);
     assert.ok(Date.now() - started < 200, "the caller is answered at the limit, not when the database answers");
     assert.equal(pushed.length, 0);
     await new Promise((res) => setTimeout(res, 400));

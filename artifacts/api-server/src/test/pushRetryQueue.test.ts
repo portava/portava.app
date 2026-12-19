@@ -118,6 +118,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       eq(col: string, val: unknown)   { eqFilters[col] = val; return b; },
       in(col: string, vals: unknown[]) { inFilters[col] = vals; return b; },
       neq()                           { return b; },
+      order()                         { return b; },
       is()                            { return b; },
       gt()                            { return b; },
       limit()                         { return b; },
@@ -5151,6 +5152,42 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const off = life([], { fake: { pushEnabled: false } });
     await off.run(60);
     assert.deepEqual([off.item.status, off.db.updateCalls.length, off.alarms.length], ["queued", 0, 0]);
+  });
+
+  // ── Review of 42928f715 ────────────────────────────────────────────────────
+  it("switch unreadable: a safety row stranded in processing is recovered and, when overdue, ended with its alarm on that pass", async () => {
+    const stranded = life([], { fake: { pushSwitchUnreadable: true } });
+    // A worker died holding it two hours ago; the useful time (one hour) is over.
+    Object.assign(stranded.item, { status: "processing", claim_nonce: "dead-worker", updated_at: new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString(), created_at: new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString() });
+    await new PushRetryQueue(stranded.db as never).processQueue();
+    assert.deepEqual([stranded.item.status, stranded.item.last_error, stranded.alarms.length, stranded.sends.length], ["failed", SWITCH_UNREADABLE_TOO_LONG, 1, 0]);
+  });
+
+  it("switch unreadable: the due rows are asked for by safety category, oldest first", async () => {
+    const asked = life([], { fake: { pushSwitchUnreadable: true } });
+    const seen: Array<{ inFilters: Record<string, unknown[]>; ordered: unknown[] }> = [];
+    const from = asked.db.from;
+    (asked.db as { from: unknown }).from = (table: string) => {
+      const b = from(table) as Record<string, (...a: unknown[]) => unknown>;
+      if (table !== "push_retry_queue") return b;
+      const rec = { inFilters: {} as Record<string, unknown[]>, ordered: [] as unknown[] };
+      const inner = { in: b.in!, order: b.order!, update: b.update! };
+      b.in = (col: unknown, vals: unknown) => { rec.inFilters[String(col)] = vals as unknown[]; return inner.in(col, vals); };
+      b.order = (...a: unknown[]) => { rec.ordered = a; seen.push(rec); return inner.order(...a); };
+      return b;
+    };
+    await new PushRetryQueue(asked.db as never).processQueue();
+    assert.deepEqual(seen.map((x) => [x.inFilters["payload->data->>category"], x.ordered]), [[["safety", "safe_return"], ["created_at", { ascending: true }]]]);
+  });
+
+  it("switch unreadable: two workers on one overdue safety row end it once, with one alarm", async () => {
+    const shared = life([], { fake: { pushSwitchUnreadable: true } });
+    shared.item.created_at = new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString();
+    await Promise.all([new PushRetryQueue(shared.db as never).processQueue(), new PushRetryQueue(shared.db as never).processQueue()]);
+    const claims = shared.db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.patch.status === "processing" && c.filters.id === QUEUE_ROW_ID);
+    assert.deepEqual(claims.map((c) => c.filters.status), ["queued", "queued"], "each claim is conditional on the row still being queued");
+    assert.deepEqual([shared.item.status, shared.alarms.length], ["failed", 1]);
+    assert.equal(shared.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").length, 1, "one worker wrote the attempt");
   });
 
   it("a final write that fails while the row is read back still in processing raises no alarm; recovery finishes it", async () => {

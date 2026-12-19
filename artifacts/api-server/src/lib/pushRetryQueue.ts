@@ -265,6 +265,8 @@ interface RetryMarks {
   asked?: boolean;
 }
 const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked"] as const;
+/** The categories pushRetryClass() calls safety, as the queue query names them. */
+const SAFETY_CATEGORIES = ["safety", "safe_return"];
 /** The end of a row whose useful time ran out. */
 const TOO_OLD = "queued too long ago to be worth sending";
 /**
@@ -442,6 +444,10 @@ export class PushRetryQueue {
     }
     if (pushSwitch === "unknown") {
       logger.warn("push retry: the push switch could not be read — nothing is sent on this pass");
+      // Recovery first: a safety row left in processing (a worker that died, a final write that
+      // failed) comes back to queued, so an overdue one gets its alarm on this pass and not only
+      // when the switch can be read again.
+      await this.recoverStaleProcessing();
       await this.endOverdueSafetyRows();
       return;
     }
@@ -473,12 +479,15 @@ export class PushRetryQueue {
   }
 
   /**
-   * The pass made while the push switch cannot be read. Due rows are read, not claimed. A safety
-   * row whose useful time is over is claimed by its id and ended; every other row is left as it is.
+   * The pass made while the push switch cannot be read. Due safety rows are read, oldest first,
+   * not claimed. One whose useful time is over is claimed by its id and ended; every other row
+   * is left as it is. The class filter and the order are in the query: an answer cut off at the
+   * API's row limit must not be filled with ordinary rows ahead of the overdue safety row.
    */
   private async endOverdueSafetyRows(): Promise<void> {
     const now = getNow();
-    const due = await this.db.from("push_retry_queue").select("id, payload, created_at").eq("status", "queued").lte("next_retry_at", now);
+    const due = await this.db.from("push_retry_queue").select("id, payload, created_at").eq("status", "queued").lte("next_retry_at", now)
+      .in("payload->data->>category", SAFETY_CATEGORIES).order("created_at", { ascending: true });
     if (due.error || !Array.isArray(due.data)) {
       logger.warn({ err: due.error }, "push retry: could not read due rows while the push switch is unreadable");
       return;
@@ -533,6 +542,7 @@ export class PushRetryQueue {
       const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence);
       // "unfinished": the final write failed and the row is still in processing under this claim.
       // Stale recovery takes it up again and that pass ends it, so an alarm here would be early.
+      // Recovery runs on every pass that is not switched off, also while the switch is unreadable.
       if (confirmed === false || confirmed === "unfinished" || !safety || outcome !== "failed" || DELIBERATE_ENDS.has(reason ?? "")) return;
       // "unconfirmed": the final write had no usable reply and the row could not be read back
       // either. The row may be final with its attempt still pending, which nothing reports later.

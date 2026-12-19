@@ -1800,7 +1800,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // than re-levelled, because raising it would re-level all eleven.
       req.log?.error?.(
         { err, contextType: type, contextId: id, userId: user.id },
-        (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
+        (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : (err as { stillTrying?: boolean } | null)?.stillTrying ? NEED_HELP_LIMIT_LOG : "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
       );
     }
   }
@@ -2315,11 +2315,12 @@ import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
-/** Before the last read of a notice nobody could confirm. Tests shorten it. */
-export const NEED_HELP_CONFIRM = { waitMs: 1_000 };
+/** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
+export const NEED_HELP_CONFIRM = { waitMs: 1_000, limitMs: 5_000 };
+const NEED_HELP_LIMIT_LOG = "need-help host alert was not confirmed within its time limit — the store step is still trying, and the caller is told the host was not alerted; the late result is logged when it arrives";
 const NEED_HELP_UNCONFIRMED_LOG = "need-help host alert could not be confirmed — the host's notice may be stored without a push, and the caller is told the host was not alerted";
 /** The longest the asker waits for the store step. A notice stored later is still pushed. */
-export const NEED_HELP_STORE_LIMIT_MS = 5_000;
+export const NEED_HELP_STORE_LIMIT_MS = NEED_HELP_CONFIRM.limitMs;
 
 /**
  * Stores the host's need-help notice and hands it to `onStored` (the push). Throws when it could
@@ -2340,7 +2341,7 @@ export const NEED_HELP_STORE_LIMIT_MS = 5_000;
  */
 export async function storeNeedHelpHostAlert(
   sc: any, hostId: string, params: Record<string, string>, actorId: string,
-  onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_STORE_LIMIT_MS,
+  onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_CONFIRM.limitMs,
 ): Promise<void> {
   const svc = new NotificationService(sc);
   const noticeId = globalThis.crypto.randomUUID();
@@ -2379,6 +2380,10 @@ export async function storeNeedHelpHostAlert(
   try {
     if (await Promise.race([stored, late]) === "stored") return;
   } finally { clearTimeout(timer); }
-  stored.catch(() => { /* reported by the error below */ });
-  throw new Error(`need-help host notice was not stored within ${limitMs} ms`);
+  // The store step goes on. Its result is logged when it arrives: the route has answered by then.
+  stored.then(
+    () => logger.warn({ hostId, noticeId, actorId }, "need-help host alert: the notice was stored after the time limit and handed to the push; the caller had been told the host was not alerted"),
+    (err) => logger.error({ err, hostId, noticeId, actorId }, (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : "need-help host alert FAILED after its time limit — the emergency alert reached NOBODY"),
+  );
+  throw Object.assign(new Error(`need-help host notice was not stored within ${limitMs} ms`), { stillTrying: true });
 }
