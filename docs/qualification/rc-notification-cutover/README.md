@@ -28,18 +28,394 @@ the [original overlap results](https://github.com/portava/portava.app/blob/14e2b
 | 16 | Require matching receipts for both migrations before the service calls the writer. A failed readiness check returns a retryable refusal to the send endpoint. | V1, R5, capability registry tests |
 | 17 | Stop old retry workers before cutover. The database also refuses a queued-to-processing change without a new claim nonce. It cannot recall an already claimed request. | S3, S4 |
 
+## Open after review of `5f6e8fa85`
+
+Two reviews of the release candidate found the problems below. Most are
+repaired in code or in the steps below. The lettered decisions need the owner.
+
+| Finding | State |
+| --- | --- |
+| After the coupled rollback neither server can store a notice, safety alerts included (R6 reproduces it) | **Owner decision A**, below |
+| The drain steps assumed a dispatcher or retry worker that can run apart from the API. The shipped server has no such mode | Steps rewritten below. A worker-only mode is **owner decision B** |
+| A provider reply slower than two minutes was discarded by the claim nonce, never counted, and the push re-sent on every recovery | Repaired: each provider request is abandoned after 20 seconds, which the claim outlives, so the attempt is counted. A worker that dies on every attempt can still repeat: **owner decision C** |
+| `Retry-After` had no upper limit, and a retry was sent for a notice already dismissed, expired or deleted | Repaired: the wait is capped at five minutes (**owner decision D** is the number), and a retry reads its notice first |
+| A late retry checked nothing again: after push had been switched off for two days, an incoming-call push went to someone who had since blocked the caller | Repaired in two steps. A retry asks the same account, block and trip-membership readers as the first dispatch, and every retry has a useful time (**owner decision E**). That alone did not cover the call: a call notice stored no caller, so the block reader had nobody to look up. `deliverIncomingCallPush` now stores the caller as the notice's actor |
+| The retry was stricter than the first dispatch. Safe Return, calls and about 40 other producers hand a notice straight to the router, which asks no audience check, so their retry could refuse somebody the first dispatch reached | Repaired for safety pushes, and narrowed after the review of `ca083d7d5`: a retry leaves out only the account-state part of the check, and only when the first dispatch did not ask it (the internal send path marks the queued row). Blocks in both directions against the stored actor, and trip membership, are read on every retry. Every other retry asks the whole check. S9 runs the real `notifyTrustedCircle` |
+| A safety retry skipped the block check when the first dispatch went straight to the router: a conversation's help request (`telegraph.sos`) or a circle's need-help alert was retried to somebody who had since blocked the sender, or been blocked | Repaired (previous row). The need-help alert stored no sender, so `sendCircleNotifications` now stores the person asking as the notice's actor. S10 |
+| A Safe Return retry sent the text written at the first dispatch, place included, to a contact the traveller had blocked since | Repaired: the retry reads the traveller from `safe_return_sessions` and, for a block in either direction or an unreadable session or block list, sends the alert with "an unknown area", as `placeReader` does on a first dispatch. The alert itself still goes out. S11 |
+| A help request was retried to somebody who had left the conversation, or who had archived it (the producer never routes a help request to a member who archived) | Repaired: the retry makes the producer's own read (`user_id, archived_at` of the member rows with `left_at` null) for its recipient. An archive ends a help request's retry and not an ALL CLEAR's, as at the first dispatch. An unreadable roster sends nothing and uses no attempt. S10 |
+| For a safety push, an error thrown after the provider had been asked was counted as an ordinary attempt | Repaired: it is a lost reply (the push may have been accepted), counted with them and held to their limit |
+| A safety alert was lost after three attempts, about 20 seconds, when the provider refused | Repaired for definite refusals (429, 503, a connection that was never made): a safety push is asked again with growing waits (5, 15, 30, 60, 120 seconds, then every 300) until its useful time ends. Lost replies are counted apart from refusals (next row). 500, 502 and 504 and lost replies: **owner decision G** |
+| Refusals raised the attempt count and every other failure was compared with the limit of three: 503, 503, one lost reply and then a healthy provider ended a safety alert at 20 seconds, unsent and with no alarm | Repaired: the queued row counts lost replies on their own (`lostReplies` in its payload). Only they are held to three for a safety push. An unreadable device registry or profile address puts the row back without counting. S12 runs 503, a refused connection, an unreadable registry and a lost reply in one outage |
+| `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` and a connect timeout were treated as "the provider may have accepted" | Repaired: no request left the server, so they are definite refusals |
+| A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired for the cases listed under "Where the alarm is logged" below, which also lists the cases that still log none. It is a log line containing `ALARM`; nothing pages anybody yet |
+| A safety retry kept the addresses of its first attempt: a phone that registered a new address in the meantime was not reached, and an address already accepted could be sent again | Repaired: a safety retry reads the recipient's current addresses and leaves out those the provider accepted earlier (`accepted` in the queued payload) |
+| One failed read on the first dispatch lost a safety push: an unreadable push switch was recorded as "suppressed, push_notifications_enabled=false", an unreadable device table ended as failed with nothing queued, and a queue insert that failed after a 503 left the attempt pending without a word | Repaired. With the switch or the device table unreadable, a safety push is queued for the retry worker, which reads both again before it sends. The reason recorded for an unreadable switch is "push switch unreadable", for every push. A failed queue insert logs `ALARM` for a safety push. Two statuses are pinned by older tests and kept: `suppressed` for the unreadable switch (`notificationRouterPushKillSwitch.test.ts`) and `failed` / `push_tokens_unreadable` for the device table (`notificationPushTokenRegistryUnreadable.test.ts`); the retry worker writes the final status over them |
+| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200, with `acknowledged: false` (owner decision L, below), `hostAlerted: false` and a message that does not claim an alert. Every try writes the same notice id and reads it back after a try with no usable answer, so a write that was stored with its reply lost leaves one notice, not up to three. A "duplicate" answer counts as stored only when the notice is found. When no try gave a row and a read-back failed, the notice is read once more after a second: found, it is pushed; still unreadable, the log says the alert "could not be confirmed" and not that it reached nobody, because the host may hold a notice that was never pushed. The store step is limited to 5 seconds (`NEED_HELP_STORE_LIMIT_MS`); a notice stored later is still pushed, after the asker was told the host could not be alerted. That limit covers the store step only: the host lookup before it has no limit of its own, so a slow lookup makes the asker wait longer. When the limit is reached first, the log says the alert "was not confirmed within its time limit" and that the store step is still trying, not that it reached nobody; the late result (stored and pushed, failed, or not confirmable) is logged when it arrives. The wording of that message is provisional (**owner decision K**) |
+| A Safe Return retry did not read trip membership again: after the traveller or a crew member left the trip, the place was still sent | Repaired: the retry applies the first dispatch's rule. A trusted-circle contact (the circle is on for the session and the session lists the recipient as an in-app contact) is held to the block rule; a host or crew member keeps the place only while the traveller and they are both on the trip. For a session attached to a subgroup the recipient must also be a current member of that subgroup, or the trip's host, whom the first dispatch alerts whatever the subgroup. Any read that fails hides the place. The notice already in the inbox is not rewritten: it keeps the text of the first dispatch, place included |
+| Addresses the provider took on the first dispatch were not stored, so a safety retry that reads the current addresses could send to them again (more than 100 addresses, or with `RETRY_RATE_LIMITED_SAFETY_PUSH` on) | Repaired: the router stores them with the queued retry (`accepted`) |
+| A safety retry with no usable address ended at once | Repaired: it is put back every 30 seconds without using an attempt until its useful time ends, then ends with the alarm |
+| A final write that was stored while its reply was lost raised no alarm and left the attempt pending | Repaired: the worker reads the row back, twice if the first read fails. Stored: the attempt is updated and the alarm raised. Still its own and unfinished: the write is made once more. Still unfinished after that: no alarm, because stale recovery takes the row again after two minutes and that pass ends it. Recovery runs on every pass that is not switched off, also while the push switch is unreadable. Known and not repaired: the write to `notification_delivery_attempts` after a confirmed final state is made once and not repeated, so under heavy write failures about one attempt in ten stays `pending` (the reviewer's measurement; the same as before this branch). Neither confirmed nor readable: one alarm that says the end could not be confirmed |
+| The retry worker treated an unreadable push switch as "off": it stopped before looking at any row and logged `push_notifications_enabled=false` at info level | Repaired: off still touches nothing. Unreadable sends nothing and leaves queued rows as they are, with their time, so one failed read delays no retry (the first repair claimed every due row and put it back for 15 seconds, which delayed safety pushes and could outlast a call). Stale recovery still runs first, so a safety row stranded in `processing` is seen on that pass. Only a safety push whose useful time is already over is claimed, to end it; the due rows are asked for by safety category, oldest first, so an answer cut off at the API's row limit cannot hide it behind ordinary rows. It ends as a decision without alarm when its notice is dismissed or its recipient may no longer get it, otherwise with the alarm and the reason "too old; the push switch could not be read at the end" |
+| A send with no address the provider client accepts (zero accepted, nothing refused) was recorded as `sent` | Repaired: the router records `suppressed`, "no push tokens"; the retry worker treats it as no current destination |
+| "Safety" included every urgent push (booking disputes, admin notices, layover warnings) | Repaired: only the categories `safety` and `safe_return`. Layover leave-now and get-help get a useful time of their own (**owner decision E**) |
+| A failed read of the notice or its audience used up one of the three attempts | Repaired: the row goes back without counting. Its useful time ends a row that can never be read; that check now runs first, raises the alarm for a safety push and writes the final state (before, such a row was put back for ever) |
+| Router and worker queued every address again when only some were refused | Repaired: both queue only the refused addresses when the push client names them |
+| One provider exchange could take 40 seconds (20 for the headers, 20 for the body) and leave the connection open | Repaired: one 20-second limit and one abort for the whole exchange |
+| `sendPushWithRetry` and the router returned before clearing dead addresses when another request had to be retried | Repaired in both |
+| A worker stalled for more than two minutes while checking sent a second push after another worker took the row | Repaired: directly before the provider request the worker renews its claim with a guarded write (`id`, `status`, `claim_nonce`; sets `updated_at`) and sends nothing when no row comes back. The renewal also keeps stale recovery from taking the row during the request |
+| A 200 reply that refuses a safety push with `MessageRateExceeded` ends it with no retry | Built, switched off: **owner decision H** |
+| More than 100 addresses went to the provider in one request, which it refuses whole; nothing was queued or recorded | Repaired: requests of at most 100; only a refused request's addresses are queued for retry |
+| A 2xx reply with no ticket was recorded like an accepted send | Partly repaired: it is now reported as unconfirmed and claims no acceptance. The delivery row still says `sent` (**owner decision F**) |
+
+### Decided by the owner on 2026-12-18 (A to K)
+
+The entries A to K below describe each question as it stood. The owner has
+since decided all of them. "Done" means in this branch and tested; the rest is
+decided and not built yet.
+
+**Push stays switched off until this branch (`claude/rc-notification-decisions`)
+is reviewed and merged.** It changes what the retry worker does with every
+push: G, H and I change settings, C changes how attempts are counted, D what a
+long provider wait does, F adds a final state with a migration, E adds two
+reads before every retry. None of it has run against a real provider.
+
+| | Decision | State in this branch |
+|---|---|---|
+| A | Keep decision 9, option 1: rolling back past 4387 needs a database restore; the unguarded writer does not come back | The return script stays in the tree as a tested option that is NOT to be used; removing it and enforcing the migration boundary at deployment are not done here |
+| B | Build a worker-only mode (dispatcher and retry worker, no intake or schedulers) | Not built |
+| C | An ordinary push gets three send attempts in total, counted durably before sending, also when a worker dies; calls stay single-attempt | Done. The attempt is counted in the row by the write made just before the provider is asked (the claim renewal, which also sets `asked`), so no column was needed. A worker that dies after that write has used the attempt up: the next claim finds `asked` and, for an ordinary push, ends the row as "outcome unknown" without sending (decision G); a safety push is sent again. A worker that dies between the claim and the count leaves the count unchanged and the row is sent on the next claim. A row whose count has reached `max_attempts` is ended at the claim. This replaces the rule pinned by `a900e8562` (stale recovery did not count; 29 repeats in an hour): that test now carries the row across deaths and gives one send. Safety pushes keep their own rules. A call is ended by its 45 seconds before any second send, and a call row that comes back marked `asked` is ended as unknown. Not covered: the FIRST dispatch is attempt 1 and is counted when the retry row is stored, not before the provider is asked; a death there is the started-delivery case of D4, which is never replayed. A retry worker from before this branch does not count before sending |
+| D | Up to 15 minutes per provider-requested wait; a longer wait, or one past the remaining useful time, expires the push instead of retrying early | Done: `MAX_PROVIDER_WAIT_MS` is 15 minutes. A wait inside it and inside the remaining useful time is kept as given. A longer one ends the row as failed with "expired: the provider asked to wait longer than the limit or than this push stays useful", with the alarm for a safety push. When the first dispatch gets such a wait, it ends the push itself: the attempt is written as failed with that reason and no retry row is stored (a worker of an older server does not know the mark and sent such a row after five seconds). A wait the server cannot read (a fraction, a list, another date format, a number too large to add) counts as too long. Unit cases and database case S7 |
+| E | Adopt the owner's lifetimes; read preferences, quiet hours and event validity again before every retry; keep the safety exemptions | Partly done. Built: before every retry the worker reads the recipient's push preferences, category mute and quiet hours again, through the first dispatch's own filter (`filterChannels`), so the exemption is the same one: an urgent notice or the admin category goes out whatever they say, unless the recipient switched the exemption off. Push off, category muted or quiet time ends the retry as failed with "the recipient has turned this push off, or it is their quiet time, at the time of the retry" and no alarm; unreadable preferences make an ordinary retry wait without using an attempt, and an exempt one is sent. Event validity was already read again (notice dismissed, expired or gone; account, block, trip membership, conversation; with I, a safety alert that is no longer true). Only rows the first dispatch put through that filter are checked (the router stores the notice's priority in the payload; calls and withdrawals do not). **Reading taken, for the owner to confirm:** a retry that falls in quiet hours is ended, as the first dispatch suppresses a push in quiet hours; it is not held until they end. The Compass attention gate (`evaluateNotification`) is NOT run again: it writes a decision record on every call. Not built: the lifetimes, whose table has not reached this branch |
+| F | Record `accepted_unconfirmed` for a success reply with no ticket; no automatic resend; record and monitor | Done, with migration `4400_push_accepted_unconfirmed.sql` (PROVISIONAL number; Codex assigns the final one) and its rollback. The first dispatch writes the attempt as `accepted_unconfirmed` and queues nothing; the retry worker ends the queue row and the attempt as `accepted_unconfirmed`, for both classes, with no alarm and no further send. Each occurrence logs one warn line starting "MONITOR", and `SELECT count(*) FROM notification_delivery_attempts WHERE status='accepted_unconfirmed'` counts them; the admin attempts route filters by that status. Nothing reports it as sent: `pushTicketAccepted` is absent and `ticketsMissing` is recorded. The migration widens `push_retry_queue_status_check` by that one value and refuses any other definition; the attempts table has no value list. Either order is safe: a server ahead of the migration is refused by the old check (23514) and ends the row as `failed` with a reason naming the cause, the attempt still says `accepted_unconfirmed`; an older worker never reads or writes the value. The rollback turns stored rows into `failed`, keeping the word in `last_error`. Database case F1 runs all of this under running workers. Not added: an entry in `v2MigrationContracts.ts` (the server does not require 4400) and a count on `/admin/push-retry-health` |
+| G | Send again when acceptance is unknown: yes for safety, no for ordinary pushes | Done: `RESEND_WHEN_ACCEPTANCE_UNKNOWN` is `{ safety: true, other: false }` |
+| H | Retry a rate-limited safety push | Done: `RETRY_RATE_LIMITED_SAFETY_PUSH` is `true`; the two pinned cases in `notificationRouterCredentials.test.ts` now expect one queued retry for the rate-limited address |
+| I | End a safety retry when the alert is no longer true | Done: `END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE` is `true`. An alert whose state cannot be read is still sent |
+| J | Page on systemic failures (provider credentials or configuration, as distinct from one bad address), use an eligible fallback channel, deduplicate alarms | Not built. Which pager and which channel is not named yet |
+| K | Reason-specific messages; recommend trying again only where it can help | Not built. The wording has not reached this branch yet |
+
+### Changed after the review of `fce629af8`
+
+Order of installation, which the review found could go wrong:
+
+1. **Install migration 4400 before the server.** On a database without it the
+   server still never reports a no-ticket success as sent (the row ends as
+   failed with the reason), but the stricter `resolve_notification_dispatch`
+   comes with 4400.
+2. **Stop every worker of an older server before push is switched on.** An
+   older worker does not know the marks in a stored row (`retryClass`,
+   `alarmOwed`, `outcomeUnknown`) and applies none of these rules.
+3. **Empty the retry queue before going back to an older server.** Rolling
+   4400 back leaves `resolve_notification_dispatch` with the stricter rule; an
+   older server neither writes nor reads `accepted_unconfirmed`.
+
+What changed:
+
+- **Calls.** `call.incoming` is never queued. The first dispatch writes its
+  attempt as failed with "an incoming call is a single attempt: it is not sent
+  again"; a call row stored by an older server is ended the same way.
+- **Rule I, both directions, by message times.** A help request ends only for
+  an ALL CLEAR posted after its own message in the same conversation. A waiting
+  ALL CLEAR ends when a newer help request has been posted. The notice names its
+  message (`metadata.causal_event_id`); the time the notice was stored is not
+  used. Unreadable: a help request is sent, an ALL CLEAR waits. Safe Return
+  ends on `safe` or `cancelled` only.
+- **Decision E, read again before every retry:** the first dispatch's gate
+  (quiet hours, muted topics, a category blocked for everyone, a blocked
+  sender) in a read-only run that writes no decision record; the conversation
+  (left, muted, mentions only; a safety-mode message ignores the mute); for a
+  push sent without a notice, the event (`event_cancelled` needs a cancelled
+  event; `event_updated`, `review_prompt`, `event_waitlist_offer` need one that
+  is not). The checks go by the notice's own category, priority and event
+  type, read from the notice or stored with the row, not by the copies a
+  producer's metadata can overwrite. What the phone receives is unchanged.
+- **Not covered by E, said openly.** A push sent directly without a notice
+  (eight callers of `sendPushWithRetry`) is checked on retry for the person's
+  push switch and quiet hours as a normal-priority push; it has no category
+  mute to read, and no caller was changed to pass one. A retry stopped by quiet
+  hours is ended, not held until morning. An alert that is over but whose
+  record this code does not read is still sent: the Circle host alert, an
+  extended Safe Return timer's earlier warning, and the ALL CLEAR sender's own
+  confirmation.
+- **A lost safety push owes an alarm, durably.** The final write of the row
+  carries `payload.alarmOwed`; the alarm is raised after that write is
+  confirmed and the mark is taken off. A worker that dies in between leaves the
+  mark, and the next pass of any worker (60 seconds later at the earliest, with
+  push switched on or off) raises the alarm once and closes the pending
+  attempt. An alarm is not raised before the final write: a row whose final
+  write fails may still be delivered.
+- **Smaller ones.** A put-back write that fails is made once more (when both
+  fail, stale recovery takes the row after two minutes and the provider's
+  longer wait is lost). The second final write is also understood when it is
+  the one refused for the missing status. An unreadable device registry uses no
+  attempt for any class; the push's useful time ends the wait.
+- **`accepted_unconfirmed`** is listed by `unverified-push-attempts.sql`,
+  counted by `/admin/push-retry-health` (`accepted_unconfirmed_24h`), read as
+  "uncertain" by `reconcile-started-deliveries.sql`, and refused as a
+  conclusive record by `resolve_notification_dispatch` (database case D5c).
+
+- **A server that dies during the first dispatch of a safety push.** Before
+  the provider is asked, the router stores a row of the retry queue that is
+  already claimed (`processing`, with a nonce, `payload.firstDispatch`). Once
+  the outcome is recorded the row is removed; after a retryable failure it
+  becomes the retry in one write. A server that dies in between leaves the row,
+  and after the two-minute stale-claim time a worker takes it like a dead
+  worker's claim, with every check of a retry: nothing recorded, it sends the
+  alert and writes the attempt (`firstDispatchDied`); a pending attempt, it
+  sends and completes that attempt; an outcome already recorded, it ends the
+  row without sending. This holds for every producer that reaches the router
+  (Safe Return, a conversation's help request, Need Help), not only for the
+  internal send endpoint. Database case K1 kills real processes at four points.
+  Cost: one insert and one delete per safety push. If the row cannot be stored
+  the alert is sent as before, without this cover. Ordinary pushes store none.
+
+Limits that remain: a worker that dies after every send still repeats a safety
+push once per two-minute recovery until its useful time ends (ordinary pushes:
+one send). A server killed between the provider's acceptance and the record
+sends a safety alert a second time (K1, step 3; decision G accepts it). The
+started claim waits out the stale-claim time, so such an alert is late by two
+minutes plus the worker's interval. There is no upper limit on how long an
+unreadable check can hold a safety row other than its useful time. A direct
+sender's safety push that never reaches the router has no started claim.
+
+**A. Is there an application rollback past 4387?** Decision 9 keeps the two
+gates through a rollback. With them in place the upgraded server is refused by
+its own readiness check and the previous server by the insert gate, so nothing
+stores a notice until both migrations are restored. A Safe Return timer that
+expires in that state is marked missed and its alert is refused; from reading
+the code, no later pass sends it. Choose one:
+
+1. Keep decision 9 as written. Then the only rollback past 4387 is a database
+   restore, and a previous server must never be started against a rolled-back
+   database. Say so wherever the rollback is described.
+2. Allow [the return script](../../../db/rollback/2026-12-18-4387-return-to-previous-server.sql)
+   as an optional second step. It drops the two gate triggers once the handoff
+   table and the retry queue are empty, and the planner puts them back (R6).
+   It gives the previous server back its unguarded writer and its retry worker
+   that does not check device registration. That reverses decision 9.
+
+Decision 9 stands unless the owner changes it. The script is an option that
+has been tested, not a recommended step.
+
+**B. A worker-only mode.** `index.ts` starts the dispatcher recovery, the push
+retry worker, Safe Return and every other scheduler in each API process. The
+steps below therefore stop whole processes. A mode that runs the dispatcher
+and retry worker without intake or schedulers would let a drain run with
+producers off. Not built.
+
+**C. A worker that dies after every send.** Stale-claim recovery does not
+count an attempt, on purpose (`a900e8562`), and that is unchanged. The useful
+time in E now ends the repetition instead: an incoming call is not sent again
+at all, and any other push is sent again at most 29 times in its hour (one per
+two-minute recovery). Whether 29 is acceptable is the question; a shorter
+useful time lowers it. A safety push that the provider keeps refusing is asked
+about 17 times in its hour by design.
+
+Safety means the categories `safety` and `safe_return`, or an event of the
+ladder's band `P0_SAFETY` whatever category it is filed under (`retryClassFor`
+in `push.ts`, the one place that decides it). The first dispatch stores the
+answer in the retry row. Urgent priority alone does not count.
+
+**D. The cap.** Five minutes is a placeholder chosen to sit above the waits D7
+exercises (120 and 180 seconds). The cap bounds one wait; the useful time in E
+bounds the whole retry. An incoming call has a notice and the shortest useful
+time, so a capped wait ends it instead of delaying it. A push sent through
+`sendPushWithRetry` with no notice behind it has the one-hour default and no
+other check, and can go out up to about ten minutes late (two capped waits).
+
+**E. How long a push stays useful.** `PUSH_USEFUL_FOR_MS` in
+`pushRetryQueue.ts` holds defaults that nobody has decided: 45 seconds for an
+incoming call, which is how long it rings, counted from when its notice was
+made; ten minutes for the layover warnings `layover.return.leave_now` and
+`layover.return.get_help`, a provisional number nobody has decided; one hour
+for everything else, counted from when the retry was queued.
+Past that a retry ends as failed. Both checks run on every claim, so a
+row that waited while push was switched off is checked again when push comes
+back. The audience check is the same function as the first dispatch
+(`noticeAudience.ts`), but a retry has only what the notice row records
+(recipient, actor, a trip source); the producer's sender and trip context is
+not stored with it. A push with no notice behind it has the time limit and
+nothing else. Notification preferences and quiet hours are not read again on a
+retry: somebody who switched a category off after the first attempt can still
+get its retry. A safety push whose first dispatch asked no audience check
+leaves out the account state on retry and reads blocks and trip membership
+(finding above).
+
+**F. A reply with no ticket.** The provider may or may not have taken the
+message. It is not retried, because that could deliver twice. Whether the
+delivery row should say `sent`, `failed` or something new is undecided; today
+it says `sent` without acceptance evidence, as an unreadable reply already did.
+
+**G. Send again when the provider may already have accepted?** A failed
+provider request is one of three kinds:
+
+| Kind | What it is | May it have been accepted? |
+| --- | --- | --- |
+| Refusal | 429, 503, or a connection that was never made | No |
+| Gateway error | 500, 502, 504 | Possibly: the provider's front end answered, its back end may have taken the message |
+| Lost reply | The request left and no reply came (a broken connection, the 20-second limit) | Possibly |
+
+A refusal is always retried. For the other two, sending again can deliver
+twice and not sending can lose the push. Decision 6 chose to retry and that is
+unchanged. The choice is one named setting per class,
+`RESEND_WHEN_ACCEPTANCE_UNKNOWN` in `pushRetryQueue.ts` (`safety` and `other`,
+both `true`, which is what the server did before). It covers gateway errors
+and lost replies alike:
+
+- With `true`, a gateway error is retried like a refusal: for a safety push
+  until its useful time ends, not three times. A lost reply is retried too,
+  but a safety push is held to three lost replies, counted apart from
+  refusals, because each one may be a further duplicate.
+- With `false`, neither is sent again: the retry ends at once, also when the
+  first dispatch was the one that got the gateway error or lost the reply.
+
+Either way a retry that ends this way is recorded with `last_error` "outcome
+unknown: the provider may have accepted this push" and
+`metadata.pushOutcome: "unknown"` on the attempt, and raises the alarm for a
+safety push. Its status column still says `failed`, because the queue and the
+attempt table allow no other value; a status of its own needs a migration,
+which this branch does not claim.
+
+**H. A rate-limited safety push.** The provider can answer 200 and refuse
+single messages with `MessageRateExceeded`. Nothing was accepted, so a retry
+cannot duplicate. Today no push is retried in that case, and
+`notificationRouterCredentials.test.ts` pins that with an urgent safety
+notice ("does NOT delete tokens or enqueue"). The retry of only the refused
+addresses is built and tested behind `RETRY_RATE_LIMITED_SAFETY_PUSH` in
+`push.ts`, which is `false`. Turning it on changes that pinned expectation,
+so it is the owner's and the reviewer's call.
+
+**I. A safety alert that is no longer true.** While a retry waits, the
+traveller can check in, or ALL CLEAR can be posted in the conversation. Today
+the retry still goes out, after the ALL CLEAR too. One place decides it:
+`END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE` in `pushRetrySafety.ts`, which is
+`false`. With `true` such a retry ends without sending and without an alarm;
+an alert whose state cannot be read is still sent. Built and unit-tested both
+ways, switched off.
+
+**J. A safety push the provider refuses with 401, 403 or 404.** These are not
+retried for any push: the same request would be refused again until somebody
+repairs the credentials or the address. For a safety push the alarm above is
+logged and nothing else happens. Whether somebody should be paged, or the
+alert sent another way, is undecided.
+
+**K. What the asker reads when nobody could be alerted.** Today:
+"Your request for help is saved and your circle can see it, but we could not
+alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
+`routes/circle.ts`). The mobile app shows its own "Alert sent to the host"
+text and does not yet read `hostAlerted`; that client change is not in this
+branch.
+
+**L. What `acknowledged` says when nobody could be alerted. DECIDED by the
+owner on 2026-12-18 (relayed through the integration review session).** The
+answer stays 200 and the presence row stays; `acknowledged` is true only when
+the host's notice is stored (`hostAlert === "stored"`). It is false when the
+notice could not be stored, the host could not be read, no host is on record,
+and when the caller is the host. Five assertions pinned the old answer, three
+of them on purpose (`circleNeedHelpAlertSilence.test.ts`, `circle.test.ts`);
+they now assert false and say why.
+
+What the installed app shows, read from its code
+(`travel-buddy-standalone/src/services/circle.ts`, `CheckInActions.tsx`), the
+same for a trip and for an event:
+
+| Answer | Title | Text |
+|---|---|---|
+| 200, `acknowledged: true` | Alert sent to the host | "The trip host has been alerted that you need help…" (or "event host") |
+| 200, `acknowledged: false` | Alert not sent | "The host could not be alerted. Check your connection and try again, or open Safe Return." |
+| 429 | Alert not sent | "You have sent several alerts in a short time…" |
+| 403 | Alert not sent | "You are not a member of this circle…" |
+
+Still open after L, not changed here:
+
+- The app's text for `acknowledged: false` blames the connection and asks to
+  try again. For "no host on record" and for a host pressing the button
+  himself, trying again cannot help. The app does not show the server's
+  message, which says the request is saved and the circle can see it.
+- The presence row (`needs_help = true`) is written before the alert, so the
+  circle sees that help is needed while the asker reads "Alert not sent".
+- When the caller is the host, the server message still says "We're alerting
+  your host". The app does not show it; the wording is wrong all the same.
+
+**Open, not changed here (each needs one rule):**
+
+- A host who had already blocked the member before the need-help request is
+  alerted by the first dispatch, which reads no blocks, and refused by the
+  retry, which does.
+- A help message the sender deleted before the retry is still pushed.
+- When the trip gets a new host while a retry waits, the former host gets the
+  push and the new one does not.
+
+### Where the alarm is logged
+
+One log line containing `ALARM`, for a push in the categories `safety` or
+`safe_return`:
+
+- from the retry worker, when a retry ends undelivered or with its outcome
+  unknown and its final write is confirmed, read back if the reply was lost.
+  The ends are: refused with a 4xx, lost replies at their limit, no address
+  for the whole useful time, a check unreadable for the whole useful time, a
+  row whose useful time ran out, and a row whose useful time was over while
+  the push switch could not be read. Any of these ends is recorded as outcome
+  unknown, not undelivered, when the row still carries the mark of an earlier
+  attempt that may have asked the provider and never wrote its result;
+- from the retry worker, with the words "that end could not be confirmed in
+  the queue", when the final write had no usable reply and two read-backs
+  failed as well. The row may be final with its attempt still `pending`, or
+  still claimed, in which case stale recovery takes it again after two
+  minutes and a second alarm can follow. A row that was read back still
+  claimed and unfinished raises no alarm on that pass;
+- from the router, when the first dispatch is refused with no retry (a 4xx,
+  or every address rejected), fails with an error, or its queue write is not
+  confirmed. That last line says "may not be queued": a write that was stored
+  with its reply lost is still sent by the retry worker.
+
+An alarm line can describe a push that was delivered. A row whose provider
+request was made and whose result was never written (the "sent" write kept
+failing, or the worker died) ends at its useful time with the reason "queued
+too long ago; an earlier attempt asked the provider and its result was not
+recorded, so delivery is not confirmed", and outcome `unknown`.
+
+No alarm is logged, and these are known:
+
+- a deliberate end: dismissed, expired, blocked, left or archived the
+  conversation, a withdrawn notice. With no address to send to, these are
+  read first, so such a row ends at once and not after an hour with an alarm;
+- a recipient with no device at the first dispatch (`suppressed`, "no push
+  tokens") and a push the switch really holds off;
+- a first dispatch refused because preferences could not be read (`failed`,
+  `preferences_unreadable`): not retried, not changed in this branch;
+- a first dispatch, an ALL CLEAR included, refused because the attention
+  gate could not read its category flag. It is recorded as `suppressed` with
+  the reason `safety_block:<category>` (for example `safety_block:safe_return`),
+  not as `failed`, so it reads like a switch that is on. Not retried, not
+  changed in this branch;
+- a notice that could not be stored at all. The need-help route logs that as
+  an error of its own ("need-help host alert FAILED"); other producers log in
+  their own words;
+- a delivered push whose "sent" write cannot be confirmed.
+
+Not done: started handoffs that nobody will repeat appear in no health
+endpoint and no log, although decision 2 promises a review within 24 hours.
+
 ## Rollout
 
-1. Pause producers and let outstanding writes finish. Stop old retry workers
-   and check for `processing` rows. A worker that already has the addresses
-   can still send. Pause expiry while reviewing handoffs.
+Every API process is at once a producer, a dispatcher and a retry worker.
+"Stop producers" and "stop old retry workers" both mean stopping the process.
+
+1. Stop every previous API process. Notifications, and everything else those
+   processes serve, are unavailable from here until step 3. Pause expiry.
+   Check `push_retry_queue` for `processing` rows left behind.
 2. Use the migration planner to install 4362 and 4387 in order. Check both
    checksums against [the service contracts](../../../artifacts/api-server/src/lib/capability/v2MigrationContracts.ts).
    Piping SQL without recording receipts leaves the service unavailable.
-3. Start updated API, dispatch and retry workers. Allow the readiness cache
-   to refresh (up to 30 seconds), or restart the workers. Confirm a guarded
-   send, its claim retirement and the retry worker's ability to claim rows
-   before resuming producers. Check the reports below and resume expiry.
+3. Start upgraded API processes only after both receipts exist. A process
+   started earlier caches "not ready" for up to 30 seconds. Confirm a guarded
+   send, its claim retirement and the retry worker's ability to claim rows.
+   Check the reports below and resume expiry.
+   Need-help alerts queued for retry by the previous server in the hour
+   before this step carry no actor, so their retry reads no block against the
+   asker. They end within the hour.
 4. For any historical overlap, run [the candidate report](overlap-duplicate-candidates.sql)
    with the overlap bounds. Begin 30 minutes early to catch a pair crossing
    the boundary. Review candidates individually. Never bulk-delete P0 events.
@@ -87,18 +463,25 @@ acceptance can leave identical records. Missing evidence cannot settle D4.
 
 ## Rollback and restoration
 
-1. Hold migration apply jobs. Stop intake, in-process producers and expiry.
-   Keep an upgraded dispatcher until no waiting handoff remains. Let active
-   dispatches finish and pause retry workers before adjudicating claims.
+1. Hold migration apply jobs and expiry. Cut external traffic at the edge and
+   stop all upgraded API processes but one. That last process still runs its
+   own schedulers, so it can still produce a notice; it also dispatches it.
+   Wait until no handoff is waiting, and, if the previous server is to be
+   brought back (decision A, option 2), until no retry is `queued` or
+   `processing`. Then stop the last process. From here nothing runs, and a
+   Safe Return timer that expires is not noticed until a server is back.
 2. Reconcile every started handoff as above. Run the report again and
-   require zero rows. Leave live retries in the queue.
+   require zero rows. Live retries may stay in the queue unless the previous
+   server is to be brought back.
 3. Run the [coupled rollback](../../../db/rollback/2026-12-17-4362-notification-atomic-delivery-rollback.sql)
    with visibility into other sessions. Investigate any refusal before retrying.
    The script cannot detect a request still in transit to the database.
 4. Recheck the empty report, absent writer overloads and absent receipts.
    Notices, dismissals, attempts, the claim operation, audit history and
    safety gates remain. Keep writers and retry workers paused. While rolled
-   back, guarded sending and new retry claims are unavailable.
+   back, guarded sending and new retry claims are unavailable, and so are
+   plain inserts by a previous server. Do not start any server against the
+   database in this state: see decision A.
 5. Restore through the planner. It offers both files. 4362 alone restores
    the original writer without the consent fix. Apply 4387 too, verify both
    receipts, then follow rollout step 3. If the report unexpectedly shows a
@@ -108,11 +491,19 @@ acceptance can leave identical records. Missing evidence cannot settle D4.
 
 
 Retry scheduling now uses the longer of the existing delay (5 or 15 seconds)
-and a valid provider `Retry-After` on HTTP 429 or 5xx. Both the notification
+and a valid provider `Retry-After` on HTTP 429 or 5xx, up to five minutes.
+One exchange with the provider, body included, is abandoned after 20 seconds
+and the request aborted. With no reply it is retried as a network failure; its
+outcome is unknown, so the device can get the push twice (decision G). If the
+request was accepted and only the body is missing it is not retried.
+Before each retry the worker reads the notice and ends the retry as failed if
+it has been dismissed, has expired or is gone. Both the notification
 router and the direct push helper persist the wait on the existing queue.
 A retry reads the new response independently. Integer seconds and standard
 GMT HTTP dates are supported. Missing, malformed and expired values keep
-the local schedule. The three-attempt limit and registration checks remain.
+the local schedule. The three-attempt limit and registration checks remain,
+except that a safety push the provider definitely refused is asked again until
+its useful time ends.
 D7 advances the worker clock across two consecutive refusals with 120 and
 180 second waits. Neither worker sends early and the sink accepts one push.
 
@@ -136,6 +527,174 @@ eight dispatch tests with a local provider sink. The suite covers interrupted
 requests, mixed workers, consent refusal, failed enqueue, stale claims,
 conflicting resolutions and planner rollback and restoration. The related
 API tests passed 1,243 cases and the mobile push service passed 17 cases.
+
+After the repairs above the suite has 40 cases (new: S6, S7, S8, R6).
+
+While adding them the suite became intermittent: about one run in five failed
+in R2, R4 and R5 with "worker never reached guarded-store", sometimes followed
+by a five-minute headers timeout in R6. The cause was in the harness, not the
+product. V1 and the rollback cases leave the ledger wrong or the migrations
+rolled back for a moment; if a long-running worker's 30-second readiness
+answer runs out inside that moment, it keeps "not ready" for 30 seconds more
+and the next case that expects it to store times out. A case that fails that
+way leaves a hold point armed, which is what stalls the case after it. It
+needs those cases to start about 30 seconds into the run, which the unmodified
+36-case suite did not do here (12 of 12 passes) and a slower machine could.
+
+V1 and the rollback cases now call `ready()`, which waits until both workers
+can store again. No expectation and no time limit was changed. Checked by
+forcing it: with a 31-second pause at the start of V1 the suite fails in
+exactly R2, R4 and R5 without the wait and passes with it, and with the pause
+at the start of R4 it passes. After that, 6 of 6 ordinary runs passed all 40
+cases.
+
+This round adds S9 (41 cases): the real Safe Return producer sends a
+trusted-circle alert, the provider answers 503 to the first dispatch and the
+next five attempts, and the contact is told once at attempt 7; the same alert
+with a provider that never returns is asked more than ten times and ended
+at the hour; a
+safety notice that did pass the audience check the first time is refused on
+retry once its recipient may no longer receive it. With either safety rule
+switched off S9 fails. 8 of 8 runs passed all 41 cases.
+
+The review of `ca083d7d5` adds S10, S11 and S12 (44 cases). The provider sink
+can now answer a scripted sequence, cut a connection after the request arrived
+(a lost reply) and close its port (a refused connection).
+
+- S10: a help request stored as `safetyNotifications.ts` stores it and handed
+  straight to the router. After a 503 the retry reaches a member who is still
+  there, and one whose account was deactivated since (the first dispatch never
+  asked the account state); it does not reach a member who blocked the sender,
+  one the sender blocked, or one who left the conversation.
+- S11: the real `notifyTrustedCircle` with a stored session and a known city.
+  After a 503 the retry still tells each contact once. The text names the city
+  for a contact with no block and says "an unknown area" for a block in either
+  direction made after the first dispatch.
+- S12: one trusted-circle alert through a 503 at first dispatch, a 503, a
+  refused connection, an unreadable device registry (the read privilege is
+  taken away for one pass), a lost reply and another 503, then delivered once
+  at attempt 6 with one lost reply counted. A second alert with three lost
+  replies and refusals between them ends as "outcome unknown", and its
+  delivery attempt says so.
+
+On the source of `ca083d7d5` all three fail, and so do 23 of the unit cases
+(the new ones, and earlier ones whose expectation this round corrects). 5 of 5
+runs passed all 44 cases. The alarm is asserted in the unit cases only: the
+database suite does not read the workers' logs.
+
+The review of `77eb62e79` adds no case and changes two (44 cases). S10 now
+runs the real producers: `notifySafetySignal` for a help request to six
+members (one stays, one blocks the sender, one is blocked, one leaves, one
+archives, one is deactivated), and `POST /circle/contexts/trip/:id/need-help`
+for the host alert, which also asserts the stored actor. S11 stores the
+session's contact, as a real session has. On the source of `77eb62e79` S10
+fails and so do 18 unit cases. 3 of 3 runs passed all 44 cases. The failed
+first-dispatch reads, the need-help store failure, the trip rule for the place
+and the lost final reply are asserted in unit cases only.
+
+The review of `e52e6e9b9` adds no case (44 cases). S10 gains a need-help
+request whose notice is stored while the reply is lost: one notice, one push.
+On the source of `e52e6e9b9` that S10 fails, and so do 21 unit cases (the new
+ones, and earlier ones whose fixture follows the renewal write, which now
+carries a mark). 5 of 6 runs passed all 44 cases. In the other one R5 (the
+clean rollback) failed: its first request to a worker got no answer for 300
+seconds, with the machine at a load average above 30 from other work; R5 took
+about 3 seconds in every other run. The review of `7ef9e4962` found the
+cause, a fault in the test: S10 armed "lose the reply" on a worker and never
+read the signal that point sent. The spare signal made a later wait return at
+once, a release came before its hold, and R4 or R5 waited for ever. S10 now
+reads the signal, a send that gets no answer fails after 30 seconds naming the
+worker, and R5 waits until both workers store again after the re-apply (a
+worker that read the ledger during the rollback keeps "schema missing" for up
+to 30 seconds). The unconfirmed final write, the unreadable switch
+in the retry worker, the subgroup and contact-method rules and the store
+limit are asserted in unit cases only.
+
+The review of `7ef9e4962` adds no case (44 cases) and changes the three test
+faults above. 4 of 4 runs passed all 44 cases. Seven unit cases fail on the
+source of `7ef9e4962`: queued rows left untouched while the switch is
+unreadable, no alarm for a row read back still unfinished, outcome unknown for
+any failed end of a row that carries the mark, and the need-help store that
+nobody could confirm or that was answered "duplicate" with no notice.
+
+The same commit was tested merged locally with `claude/rc-ci-green`
+(`472f35d0e`; the merge was not pushed): 1,449 unit cases in 54 files and the
+44 database cases passed, and so did `check:flag-schema-prerequisites`, flag
+polarity, the telegraph inventory, guard coverage and test registration. That
+merge showed one fault of round 5 first: the retry worker read the push switch
+only through `readFlagState`, which the schema check does not follow, so the
+check called the green branch's entry for `push_retry_queue.claim_nonce`
+stale. The worker now reads the switch through `isFlagEnabled` first and asks
+`readFlagState` only when the answer is not "on". On this branch alone, which
+does not have the green branch's entry, that check fails naming
+`push_notifications_enabled`. One file conflicts in the merge,
+`routerRegression.test.ts`: both branches repaired the same comparison.
+
+The release tip `24952fc8b` is merged into this branch; `claude/rc-ci-green`
+is superseded by it. Two test files conflicted, `routerRegression.test.ts` and
+`eventAdmissionAuthority.test.ts`, where both sides had repaired the same
+thing; the release's version of each is kept whole. On the merged tree: 1,665
+unit cases in 55 files passed (now with `eventFailedReads.test.ts`), 2 of 2
+database runs passed all 44 cases, and `check:flag-schema-prerequisites`
+passes against the release's own `push_notifications_enabled` entry, as do
+flag polarity, the telegraph inventory, guard coverage and test registration.
+
+The review of `42928f715` adds no database case. Its four points are asserted
+in unit cases: a safety row stranded in `processing` while the switch is
+unreadable, the safety filter and order of that read, two workers on one
+overdue safety row (one alarm), and for need-help the separate log text at the
+time limit, the late read made only after a failed read-back, and a notice
+under the id that is not the host's. Each of the three worker cases fails with
+its repair removed.
+
+An ordinary (not safety) push still uses one of its three attempts when the
+device registry cannot be read. `notificationRedeliveryAfterAccessChange.test.ts`
+pins that ("re-queued for the next attempt") and it is left as it is.
+
+**Open, cause unknown:** in R6 a freshly started worker has answered a
+retryable 503 to its first send, about one run in 12 before this round and not
+seen in the 8 runs since. R6 retries that answer, so the suite passes; why a
+new worker with both receipts present is not ready is not established.
+
+One earlier run failed differently and is **not explained**: a connection
+reset in W3, then a five-minute headers timeout in W3a, with the machine's
+load average near 40 from other jobs. It was seen once in about 60 runs. A
+hosted run on a quiet machine is the next evidence to get.
+
+435 related unit cases passed (nine files). 41 of the 42 other test files that
+import the changed code passed (974 cases; they include the need-help file and
+`circle.test.ts`), and so did the three hosted-check tests.
+`eventFailedReads.test.ts` was left out of that run: on `e52e6e9b9` one of its
+cases ran past its 240 second limit on a busy machine (a fare read answered
+503 "Fare publication is unconfigured"). This branch does not edit it, and its
+timing is being repaired on `claude/rc-ci-green`.
+
+No hosted run of this suite has finished. On the latest hosted run of the
+release candidate the database shards stopped earlier, in an account deletion
+suite, and `check-test-registration` fails on `03b549b62` because three test files outside
+this work are not registered (`db/proposals/discoveryReportSources.test.ts`,
+`db/proposals/roamWithdrawalRollback.test.ts`, `roamUpcomingPlans.test.ts`).
+Neither is changed here.
+
+Nine notification unit tests were failing on the release branch (hosted run
+50356225767). Both causes are in tests, not in delivery:
+
+- `eventAdmissionAuthority.test.ts`, W5, seven modes. The retry worker claims
+  with `push_retry_queue.claim_nonce`, which 4387 adds. The test's database
+  double checks column names against a snapshot of the live schema, which
+  predates 4387, so it answered "no such column" and the row stayed queued.
+  A real database without 4387 behaves the same, and the service's readiness
+  check refuses the worker there first. The W5 cases now leave that one table
+  out of the column check; every assertion is kept, and all seven pass with
+  the audience check above in place. Remove the exception when the snapshot is
+  regenerated after 4387 is applied.
+- `routerRegression.test.ts`, two tests. Since `20a200819` the router records
+  the provider's ticket on every push it logs as sent (`pushTicketAccepted`,
+  `pushTicketIds` in the attempt's metadata). Nothing else differs from the
+  recorded decisions of `main`: who is sent what, and with which status, is
+  the same, so nothing changes for users. The recorded digests are still
+  `main`'s; the comparison sets those two keys aside, and a new test pins that
+  they are on every sent push, on nothing else, and are the whole difference.
 
 ## How the suite is built
 

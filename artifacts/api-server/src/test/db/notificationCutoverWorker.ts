@@ -43,6 +43,10 @@ import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.ts";
+import circle from "../../routes/circle.ts";
+import { notifySafetySignal } from "../../services/telegraph/safetyNotifications.ts";
+import { notifyTrustedCircle } from "../../services/safeReturn/SafeReturnNotificationService.ts";
+import type { SafeReturnContact, SafeReturnSession } from "../../services/safeReturn/SafeReturnService.ts";
 import { legacyInboxRouter } from "./fixtures/legacyNotificationInbox.ts";
 import { PushRetryQueue as MainPushRetryQueue, _setTestNow as _setMainTestNow } from "./fixtures/legacyPushRetryQueue.ts";
 
@@ -106,6 +110,10 @@ function pointOf(method: string, path: string, body: string): string | null {
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
   if (method === "DELETE" && path === "/notification_dispatch_pending") return "retire";
+  // A safety push's first dispatch: its started claim stored, turned into the retry, removed.
+  if (method === "POST" && path === "/push_retry_queue" && body.includes('"firstDispatch":true')) return "started";
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"delivery_attempt_id"')) return "turned";
+  if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
   return null;
@@ -167,6 +175,28 @@ app.post("/__control/retry", async (req, res) => {
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { (old ? _setMainTestNow : _setTestNow)(null); }
 });
+// The real Safe Return producer: it stores the alert and hands it straight to the router, with no
+// audience check, as it does in production. The session is synthetic and exists only in this request.
+app.post("/__control/trusted-circle", async (req, res) => {
+  const { travellerId, contactId, sessionId } = req.body as { travellerId: string; contactId: string; sessionId: string };
+  const now = new Date().toISOString();
+  const session = {
+    id: sessionId, userId: travellerId, planItemId: null, tripId: null, status: "missed", triggerReason: null, escalationLevel: 1,
+    timerStartAt: now, timerEndAt: now, lastPromptAt: null, lastSafeConfirmationAt: null, trustedCircleEnabled: true,
+    liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, emergencyNote: null, closedAt: null, createdAt: now, updatedAt: now,
+  } as SafeReturnSession;
+  const contact = { id: sessionId, sessionId, contactUserId: contactId, contactName: null, contactMethod: "in_app" } as unknown as SafeReturnContact;
+  try { res.json({ ok: true, outcome: await notifyTrustedCircle(client, session, [contact]) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+// The real producer of a conversation's help request and ALL CLEAR: it reads the roster and the
+// blocks, stores one notice per member and hands each straight to the router.
+app.post("/__control/safety-signal", async (req, res) => {
+  try { res.json({ ok: true, outcome: await notifySafetySignal(client, { ...req.body, nowMs: Date.now() }, { retryDelaysMs: [] }) }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+// The real circle routes, for POST /circle/contexts/:type/:id/need-help.
+app.use("/api", circle);
 if (cfg.inbox === "offset") app.use("/api", legacyInboxRouter());
 app.use("/api", notifications);
 

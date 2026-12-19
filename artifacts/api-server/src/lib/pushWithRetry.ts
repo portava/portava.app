@@ -51,6 +51,8 @@ export async function sendPushWithRetry(
   db: SupabaseClient | null,
   recipients: PushRecipient | PushRecipient[],
   payload: PushPayload,
+  /** What the push is about, for the checks a retry makes again (preferences, quiet hours, class). Without it the retry is checked as an ordinary push. */
+  about: { category?: string | null; priority?: string | null; eventType?: string | null } = {},
 ): Promise<PushResult> {
   // Admin kill switch: push_notifications_enabled is a capability gate seeded
   // true (push on) and admin-writable via PUT /admin/notification-defaults.
@@ -70,6 +72,8 @@ export async function sendPushWithRetry(
 
   const allTokens = [...new Set(list.flatMap((r) => r.tokens))];
   const result = await sendPushNotification(allTokens, payload);
+  // Owner decision F: a push sent this way has no attempt row, so the log line is its only record.
+  if (result.unconfirmed) logger.warn({ users: list.length, ticketsMissing: result.ticketsMissing }, "push: MONITOR — the provider answered with success and no ticket; accepted_unconfirmed, not sent again");
 
   if (result.retryable) {
     if (!db) {
@@ -80,18 +84,23 @@ export async function sendPushWithRetry(
       return result;
     }
     const queue = new PushRetryQueue(db);
+    // A send split into several requests retries only the requests that asked for it.
+    const again = result.retryTokens ? new Set(result.retryTokens) : null;
     for (const r of list) {
+      const tokens = again ? r.tokens.filter((t) => again.has(t)) : r.tokens;
+      if (!tokens.length) continue;
       await queue.enqueue({
         notificationId: r.notificationId ?? null,
         userId: r.userId,
-        tokens: r.tokens,
+        tokens,
         payload,
-        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs,
+        deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown, acceptancePossible: result.acceptancePossible,
         lastError: "transient failure on initial attempt",
+        category: about.category, priority: about.priority, eventType: about.eventType,
       });
     }
-    // Each enqueue reports its own confirmation or failure.
-    return result;
+    // Each enqueue reports its own confirmation or failure. Fall through: the requests
+    // that did get an answer may still have named dead addresses to clear.
   }
 
   // Clear tokens Expo reports as permanently dead so we stop pushing to them.

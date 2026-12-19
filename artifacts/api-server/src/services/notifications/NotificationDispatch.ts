@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { resolveGateAccountRestriction } from "../../lib/accountStateGate.js";
-import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js";
-import { readAcceptedTripIds } from "../../lib/http.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
+import { noticeAudienceAllowed } from "./noticeAudience.js";
 import { NotificationRouter } from "./NotificationRouter.js";
 import { rowToDto, type CreateNotificationInput, type NotificationRow } from "./NotificationService.js";
 import { RealtimeActivityService } from "./RealtimeActivityService.js";
@@ -15,22 +13,7 @@ type Context = Pick<CreateNotificationInput, "senderId" | "tripId" | "isLiveShar
 /** Sharing the same audience readers as the digest keeps delayed sends from
  * crossing a block or a withdrawn invitation. Unreadable facts defer the job. */
 async function stillAllowed(db: SupabaseClient, notice: NotificationRow, context: Context): Promise<boolean> {
-  const actors = new Set([notice.actorId, context.senderId].filter((id): id is string => !!id));
-  const trips = new Set<string>();
-  if (context.tripId && (notice.category === "trips" || notice.category === "plans")) trips.add(context.tripId);
-  if (notice.sourceType === "trips") {
-    if (!notice.sourceId) return false;
-    trips.add(notice.sourceId);
-  }
-  const [account, blocks, membership] = await Promise.all([
-    resolveGateAccountRestriction(db, notice.userId, new Date(), "current"),
-    readBlockExclusions(db, notice.userId, { among: [...actors] }),
-    readAcceptedTripIds(db, [...trips], notice.userId, { liveAudience: true }),
-  ]);
-  if (account.state !== "ok" || !blocks.ok || membership.unread.size) throw new Error("Audience unconfirmed");
-  return account.restriction.kind === "none" && account.accountStatus === "active"
-    && ![...actors].some(id => isExcluded(blocks, id))
-    && [...trips].every(id => membership.accepted.has(id));
+  return noticeAudienceAllowed(db, notice, context);
 }
 
 /** Internal /send only. Both immediate and recovered sends use the original

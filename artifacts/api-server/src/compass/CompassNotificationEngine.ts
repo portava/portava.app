@@ -505,7 +505,7 @@ export async function evaluateNotification(
   db:      SupabaseClient | null,
   userId:  string,
   payload: NotificationPayload,
-  opts:    { nowMinutes?: number } = {},
+  opts:    { nowMinutes?: number; readOnly?: boolean } = {}, // readOnly (a push retry): no decision record, no Attention Engine
 ): Promise<NotificationDecision> {
   // ONE clock read for the whole evaluation. src/test/splitClockGuard.test.ts
   // forbids a function taking two independent reads (Date.now() plus a no-arg
@@ -531,7 +531,7 @@ export async function evaluateNotification(
       strippedPayload:   stripped,
       attention,
     };
-    logDecision(db, userId, payload, d);
+    if (!opts.readOnly) logDecision(db, userId, payload, d);
     return d;
   };
 
@@ -804,7 +804,7 @@ export async function evaluateNotification(
   // Everything above is a hard filter: blocked, unsafe, muted, asleep. A world
   // change that passed them all has not yet earned an interruption. It is
   // routed on the seven factors the spec names, and only NOTIFY is a push.
-  if (isWorldChangeType(payload.type)) {
+  if (isWorldChangeType(payload.type) && !opts.readOnly) {
     const declared = readAttentionDeclaration(payload.data);
     const { relevance, urgency } = worldChangeFactors(payload);
     const subjectId =

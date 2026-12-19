@@ -752,7 +752,7 @@ router.post('/admin/notifications/account-notice', async (req, res) => {
  *   queued_count      — rows still awaiting retry (non-zero means retries are pending)
  *   failed_count      — rows that exhausted all attempts (non-zero signals delivery loss)
  *   oldest_queued_at  — created_at of the oldest queued row; null if the queue is empty
- *   last_succeeded_at — updated_at of the most recently sent row; null if none yet
+ *   last_succeeded_at — updated_at of the most recently sent row; null if none yet; accepted_unconfirmed_24h — push attempts of the last 24 hours the provider answered with success and no ticket (owner decision F; not counted as sent)
  *
  * A stale oldest_queued_at (e.g. > 2 minutes old with queued_count > 0) may indicate
  * the push retry worker has stalled.
@@ -766,14 +766,17 @@ router.get('/admin/push-retry-health', async (req, res) => {
     { count: failedCount, error: e2 },
     { data: oldestRows,   error: e3 },
     { data: lastSentRows, error: e4 },
+    { count: unconfirmedCount, error: e5 },
   ] = await Promise.all([
     admin.sc.from('push_retry_queue').select('*', { count: 'exact', head: true }).eq('status', 'queued') as any,
     admin.sc.from('push_retry_queue').select('*', { count: 'exact', head: true }).eq('status', 'failed') as any,
     admin.sc.from('push_retry_queue').select('created_at').eq('status', 'queued').order('created_at', { ascending: true }).limit(1) as any,
     admin.sc.from('push_retry_queue').select('updated_at').eq('status', 'sent').order('updated_at', { ascending: false }).limit(1) as any,
+    // Owner decision F: pushes the provider answered with success and no ticket, first dispatches and retries, in the last 24 hours.
+    admin.sc.from('notification_delivery_attempts').select('*', { count: 'exact', head: true }).eq('channel', 'push').eq('status', 'accepted_unconfirmed').gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString()) as any,
   ]);
 
-  const firstError = e1 ?? e2 ?? e3 ?? e4;
+  const firstError = e1 ?? e2 ?? e3 ?? e4 ?? e5;
   if (firstError) { sendError(res, 'db_error', firstError.message); return; }
 
   res.json({
@@ -781,6 +784,7 @@ router.get('/admin/push-retry-health', async (req, res) => {
     failed_count:      failedCount ?? 0,
     oldest_queued_at:  (oldestRows  as any[])?.[0]?.created_at  ?? null,
     last_succeeded_at: (lastSentRows as any[])?.[0]?.updated_at ?? null,
+    accepted_unconfirmed_24h: unconfirmedCount ?? 0,
   });
 });
 
