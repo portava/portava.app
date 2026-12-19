@@ -62,10 +62,15 @@ export function refundFeeMinor(f: Pick<ChargeFigures, "capturedMinor" | "refunde
   return f.approvedFeeMinor !== null ? Math.min(f.approvedFeeMinor, f.feeCollectedMinor) : share(f.feeCollectedMinor, f.refundedMinor, f.capturedMinor);
 }
 
-/** The same for every refund of the charge: the approved fee, and the ordinary part of what was refunded beyond the review. */
+/**
+ * The same for every refund of the charge: the approved fee, and the ordinary part of what was refunded beyond the review.
+ * And more than that part where the Buddy would otherwise lose more than the charge earned them: Portava bears the rest.
+ */
 export function refundFeeInAllMinor(f: Omit<ChargeFigures, "feeRefundedMinor" | "providerFeeMinor" | "lostMinor">): number {
   if (f.approvedFeeMinor === null || f.reviewedRefundMinor == null || f.refundedMinor <= 0 || f.refundedMinor >= f.capturedMinor) return refundFeeMinor(f);
-  return Math.min(f.feeCollectedMinor, f.approvedFeeMinor + share(f.feeCollectedMinor, Math.max(0, f.refundedMinor - f.reviewedRefundMinor), f.capturedMinor));
+  const beyond = f.refundedMinor - f.reviewedRefundMinor;
+  if (beyond <= 0) return Math.min(f.feeCollectedMinor, f.approvedFeeMinor);
+  return Math.min(f.feeCollectedMinor, Math.max(f.approvedFeeMinor + share(f.feeCollectedMinor, beyond, f.capturedMinor), f.refundedMinor - f.capturedMinor + f.feeCollectedMinor));
 }
 
 export function lossShare(f: ChargeFigures): LossShare {

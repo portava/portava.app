@@ -27,6 +27,7 @@ BEGIN
 END $rollback$;
 DROP TRIGGER zz_rab_payout_clock_fence ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER rab_payout_api_guard ON public.rent_buddy_monthly_payouts;
+DROP TRIGGER rab_charge_released ON public.rent_buddy_booking_payments;
 -- As 4386 made it.
 CREATE OR REPLACE FUNCTION public.rab_dispatch_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
@@ -49,8 +50,8 @@ BEGIN
  END IF;
  RETURN NEW;
 END $$;
-DROP FUNCTION public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb),public.zz_rab_payout_clock_fence(),
+DROP FUNCTION public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb),public.zz_rab_payout_clock_fence(),public.rab_charge_released(),
  public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_refund_fees_owed(uuid,text),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
 DROP TABLE public.rab_payout_reconciliations,public.rab_payout_switch;
-ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at,DROP COLUMN carried_payment_ids,DROP COLUMN refunds_counted;
+ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at,DROP COLUMN carried_payment_ids,DROP COLUMN refunds_counted,DROP COLUMN settled;
 COMMIT;

@@ -231,16 +231,13 @@ Decided by the owner on 2026-12-18, as 4386 has it:
 - A dispute that is lost after the Buddy was paid comes out of that Buddy's later payouts. Their balance may go below zero.
 - 23 hours after an unanswered payout request, any signed-in admin may record what the provider says became of it.
 
-Built one way in the release, and not decided yet:
+Decided later that day, and built on the branch `claude/finance-attempts` ([Finance reconciliation](../rab-finance-reconciliation/README.md)):
 
-- Does the Buddy repay the whole disputed amount, or only their own share? The release takes the whole amount: 44.00 in the table above, of which 36.00 was theirs.
-- How much is held back while a dispute is open? The release holds back the disputed amount and pays the rest of the month.
-
-Still open:
-
-1. **Who settles a held contradiction, or a loss owed by an erased account, and how.** The release refuses to roll 4344 or 4347 back while there is one, and no command settles either.
-2. **Whose payout clock counts** when the release and PR 827 meet (see "Read first").
-3. **What settles a refund whose outcome is unknown** when the provider's event never comes and asking again keeps being refused. Nothing records an answer for refunds today, and the payout for that charge waits. What it would take is a command of its own, for Finance only. It would take the refund's id, `made` or `not made`, the provider's refund reference (required for `made`), the amount and a reason. It would accept only a refund that is still open and that nobody has asked for since, keep who recorded it and when, and never call the provider. `made` would book the refund once, as the event does. `not made` would let the payout go. This is a description only. Nothing of it is built.
+- The Buddy repays only their share of a lost dispute, never more than they earned from that charge. Portava bears the rest. In the table above that is 36.00 and 8.00.
+- Only the disputed amount is held back while a dispute is open.
+- Finance settles contradictory reports and the losses of erased accounts by hand, on record.
+- Release's payout worker stays, and PR 827's is switched off.
+- A Finance-only command settles a refund whose outcome is unknown, from Stripe's own records.
 
 Separately, and not touched here: whether a trip may still depart on a fare whose charge was lost.
 

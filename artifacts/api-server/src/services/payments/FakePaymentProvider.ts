@@ -61,6 +61,7 @@ import {
   minorUnitExponent,
   paymentDeclined,
   paymentFailed,
+  paymentNotSent,
   paymentOk,
   paymentRequiresAction,
   paymentUnavailable,
@@ -869,7 +870,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const at = tick(), of = [...refunds.values()].filter((x) => x.intentRef === r.intentRef).reverse(), asked = of.filter((x) => x.requestKey === req.requestKey);
       const refund = (asked.length === 1 ? asked[0] : asked.length === 0 ? of.find((x) => x.refundRef === req.refundRef) : null) ?? null;
       return paymentOk(id, {
-        intent: { ...intentSnapshot(r), updatedAt: at }, refund: refund && { ...refund, updatedAt: at },
+        intent: { ...intentSnapshot(r), updatedAt: at }, refund: refund && { ...refund, updatedAt: at, ...((refund.state === "failed" || refund.state === "canceled") && { lookedUp: true as const }) },
         seen: of.map(({ refundRef, state, amount, requestKey }) => ({ refundRef, state, amount, requestKey: requestKey ?? null, createdAt: refundMadeAt.get(refundRef) as string })),
         complete: true, requestIds: [nextRef("req")], checkedAt: at,
       });
@@ -922,11 +923,14 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       const refused = gate("refundPayment") ?? validateRefundPayment(id, req);
       if (refused) return refused;
       // The simulator retains replies indefinitely. Retry timing is not a change of terms.
-      const { firstSentAt: _sent, askedAt: _asked, lookupOnly, ...terms } = req;
+      const { firstSentAt: _sent, askedAt: _asked, lookupOnly, chargeRefundedAtMostMinor, ...terms } = req;
       if (lookupOnly && !idempotent.has(`refundPayment:${req.idempotencyKey}`)) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request", true);
       return once("refundPayment", req.idempotencyKey, terms, () => {
         const r = findIntent(req.intent);
         if (isRefusal(r)) return r;
+        if (r.amountRefundedMinor + (req.amountMinor === "full" ? r.amountCapturedMinor - r.amountRefundedMinor : req.amountMinor) > (chargeRefundedAtMostMinor ?? Infinity)) {
+          return paymentNotSent(paymentUnavailable(id, "provider_unreachable", "more went back on this charge than is recorded yet, and the payer was paid the rest another way", true));
+        }
         // The SHARED rule: state, bound and granularity, against the intent.
         const invalid = validateRefundAgainstIntent(id, r, req);
         if (invalid) return invalid;

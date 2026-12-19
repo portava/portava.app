@@ -580,8 +580,8 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.deepEqual([answer.httpStatus, answer.body["outcome"], await said(b.payout), await books(b)], [200, "paid", ["paid", b.ref, null], PAID]);
     assert.deepEqual([(await decisions(b.payout))[0]!["previous"]["proofNeeded"], (await row(b.payout))["resolution"]["outcome"]], ["closed_without_reference", "paid"]);
     assert.equal((await send(next))["result"], "carried_forward", "the next payout would pay the same charge, and the Buddy has that money");
-    assert.deepEqual([asked(b.recipient).length, (await atStripe(b.recipient)).length, owed.payable > 0, await heldBy(b)], [1, 1, true, null]);
-    assert.deepEqual([(await settle(b.payout)).body["replayed"], await heldBy(b)], [true, b.payout], "the charge that is free again goes back to the payout that paid it");
+    assert.deepEqual([asked(b.recipient).length, (await atStripe(b.recipient)).length, owed.payable > 0, await heldBy(b)], [1, 1, true, b.payout], "the charge that is free again goes back to the payout that paid it");
+    assert.deepEqual([(await settle(b.payout)).body["replayed"], await heldBy(b)], [true, b.payout]);
   });
 
   it("closed here without Stripe's word, and not at Stripe: closed for good after 24 hours, and the next payout goes", async () => {
@@ -1109,6 +1109,22 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.equal((await row(await plan(b, 0)))["amount"], NET);
   });
 
+  it("settled as not sent, then at Stripe after all while the next plan has its charge: that plan is taken back, the charge is the first payout's again, and a refund by hand after it is told from one before it", async () => {
+    const b = await unsent("left_after_all");
+    await aged(b.payout, 25);
+    assert.equal((await settle(b.payout)).body["outcome"], "not_sent");
+    const next = await plan(b, 1);
+    sim.control.payPayout(sim.control.payoutByHand(b.recipient, NET, label(b.payout)));
+    await deliver();
+    assert.equal((await settle(b.payout)).body["outcome"], "paid");
+    assert.deepEqual([await heldBy(b), (await send(next))["result"], await heldBy(b), await books(b)], [next, "carried_forward", b.payout, PAID]);
+    sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), 1100);
+    assert.ok((await deliver()).every((x) => x === 200));
+    const party = await w.one<string>("SELECT recipient_party_id FROM public.rent_buddy_monthly_payouts WHERE id=$1", [next]);
+    assert.deepEqual([await w.one("SELECT platform_fee_refunded_minor::int FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), (await w.one<Json>("SELECT public.rab_buddy_debt($1,'USD')", [party]))["charges"]],
+      [200, [{ paymentId: b.payment, shortMinor: 900 }]]);
+  });
+
   for (const [which, again] of [["first", false], ["second", false], ["second", true]] as const) {
     it(`the ${which} of two payouts for one charge comes back after the debt was written off${again ? ", and the first is settled once more" : ""}: the write-off is named as unused, is never paid out, and Finance takes it back`, async () => {
       const b = await paidTwice(`came_back_${which}`);
@@ -1139,7 +1155,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     });
   }
 
-  it("the second payout comes back, nobody takes the write-off back, and a third pays the charge: the write-off covers nothing, and no month pays the charge again", async () => {
+  it("the second payout comes back and nobody takes the write-off back: the charge belongs to the first payout again, the write-off covers nothing, and no month pays the charge again", async () => {
     const b = await paidTwice("paid_by_a_third"), unused = [{ record: b.party, finding: "write_off_exceeds_debt", minor: NET }];
     assert.deepEqual(await b.writeOff(), [200, 0]);
     sim.control.settlePayout(b.second, "failed");
@@ -1148,7 +1164,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     await unfinished(b);
     // 72.00 for the two charges, less the 36.00 of the first payout.
     const third = await paidLater(b, 1);
-    assert.deepEqual([(await row(third!))["amount"], await heldBy(b), await paidInAll(b), await b.findings()], [NET, third, 2 * NET, unused]);
+    assert.deepEqual([(await row(third!))["amount"], await heldBy(b), await paidInAll(b), await b.findings()], [NET, b.payout, 2 * NET, unused]);
     assert.deepEqual([await paidLater(b, 2), await paidInAll(b), (await b.debt())["unusedWriteOffMinor"]], [null, 2 * NET, NET], "both charges are paid out, and nothing else");
     const back = await writeOffDebt(supabaseDisputeFinance(bridge.client), { partyId: b.party, currency: "USD", operatorUserId: fin, reason: WHY, amountMinor: null, seenMinor: NET, takeBack: true });
     assert.deepEqual([back.httpStatus, back.body["takenBackMinor"], await b.findings(), (await books({ ...b, payout: third! })).payable], [200, NET, [], NET], "36.00 are left in the journal: the charge that is not finalised");
@@ -1749,10 +1765,10 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     for (const change of ["state='paid'", "state='paid', last_snapshot='{\"payoutRef\":\"po_1\",\"state\":\"pending\"}'", paid("po_2")]) assert.equal(await set(change, sent), PROVEN, change);
     assert.equal(await set(paid("po_1"), sent), "paid");
 
-    const insert = (over: Json) => { const r: Json = { state: "planned", payout_ref: null, failure_code: null, resolution: null, proof_needed: null, carried_payment_ids: [], ...over };
-      return o.asApi(`INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,idempotency_key,recipient_ref,state,payout_ref,failure_code,resolution,proof_needed,carried_payment_ids)
-        VALUES(gen_random_uuid(),$1,'stripe','2026-04','USD',5,'new','acct_older',$2,$3,$4,$5,$6,$7) RETURNING state`, [o.buddy, r["state"], r["payout_ref"], r["failure_code"], r["resolution"], r["proof_needed"], r["carried_payment_ids"]]); };
-    for (const over of [{ state: "paid", payout_ref: "po_1" }, { state: "requested", payout_ref: "po_1" }, { state: "failed" }, { payout_ref: "po_1" }, { failure_code: "no_answer_recorded" }, { carried_payment_ids: [randomUUID()] }, { resolution: { outcome: "paid" } }, { proof_needed: "closed_on_a_statement" }])
+    const insert = (over: Json) => { const r: Json = { state: "planned", payout_ref: null, failure_code: null, resolution: null, proof_needed: null, carried_payment_ids: [], refunds_counted: null, settled: null, ...over };
+      return o.asApi(`INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,idempotency_key,recipient_ref,state,payout_ref,failure_code,resolution,proof_needed,carried_payment_ids,refunds_counted,settled)
+        VALUES(gen_random_uuid(),$1,'stripe','2026-04','USD',5,'new','acct_older',$2,$3,$4,$5,$6,$7,$8,$9) RETURNING state`, [o.buddy, r["state"], r["payout_ref"], r["failure_code"], r["resolution"], r["proof_needed"], r["carried_payment_ids"], r["refunds_counted"], r["settled"]]); };
+    for (const over of [{ state: "paid", payout_ref: "po_1" }, { state: "requested", payout_ref: "po_1" }, { state: "failed" }, { payout_ref: "po_1" }, { failure_code: "no_answer_recorded" }, { carried_payment_ids: [randomUUID()] }, { resolution: { outcome: "paid" } }, { proof_needed: "closed_on_a_statement" }, { settled: { x: 1 } }, { refunds_counted: { x: 1 } }])
       assert.equal(await insert(over), "23514 a new payout is a plan and nothing else", JSON.stringify(over));
     for (const state of ["planned", "carried_forward"]) assert.equal(await insert({ state }), state);
     // Whoever takes a plan back, the charges it had are kept.
@@ -1763,6 +1779,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     // What a server says was refunded when the payout left is left out. The database writes that itself, with a worker's mark.
     const unsent = await o.insert({ recipient_party_id: o.buddy, period: "2026-01" });
     assert.equal(await o.asApi(`UPDATE public.rent_buddy_monthly_payouts SET refunds_counted='{"x":{"refundedMinor":0,"feeReturnedMinor":0}}' WHERE id=$1 RETURNING coalesce(refunds_counted::text,'none')`, [unsent]), "none");
+    assert.equal(await o.asApi(`UPDATE public.rent_buddy_monthly_payouts SET settled='{"x":1}' WHERE id=$1 RETURNING coalesce(settled::text,'none')`, [unsent]), "none");
 
     // The server on main sends, and only then closes what it was refused. It may have sent it before, and lost that answer.
     const fresh = await o.insert({ recipient_party_id: o.buddy, period: "2026-08" });
@@ -1839,7 +1856,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     const used = await shape(), posts = await journal();
     assert.deepEqual([posts.split(again).length, posts.split(once).length], [2, 1]);
     assert.equal(await back(), "allowed");
-    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|^f (rab_dispatch_guard|payment_post_transaction)| proof_needed | asked_at | carried_payment_ids | refunds_counted |^f rab_(payout_reported|refund_fees_owed)/;
+    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|rab_charge_released|^f (rab_dispatch_guard|payment_post_transaction)| proof_needed | asked_at | carried_payment_ids | refunds_counted | settled |^f rab_(payout_reported|refund_fees_owed)/;
     assert.deepEqual(gone.filter((l) => !/^f (rab_dispatch_guard|payment_post_transaction)/.test(l)), used.filter((l) => !ours.test(l)));
     assert.deepEqual([await guard(), await journal()], [GUARD_4386, posts.split(again).join(once)]);
     await w.db.query(MIGRATION);

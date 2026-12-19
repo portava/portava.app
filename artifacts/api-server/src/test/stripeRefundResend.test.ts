@@ -153,6 +153,44 @@ describe("a list of refunds that cannot be relied on", () => {
   }
 });
 
+describe("what the caller knows of the charge, held against what Stripe says of it", () => {
+  it("no more goes back in all than the caller allows: not for an amount, not for everything, and what was made is still found", async () => {
+    const c = await charged(), whole = okValue(await c.provider.getPaymentIntent(c.intent), "read").amountCapturedMinor;
+    c.byHand(SENT - 12 * HOUR, 500);
+    for (const over of [{ chargeRefundedAtMostMinor: 1599 }, { amountMinor: "full" as const, chargeRefundedAtMostMinor: whole - 1 }]) {
+      const r = await c.ask(SENT, over);
+      held(r, JSON.stringify(over));
+      assert.equal("notSent" in r && r.notSent, true, "a first request, so the caller may say that nothing was sent");
+    }
+    const again = await c.ask(SENT + HOUR, { firstSentAt: iso(SENT), chargeRefundedAtMostMinor: 1599 });
+    held(again);
+    assert.equal("notSent" in again, false, "one that went out before may have been made");
+    assert.deepEqual(await c.stripe(), { asked: 0, back: 500, fee: 0 });
+    okValue(await c.ask(SENT + HOUR, { chargeRefundedAtMostMinor: 1600 }), "exactly that much");
+    okValue(await c.ask(SENT + HOUR, { firstSentAt: iso(SENT + HOUR), chargeRefundedAtMostMinor: 0 }), "it is there already");
+    assert.deepEqual((await c.stripe()).back, 1600);
+    assert.ok(c.sim.requests.every((r) => !JSON.stringify(r.formMap).includes("AtMost")), "never part of the request");
+  });
+
+  it("a fee waits while Stripe shows less refunded than the caller has on record", async () => {
+    const c = await charged();
+    okValue(await c.ask(SENT, { refundPlatformFee: false }), "ours");
+    const give = (refundedAtLeastMinor?: number) => c.provider.returnPlatformFee({ idempotencyKey: "fee", intent: c.intent, totalReturnedMinor: 200, ...(refundedAtLeastMinor !== undefined && { refundedAtLeastMinor }) });
+    const early = await give(1101);
+    assert.deepEqual([early.status, "retriable" in early && early.retriable, (await c.stripe()).fee], ["unavailable", true, 0]);
+    assert.equal(okValue(await give(1100), "fee").platformFeeRefundedMinor, 200);
+  });
+
+  it("a refund that is found failed says that it was looked up, and one that is found made does not", async () => {
+    const c = await charged(), first = okValue(await c.ask(SENT, {}), "ours");
+    assert.equal(first.lookedUp, undefined);
+    assert.equal(okValue(await c.ask(SENT + HOUR), "found").lookedUp, undefined);
+    c.sim.control.settleRefund(first.refundRef, "failed");
+    const found = okValue(await c.ask(SENT + 2 * HOUR), "found failed");
+    assert.deepEqual([found.state, found.lookedUp, found.updatedAt], ["failed", true, iso(SENT + 2 * HOUR)]);
+  });
+});
+
 describe("looking a refund up says when the provider made it", () => {
   it("Stripe: each refund's own time, by hand or ours, and no answer when one has none", async () => {
     const c = await charged();

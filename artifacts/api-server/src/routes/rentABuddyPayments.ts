@@ -289,7 +289,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!admin) return;
     const refundId = String(req.params.refundId);
     if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
-    send(res, await giveUpFailedRefund(supabaseFailedRefundFinance(admin.sc), { refundId, operatorUserId: admin.userId, amountMinor: req.body?.amountMinor, paidOutsideMinor: req.body?.paidOutsideMinor, reason: req.body?.reason }));
+    send(res, await giveUpFailedRefund(supabaseFailedRefundFinance(admin.sc), { refundId, operatorUserId: admin.userId, amountMinor: req.body?.amountMinor, paidOutsideMinor: req.body?.paidOutsideMinor, reason: req.body?.reason, afterDecisionId: req.body?.afterDecisionId }));
   }));
 
   router.post("/admin/rent-a-buddy/payments/:paymentId/disputes/:disputeRef/settle", asyncHandler(async (req, res) => {

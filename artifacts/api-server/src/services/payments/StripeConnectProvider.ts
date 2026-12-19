@@ -540,7 +540,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   const REFUND_STATE: Record<string, RefundState> = { pending: "pending", requires_action: "pending", succeeded: "succeeded", failed: "failed", canceled: "canceled" };
 
-  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; charge?: PaymentIntentSnapshot; reason?: RefundReason }, updatedAt: string): RefundSnapshot | null => {
+  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; charge?: PaymentIntentSnapshot; reason?: RefundReason; lookedUp?: boolean }, updatedAt: string): RefundSnapshot | null => {
     const refundRef = str(r["id"]);
     const intentRef = str(r["payment_intent"]);
     const amount = int(r["amount"]);
@@ -560,7 +560,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       fullyRefunded: extra.fullyRefunded, ...(extra.charge && { chargeRefundedMinor: extra.charge.amountRefundedMinor, chargeReadAt: extra.charge.updatedAt }),
       reason: extra.reason ?? (REFUND_REASONS.includes(metaReason) ? metaReason : "support_decision"),
       livemode: r["livemode"] === true,
-      updatedAt,
+      updatedAt, ...(extra.lookedUp && (state === "failed" || state === "canceled") && { lookedUp: true as const }),
     };
   };
 
@@ -738,6 +738,11 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         const refused = paymentUnavailable(id, "provider_unreachable", "this charge was refunded by hand since this refund was asked for, and only Finance can say whether that was in its place", true);
         return req.firstSentAt === undefined ? paymentNotSent(refused) : refused;
       }
+      const whole = before.value.amountCapturedMinor, back = before.value.amountRefundedMinor;
+      if (!made && back + (req.amountMinor === "full" ? whole - back : req.amountMinor) > (req.chargeRefundedAtMostMinor ?? Infinity)) {
+        const refused = paymentUnavailable(id, "provider_unreachable", "more went back on this charge than is recorded yet, and the payer was paid the rest another way", true);
+        return req.firstSentAt === undefined ? paymentNotSent(refused) : refused;
+      }
       // Repeat the check after I/O, immediately before a possible write.
       if (!made && lookupOnly()) return paymentUnavailable(id, "provider_unreachable", "no refund was made for this request, and it may no longer be sent", true);
       const r: Call = made ? { ok: true, body: made } : await send("POST", "/v1/refunds", { form, account: req.intent.recipientRef, idempotencyKey: req.idempotencyKey });
@@ -749,7 +754,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const snap = refundSnapshot(r.body, req.intent.recipientRef as string, {
         feeRefundedMinor: Math.max(0, after.value.platformFeeRefundedMinor - before.value.platformFeeRefundedMinor),
         fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor, charge: after.value,
-        reason: req.reason,
+        reason: req.reason, lookedUp: made !== null,
         // The time Stripe said this: when it made the refund, or when the refund was looked up, in whole seconds like its
         // events. A later time would make an event sent while the charge was read again look old, and an earlier one would
         // let an event from before the look-up replace what was found.
@@ -777,7 +782,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       }
       const read = await readIntentFull(h, at, undefined, requestIds);
       if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
-      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor, charge: read.value };
+      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor, charge: read.value, lookedUp: true };
       const refunds = listed.map((r) => refundSnapshot(r, account, whole, at));
       if (!refunds.every((r): r is RefundSnapshot => r !== null && r.intentRef === h.intentRef)) return malformed("refund");
       const madeAt = new Map(listed.map((r) => [str(r["id"]), isoFromUnix(r["created"])]));

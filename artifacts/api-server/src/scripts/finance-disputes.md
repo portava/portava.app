@@ -69,7 +69,7 @@ While a dispute is open, its amount counts in `debtMinor`, and no charge is list
 src/scripts/write-off-debt <party-uuid> USD --payment <payment-uuid> --amount 3600 --seen 3600 --reason "Account erased. Case 131"
 ```
 
-A write-off covers what that one charge left, from the losses it had then. It never becomes money to pay out, and it never covers a later loss or a debt from another charge. A write-off for a charge that two payouts paid covers that only while both payouts stand.
+A write-off covers what that one charge left, from the losses and refunds it had then. It never becomes money to pay out, and it never covers a later loss or refund, or a debt from another charge. When two refunds by hand were made and one of them fails, Stripe's total does not say which: the one you wrote off is taken to be the one that stands. A write-off for a charge that two payouts paid covers that only while both payouts stand.
 
 When the charge has more for the Buddy again, because its dispute was won or became smaller, that comes off what was written off first. Only what is left after that is the Buddy's. `settle-dispute` takes that part of the write-off back by itself.
 

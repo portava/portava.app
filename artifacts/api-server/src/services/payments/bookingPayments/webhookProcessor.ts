@@ -220,7 +220,7 @@ export async function returnRefundFee(deps: PaymentSliceDeps, intentRef: string,
   // The provider rounds each refund's part down, and the total is rounded once: rab_loss_findings allows the same.
   const rounding = reviewed || refundedMinor >= p.amountCapturedMinor ? 0 : made.filter((r) => r.refundPlatformFee).length;
   if (total - p.platformFeeRefundedMinor <= rounding) return null;
-  return p.state === "succeeded" || p.state === "partially_refunded" || p.state === "refunded" ? bringFeeTo(deps, p, intentRef, total, book) : feePending("the charge is disputed", false);
+  return p.state === "succeeded" || p.state === "partially_refunded" || p.state === "refunded" ? bringFeeTo(deps, p, intentRef, total, book, refundedMinor) : feePending("the charge is disputed", false);
 }
 
 /** Is this the refund of the booking's review? An older server's request for everything names no review, so each counts as one (4393, rab_close_failed_refund). */
@@ -230,9 +230,9 @@ function carriesReview(p: BookingPaymentRecord, key: string): boolean {
 }
 
 /** Ask the provider to bring the fee it returned on this charge up to this total, and book what the charge says then. */
-async function bringFeeTo(deps: PaymentSliceDeps, p: BookingPaymentRecord, intentRef: string, totalMinor: number, book = true): Promise<FeeReturn> {
+async function bringFeeTo(deps: PaymentSliceDeps, p: BookingPaymentRecord, intentRef: string, totalMinor: number, book = true, ownMinor = 0): Promise<FeeReturn> {
   if (!deps.provider.capabilities().exactPlatformFeeReturn) return feePending("capability_not_supported", false);
-  const r = await deps.provider.returnPlatformFee({ idempotencyKey: feeReturnKey(p.id), intent: intentHandle({ ...p, intentRef }), totalReturnedMinor: totalMinor, ...(p.state === "reversed" ? { lostDispute: true as const } : {}) });
+  const r = await deps.provider.returnPlatformFee({ idempotencyKey: feeReturnKey(p.id), intent: intentHandle({ ...p, intentRef }), totalReturnedMinor: totalMinor, ...(p.state === "reversed" ? { lostDispute: true as const } : { refundedAtLeastMinor: Math.max(p.amountRefundedMinor, ownMinor) }) });
   // Another total was asked for under this key a moment ago: the next reading sees what came of it.
   if (r.status !== "ok") return feePending(r.reason, (r.status === "failed" || r.status === "unavailable") && (r.retriable || r.reason === "idempotency_conflict"));
   if (r.value.platformFeeRefundedMinor < totalMinor) return feePending("less came back than was asked for", true);

@@ -66,7 +66,7 @@ src/scripts/repeat-refund <refund-uuid>
 
 `refunded_by_hand` means money went back on this charge by hand since this refund was first asked for. It may have been given in place of this one, so nothing is sent. Give this refund up with what is still owed. If the traveller should get the rest, make a new refund for exactly that. When the Buddy's payout has already left, do it the other way round: give the rest back by hand at Stripe first, and then give this refund up with what the report still shows. Once it is given up, the money is the Buddy's again and a new refund answers `prior_payout_review`.
 
-`refunded_anew` means another refund of this charge was asked for after this one had failed. It may have been made in its place, so nothing is sent. Give this refund up with what the report still shows. If the traveller should still get more, make a new refund for exactly that. When support makes a refund while an older one is failed and undecided, the answer names the older one in `undecidedFailedRefundIds`.
+`refunded_anew` means another refund of this charge was made or asked for after this one had failed, or less than five minutes before that. It may have been made in its place, so nothing is sent. Give this refund up with what the report still shows. If the traveller should still get more, make a new refund for exactly that. When support makes a refund while an older one is failed and undecided, the answer names the older one in `undecidedFailedRefundIds`.
 
 `amount_exceeds_refundable` means less is left on this charge than the refund was for, and `leftMinor` says how much. What the traveller was paid outside Stripe counts as gone. Nothing is sent.
 
@@ -85,7 +85,7 @@ Pay the traveller first, and then give the refund up with the amount you paid. N
 
 With `--paid-outside 0` the money counts as not returned. A later cancellation gives back everything that is left on the charge, with this amount in it. When what you gave up was a refund of everything, every later request for everything answers `refund_given_up`. Support can still decide a new refund, for an amount, under a new request.
 
-The Buddy has the money again, unless another undecided refund of the same charge asks for it. `rab_finance_decisions` keeps who decided, when, why, and how the refund stood. A decision cannot be changed. Running the same command again answers with the decision on record. With another amount it is refused as `already_given_up`, and the refusal says what is on record.
+The Buddy has the money again, unless another undecided refund of the same charge asks for it. `rab_finance_decisions` keeps who decided, when, why, and how the refund stood. A decision cannot be changed. Running the same command again answers with the decision on record and records nothing. It exits with 1 when the refund is owed again since: see [Given up, and listed again](#given-up-and-listed-again). With another amount it is refused as `already_given_up`, and the refusal says what is on record.
 
 A wrong figure is put right with a new refund, and not here:
 
@@ -96,7 +96,13 @@ A wrong figure is put right with a new refund, and not here:
 
 ### Given up, and listed again
 
-Money given back by hand may have covered a refund when you gave it up. When that money comes back as well, the traveller is owed it again. The report lists the same refund once more as `refund_failed_not_repeated`, and its charge is kept out of payouts again. `repeat-refund` still answers `refund_given_up`. Let support make a new refund under a new request, or pay the traveller outside Stripe. Then give this one up again, with what the report shows and how much of it was paid outside.
+Money given back by hand may have covered a refund when you gave it up. When that money comes back as well, the traveller is owed it again. The report lists the same refund once more as `refund_failed_not_repeated`, and its charge is kept out of payouts again. `repeat-refund` still answers `refund_given_up`. Let support make a new refund under a new request, or pay the traveller outside Stripe. Then give this one up again, with what the report shows and how much of it was paid outside. Add `--after` with the id of the decision on record, so that a command that was only run twice decides nothing:
+
+```sh
+src/scripts/give-up-refund <refund-uuid> --owed 1100 --paid-outside 1100 --reason "Paid by bank transfer, case 126" --after <decision-uuid>
+```
+
+The refusal `already_given_up` and the answer to the same command name that id as `decisionId`.
 
 ### What the sweep does
 

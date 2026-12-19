@@ -61,8 +61,9 @@
 --   payment_end_not_confirmed   an attempt to pay that was over here, and the provider has not said that it ended: the payer's
 --                               card form can still complete it. Cancelling the booking again, a new checkout of it, or
 --                               cancelling it at the provider ends it.
---   cancelled_booking_paid      a cancelled, declined or expired booking still holds this much, and nobody asked for a refund of it. The payment
---                               may have gone through after the cancellation. Support decides what goes back.
+--   cancelled_booking_paid      a cancelled, declined or expired booking still holds this much, and no refund that stands asks for it. The payment
+--                               may have gone through after the cancellation, only a part went back, or the refund was refused. Support
+--                               decides what goes back. A refund that support decided or Finance gave up since the cancellation settles it.
 --   booking_paid_twice          more than one payment of a booking that stands holds the traveller's money, usually because an
 --                               earlier attempt went through late. One of them is too many, by this much: a booking is paid
 --                               once. `record` is the booking, and the payments are named beside it. Support gives one back.
@@ -177,10 +178,14 @@ UNION ALL
 SELECT 'payout', 'payee_owes_platform', b.party::text, NULL, b.currency, -b.minor, NULL FROM payable b WHERE b.minor < 0
 UNION ALL
 SELECT 'payment', x.finding, p.id::text, p.intent_ref, p.currency, x.minor, p.updated_at
-  FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_bookings b ON b.id = p.booking_id CROSS JOIN LATERAL (VALUES
+  FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_bookings b ON b.id = p.booking_id CROSS JOIN LATERAL (SELECT
+    CASE WHEN (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired')) AND p.state IN ('succeeded', 'partially_refunded')
+       AND NOT EXISTS (SELECT FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state <> 'refused'
+         AND (f.reason = 'support_decision' OR f.not_repeated_by IS NOT NULL) AND f.created_at >= coalesce(b.cancelled_at, 'infinity'))
+      THEN p.amount_captured_minor - p.amount_refunded_minor - (SELECT o.owed_minor FROM public.rab_refund_position(p) o)
+       - (SELECT coalesce(sum(f.paid_outside_minor), 0) FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id) ELSE 0 END AS minor) c CROSS JOIN LATERAL (VALUES
     ('payment_end_not_confirmed', p.provider_cancel_owed, p.amount_minor),
-    ('cancelled_booking_paid', (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired')) AND p.state IN ('succeeded', 'partially_refunded') AND p.amount_captured_minor > p.amount_refunded_minor
-       AND NOT EXISTS (SELECT FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state <> 'refused'), p.amount_captured_minor - p.amount_refunded_minor)) AS x(finding, found, minor)
+    ('cancelled_booking_paid', c.minor > 0, c.minor::bigint)) AS x(finding, found, minor)
  WHERE x.found
 UNION ALL
 SELECT 'payment', 'booking_paid_twice', b.id::text, string_agg(p.intent_ref, ',' ORDER BY p.attempt_no), p.currency,

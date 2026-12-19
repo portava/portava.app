@@ -126,6 +126,17 @@ describe("the Finance commands", () => {
     }
   });
 
+  it("a refund that was given up and is owed again: the same command says so and fails, and --after names the decision on record", async () => {
+    const decision = PAYMENT, given = { refundId: ID, decisionId: decision, state: "failed", releasedMinor: 1100, paidOutsideMinor: 0, currency: "USD", replayed: true, owedAgainMinor: 1100 };
+    const args = [ID, "--owed", "1100", "--paid-outside", "0", "--reason", WHY];
+    answer = { status: 200, body: given };
+    const same = await run("give-up-refund", args);
+    assert.deepEqual([same.code, JSON.parse(same.out), same.err.includes(`--after ${decision}`)], [1, given, true], same.err);
+    answer = { status: 200, body: { ...given, decisionId: ID, replayed: false, owedAgainMinor: undefined } };
+    assert.equal((await run("give-up-refund", [...args, "--after", decision])).code, 0);
+    assert.deepEqual(asked.map((a) => a["body"]["afterDecisionId"]), [undefined, decision]);
+  });
+
   it("wrong arguments or settings ask nothing and exit 2", async () => {
     answer = settled();
     const bad: Array<[string, string[], Json?]> = [
@@ -134,6 +145,7 @@ describe("the Finance commands", () => {
       ["settle-dispute", [ID, "dp_1", "--reason", WHY, "--accept-fee-loss", "-1"]], ["settle-dispute", [ID, "dp_1", "extra", "--reason", WHY]],
       ["repeat-refund", []], ["repeat-refund", [ID, "--reason", WHY]], ["repeat-refund", [ID, ID]], ["give-up-refund", [ID]], ["give-up-refund", [ID, "--owed", "1100"]], ["give-up-refund", [ID, "--owed", "11.00", "--paid-outside", "0", "--reason", WHY]],
       ["give-up-refund", [ID, "--owed", "1100", "--reason", WHY]], ["give-up-refund", [ID, "--paid-outside", "0", "--reason", WHY]], ["give-up-refund", [ID, "--owed", "1100", "--paid-outside", "1101", "--reason", WHY]],
+      ["give-up-refund", [ID, "--owed", "1100", "--paid-outside", "0", "--reason", WHY, "--after", "the last one"]],
       ["write-off-debt", [ID, "usd"]], ["write-off-debt", [ID, "USD", "--amount", "3600", "--reason", WHY]], ["write-off-debt", [ID, "USD", "--amount", "3600", "--seen", "3600", "--reason", WHY]],
       ["write-off-debt", [ID, "USD", "--payment", "not-a-uuid", "--amount", "3600", "--seen", "3600", "--reason", WHY]], ["write-off-debt", [ID, "USD", "--amount", "36.00", "--seen", "3600", "--reason", WHY]],
       ["write-off-debt", [ID, "USD", "--amount", "1", "--seen", "1", "--take-back", "1", "--reason", WHY]], ["write-off-fare-loss", [ID, "dp_1", "--reason", WHY]], ["write-off-fare-loss", [ID, "dp_1", "--amount", "60"]],

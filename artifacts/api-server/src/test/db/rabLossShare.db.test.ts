@@ -53,7 +53,9 @@ const floor = (a: number, b: number, c: number): number => Number((BigInt(a) * B
 function decided(f: ChargeFigures) {
   const { capturedMinor: C, refundedMinor: R, feeCollectedMinor: F, feeRefundedMinor: G, providerFeeMinor: P, approvedFeeMinor: approved, reviewedRefundMinor: reviewed, lostMinor: L } = f;
   // A review gives the fee back for its own refund. What went back beyond it, the ordinary way, takes its part of the fee as any refund does.
-  const refundFee = R === 0 ? 0 : R >= C ? F : approved !== null ? Math.min(approved + floor(F, Math.max(0, R - (reviewed ?? R)), C), F) : floor(F, R, C);
+  // And the Buddy never gives back more than the charge earned them: beyond a review that kept most of the fee, Portava bears the rest.
+  const beyond = approved !== null && reviewed != null && R > reviewed, most = beyond ? Math.max(0, R - (C - F)) : 0;
+  const refundFee = R === 0 ? 0 : R >= C ? F : approved !== null ? Math.min(Math.max(approved + floor(F, Math.max(0, R - (reviewed ?? R)), C), most), F) : floor(F, R, C);
   const left = C - R, earned = C - F - R + Math.min(G, refundFee) - P;
   const buddy = left === 0 ? 0 : floor(Math.max(earned, 0), Math.min(L, left), left), portava = L - buddy;
   // The fee to be back in all counts the refund's own fee as back: a part of it that is missing is not returned twice.
@@ -707,7 +709,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     for (const { name, call } of found) for (const role of ["anon", "authenticated", "service_role"] as const)
       assert.equal((await refusal(role, call))?.message === `permission denied for function ${name}`, !(role === "service_role" && functions[name]), `${role}: ${call}`);
 
-    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,losses,charge_net_minor,credit_payouts,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,'{}',0,'{}',recipient_party_id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.rent_buddy_booking_payments LIMIT 1`;
+    const insert = `INSERT INTO public.rab_finance_decisions(kind,payment_id,losses,refunded_minor,charge_net_minor,credit_payouts,party_id,currency,amount_minor,operator_id,reason,evidence,previous) SELECT 'debt_written_off',id,'{}',0,0,'{}',recipient_party_id,'USD',1,'${operator}','a synthetic decision','{}','{}' FROM public.rent_buddy_booking_payments LIMIT 1`;
     const changes = ["UPDATE public.rab_finance_decisions SET amount_minor=2", "DELETE FROM public.rab_finance_decisions", "TRUNCATE public.rab_finance_decisions CASCADE"];
     const read = "SELECT 1 FROM public.rab_finance_decisions", share = "UPDATE public.rent_buddy_booking_payments SET loss_adjustment_minor=1";
     for (const role of ["anon", "authenticated", "service_role"] as const) for (const s of [insert, ...changes]) assert.equal(await as(role, s), "42501", `${role}: ${s}`);

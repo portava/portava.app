@@ -58,14 +58,14 @@ const net = (clearing: number, payable: number, revenue: number, tax: number) =>
 const PAID = net(-4400, 3600, 400, 400), REFUNDED = net(-3300, 2700, 300, 300), CAME_BACK = net(-4400, 3800, 200, 400);
 
 describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_DB }, () => {
-  let w: World, sim: StripeSimulator, ms = 0, days = 2, fin: string, fin2: string, exAdmin: string;
+  let w: World, sim: StripeSimulator, ms = 0, slow = 0, days = 2, fin: string, fin2: string, exAdmin: string;
   let transport: (r: StripeRequest) => Promise<StripeResponse>;
   const signedIn: Record<string, string> = {};
   /** Payments that a case has already failed for. They stay wrong, and the cases after it are not to blame. */
   const blamed = new Set<string>();
 
-  /** An API worker with a store client, connections, a provider adapter and routes of its own. */
-  async function startWorker() {
+  /** An API worker with a store client, connections, a provider adapter and routes of its own. A `late` one's clock is `slow` ms off. */
+  async function startWorker(late = false) {
     const pool = new pg.Pool({ connectionString: currentDatabaseUrl(), max: 8 });
     const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
     const engine: BridgeEngine = {
@@ -84,9 +84,9 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     };
     const bridge = makeBridge(engine, { url: "https://failed-refunds.invalid", tokens: () => signedIn }), tax = createFakeTaxProvider();
     const deps = {
-      provider: enforcePaymentPolicy(guardPaymentProvider(createStripeConnectProvider({ env: ENV, nowMs: () => ms, transport: (r) => transport(r) }), () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
+      provider: enforcePaymentPolicy(guardPaymentProvider(createStripeConnectProvider({ env: ENV, nowMs: () => ms + (late ? slow : 0), transport: (r) => transport(r) }), () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
       tax, store: supabaseBookingPaymentStore(bridge.client), ledger: paymentLedgerAdapter(bridge.client), paymentsOperational: () => ({ operational: true, reason: "ok" }),
-      bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(ms),
+      bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(ms + (late ? slow : 0)),
     } as unknown as PaymentSliceDeps;
     const finance = supabaseRefundFinance(bridge.client), app = express();
     app.use(express.json());
@@ -110,7 +110,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     await w.db.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('rent_buddy_enabled',true),('payment_ledger_reads_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
     sim = createStripeSimulator({ env: ENV, nowMs: () => ms });
     one = await startWorker();
-    two = await startWorker();
+    two = await startWorker(true);
     _setTestServiceClient(one.bridge.client);
     fin = await person("fin_one", "admin", true);
     fin2 = await person("fin_two", "admin", true);
@@ -118,7 +118,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     for (const id of [w.id.admin, w.id.ana]) signedIn[id] = id;
   });
   after(async () => { _setTestServiceClient(null as never); await one?.stop(); await two?.stop(); await w?.close(); });
-  beforeEach(() => { ms = Math.floor(Date.now() / 1000) * 1000 + 700; transport = sim.transport; });
+  beforeEach(() => { ms = Math.floor(Date.now() / 1000) * 1000 + 700; slow = 0; transport = sim.transport; });
   afterEach(async () => {
     await w.db.query("ROLLBACK"); // a case that failed may have left a row held, or reports unheard
     sim.control.deliveries();
@@ -194,7 +194,10 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
   }
   const repeat = (refund: string, by = one) => post(w.id.admin, refund, "repeat", {}, by);
   /** Finance gives it up. Unless a case says otherwise, the traveller was paid all that was owed by bank transfer. */
-  const giveUp = (refund: string, amountMinor: number, paidOutsideMinor = amountMinor, as = fin) => post(as, refund, "give-up", { amountMinor, paidOutsideMinor, reason: WHY });
+  const giveUp = (refund: string, amountMinor: number, paidOutsideMinor = amountMinor, as = fin, afterDecisionId?: string) => post(as, refund, "give-up", { amountMinor, paidOutsideMinor, reason: WHY, ...(afterDecisionId && { afterDecisionId }) });
+  /** Once more, for one that was given up before and is owed again: it names the decision on record. */
+  const giveUpAgain = async (refund: string, amountMinor: number, paidOutsideMinor = amountMinor) =>
+    giveUp(refund, amountMinor, paidOutsideMinor, fin, await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refund]));
 
   /** Stripe decides a dispute of this charge against the Buddy. Its closing report is returned, unheard. */
   async function lost(b: Paid, amountMinor = 4400) {
@@ -212,10 +215,10 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
   const typeOf = (d: WebhookDelivery) => (JSON.parse(d.rawBody) as Json)["type"] as string;
   const only = (type: string, events: WebhookDelivery[]) => events.find((d) => typeOf(d) === type) ?? assert.fail(`no ${type} among ${events.map(typeOf)}`);
   /** The `nth` read of `path` from now on is answered with `answer`, or with nothing. Every other request goes through. */
-  function breakRead(path: string, nth: number, answer: StripeResponse | null) {
+  function breakRead(path: string, nth: number, answer: StripeResponse | null, last = nth) {
     let seen = 0;
     transport = async (r) => {
-      if (r.method !== "GET" || !r.path.startsWith(path) || ++seen !== nth) return sim.transport(r);
+      if (r.method !== "GET" || !r.path.startsWith(path) || ++seen < nth || seen > last) return sim.transport(r);
       if (!answer) throw new Error("socket hang up (stub)");
       return answer;
     };
@@ -1252,7 +1255,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     sim.control.settleRefund(hand, "failed");
     await hear();
     assert.deepEqual([await reported(whole), await reported(part)], [[["refund_failed_not_repeated", 1100]], []]);
-    assert.deepEqual([(await giveUp(whole, 1100, 0)).status, await row(whole), await reported(whole), await reported(part)], [200, [4400, 3300, 0], [], []]);
+    assert.deepEqual([(await giveUpAgain(whole, 1100, 0)).status, await row(whole), await reported(whole), await reported(part)], [200, [4400, 3300, 0], [], []]);
   });
 
   it("11.00 failed beside 40.00 that arrived: 4.00 is owed for it, and once it is given up nothing is, and a cancellation gives the 4.00 back", async () => {
@@ -1271,7 +1274,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
   for (const hand of [0, 1000]) it(`22.00 failed${hand ? ", 10.00 was given by hand," : ""} and a cancellation is on record and unsent: ${(2200 - hand) / 100}.00 is owed for the 22.00, and not what the cancellation asks for`, async () => {
     const b = await paid("beside_unsent"), first = await made(b, () => back(b, 2200)), owed = 2200 - hand;
     if (hand) { await byHand(b, hand); ms += DAY; }
-    breakRead("/v1/payment_intents/", 1, null);
+    breakRead("/v1/payment_intents/", 1, null, 2);
     assert.equal((await cancelled(b)).httpStatus, 503);
     transport = sim.transport;
     await turnDown(b, {}, "failed", 0);
@@ -1316,14 +1319,18 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     const b = await cameBack("owed_again", { between: async (x) => { month = await plan(x); assert.equal(month.amount, 2700); } });
     assert.deepEqual([await month!.send(), (await plan(b)).held, paidOut(b)], ["refund_failed", "refund_failed", []]);
     assert.deepEqual([await reported(b.refund), (await repeat(b.refund)).body["error"], (await back(b)).body["error"], amounts(b)], [[["refund_failed_not_repeated", 1100]], "refund_given_up", "refund_given_up", ["1100"]]);
-    assert.deepEqual([(await giveUp(b.refund, 0)).body["owedMinor"], (await decisions(b)).length], [1100, 1], "the first decision does not answer for it");
-    const second = await giveUp(b.refund, 1100), [d1, d2, ...more] = await decisions(b);
+    const [d0] = await decisions(b), same = await giveUp(b.refund, 0), other = await giveUp(b.refund, 1100);
+    assert.deepEqual([[same.status, same.body["decisionId"], same.body["replayed"], same.body["owedAgainMinor"]], [other.status, other.body["error"], other.body["decisionId"], other.body["owedAgainMinor"]], (await decisions(b)).length],
+      [[200, d0!["id"], true, 1100], [409, "already_given_up", d0!["id"], 1100], 1], "a command that names no decision answers with the one on record, and says what is owed again");
+    assert.equal((await giveUp(b.refund, 1100, 1100, fin, randomUUID())).body["error"], "already_given_up", "it names another decision");
+    const second = await giveUpAgain(b.refund, 1100), [d1, d2, ...more] = await decisions(b);
     assert.deepEqual([second.status, second.body["decisionId"], second.body["replayed"], more], [200, d2!["id"], false, []]);
     const { owedMinor, paidOutsideMinor, coveredByHandMinor } = d2!["evidence"], { decisionId, ...before_ } = d2!["previous"];
     assert.deepEqual([[owedMinor, paidOutsideMinor, coveredByHandMinor], decisionId, [before_["givenUpMinor"], before_["paidOutsideMinor"], before_["coveredByHandMinor"]]], [[1100, 1100, 0], d1!["id"], [0, 0, 1100]]);
     assert.deepEqual([await row(b.refund), await reported(b.refund), await payable(b)], [[1100, 1100, 0], [], 3800]);
-    const again = await giveUp(b.refund, 1100, 1100, fin2);
-    assert.deepEqual([again.body["decisionId"], again.body["replayed"], (await decisions(b)).length], [d2!["id"], true, 2]);
+    for (const again of [await giveUp(b.refund, 1100, 1100, fin2), await giveUp(b.refund, 1100, 1100, fin, d1!["id"])]) {
+      assert.deepEqual([again.body["decisionId"], again.body["replayed"], (await decisions(b)).length], [d2!["id"], true, 2]);
+    }
     assert.equal((await cancelled(b)).httpStatus, 202);
     await hear();
     assert.deepEqual([amounts(b), await atStripe(b), (await plan(b)).amount], [["1100", "3300"], [3300, 600], 900]);
@@ -1333,7 +1340,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     const b = await cameBack("owed_anew"), anew = await back(b, 1100, "another");
     assert.deepEqual([anew.httpStatus, anew.body["undecidedFailedRefundIds"]], [202, [b.refund]]);
     await hear();
-    assert.deepEqual([await reported(b.refund), (await giveUp(b.refund, 1100, 0)).status, await reported(b.refund), (await plan(b)).amount], [[["refund_failed_not_repeated", 1100]], 200, [], 2700]);
+    assert.deepEqual([await reported(b.refund), (await giveUpAgain(b.refund, 1100, 0)).status, await reported(b.refund), (await plan(b)).amount], [[["refund_failed_not_repeated", 1100]], 200, [], 2700]);
     assert.equal((await cancelled(b)).httpStatus, 202);
     await hear();
     assert.deepEqual([amounts(b), await atStripe(b), await payable(b)], [["1100", "1100", "everything"], [4400, 800], 0]);
@@ -1344,7 +1351,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     const b = await cameBack("owed_rescue", { between: closeRescue, heard: (x, fails) => (early ? fails() : sweep(x, fails)) });
     await sweep(b);
     assert.deepEqual([await sweep(b), amounts(b)], [["payment_review", false], ["1100"]]);
-    assert.equal((await giveUp(b.refund, 1100)).status, 200);
+    assert.equal((await giveUpAgain(b.refund, 1100)).status, 200);
     await sweep(b);
     await sweep(b);
     assert.deepEqual([await sweep(b), amounts(b), (await atStripe(b))[0]], [["payment_review", false], ["1100", "3300"], 3300]);
@@ -1437,7 +1444,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
             if (!r.notRepeatedBy || owed > 0) {
               // Nobody pays the traveller outside the provider while another refund is on its way (the guide says so).
               gaveUp = { owed, outside: under.length ? 0 : pick([0, owed, Math.floor(owed / 2)]), alone: last.reduce((sum, x) => sum + (x.notRepeatedBy ? x.givenUpByHandMinor! : amountOf(x)), 0) <= captured - outside };
-              const [{ answer }] = await rows("SELECT public.rab_close_failed_refund($1,$2,$3,$4,$5) AS answer", [fin, r.id, owed, gaveUp.outside, WHY]) as [Json];
+              const [{ answer }] = await rows("SELECT public.rab_close_failed_refund($1,$2,$3,$4,$5,$6) AS answer", [fin, r.id, owed, gaveUp.outside, WHY, r.notRepeatedBy]) as [Json];
               story.push(`${amountOf(r)} given up: ${owed}, ${gaveUp.outside} outside`);
               assert.equal(answer["replayed"], false, `${JSON.stringify(answer)} after ${story.join(", ")}`);
             }
@@ -1461,5 +1468,232 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
         await c.query("ROLLBACK TO SAVEPOINT sequence");
       }
     } finally { await c.query("ROLLBACK"); await c.end(); }
+  });
+
+  // ── 15. stopped and asked again, reports that are late, and clocks that differ ─
+
+  const support = (b: Paid, requestKey: string, amountMinor = 1100, by = one) =>
+    requestBookingRefund(by.deps, { bookingId: b.booking, actorUserId: w.id.admin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey });
+  /** Stripe answers the next refund with `status` and makes none. */
+  async function turnedAway<T>(ask: () => Promise<T>, status = 400): Promise<T> {
+    transport = async (r) => (r.method === "POST" && r.path === "/v1/refunds" ? { status, body: status === 400 ? { error: { type: "invalid_request_error", code: "insufficient_funds" } } : null } as StripeResponse : sim.transport(r));
+    const answer = await ask();
+    transport = sim.transport;
+    return answer;
+  }
+  const failsAtTheBank = (b: Paid) => refunds(b).then((all) => turnDown(b, {}, "failed", all.findIndex((r) => r["state"] === "succeeded"))).then(() => hear());
+  const theFailed = async (b: Paid) => (await refunds(b)).find((r) => r["state"] === "failed")!["id"] as string;
+  /** The booking is cancelled, with the clock of this suite, and what the report says it still holds. */
+  const cancelBooking = async (b: Paid) => { await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica"); await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled', cancelled_at=$2, completed_at=NULL WHERE id=$1", [b.booking, new Date(ms)]); await w.db.query("COMMIT"); };
+  const stillHeld = async (b: Paid) => (await w.all<Finding>(UNRESOLVED)).filter((f) => f.finding === "cancelled_booking_paid" && f.record === b.payment).map((f) => Number(f.minor));
+
+  for (const [late, press, left] of [["the one by hand", null, 2200], ["our own", "a cancellation", 1100], ["our own", "support's 22.00", 1100]] as const) it(`the traveller was paid 11.00 outside and 11.00 by hand, and Stripe's report of ${late} is late: ${press ?? "a cancellation"} never sends more than is left`, async () => {
+    const b = await failed("late_report");
+    assert.equal((await giveUp(b.refund, 1100)).status, 200);
+    ms += DAY;
+    if (press) {
+      await byHand(b, 1100);
+      ms += DAY;
+      assert.equal((await support(b, "second")).httpStatus, 202);
+    } else { sim.control.refundByHand(b.intent, 1100); ms += 10 * 60_000; }
+    const ask = () => (press === "support's 22.00" ? support(b, "third", 2200) : cancelled(b)), first = await ask();
+    assert.deepEqual([first.httpStatus, first.body["leftMinor"]], press === null ? [503, undefined] : press === "a cancellation" ? [202, undefined] : [409, 1100]);
+    await hear();
+    if (!press) assert.equal((await ask()).httpStatus, 202, "once that is heard");
+    await hear();
+    assert.equal((await atStripe(b))[0], press === "support's 22.00" ? 2200 : 3300);
+    assert.equal(amounts(b).at(-1), String(press === "support's 22.00" ? 1100 : left));
+  });
+
+  for (const how of ["Stripe refused it once", "another refund asked for at the same moment stopped it"]) it(`a closed rescue's refund: ${how}, and then less is left: the sweep gives the rest back`, async () => {
+    const refusedOnce = how === "Stripe refused it once", part = refusedOnce ? 1100 : 400, b = await paid("rescue_stopped");
+    await closeRescue(b);
+    if (refusedOnce) {
+      await made(b, () => support(b, "part", part));
+      await turnedAway(() => sweep(b));
+    } else {
+      const met: Array<() => void> = [], all = () => new Promise<void>((go) => { met.push(go); if (met.length === 2) for (const f of met.splice(0)) f(); });
+      const undo = [one, two].map((by) => {
+        const store = by.deps.store as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>, insert = store["insertRefund"]!;
+        store["insertRefund"] = async (...a) => { await all(); const r = await insert(...a); await all(); return r; };
+        return () => { store["insertRefund"] = insert; };
+      });
+      const [, other] = await Promise.all([sweep(b), support(b, "part", part, two)]);
+      for (const f of undo) f();
+      assert.deepEqual([other.body["error"], await states(b)], ["refund_in_progress", ["refused", "refused"]], "premise");
+      await made(b, () => support(b, "part", part));
+    }
+    await failsAtTheBank(b);
+    assert.equal((await giveUp(await theFailed(b), part)).status, 200);
+    for (let n = 0; n < 4; n++) { ms += DAY; await sweep(b); }
+    assert.deepEqual([(await atStripe(b))[0], await sweep(b)], [4400 - part, ["payment_review", false]]);
+  });
+
+  it("a person's cancellation that Stripe refused once goes out for what is left by then, and asking often records nothing new", async () => {
+    const b = await failed("person_stopped");
+    for (let n = 0; n < 3; n++) { ms += DAY; assert.equal((await turnedAway(() => cancelled(b))).httpStatus, 422); }
+    const rows = (await refunds(b)).length;
+    assert.equal((await giveUp(b.refund, 1100)).status, 200);
+    assert.deepEqual([rows, (await cancelled(b)).httpStatus, amounts(b).at(-1)], [2, 202, "3300"]);
+    await hear();
+    assert.deepEqual(await atStripe(b), [3300, 600]);
+  });
+
+  it("a cancelled booking stays in the report with what it still holds until support or Finance has decided", async () => {
+    const part = await paid("held_part"), refused = await paid("held_refused"), over = await failed("held_given_up"), none = await paid("held_none"), decided = await paid("held_decided");
+    for (const b of [part, refused]) await made(b, () => back(b));
+    assert.equal((await giveUp(over.refund, 1100)).status, 200);
+    ms += DAY;
+    for (const b of [part, refused, over, none, decided]) await cancelBooking(b);
+    assert.equal((await turnedAway(() => cancelled(refused))).httpStatus, 422);
+    assert.deepEqual(await Promise.all([part, refused, over, none, decided].map(stillHeld)), [[3300], [3300], [3300], [4400], [4400]]);
+    ms += DAY;
+    assert.equal((await support(decided, "what goes back", 1100)).httpStatus, 202);
+    assert.equal((await cancelled(refused)).httpStatus, 202);
+    assert.deepEqual([await stillHeld(decided), await stillHeld(refused)], [[], []], "decided, and on its way");
+  });
+
+  for (const then of ["is repeated", "is given up"] as const) it(`Stripe refused one 11.00, another was made and failed, and the first is pressed again: the other ${then}, and the traveller has 11.00 once with 2.00 of the fee`, async () => {
+    const b = await paid("refused_then_again");
+    assert.equal((await turnedAway(() => support(b, "a"))).httpStatus, 422);
+    ms += DAY;
+    assert.equal((await support(b, "b")).httpStatus, 202);
+    await hear();
+    await failsAtTheBank(b);
+    ms += DAY;
+    const other = await theFailed(b), again = await support(b, "a");
+    assert.deepEqual([again.httpStatus, again.body["undecidedFailedRefundIds"], asked(b).at(-1)!.formMap["refund_application_fee"]], [202, [other], "false"], "the fee went back with the one that failed");
+    await hear();
+    ms += DAY;
+    const r = then === "is repeated" ? await repeat(other) : await giveUp(other, 1100, 0);
+    assert.deepEqual([r.status, r.body["error"]], then === "is repeated" ? [409, "refunded_anew"] : [200, undefined]);
+    assert.deepEqual([await atStripe(b), await payable(b)], [[1100, 200], 2700]);
+  });
+
+  it("Stripe refused one 11.00 and support made another: the first, pressed again, is not sent, and a new request is", async () => {
+    const b = await paid("refused_replaced");
+    assert.equal((await turnedAway(() => support(b, "first"))).httpStatus, 422);
+    ms += DAY;
+    const second = await support(b, "second");
+    await hear();
+    ms += DAY;
+    const no = await support(b, "first");
+    assert.deepEqual([no.httpStatus, no.body["error"], no.body["otherRefundId"], /Finance/.test(String(no.body["message"]))], [409, "refunded_anew", second.body["refundId"], false], "nobody has to give it up");
+    assert.deepEqual([(await support(b, "third")).httpStatus, amounts(b)], [202, ["1100", "1100"]], "the second and the third");
+  });
+
+  it("another server's clock is slow: a refund made there in place of one that failed is still seen as that", async () => {
+    const b = await failed("slow_clock");
+    slow = -61_000;
+    ms += 60_000;
+    assert.equal((await support(b, "in its place", 1100, two)).httpStatus, 202);
+    await hear();
+    ms += 60_000;
+    assert.deepEqual([(await repeat(b.refund)).body["error"], (await atStripe(b))[0]], ["refunded_anew", 1100]);
+  });
+
+  for (const stopped of ["Stripe turned it away for now", "the process stopped before it was sent"]) it(`another server's clock is fast, and ${stopped}: money given by hand 30 s later is still seen as given since`, async () => {
+    const b = await paid("fast_clock");
+    slow = 90_000;
+    if (stopped === "Stripe turned it away for now") assert.equal((await turnedAway(() => support(b, "refund", 1100, two), 429)).httpStatus, 503);
+    else {
+      const store = two.deps.store as unknown as Record<string, unknown>, update = store["updateRefund"];
+      store["updateRefund"] = async () => { throw new Error("the process stops"); };
+      await assert.rejects(support(b, "refund", 1100, two));
+      store["updateRefund"] = update;
+    }
+    assert.deepEqual(await states(b), ["requested"], "premise");
+    ms += 30_000;
+    const ref = await byHand(b, 1100);
+    ms += 30_000;
+    assert.equal((await support(b, "refund", 1100, two)).httpStatus, 503);
+    const [{ id }] = await refunds(b) as [Json], settled = await reconcileRefund(one.deps, one.finance, { refundId: id, operatorUserId: fin, reason: WHY, reference: ref });
+    assert.deepEqual([(await atStripe(b))[0], settled.httpStatus, settled.body["outcome"]], [1100, 200, "made"], "Finance names the one by hand");
+  });
+
+  it("nobody heard that it failed, support made another, and Finance reads the failure from Stripe: when it failed is not known, so it is not sent beside the other", async () => {
+    const b = await paid("failure_read");
+    assert.equal((await support(b, "first")).httpStatus, 202);
+    await hear();
+    const [{ id, refund_ref }] = await refunds(b) as [Json];
+    ms += 3600_000;
+    sim.control.settleRefund(refund_ref, "failed");
+    sim.control.deliveries(); // lost
+    ms += 3600_000;
+    assert.equal((await support(b, "in its place")).httpStatus, 202);
+    const answers = [], told = sim.control.deliveries();
+    for (const d of told) answers.push((await tell(d)).httpStatus);
+    assert.deepEqual([answers.includes(503), await atStripe(b)], [true, [1100, 200]], "its fee waits: less is back at Stripe than our books say");
+    ms = Date.now();
+    const read = await reconcileRefund(one.deps, one.finance, { refundId: id, operatorUserId: fin, reason: WHY });
+    assert.deepEqual([read.httpStatus, read.body["outcome"]], [200, "failed"], JSON.stringify(read.body));
+    assert.deepEqual([(await repeat(id)).body["error"], (await atStripe(b))[0]], ["refunded_anew", 1100]);
+    await hear(told);
+    assert.deepEqual(await atStripe(b), [1100, 200]);
+  });
+
+  it("the report of a failure came before that of the refund, and the charge could not be read then: asked for again, the fee goes back once", async () => {
+    const b = await paid("fee_unread");
+    assert.equal((await support(b, "refund")).httpStatus, 202);
+    const late = sim.control.deliveries();
+    ms += 3_600_000;
+    sim.control.settleRefund((await refunds(b))[0]!["refund_ref"], "failed");
+    const [failure] = sim.control.deliveries();
+    breakRead("/v1/payment_intents/", 2, null);
+    assert.equal((await tell(failure!)).httpStatus, 503);
+    breakRead("/v1/payment_intents/", 2, null);
+    const again = await repeat((await refunds(b))[0]!["id"]);
+    transport = sim.transport;
+    assert.equal(again.status, 202, JSON.stringify([again.body, amounts(b), await atStripe(b), await charge(b), await states(b)]));
+    assert.equal(asked(b).at(-1)!.formMap["refund_application_fee"], "false", "Stripe could not say what is back");
+    await hear([...late, failure!]);
+    await hear();
+    assert.deepEqual([await atStripe(b), await payable(b)], [[1100, 200], 2700]);
+  });
+
+  for (const heard of [true, false]) it(`11.00 was given by hand, a cancellation returned the rest with the whole fee, and then the 11.00 by hand failed${heard ? "" : ", which nobody has heard yet"}: no more of the fee goes back when support sends it`, async () => {
+    const b = await paid("hand_fee_twice"), hand = await byHand(b, 1100);
+    ms += DAY;
+    assert.equal((await cancelled(b)).httpStatus, 202);
+    await hear();
+    assert.deepEqual(await atStripe(b), [4400, 800], "premise");
+    ms += DAY;
+    sim.control.settleRefund(hand, "failed");
+    const late = sim.control.deliveries();
+    if (heard) await hear(late);
+    const anew = await support(b, "ours", 400);
+    if (!heard) return assert.deepEqual([anew.httpStatus, anew.body["error"], await atStripe(b)], [409, "nothing_to_refund", [3300, 800]], "by the books everything is back");
+    assert.deepEqual([anew.httpStatus, asked(b).at(-1)!.formMap["refund_application_fee"]], [202, "false"], JSON.stringify(anew.body));
+    await hear();
+    assert.deepEqual([await atStripe(b), (await charge(b))["refunded"], (await charge(b))["fee_back"]], [[3700, 800], 3700, 800]);
+  });
+
+  for (const [minor, what] of [[400, "a small one"], [2200, "one for all that is left by our books"]] as const) it(`support's 22.00 failed with its 4.00 of the fee returned, and nobody heard that yet: the next refund, ${what}, asks Stripe what is back and returns no more`, async () => {
+    const b = await paid("unheard_fee");
+    assert.equal((await support(b, "first", 2200)).httpStatus, 202);
+    await hear();
+    ms += DAY;
+    sim.control.settleRefund((await refunds(b))[0]!["refund_ref"], "failed");
+    const late = sim.control.deliveries();
+    assert.deepEqual([await states(b), await atStripe(b)], [["succeeded"], [0, 400]], "premise: our books do not know");
+    assert.equal((await support(b, "second", minor)).httpStatus, 202);
+    for (const d of sim.control.deliveries()) await tell(d); // before the failure is heard, and more than once
+    assert.deepEqual([asked(b).at(-1)!.formMap["refund_application_fee"], await atStripe(b)], ["false", [minor, 400]]);
+    await hear(late);
+    await hear();
+    assert.deepEqual([await atStripe(b), (await charge(b))["fee_back"]], [[minor, 400], 400]);
+  });
+
+  it("Finance gave one up as paid outside and never got the answer, and money by hand came back: the same command counts that payment once", async () => {
+    const b = await failed("answer_lost", { amount: 2200 });
+    ms += DAY;
+    const hand = await byHand(b, 1100);
+    assert.equal((await giveUp(b.refund, 1100)).status, 200);
+    ms += DAY;
+    sim.control.settleRefund(hand, "failed");
+    await hear();
+    const again = await giveUp(b.refund, 1100);
+    assert.deepEqual([again.body["replayed"], again.body["owedAgainMinor"], await row(b.refund), await reported(b.refund)], [true, 1100, [1100, 1100, 1100], [["refund_failed_not_repeated", 1100]]]);
+    assert.deepEqual([(await giveUpAgain(b.refund, 1100, 0)).status, await row(b.refund), await reported(b.refund)], [200, [2200, 1100, 0], []]);
   });
 });

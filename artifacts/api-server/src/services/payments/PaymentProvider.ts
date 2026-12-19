@@ -734,6 +734,9 @@ export interface RefundPaymentRequest {
   readonly askedAt?: string;
   /** Find what this request already made, and never make it now. The caller has learned that it may no longer be sent. */
   readonly lookupOnly?: true;
+  /** Nothing is sent when the charge would have given back more than this in all: the payer was paid the rest another way.
+   * Compared with what the provider says is back at that moment, because its reports can be late. Never part of its request. */
+  readonly chargeRefundedAtMostMinor?: number;
   readonly idempotencyKey: string;
   readonly intent: IntentHandle;
   /** Minor units to refund in the intent's currency, or `full` for everything not yet refunded. */
@@ -771,6 +774,8 @@ export interface ReturnPlatformFeeRequest {
   readonly totalReturnedMinor: number;
   /** The platform bears its part of a dispute lost on this charge. Without it a fee only goes back beside a refund. */
   readonly lostDispute?: true;
+  /** What the caller knows to be refunded on the charge. Less of it at the provider means a refund failed since: no fee goes back for that one. */
+  readonly refundedAtLeastMinor?: number;
 }
 
 export type RefundState = "pending" | "succeeded" | "failed" | "canceled";
@@ -794,6 +799,8 @@ export interface RefundSnapshot {
   readonly reason: RefundReason;
   readonly livemode: boolean;
   readonly updatedAt: string;
+  /** It had failed or been cancelled when it was looked up. Nobody knows when: `updatedAt` is the time of the look. */
+  readonly lookedUp?: true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1521,6 +1528,7 @@ export function validateFeeReturnAgainstIntent(
 ): PaymentRefusal | null {
   if (intent.amountRefundedMinor <= 0 && req.lostDispute !== true) return paymentFailed(provider, "illegal_state", "nothing has been refunded on this charge, so no fee goes back");
   if (req.totalReturnedMinor > intent.platformFeeCollectedMinor) return paymentFailed(provider, "amount_exceeds_refundable", "cannot return more of the platform's fee than was collected");
+  if (intent.amountRefundedMinor < (req.refundedAtLeastMinor ?? 0)) return paymentUnavailable(provider, "provider_unreachable", "less is refunded on this charge than is recorded: a refund failed, and its report is still to come", true);
   return null;
 }
 

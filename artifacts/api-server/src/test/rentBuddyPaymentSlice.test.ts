@@ -2214,15 +2214,15 @@ describe("payout eligibility is current and bound to the recorded provider", () 
 
   it("two refunds that nobody has sent do not wait for each other for good", async () => {
     await finalisedPayment();
-    askings(async () => refusedAnswer(), async () => busyAnswer(), async (real) => real());
-    await part(); await whole();
-    // The first is opened again, sees the second one and stops, and its closing write is lost.
+    askings(async () => busyAnswer(), async (real) => real());
+    // Both are asked for at once. One is turned away for now. The other sees it and stops, and its closing write is lost.
     const live = w.deps, { store } = live;
-    w.deps = { ...live, store: { ...store, updateRefund: async (...args) => args[1].state === "refused" ? { ok: false, conflict: false, detail: "scripted" } : store.updateRefund(...args) } };
+    w.deps = { ...live, store: { ...store, insertRefund: async (row) => { assert.equal((await whole(live)).httpStatus, 503); return store.insertRefund(row); },
+      updateRefund: async (...args) => args[1].state === "refused" ? { ok: false, conflict: false, detail: "scripted" } : store.updateRefund(...args) } };
     const stopped = await part();
     w.deps = live;
     assert.deepEqual([stopped.body["error"], recorded()], ["refund_in_progress", [["requested", false], ["requested", false]]], "premise");
-    assert.deepEqual([(await part()).body["error"], (await whole()).httpStatus, recorded()], ["refund_in_progress", 202, [["refused", false], ["succeeded", true]]]);
+    assert.deepEqual([(await part()).body["error"], (await whole()).httpStatus, recorded()], ["refund_in_progress", 202, [["succeeded", true], ["refused", false]]]);
   });
 
   for (const [how, readable, expected] of [["reads", true, [200, undefined, undefined, true]], ["cannot read", false, [503, "refund_failed", "refund_outcome_unknown", undefined]]] as const) {

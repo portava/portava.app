@@ -116,7 +116,7 @@ export function projectIntentSnapshot(s: PaymentIntentSnapshot | null | undefine
 }
 
 export function projectRefundSnapshot(s: RefundSnapshot | null | undefined): RefundSnapshot | null {
-  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "chargeRefundedMinor", "chargeReadAt", "reason", "livemode", "updatedAt"]);
+  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "chargeRefundedMinor", "chargeReadAt", "reason", "livemode", "updatedAt", "lookedUp"]);
   if (!out || !s) return null;
   return { ...out, amount: money(s.amount) } as unknown as RefundSnapshot;
 }

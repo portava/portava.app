@@ -27,20 +27,29 @@ export function lastAttempts(refunds: readonly RefundRecord[]): RefundRecord[] {
 
 export const ended = (r: Pick<RefundRecord, "state">): boolean => r.state === "failed" || r.state === "canceled";
 
+/** How far two clocks may be apart: of two servers, or of a server and the provider. rab_reconcile_refund (4392) allows the same. */
+export const CLOCKS_MS = 300_000;
+
 /**
  * When an attempt failed. The provider's own time counts when it is earlier: a refund asked for between the bank's no and
  * the report of it may have been made in its place. A later report about the same failure writes nothing (webhookProcessor.ts).
  */
 const failedAt = (r: RefundRecord): number => Math.min(Date.parse(r.updatedAt), r.lastSnapshot ? Date.parse(r.lastSnapshot.updatedAt) : Infinity);
 
-/** Had this request failed at `at`, with no later attempt on its way yet? `sending` is about to be sent, so it was not. */
-const failedBy = (at: number, attempts: readonly RefundRecord[], sending: string): boolean => attempts.some((f) => ended(f) && failedAt(f) <= at &&
+/** The earliest it can have been over: when it was stopped, or failed. One that was only looked up may have failed any time after it was made. */
+const overFrom = (r: RefundRecord): number => (r.state === "refused" ? Date.parse(r.updatedAt) : r.lastSnapshot?.lookedUp ? Date.parse(r.createdAt) : failedAt(r));
+
+/**
+ * Was this request over at `at`, with no later attempt on its way yet? It failed, or it was refused and whoever asked was
+ * told so. `sending` is about to be sent, so it was not on its way.
+ */
+const failedBy = (at: number, attempts: readonly RefundRecord[], sending: string): boolean => attempts.some((f) => (ended(f) || f.state === "refused") && overFrom(f) <= at + CLOCKS_MS &&
   !attempts.some((later) => later.idempotencyKey !== sending && later.state !== "refused" && attemptOf(later.idempotencyKey).n > attemptOf(f.idempotencyKey).n && Date.parse(later.firstSentAt ?? later.createdAt) <= at));
 
 /**
  * A refund of this charge that stands, when it and the request sent under `key` may be one decision: whichever was asked for
- * second was asked for after the other had failed, so support may have made it in its place. Both would then reach the
- * traveller. Two that were both made before either failed are two decisions.
+ * second was asked for after the other had failed or been refused, so support may have made it in its place. Both would then
+ * reach the traveller. Two that were both made well before either failed are two decisions.
  */
 export function standsInPlace(refunds: readonly RefundRecord[], key: string): RefundRecord | undefined {
   const { request } = attemptOf(key), attempts = (of: string) => refunds.filter((r) => attemptOf(r.idempotencyKey).request === of);
@@ -49,6 +58,15 @@ export function standsInPlace(refunds: readonly RefundRecord[], key: string): Re
     const by = attemptOf(r.idempotencyKey).request, theirs = attempts(by);
     return by !== request && !ended(r) && (failedBy(first(theirs), ours, key) || failedBy(first(ours), theirs, key));
   });
+}
+
+/**
+ * Was another refund of the charge made, or did one fail, since this one was refused? Its instructions then say too little:
+ * it goes out as a new attempt, with a time, an amount and a fee of its own, and the old one keeps when it was refused.
+ */
+export function othersSince(refunds: readonly RefundRecord[], refused: RefundRecord): boolean {
+  const { request } = attemptOf(refused.idempotencyKey), since = Date.parse(refused.updatedAt) - CLOCKS_MS;
+  return refunds.some((r) => attemptOf(r.idempotencyKey).request !== request && r.state !== "refused" && (Date.parse(r.createdAt) >= since || (ended(r) && failedAt(r) >= since)));
 }
 
 type Counted = Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">;
