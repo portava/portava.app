@@ -169,4 +169,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
   ["4391_roam_withdrawal_hold.sql", "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", ["roam_my_withdrawals()"]],
   ["4395_trail_payment_cancellation.sql", "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400", ["trail_claim_fare_capture()", "trail_claim_funded_fare()", "trail_fare_due_releases()", "trail_fare_open_payments()", "trail_fare_operator_cancel()", "trail_fare_payer_told()", "trail_fare_pending_payers()", "trail_fare_unreleased()"]],
+  ["4405_rab_booking_chat.sql", "2d0df722395f0aa65ed6eb3d73da0f02d7e40b8819ccb396a8b871e14a3a6282", ["rab_open_booking_chat()"]],
 ];

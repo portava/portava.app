@@ -173,7 +173,7 @@ function ThreadAvatarIcon({ item, currentUserId }: { item: ThreadSummary; curren
 }
 function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | null }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
-  const isGroup = item.threadType !== 'direct';
+  const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
   const otherMember = item.otherMembers[0];
   const displayName = isGroup
     ? (item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat'))
@@ -428,7 +428,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
     if (filter === 'requests') return false;
     if (search) {
       const q = search.toLowerCase();
-      const name = th.threadType !== 'direct'
+      const name = th.threadType !== 'direct' && th.threadType !== 'rent_buddy_booking'
         ? (th.title ?? '').toLowerCase()
         : (th.otherMembers[0]
             ? primaryIdentityText({ name: th.otherMembers[0].name, handle: th.otherMembers[0].handle }).toLowerCase()
@@ -696,7 +696,7 @@ function archivedSectionItems(threads: ThreadSummary[]): InboxItem[] {
 /** The name ThreadRow draws for a conversation, for the Unarchive action's accessibility label. */
 function conversationName(item: ThreadSummary): string {
   const other = item.otherMembers[0];
-  if (item.threadType !== 'direct') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
+  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
   return other ? primaryIdentityText({ name: other.name, handle: other.handle }) : 'Unknown';
 }
 

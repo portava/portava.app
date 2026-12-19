@@ -196,10 +196,11 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // Twelve additional recovery suites must survive renames and merges.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 42);
+  assert.equal(databaseFiles.length, 43);
   assert.ok(files.has("src/test/db/rentBuddySafetyReportDelivery.db.test.ts"));
   assert.ok(files.has("src/test/db/rentBuddySafetyExitParity.db.test.ts"));
   assert.ok(files.has("src/test/db/rentBuddySafetyAlertQueue.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddyBookingChat.db.test.ts"));
   assert.ok(files.has("src/test/db/roamRefusedReview.db.test.ts"));
   assert.equal(raceFiles.length, 3);
   for (const file of databaseFiles) {
