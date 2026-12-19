@@ -17,3 +17,9 @@ Integrated `4a5fbc8ec` in `b285dcd2e`. Kept the release's explicit check for the
 ## Discovery mobile
 
 [Claude's eight cache fixes](rc-discovery-cache-revocation/README.md) are integrated at `612e3093c`. The mounted selection passed 152 tests and four Node test files passed 49. A separate simultaneous-removal test reproduced the return of the first removed person's post offline. The Wall now serializes cache reads, writes and removals. All 40 focused Wall tests passed, overlapping the earlier selection. Mobile type checks passed at the existing test baseline. Unobserved changes on another device and physical-device testing remain outside these results.
+
+## Roam and Buddy safety
+
+The [Roam change through 4391](roam-withdrawal-hold/README.md) merged at `719ee0b8b`. Six mobile suites passed 141 tests. The API selection passed 579 tests and the ordering suite passed 63. The owner questions on the ten-minute hold, in-app notification and trip removal remain open. None of these local results certify a target database.
+
+At `164a924d9`, Buddy report privacy and the administrator alert queue joined Roam. Kept both branches' package tests and all 42 mandatory database suites, including three Buddy safety suites. The database runner changed only the required file list. The registration gate and the route registry passed. The safety and moderation selection passed 415 API tests and 173 mobile tests. These counts overlap earlier runs. The database suites still need execution on the integrated chain.
