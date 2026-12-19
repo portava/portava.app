@@ -26,6 +26,11 @@ describe('normalizeNotificationRoute', () => {
     assert.equal(normalizeNotificationRoute('/route-plan/p-9'), '/route/p-9');
   });
 
+  it('opens the payments themselves for a payment that outlived its trip, and nothing but that', () => {
+    assert.equal(normalizeNotificationRoute('/trip/0b6f3c1e-1111-4222-8333-944445555666?show=payments'), '/trip-payments/0b6f3c1e-1111-4222-8333-944445555666');
+    for (const u of ['/trip/t-1', '/trip/t-1?show=plan', '/trip/t-1?show=payments&x=1', '/trip/edit/t-1?show=payments']) assert.equal(normalizeNotificationRoute(u), u);
+  });
+
   it('sends an old mention row with no post to Pulse instead of a missing /feed', () => {
     assert.equal(normalizeNotificationRoute('/feed'), '/(tabs)');
   });

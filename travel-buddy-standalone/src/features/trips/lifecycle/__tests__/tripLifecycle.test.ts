@@ -51,6 +51,16 @@ describe('trip lifecycle actions', () => {
     assert.equal(calls[0]!.url, 'http://api.test/api/trips/t1');
   });
 
+  it('a Trail payment that the action did not end is carried with the answer, and only in the two words the server uses', async () => {
+    for (const [header, payment] of [['pending', 'pending'], ['unknown', 'unknown'], ['cancelled', undefined], [null, undefined]] as const) {
+      const headers: Record<string, string> = header ? { 'X-Trail-Payment': header } : {};
+      respond = () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200, headers });
+      assert.deepEqual(await mod.runLifecycleAction('t1', 'cancel', 'k'), { state: 'done', data: { status: 'cancelled' }, status: 200, ...(payment ? { payment } : {}) });
+      respond = () => new Response(null, { status: 204, headers });
+      assert.deepEqual(await mod.runLifecycleAction('t1', 'delete', 'k'), { state: 'done', data: null, status: 204, ...(payment ? { payment } : {}) });
+    }
+  });
+
   it('the kernel\'s refusal is carried by name; an unreachable server is unavailable, not refused', async () => {
     respond = () => json({ error: 'invalid_state_transition', message: 'A completed trip cannot become cancelled', reason: 'TRIP_LIFECYCLE_INVALID_TRANSITION' }, 409);
     const r = await mod.runLifecycleAction('t1', 'cancel', 'k');

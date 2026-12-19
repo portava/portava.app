@@ -255,7 +255,7 @@ jobs:
   # 0 against the rebuilt schema. Combined with a green read-only production run
   # of audit:live-unexplained, that is the live diff: rebuilt ≡ model ≡ prod.
   #
-  # The script carries its own two-gate safety chain (clean-build-proof.sh:18-33)
+  # The script carries its own safety chain (clean-build-proof.sh:18-33, and GATE 3)
   # and the second gate matters here: assert-nonprod-supabase.sh validates only
   # the ref inside SUPABASE_URL, and the DROP runs over a libpq connection
   # string that gate cannot see, so the script parses the ref out of
@@ -325,7 +325,7 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
 
-      # The script aborts (exit 1) before any destructive statement if either
+      # The script aborts (exit 1) before any destructive statement if any
       # gate refuses, and runs audit:schema then audit:live-unexplained against
       # the rebuilt schema, requiring exit 0 from both.
       - name: 'clean-build proof — DROP, rebuild, then prove BOTH audits exit 0'

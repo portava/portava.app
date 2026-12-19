@@ -389,9 +389,9 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             </View>
 
             <View style={s.section}>
-              <Text style={s.sectionTitle}>Reports about this user ({summary.reportsReceived.length})</Text>
+              <Text style={s.sectionTitle}>Reports about this user{summary.ownAccount ? '' : ` (${summary.reportsReceived.length})`}</Text>
               {summary.reportsReceived.length === 0 ? (
-                <Text style={s.emptyText}>None.</Text>
+                <Text style={s.emptyText}>{summary.ownAccount ? 'This is your own account. Whether there are reports about you is only shown to other administrators.' : 'None.'}</Text>
               ) : summary.reportsReceived.map((r) => (
                 <View key={r.id} style={s.historyRow}>
                   <Text style={s.historyState}>{r.reason_code.replace(/_/g, ' ')} · {r.status}</Text>

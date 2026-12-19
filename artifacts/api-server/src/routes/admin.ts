@@ -61,7 +61,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
 import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js";
-import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js";
+import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReportsOr500, leaveOutIds, refusedAsOwnReport, reportsKeptFrom } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -1276,7 +1276,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
   // requireUser's (lib/http.ts), reading the row this block writes, on the user's very next request.
   //
 
-  if (action_type === "report_resolved" && target_ref_id) {
+  if (action_type === "report_resolved" && target_ref_id) { const kept = await reportsKeptFrom(sc, adminUserId, "reports", (q) => q.eq("id", target_ref_id)).catch((err) => { req.log.error({ err, targetRefId: target_ref_id }, "moderation-action: it could not be read whether the report concerns this administrator — it was not resolved"); return null; }); if (!kept || kept.length > 0) sideEffects.reportStatus = kept ? "not_found" : "error"; else {
     // `target_ref_id` is any uuid the caller supplies — it is validated as a
     // uuid and NOTHING else. An id that names no report matches zero rows, and
     // PostgREST reports zero matched rows with no error at all, so the old
@@ -1305,7 +1305,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
     } else {
       sideEffects.reportStatus = "resolved";
     }
-  }
+  } }
 
   res.json({ action: auditRow, sideEffects });
 });
@@ -1382,7 +1382,7 @@ router.get("/admin/users", async (req, res) => {
     return;
   }
 
-  const userId: string = (profileData as any).id;
+  const userId: string = (profileData as any).id; const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => q.eq("target_id", userId).in("status", UNRESOLVED_REPORT_STATUSES)); if (!kept) return;
 
   // Fetch supplementary context in parallel
   const [accountStateRes, reportCountRes, onboardingRes] = await Promise.all([
@@ -1425,7 +1425,7 @@ router.get("/admin/users", async (req, res) => {
   res.json({
     profile:         profileData,
     accountStates:   accountStateRes.data ?? [],
-    openReports:     reportCountRes.count ?? 0,
+    openReports:     userId === admin.userId ? null : Math.max(0, (reportCountRes.count ?? 0) - kept.length), // not a word, and not a number, about reports on oneself
     onboardingStatus: onboardingRow
       ? { completed: onboardingRow.onboarding_completed === true, completedAt: onboardingRow.onboarding_completed_at ?? null }
       : null,
@@ -1437,7 +1437,7 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc } = admin;
-  const { userId } = req.params;
+  const { userId } = req.params; const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", [(q) => q.eq("target_id", userId), (q) => q.eq("reporter_id", userId)]); if (!kept) return; // reports about this administrator, or from the other person on a booking of theirs
 
   const [
     profileRes,
@@ -1464,14 +1464,14 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
       .eq("target_user_id", userId)
       .order("created_at", { ascending: false })
       .limit(50),
-    sc.from("reports")
-      .select("id, target_type, reason_code, severity, status, created_at")
+    leaveOutIds(sc.from("reports")
+      .select("id, target_type, reason_code, severity, status, created_at"), kept)
       .eq("target_id", userId)
       .in("target_type", ["user", "profile"])
       .order("created_at", { ascending: false })
       .limit(50),
-    sc.from("reports")
-      .select("id, target_type, target_id, reason_code, severity, status, created_at")
+    leaveOutIds(sc.from("reports")
+      .select("id, target_type, target_id, reason_code, severity, status, created_at"), kept)
       .eq("reporter_id", userId)
       .order("created_at", { ascending: false })
       .limit(20),
@@ -1528,7 +1528,7 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
     profile:           profileRes.data,
     ...summarizeAccountStates(accountStateRes.data),
     moderationActions: modActionsRes.data      ?? [],
-    reportsReceived:   reportsReceivedRes.data ?? [],
+    reportsReceived:   reportsReceivedRes.data ?? [], ...(userId === admin.userId ? { ownAccount: true } : {}), // reports about oneself are left out, and the screen says so whether there are any or not
     reportsFiled:      reportsFiledRes.data    ?? [],
     trustRestrictions: (trustRes as any).data  ?? [],
     blockCount:        blocksRes.count          ?? 0,
@@ -2158,13 +2158,13 @@ router.get("/admin/moderation/reports", async (req, res) => {
 
   if (subjectType && subjectType !== "all") query = query.eq("subject_type", subjectType);
   if (status && status !== "all") query = query.eq("status", status);
-  if (category !== "all") query = query.eq("category", category);
+  if (category !== "all") query = query.eq("category", category); const ownerUnknown = new Set<string>(); const kept = await keptReportsOr500(req, res, sc, admin.userId, "moderation_reports", (q) => [["subject_type", subjectType], ["status", status], ["category", category]].reduce((n, [column, value]) => (value && value !== "all" ? n.eq(column, value) : n), q), ownerUnknown); if (!kept) return;
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await leaveOutIds(query, kept); // not what concerns this administrator (lib/adminOwnCases.ts): neither shown nor counted
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data); // a queue whose total is unknown is refused, never `count ?? 0`
   if (total === null) { sendError(res, "db_error", "The moderation report list answered without an exact total. A queue page with no total is not served: it would hide every report past it. Retry.", { exposeDetail: true }); return; }
-  const rows: any[] = data ?? [];
-  const { snapshots, failedTypes } = await loadModerationSubjectSnapshots(sc, rows); const { captures, unavailable: capturesUnavailable } = await loadCapturedReportContent(sc, rows.map((r) => String(r.id))); // Q-L23: the content as it was when reported, moderators only
+  const rows: any[] = (data ?? []).map((r: any) => (ownerUnknown.has(r.id) ? { ...r, reporter_id: null, details: null, ownerUnknown: true } : r)); // it may be about this administrator: the report is shown, but not who sent it or what they wrote
+  const { snapshots, failedTypes } = await loadModerationSubjectSnapshots(sc, rows); const { captures, unavailable: capturesUnavailable } = await loadCapturedReportContent(sc, rows.filter((r) => !r.ownerUnknown).map((r) => String(r.id))); // Q-L23: the content as it was when reported, moderators only
 
   const enriched = rows.map((r) => {
     const snap = snapshots.get(r.id) ?? { state: "unsupported" as const };
@@ -2218,9 +2218,9 @@ router.get("/admin/reports", async (req, res) => {
     .range((page - 1) * limit, page * limit - 1);
 
   if (type)   query = query.eq("target_type", type);
-  if (!all) query = query.eq("status", status);
+  if (!all) query = query.eq("status", status); const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => { const n = type ? q.eq("target_type", type) : q; return all ? n : n.eq("status", status); }); if (!kept) return;
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await leaveOutIds(query, kept); // not what concerns this administrator (lib/adminOwnCases.ts): neither shown nor counted
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data); // never `count ?? 0`: the client paginates on it
   if (total === null) { sendError(res, "db_error", "The report list answered without an exact total. A queue page with no total is not served: it would hide every report past it. Retry.", { exposeDetail: true }); return; } void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
   res.json({ reports: data, total, page, ...(all ? { view: "all" } : {}) });
@@ -2251,7 +2251,7 @@ router.post("/admin/reports/:id/resolve", async (req, res) => {
 
   const parsed = resolveReportSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
-
+  if (await refusedAsOwnReport(req, res, sc, adminUserId, "reports", req.params.id)) return;
   // target_type is needed as well as target_id: the audit row names the content
   // OWNER, and which table to look in depends on the type.
   const { data: reportRow, error: fetchErr } = await sc
@@ -2331,7 +2331,7 @@ router.post("/admin/reports/:id/dismiss", async (req, res) => {
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
   const notes: string | null = (req.body as any)?.notes ?? null;
-
+  if (await refusedAsOwnReport(req, res, sc, adminUserId, "reports", req.params.id)) return;
   // target_type as well as target_id — same reason as resolve above.
   const { data: reportRow, error: fetchErr } = await sc
     .from("reports")
@@ -2385,7 +2385,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
-
+  if (await refusedAsOwnReport(req, res, sc, adminUserId, "reports", req.params.id)) return;
   const { data: reportRow, error: fetchErr } = await sc
     .from("reports")
     .select("id, target_type, target_id, status")
@@ -2675,10 +2675,10 @@ router.get("/admin/trips", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const sc = admin.sc;
-  const page = Math.max(1, Number(req.query.page) || 1); const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50)); const offset = (page - 1) * limit; // paged like /admin/reports: this read had NO limit, so PostgREST's row cap cut the queue with no sign
-  const { data: reports, error, count } = await sc
+  const page = Math.max(1, Number(req.query.page) || 1); const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50)); const offset = (page - 1) * limit; const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => q.eq("target_type", "trip").in("status", UNRESOLVED_REPORT_STATUSES)); if (!kept) return; // paged like /admin/reports: this read had NO limit, so PostgREST's row cap cut the queue with no sign
+  const { data: reports, error, count } = await leaveOutIds(sc
     .from("reports")
-    .select("id, target_id, reason_code, severity, status, created_at", { count: "exact" })
+    .select("id, target_id, reason_code, severity, status, created_at", { count: "exact" }), kept)
     .eq("target_type", "trip")
     .in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review (lib/moderationCounts.ts) — 'pending' is a word no trip report carries
     .order("created_at", { ascending: false }).range(offset, offset + limit - 1);
@@ -2801,9 +2801,9 @@ router.post("/admin/trips/:tripId/report-resolve", async (req, res) => {
   }
 
   const reason = typeof req.body?.reason === "string" ? req.body.reason.slice(0, 1000) : null; // documented, and never written until wave 5
-  const { data: openRows, error } = await sc // read FIRST: each report is claimed out of the status it holds, then audited — the update used to close them all with no audit row and no reviewed_by
+  const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => q.eq("target_type", "trip").eq("target_id", tripId)); if (!kept) return; const { data: openRows, error } = await leaveOutIds(sc // read FIRST: each report is claimed out of the status it holds, then audited — the update used to close them all with no audit row and no reviewed_by
     .from("reports")
-    .select(LEGACY_REPORT_CLOSE_READ)
+    .select(LEGACY_REPORT_CLOSE_READ), kept)
     .eq("target_type", "trip")
     .eq("target_id", tripId)
     .in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending', which no filed report carries: resolvedCount was 0 for every trip
@@ -2916,9 +2916,9 @@ router.get("/admin/events", async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1); const offset = (page - 1) * limit; // ?reported=true pages like /admin/trips and /admin/reports
   if (onlyReported) {
     // Return events that have UNRESOLVED reports (open / in_review), grouped by event; `total` = every unresolved event report
-    const { data: reports, error: rErr, count } = await sc
+    const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => q.eq("target_type", "event").in("status", UNRESOLVED_REPORT_STATUSES)); if (!kept) return; const { data: reports, error: rErr, count } = await leaveOutIds(sc
       .from("reports")
-      .select("id, target_id, reason_code, severity, status, created_at", { count: "exact" })
+      .select("id, target_id, reason_code, severity, status, created_at", { count: "exact" }), kept)
       .eq("target_type", "event")
       .in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending', which no filed report carries: this queue was always empty
       .order("created_at", { ascending: false })
@@ -3068,8 +3068,8 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
 
   // hide/cancel/remove close the event's UNRESOLVED reports (open / in_review), each CLAIMED then AUDITED with reviewed_by (lib/legacyReportClose.ts), as the report resolve routes do — it closed them with neither. The event action above is already applied, so a close that does not complete is NAMED (reportsResolved: null, reportsCloseError), never swallowed.
   let reportsResolved: number | null | undefined; let reportsCloseError: string | undefined; if (["hide", "cancel", "remove"].includes(action)) {
-    const { data: openRows, error: openErr } = await sc.from("reports")
-      .select(LEGACY_REPORT_CLOSE_READ)
+    const keptOfEvent = await reportsKeptFrom(sc, admin.userId, "reports", (q) => q.eq("target_type", "event").eq("target_id", eventId)).catch(() => null); const { data: openRows, error: openErr } = !keptOfEvent ? { data: null, error: { message: "which of them concern this administrator is unknown" } } : await leaveOutIds(sc.from("reports")
+      .select(LEGACY_REPORT_CLOSE_READ), keptOfEvent)
       .eq("target_type", "event")
       .eq("target_id", eventId)
       .in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending', which no filed report carries: hiding an event closed none of its reports
@@ -3169,7 +3169,7 @@ router.get("/admin/users/:userId/moderation-summary", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc } = admin;
-  const { userId } = req.params;
+  const { userId } = req.params; const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", [(q) => q.eq("target_id", userId), (q) => q.eq("reporter_id", userId)]); if (!kept) return;
 
   const [profileRes, accountStateRes, modActionsRes, reportsReceivedRes, reportsFiledRes] = await Promise.all([
     sc.from("profiles")
@@ -3186,14 +3186,14 @@ router.get("/admin/users/:userId/moderation-summary", async (req, res) => {
       .eq("target_user_id", userId)
       .order("created_at", { ascending: false })
       .limit(50),
-    sc.from("reports")
-      .select("id, target_type, reason_code, severity, status, created_at")
+    leaveOutIds(sc.from("reports")
+      .select("id, target_type, reason_code, severity, status, created_at"), kept)
       .eq("target_id", userId)
       .in("target_type", ["user", "profile"])
       .order("created_at", { ascending: false })
       .limit(50),
-    sc.from("reports")
-      .select("id, target_type, target_id, reason_code, severity, status, created_at")
+    leaveOutIds(sc.from("reports")
+      .select("id, target_type, target_id, reason_code, severity, status, created_at"), kept)
       .eq("reporter_id", userId)
       .order("created_at", { ascending: false })
       .limit(20),
@@ -3223,7 +3223,7 @@ router.get("/admin/users/:userId/moderation-summary", async (req, res) => {
     profile:           profileRes.data,
     accountStates:     accountStateRes.data    ?? [],
     moderationActions: modActionsRes.data      ?? [],
-    reportsReceived:   reportsReceivedRes.data ?? [],
+    reportsReceived:   reportsReceivedRes.data ?? [], ...(userId === admin.userId ? { ownAccount: true } : {}), // reports about oneself are left out, and the screen says so whether there are any or not
     reportsFiled:      reportsFiledRes.data    ?? [],
   });
 });
@@ -3708,7 +3708,7 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
   }
   const parsed = moderationReportReviewSchema.safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
-  const { decision } = parsed.data;
+  const { decision } = parsed.data; if (await refusedAsOwnReport(req, res, sc, adminUserId, "moderation_reports", reportId)) return;
   const note = parsed.data.note && parsed.data.note.length > 0 ? parsed.data.note : null;
 
   const { data: report, error: readErr } = await sc

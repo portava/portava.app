@@ -498,6 +498,31 @@ export class MediaCache {
     }).catch(() => {});
   }
 
+  /**
+   * The viewer blocked, muted, unfollowed or unfriended `userId`: drop every
+   * entry that shows them, or that cannot say it does not. Entries whose media
+   * all name somebody else stay. `accountId` is whose library this is about, so
+   * an account switch while the cache is still loading cannot redirect it.
+   */
+  async forgetPerson(userId: string, forAccount: string | null = null): Promise<void> {
+    const account = forAccount ?? this.env.accountId().catch(() => null);
+    await this.locked(async () => {
+      const accountId = await account;
+      if (!accountId || !userId) return;
+      const index = await this.loadIndex(accountId);
+      const gone: IndexEntry[] = [];
+      for (const e of index.entries) {
+        const raw = await this.env.storage.getItem(this.entryKey(accountId, e.scope, e.key)).catch(() => null);
+        if (UNATTRIBUTED_SCOPES.has(e.scope) || e.images.some((i) => i.ref.includes(userId)) || mayShowPerson(raw, userId)) gone.push(e);
+      }
+      if (gone.length === 0) return;
+      index.entries = index.entries.filter((e) => !gone.includes(e));
+      const stillUsed = new Set(index.entries.flatMap((e) => e.images.map((i) => i.file)));
+      for (const e of gone) await this.removeEntry(accountId, e, stillUsed);
+      await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
+    }).catch(() => {});
+  }
+
   /** What is cached, for a settings screen or a test. */
   async inventory(): Promise<Array<{ scope: MediaCacheScope; key: string; cachedAt: number; images: number }>> {
     const accountId = await this.env.accountId();
@@ -530,4 +555,20 @@ export async function getMediaCache(): Promise<MediaCache> {
   const env = await deviceCacheEnv();
   // Concurrent first callers must share the same pending writes and lock.
   return _cache ??= new MediaCache(env);
+}
+
+/** Gem rows and map covers are served without their author, so no entry here can be cleared of anyone. */
+const UNATTRIBUTED_SCOPES: ReadonlySet<MediaCacheScope> = new Set(['hidden_gems', 'map_thumbnails']);
+
+/** Does a stored entry name `userId` anywhere, or hold a media item with no named contributor? */
+function mayShowPerson(raw: string | null, userId: string): boolean {
+  if (!raw || raw.includes(userId)) return true;
+  const unnamed = (v: unknown): boolean => {
+    if (Array.isArray(v)) return v.some(unnamed);
+    if (!v || typeof v !== 'object') return false;
+    const o = v as Record<string, unknown>;
+    if ('mediaType' in o && !(o.contributor as { id?: unknown } | null | undefined)?.id) return true;
+    return Object.values(o).some(unnamed);
+  };
+  try { return unnamed(JSON.parse(raw)); } catch { return true; }
 }

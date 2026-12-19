@@ -1,6 +1,6 @@
 -- PROPOSAL B, not a migration: no number is claimed and nothing applies it.
--- For decision D1 = "release access stands". 4383 covers four privileges; this is
--- the fifth, which it misses: 4054 removed every service-role privilege on
+-- NOT DECIDED. Decision D1 (2026-12-18) settles four privileges and does not mention this
+-- fifth one, so do not number or apply this without an owner decision of its own: 4054 removed every service-role privilege on
 -- ranking_debug_samples and deleted the purge flag the release scheduler reads.
 -- The flag returns switched off, as 3922 created it.
 -- It does NOT undo 4053, whose trigger still reduces new Trail audit rows, and

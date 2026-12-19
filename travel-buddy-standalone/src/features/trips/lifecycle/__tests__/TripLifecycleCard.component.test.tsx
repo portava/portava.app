@@ -75,3 +75,28 @@ it('the owner is told when the lifecycle could not be read, with a retry', async
   await fireEvent.press(screen.getByTestId('trip-lifecycle-retry'));
   await waitFor(() => screen.getByTestId('trip-lifecycle-state'));
 });
+
+it.each([
+  ['cancel', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
+  ['archive', 'unknown', 'Trail payments not checked', 'We could not check your Trail payments. One that was already started may still go through. This did not cancel or refund any payment.'],
+  ['delete', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
+] as const)('%s goes ahead while a Trail payment is %s, and that is said apart, before the screen may close', async (action, payment, title, text) => {
+  const order: string[] = [], notify = jest.fn(() => { order.push('told'); }), onChanged = jest.fn(() => { order.push('changed'); });
+  await render(<TripLifecycleCard tripId="t1" isOwner storedStatus="upcoming" load={jest.fn().mockResolvedValue(lifecycle)} confirm={jest.fn().mockResolvedValue(true)}
+    act={jest.fn().mockResolvedValue({ state: 'done', data: null, status: 200, payment })} notify={notify} onChanged={onChanged} />);
+  await fireEvent.press(await screen.findByTestId(`trip-lifecycle-${action}`));
+  await waitFor(() => screen.getByTestId(`trip-lifecycle-done-${action}`));
+  expect(notify.mock.calls).toEqual([[title, text]]);
+  expect(order).toEqual(['told', 'changed']);
+  expect(screen.getByTestId('trip-lifecycle-payment')).toHaveTextContent(text);
+});
+
+it('says nothing about payments when the server said nothing', async () => {
+  const notify = jest.fn();
+  await render(<TripLifecycleCard tripId="t1" isOwner storedStatus="upcoming" load={jest.fn().mockResolvedValue(lifecycle)} confirm={jest.fn().mockResolvedValue(true)}
+    act={jest.fn().mockResolvedValue({ state: 'done', data: null, status: 200 })} notify={notify} />);
+  await fireEvent.press(await screen.findByTestId('trip-lifecycle-cancel'));
+  await waitFor(() => screen.getByTestId('trip-lifecycle-done-cancel'));
+  expect(notify).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('trip-lifecycle-payment')).toBeNull();
+});

@@ -23,6 +23,7 @@ jest.mock("../../../services/messagingOwnerRequest", () => ({
 jest.mock("../../../services/roamOutings", () => ({
   ...jest.requireActual("../../../services/roamOutings"),
   openOutingDetail: async () => ({ id: "lake", meeting: "Lake", active: true, open: true, remaining: 2 }),
+  myRoamWithdrawals: async () => ({ items: [] }),
 }));
 jest.mock("../../../services/ownedApiRequest", () => ({
   ...jest.requireActual("../../../services/ownedApiRequest"),

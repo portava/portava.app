@@ -491,6 +491,17 @@ router.get(
   }),
 );
 router.get(
+  "/roam/my-withdrawals",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_my_withdrawals", { actor: ctx.actor }),
+      );
+  }),
+);
+router.get(
   ["/roam/outings/:id", "/roam/outings/:id/receipts/:key"],
   asyncHandler(async (req, res) => {
     const ctx = await context(req, res);
@@ -558,12 +569,12 @@ router.post(
     const { key, ...terms } = parsed.data;
     respond(
       res,
-      await ctx.client.rpc("roam_admission_command", {
+      await withdrawing(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
         p_outing: ctx.id,
         p_actor: ctx.actor,
         p_key: key,
         p_command: terms,
-      }),
+      })),
     );
   }),
 );
@@ -599,12 +610,12 @@ router.post(
     }
     respond(
       res,
-      await ctx.client.rpc("roam_trip_action", {
+      await withdrawing(action === "revoke", () => ctx.client.rpc("roam_trip_action", {
         actor: ctx.actor,
         link_key: ctx.id,
         op: action,
         terms,
-      }),
+      })),
     );
   }),
 );
@@ -1267,3 +1278,13 @@ router.post(
   }),
 );
 export default router;
+
+/**
+ * PostgreSQL ends one of two calls that wait for each other (40P01) and rolls
+ * it back. Nothing of it was stored, so a withdrawal is asked for once more
+ * with the same key. Any other failure may have been stored: it is reported.
+ */
+async function withdrawing(withdrawal: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
+  const first = await call();
+  return withdrawal && (first.error as { code?: unknown } | null)?.code === "40P01" ? call() : first;
+}

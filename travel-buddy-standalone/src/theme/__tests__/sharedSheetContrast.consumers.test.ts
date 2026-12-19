@@ -739,7 +739,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       err(lc, 'lifecycle.dangerLabel', lcCard, "<Text style={[s.buttonText, (a === 'delete' || a === 'cancel') && { color: color.signalStrong }]}>{ACTION_COPY[a].label}</Text>",
         [[lc, /\bbutton: \{(?:(?!backgroundColor)[^}])*\}/]]),
       err(lc, 'lifecycle.refused', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-lifecycle-refused-${last.action}`}>'),
-      err(lc, 'lifecycle.unreached', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>'),
+      err(lc, 'lifecycle.unreached', lcCard, '<Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>'), err(lc, 'lifecycle.payment', lcCard, '{last.result.payment ? <Text style={[s.detail, { color: color.signalStrong, marginTop: 0, flex: 1 }]} testID="trip-lifecycle-payment">{TRAIL_PAYMENT_TEXT[last.result.payment]}</Text> : null}'),
       err(lc, 'lifecycle.retryLink', lcCard, "link: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },",
         [[lc, '<Pressable onPress={() => void run()} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>Retry</Text></Pressable>']]),
     ]),

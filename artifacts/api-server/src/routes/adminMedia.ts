@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
+import { keptReportsOr500, leaveOutIds, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
 
 const router = Router();
 
@@ -263,8 +263,8 @@ router.get("/admin/media/reported", asyncHandler(async (req, res) => {
     .from("reports")
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "post");
-
-  if (status.statuses) query = query.in("status", status.statuses);
+  const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "post").in("status", status.statuses) : q.eq("target_type", "post")); if (!kept) return;
+  query = leaveOutIds(query, kept); if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
@@ -310,8 +310,8 @@ router.get("/admin/media/wrong-place", asyncHandler(async (req, res) => {
     .from("reports")
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "hidden_gem");
-
-  if (status.statuses) query = query.in("status", status.statuses);
+  const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "hidden_gem").in("status", status.statuses) : q.eq("target_type", "hidden_gem")); if (!kept) return;
+  query = leaveOutIds(query, kept); if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
@@ -872,7 +872,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       auditOutcome = "recorded";
     }
 
-  } else if (target === "report") {
+  } else if (target === "report") { if (await refusedAsOwnReport(req, res, sc, userId, "reports", id)) return;
     // reports status: the one legacy vocabulary (lib/moderationCounts.ts) — open | in_review | resolved | dismissed
     const newStatus =
       action === "approve" ? "resolved" :

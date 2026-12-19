@@ -27,6 +27,7 @@ import { readFileSync, readdirSync } from "node:fs";
 // schemaClaimResolution.ts for why it was extracted — check:guard-coverage
 // caught the earlier version of this file naming credential env vars.
 import { functionClaimKey, relationClaimKey, isMissing, type LiveSchema } from "../scripts/lib/schemaClaimResolution.js";
+import { FOR_ALL_WITHOUT_WITH_CHECK_BASELINE } from "../scripts/rlsDispositions.js";
 
 /** A LiveSchema with nothing in it but the function sets under test. */
 function schema(pub: string[], authz: string[], extra: Partial<LiveSchema> = {}): LiveSchema {
@@ -339,6 +340,57 @@ describe("audit:schema ALLOWLIST — trip_events' closed client door is earned, 
       "grant keys are grant:<table>.<role>.<privilege>");
     // anon never held the 2420 grant, so it must not be allowlisted.
     assert.ok(!a.includes('"grant:trip_events.anon.select"'));
+  });
+});
+
+/**
+ * Same binding for trip_invite_links. 0079 creates its two policies; 4396 drops
+ * them and takes every client right on the table. The live policy-shape guard
+ * (rlsPolicyShapeLive.test.ts) kept the owner policy in a shrink-only list, so
+ * that entry has to go with the policy.
+ */
+describe("audit:schema ALLOWLIST — trip_invite_links' closed client door is earned, not assumed", () => {
+  const MIGRATIONS = new URL("../migrations/", import.meta.url);
+  const read = (f: string) => readFileSync(new URL(f, MIGRATIONS), "utf8");
+  const auditor = () => readFileSync(new URL("../scripts/auditMigrationsVsLive.ts", import.meta.url), "utf8");
+  const OLD = ["trip_invite_links_owner", "trip_invite_links_public_read"] as const;
+  const clientGrant = /GRANT\s[^;]*ON\s+(TABLE\s+)?(public\.)?trip_invite_links\s+TO\s+[^;]*\b(anon|authenticated|PUBLIC)\b/i;
+
+  it("0079 still CLAIMS both policies — otherwise the entries are dead and must be deleted", () => {
+    for (const policy of OLD) {
+      assert.match(read("0079_trip_sub_tables.sql"), new RegExp(`^CREATE POLICY ${policy} ON trip_invite_links\\b`, "m"),
+        `0079 no longer creates ${policy}; remove its ALLOWLIST entry`);
+    }
+  });
+
+  it("4396 still DROPS both, REVOKES the client rights, and checks that they are gone", () => {
+    const m4396 = read("4396_trip_invite_access.sql");
+    for (const policy of OLD) {
+      assert.match(m4396, new RegExp(`^DROP POLICY IF EXISTS ${policy} ON public\\.trip_invite_links;$`, "m"),
+        `4396 no longer drops ${policy}, so live may legitimately carry it — the entry would hide real drift`);
+    }
+    assert.match(m4396, /^REVOKE ALL ON TABLE public\.trip_invite_links FROM PUBLIC, anon, authenticated;$/m);
+    assert.match(m4396, /POSTCONDITION FAILED \(4396\): unexpected policy/);
+    assert.doesNotMatch(m4396, clientGrant);
+  });
+
+  it("no other migration re-opens the door the entries assume closed", () => {
+    for (const f of readdirSync(MIGRATIONS).filter((name) => /^\d{4}_.*\.sql$/.test(name) && !name.startsWith("0079_"))) {
+      const sql = read(f);
+      assert.doesNotMatch(sql, /CREATE\s+POLICY\s+"?trip_invite_links_(owner|public_read)"?/i, `${f} re-creates a dropped policy`);
+      assert.doesNotMatch(sql, clientGrant, `${f} grants a client role on trip_invite_links`);
+      // trips_insert_test exists in the baseline only. A migration that claimed it would need an entry too.
+      assert.doesNotMatch(sql, /CREATE\s+POLICY\s+"?trips_insert_test"?/i, `${f} creates trips_insert_test`);
+    }
+  });
+
+  it("the keys are spelled the way the auditor builds policy keys, and nothing else is let through", () => {
+    const a = auditor();
+    const allow = a.slice(a.indexOf("const ALLOWLIST = new Set(["), a.indexOf("]);", a.indexOf("const ALLOWLIST = new Set([")));
+    const entries = [...allow.matchAll(/^\s*"([^"]*(?:trip_invite_link|trips_insert)[^"]*)",/gm)].map((m) => m[1]);
+    assert.deepEqual(entries, OLD.map((policy) => `policy:trip_invite_links.${policy}`));
+    assert.ok(!FOR_ALL_WITHOUT_WITH_CHECK_BASELINE.includes("trip_invite_links::trip_invite_links_owner"),
+      "the live policy-shape guard would report this entry as stale once 4396 is applied");
   });
 });
 

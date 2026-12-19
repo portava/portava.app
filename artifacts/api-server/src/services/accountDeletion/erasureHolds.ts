@@ -31,6 +31,7 @@ import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; 
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
+import { isServiceReference, LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, SERVICE_READS, type OwnedTable, type Reference } from './erasureHoldReads.js';
 
 export const ERASURE_HELD = 'erasure_held';
 /** A read failed. It may work later. */
@@ -49,14 +50,12 @@ export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_ev
  * and disagrees about whose it is. Nothing says where a copy of the file is. */
 export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
 
-const OWN_LEDGERS = ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries'] as const;
-
 /** Rows that go with the account, and the references to them that do not.
  * rab_unsubmitted_releases refuses too, but is private and always sits beside a
  * rab_payer_reservations row for the same booking. rab_rescue_responses (4306) is
  * private with nothing readable beside it. 4397 opens the one column this reads;
  * without it a Buddy's holds cannot be read, and their deletion stops. */
-export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: string; by: string; references: ReadonlyArray<readonly [table: string, column: string]> }> = [
+export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: OwnedTable; by: string; references: ReadonlyArray<Reference> }> = [
   // A circle thread must name its circle's owner (3660), and a subgroup-only plan
   // must name its subgroup (2780). Both columns are set to null instead.
   { hold: 'circle_chat', owned: 'profiles', by: 'id', references: [['message_threads', 'circle_owner_id']] },
@@ -82,7 +81,7 @@ export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: stri
     ['rab_trip_projections', 'request_id']] },
   { hold: 'rent_a_buddy_records', owned: 'rent_buddy_requests', by: 'traveler_id', references: [
     ['rab_gap_briefs', 'request_id'], ['rab_pilot_enrollments', 'request_id'], ['rab_radar_deliveries', 'request_id']] },
-  ...(['reviewer_id', 'reviewee_id'] as const).map(by => ({ hold: 'rent_a_buddy_records' as const, owned: 'rent_buddy_reviews', by,
+  ...(['reviewer_id', 'reviewee_id'] as const).map(by => ({ hold: 'rent_a_buddy_records' as const, owned: 'rent_buddy_reviews' as const, by,
     references: [['rab_review_appeals', 'review_id'], ['rab_review_effects', 'review_id']] as const })),
 ];
 
@@ -90,7 +89,7 @@ export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: stri
  * speak for them. They go with the account, or stay behind naming nobody. Whoever
  * grants a read adds the check and removes the entry. */
 export const UNCHECKED_RECORDS = { trail_fares: 'trail_fare_instructions', trail_trip_funding: 'trail_party_funding', roam_outings: 'roam_occurrences',
-  roam_parties: 'roam_parties', roam_trip_links: 'roam_trip_links', trip_reservation_links: 'trip_reservation_links' } as const;
+  roam_parties: 'roam_parties', roam_trip_links: 'roam_trip_links', trip_reservation_links: 'trip_reservation_links' } as const satisfies Record<string, keyof typeof PRESENCE_READS>;
 export type UncheckedRecord = keyof typeof UNCHECKED_RECORDS;
 
 const PAGE = 200;
@@ -107,10 +106,10 @@ async function rowsOf(table: string, query: PromiseLike<{ data: unknown; error: 
 }
 
 /** Ids of the rows that belong to an account, a page at a time, however many. */
-export async function* ownedIds(sc: any, table: string, by: string, userId: string): AsyncGenerator<string[]> {
+export async function* ownedIds(sc: any, table: OwnedTable, by: string, userId: string): AsyncGenerator<string[]> {
   let after: string | undefined;
   for (;;) {
-    let query = sc.from(table).select('id').eq(by, userId).order('id', { ascending: true }).limit(PAGE);
+    let query = OWNED_READS[table](sc).eq(by, userId).order('id', { ascending: true }).limit(PAGE);
     if (after) query = query.gt('id', after);
     const rows = await rowsOf(table, query);
     if (rows.length > 0) yield rows.map(({ id }) => id);
@@ -122,8 +121,15 @@ export async function* ownedIds(sc: any, table: string, by: string, userId: stri
 
 async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number]): Promise<boolean> {
   for await (const ids of ownedIds(sc, owned, by, userId)) {
-    for (const [table, column] of references) {
-      let query = sc.from(table).select(column).in(column, ids);
+    for (const reference of references) {
+      if (isServiceReference(reference)) {
+        const [table, column] = reference, answer = await SERVICE_READS[table][column](sc, ids);
+        if (answer.state === 'ok') { if (answer.cited) return true; }
+        else if (!isAbsentTable(answer)) throw unreadable(table, answer);
+        continue;
+      }
+      const [table, column] = reference;
+      let query = readReference(sc, reference).in(column, ids);
       // A booking with oneself goes with the account; only another person's stays.
       if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
       // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
@@ -141,11 +147,11 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
 async function contributionsCollide(sc: any, userId: string): Promise<boolean> {
   const seen = new Set<string>(), table = 'shared_moment_contributions';
   for await (const ids of ownedIds(sc, table, 'contributor_id', userId)) {
-    const captioned = await rowsOf(table, sc.from(table).select('moment_id').in('id', ids).not('caption', 'is', null));
+    const captioned = await rowsOf(table, sc.from('shared_moment_contributions').select('moment_id').in('id', ids).not('caption', 'is', null));
     const own = captioned.length === 0 ? [] : await rowsOf('shared_moments', sc.from('shared_moments').select('id').eq('owner_id', userId).in('id', captioned.map(row => row.moment_id)));
     const kept = captioned.filter(row => !own.some(({ id }) => id === row.moment_id));
     for (const { moment_id } of kept) { if (seen.has(moment_id)) return true; seen.add(moment_id); }
-    if (kept.length > 0 && (await rowsOf(table, sc.from(table).select('moment_id').in('moment_id', kept.map(row => row.moment_id))
+    if (kept.length > 0 && (await rowsOf(table, sc.from('shared_moment_contributions').select('moment_id').in('moment_id', kept.map(row => row.moment_id))
       .is('contributor_id', null).is('post_id', null).is('media_asset_id', null).limit(1))).length > 0) return true;
   }
   return false;
@@ -218,8 +224,8 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
     try { if (await held()) holds.add(hold); }
     catch (error) { failures.push(error instanceof HoldUnreadable ? error : new HoldUnreadable(hold, 'no reply')); }
   };
-  for (const table of OWN_LEDGERS) {
-    await check('ledger_records', async () => (await rowsOf(table, sc.from(table).select('id').eq('beneficiary_user_id', userId).limit(1))).length > 0);
+  for (const [table, read] of Object.entries(LEDGER_READS)) {
+    await check('ledger_records', async () => (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0);
   }
   for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
@@ -239,7 +245,7 @@ export async function accountErasureHold(sc: any, userId: string): Promise<strin
 export async function uncheckedRecords(sc: any): Promise<UncheckedRecord[]> {
   const found: UncheckedRecord[] = [];
   for (const [name, table] of Object.entries(UNCHECKED_RECORDS)) {
-    const { error } = await sc.from(table).select('*').limit(0);
+    const { error } = await PRESENCE_READS[table](sc);
     if (!isAbsentTable(error)) found.push(name as UncheckedRecord);
   }
   return found;

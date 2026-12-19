@@ -18,7 +18,7 @@ type Worker = Awaited<ReturnType<World["worker"]>>;
 /** The fare's own withdrawal, the review's two payment decisions, and taking the whole review back. */
 export const DOORS = ["fare withdraw", "withdraw_payment", "decline_payment", "withdraw"] as const;
 export type Door = typeof DOORS[number];
-/** A worker from before 4385, as this revision can imitate one; PAID_CHANGE_OLDER_WORKER names a real one. */
+/** A worker from before 4385, as this revision can imitate one: it does not say what it claims for, and a withdrawal leaves the hold; PAID_CHANGE_OLDER_WORKER names a real one. */
 export const UNNAMED = { PAID_CHANGE_CLAIMS_UNNAMED: "1" };
 
 /** `validFor`: the carrier's confirmation runs out after so many seconds, and the time to pay with it. */
@@ -80,6 +80,10 @@ export type Step =
   /** Everybody states their limits again, or the fares are quoted again, and then everybody approves again. */
   | { do: "change"; what: "limits" | "quote" }
   | { do: "look" } | { do: "restart" }
+  /** 4395: the payer or an operator asks to cancel. The asking worker may die before or after the processor hears of it. */
+  | { do: "cancel"; by: "the payer" | "an operator"; lost: "no" | "before" | "after" }
+  /** 4395: everything whose permission ended is tried again, by one worker or by two at once. */
+  | { do: "sweep"; workers: 1 | 2 }
   | { do: "deliver"; duplicates: number; reverse: boolean };
 /** `older`: the capturing worker does not say what it claims for. */
 export interface Schedule { readonly older: boolean; readonly steps: readonly Step[] }
@@ -107,13 +111,29 @@ export const schedules: fc.Arbitrary<Schedule> = fc.record({
   ),
 });
 
+const cancel = of<Step & { do: "cancel" }>({ do: fc.constant("cancel"), by: fc.constantFrom("the payer", "an operator"), lost: fc.constantFrom("no", "no", "before", "after") });
+const sweep = of<Step & { do: "sweep" }>({ do: fc.constant("sweep"), workers: fc.constantFrom(1, 2) });
+const withCancel: fc.Arbitrary<Step> = fc.oneof({ weight: 5, arbitrary: step }, { weight: 3, arbitrary: cancel }, { weight: 2, arbitrary: sweep });
+/** The same orders with a cancellation among them, most of them while a capture is on its way. Kept apart: `schedules` and its saved counterexample stay as they are. */
+export const cancellations: fc.Arbitrary<Schedule> = fc.record({
+  older: fc.boolean(),
+  steps: fc.oneof(
+    { weight: 3, arbitrary: fc.tuple(fc.array(withCancel, { maxLength: 1 }), fc.array(withCancel, { maxLength: 1 }), cancel, fc.array(withCancel, { maxLength: 4 }))
+      .map(([first, between, asked, then]) => [...first, inTheAir, ...between, asked, ...then]) },
+    // The asking worker is gone before the processor heard of it, so that only a sweep or another request can end it.
+    { weight: 2, arbitrary: fc.tuple(fc.constantFrom<Step>(inTheAir, { do: "look" }), fc.constantFrom("the payer" as const, "an operator" as const), fc.array(withCancel, { maxLength: 1 }), sweep, fc.array(withCancel, { maxLength: 2 }))
+      .map(([first, by, between, swept, then]): Step[] => [first, { do: "cancel", by, lost: "before" }, ...between, swept, ...then]) },
+    { weight: 1, arbitrary: fc.array(withCancel, { minLength: 1, maxLength: 7 }) },
+  ),
+});
+
 /** Runs schedules on one world. Workers are kept between runs and replaced when one dies. */
-export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, opts: { fenced: boolean }) {
+export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, opts: { fenced: boolean; settledBy?: "the payer" }) {
   const seats = new Map<string, Worker>();
   const seat = async (name: "capturing" | "capturing, older" | "other") => {
     const now = seats.get(name);
     if (now && now.child.exitCode === null && now.child.signalCode === null) return now;
-    const next = name !== "capturing, older" ? await w.worker()
+    const next = name !== "capturing, older" ? await w.worker(undefined, opts.fenced ? {} : UNNAMED)
       : process.env["PAID_CHANGE_OLDER_WORKER"] ? await w.worker(process.env["PAID_CHANGE_OLDER_WORKER"]) : await w.worker(undefined, UNNAMED);
     seats.set(name, next);
     return next;
@@ -127,7 +147,7 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     const p = await heldPayment(w, await seat("other"), `Run ${++runs}`);
     const effects = () => processor.attempts(p.instruction).filter((a) => a.effect);
     let flying: { slow: Promise<unknown>; release: (how?: Release) => void } | null = null;
-    let terms: Pick<Booking, "version" | "quote" | "requote" | "share" | "agree"> = p.booking;
+    let terms: Pick<Booking, "read" | "version" | "quote" | "requote" | "share" | "agree"> = p.booking;
     /**
      * A capture was claimed and nothing on record says how it ended. Worked out here, from what this schedule did and
      * from the recorded outcomes, so that the database's own answer (`pending`) is compared with something else.
@@ -179,13 +199,36 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
         say(`released by the carrier${gone ? ", and the worker that asked is gone before the processor heard of it" : ": nothing left to send"}`);
       } else if (step.do === "change") {
         if (step.what === "quote") terms = await terms.requote();
-        await terms.share({ ben: 1200 }); await terms.agree();
-        say(`${step.what} changed, approved again`);
+        await terms.share({ ben: 1200 });
+        // With 4395, fares whose payment has ended cannot be approved again. Other fares can.
+        if ((await terms.read("ben")).payment_ended) { await assert.rejects(terms.agree(), /payment_ended/); say(`${step.what} changed, and the payment for these fares stays ended`); }
+        else { await terms.agree(); say(`${step.what} changed, approved again`); }
       }
       else if (step.do === "look") {
         const r = await p.row(other);
         say(`history: ${r.state}${r.withdrawn ? ", withdrawn" : ""}${r.capture_pending ? ", capture pending" : ""}`);
-        if (r.withdrawn) await confirmed("history");
+        if (r.withdrawn || r.state === "canceled") await confirmed("history");
+        if (opts.settledBy) {
+          const { state, capturable } = (await w.standing(p.instruction))!;
+          if (r.hold === "released") assert.deepEqual([state, capturable], ["canceled", 0], `called released\n${log.join("\n")}`);
+          if (capturable) assert.ok(r.hold === "held" || r.hold === "releasing", `${r.hold}, and USD 12.00 is still held\n${log.join("\n")}`);
+        }
+      } else if (step.do === "cancel") {
+        const open = await unresolved(), takeBack = step.lost === "no" ? () => false : w.loseReply("cancelPaymentIntent", step.lost), by = step.lost === "no" ? other : await w.worker();
+        const asked = step.by === "the payer" ? p.act("request_cancel", by) : by.call("operator", w.id.admin, p.instruction, `RUN-${runs}`);
+        const r = await asked.catch((e: unknown) => { if (e instanceof WorkerGone && step.lost !== "no") return null; throw e; });
+        takeBack();
+        say(`${step.by} asks to cancel, ${open ? "unresolved" : "nothing unresolved"}: ${r ? JSON.stringify(r) : "the cancellation's worker is gone"}`);
+        if (r?.state === "canceled" || r?.state === "withdrawn") await confirmed(`${step.by}'s cancellation`);
+        if (r && open) assert.ok(["canceled", "captured", "reconciling"].includes(r.state), `${JSON.stringify(r)}\n${log.join("\n")}`);
+        if (step.lost !== "no" && by.child.exitCode === null && by.child.signalCode === null) await by.stop();
+      } else if (step.do === "sweep") {
+        await w.all("UPDATE public.trail_fare_instructions SET release_tried_at=NULL WHERE release_tried_at IS NOT NULL");
+        const runs = await Promise.all((step.workers === 1 ? [other] : [other, await seat("capturing")]).map((by) => by.call("sweep")));
+        say(`sweep: ${JSON.stringify(runs)}`);
+        // Every hold whose permission has ended is now released, or was captured first.
+        const row = await w.all<{ ended: boolean }>("SELECT withdrawn_at IS NOT NULL AS ended FROM public.trail_fare_instructions WHERE id=$1", [p.instruction]);
+        if (row[0]!.ended) assert.equal((await w.standing(p.instruction))!.capturable, 0, `still held after a sweep\n${log.join("\n")}`);
       } else if (step.do === "restart") say(`processor restarted from ${await processor.restart()} recorded calls`);
       else {
         const waiting = processor.provider.control.webhooks.pending().map((e) => e.index);
@@ -210,6 +253,8 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
       say(`capture again: ${JSON.stringify(again)}`);
       if (seen) assert.equal(again?.state === "captured", seen.can_capture, `offered ${seen.can_capture}, ${seen.capture_blocked ?? "not blocked"}:\n${story()}`);
     }
+    if (await unresolved() && opts.settledBy) say(`the payer asks to cancel at the end: ${JSON.stringify(await p.act("request_cancel", other))}`);
+    if (opts.settledBy) assert.equal(await unresolved(), false, `the payer alone did not settle it:\n${story()}`);
     if (await unresolved()) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
     assert.equal(await unresolved(), false, `still unresolved:\n${story()}`);
     await w.deliver(other, { duplicates: 1 });
@@ -218,6 +263,7 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     assert.deepEqual((await p.journal()).map((t) => t.kind).length, captured, `one journal entry per capture:\n${story()}`);
     assert.equal((await p.ask("fare withdraw", other)).confirmed, true, `nothing is in the way any more:\n${story()}`);
     assert.equal(await p.act("capture", other).then(() => effects().length), captured, `nothing more can be taken:\n${story()}`);
+    if (opts.settledBy) assert.equal((await w.standing(p.instruction))!.capturable, 0, `nothing is held after the withdrawal:\n${story()}`);
     return log;
   };
 }

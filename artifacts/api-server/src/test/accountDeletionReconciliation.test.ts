@@ -12,6 +12,7 @@ import router from '../routes/adminDeletionReconciliation.js';
 import { caveatWarnings, earlierCounts, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
 import { IDENTITY_REDACTION_ACTION, identityRedactionJournal, provesNotPerformed, redactionStates } from '../services/accountDeletion/identityRedactionJournal.js';
 import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
+import { LEDGER_READS, OWNED_READS, PRESENCE_READS, REFERENCE_READS, SERVICE_READS } from '../services/accountDeletion/erasureHoldReads.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { assertVendorCopiesSettled, mustKeepReferences, requestProviderDeletionForUser, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
 import { PaymentsLiveModeRefusedError } from '../lib/paymentsMode.js';
@@ -294,6 +295,14 @@ describe('schema holds', () => {
       assert.equal(await accountErasureHold(store({ [table]: [{ id: '1', beneficiary_user_id: USER }] }).client, USER), 'erasure_held:ledger_records', table);
     }
   });
+  it('reads each table and column under its own name', () => {
+    const asked = (read: (sc: any) => any) => { const seen: string[] = [], query: any = { select: (list: string) => { seen.push(list); return query; }, limit: () => query }; read({ from: (table: string) => { seen.push(table); return query; } }); return seen; };
+    for (const reads of [OWNED_READS, LEDGER_READS]) for (const [table, read] of Object.entries(reads)) assert.deepEqual(asked(read), [table, 'id']);
+    for (const [table, read] of Object.entries(PRESENCE_READS)) assert.deepEqual(asked(read), [table, '*']);
+    for (const [table, columns] of Object.entries(REFERENCE_READS)) for (const [column, read] of Object.entries(columns)) assert.deepEqual(asked(read), [table, column]);
+    const listed = new Set(REFUSING_REFERENCES.flatMap(({ references }) => references.map(([table, column]) => `${table}.${column}`)));
+    assert.deepEqual(new Set([...Object.entries(REFERENCE_READS), ...Object.entries(SERVICE_READS)].flatMap(([table, columns]) => Object.keys(columns).map(column => `${table}.${column}`))), listed);
+  });
   it('reads past the first page of owned rows', async () => {
     const reports = Array.from({ length: 450 }, (_, index) => ({ id: `r${String(index).padStart(4, '0')}`, reporter_id: USER }));
     assert.equal(await accountErasureHold(store({ reports, report_evidence: [{ id: 'e', report_id: 'r0449' }] }).client, USER), 'erasure_held:report_evidence');
@@ -332,6 +341,8 @@ describe('schema holds', () => {
     const buddy = { rent_buddy_profiles: [{ id: 'p', user_id: USER }] };
     assert.equal(await accountErasureHold(store(buddy, { deny: ['rab_rescue_responses'] }).client, USER), 'erasure_hold_not_permitted');
     assert.equal(await accountErasureHold(store(buddy, { deny: ['rab_rescue_responses'], fail: ['reports'] }).client, USER), 'erasure_hold_unreadable', 'an outage may still clear');
+    const trust = (options: Parameters<typeof store>[1]) => accountErasureHold(store({ trust_events: [{ id: 't', user_id: USER }] }, options).client, USER);
+    assert.deepEqual([await trust({}), await trust({ absent: ['trust_restrictions'] }), await trust({ fail: ['trust_restrictions'] }), await trust({ deny: ['trust_restrictions'] })], [null, null, 'erasure_hold_unreadable', 'erasure_hold_not_permitted'], 'the trust service answers for its own table');
     assert.equal(await accountErasureHold(store({ ...buddy, creator_attributions: [{ id: '1', beneficiary_user_id: USER }] }, { deny: ['rab_rescue_responses'] }).client, USER), 'erasure_held:ledger_records', 'a hold that was found is still named');
     const refused = (error: string, before: Row[] = []) => erasureHoldRefusal({ ok: false, steps: [...before, { error }] });
     assert.match(refused('erasure_held:ledger_records,report_evidence')!, /: ledger records, report evidence\. This attempt erased nothing\. An earlier attempt may/);

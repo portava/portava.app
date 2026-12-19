@@ -14,6 +14,7 @@ import { checkGrantRollback } from './check-grant-rollback.mjs';
 import { checkFareRollback } from './check-fare-rollback.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { localDatabase } from './local-database.mjs';
+import { REPAIR } from './trees.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(resolve(process.argv[process.argv.indexOf('--out') + 1]), 'shared-ci');
 let url;
@@ -41,6 +42,12 @@ const patch = '4387_notification_cutover.sql';
 const owner = '4362_notification_atomic_delivery.sql';
 const paired = pending.includes(patch);
 if (paired && !pending.includes(owner)) throw new Error('4387 cannot be rolled back independently of 4362');
+// 4383 is not in this history (decision D1). Its rollback stays for a database that already ran it.
+if (pending.includes(REPAIR)) throw new Error('4383 must not be pending');
+checkGrantRollback(psql,
+  readFileSync(join(dir, '2026-12-18-4383-service-grants-before.sql'), 'utf8'),
+  readFileSync(resolve(HERE, '../../../artifacts/api-server/src/migrations', REPAIR), 'utf8'),
+  readFileSync(join(dir, '2026-12-18-4383-service-grants-rollback.sql'), 'utf8'));
 for (const file of [...pending].reverse()) {
   if (file === patch) continue;
   if (/^407[56]_/.test(file) && !sharedPrefixes.has(file)) throw new Error(`unrecognized rollback owner: ${file}`);
@@ -54,15 +61,6 @@ for (const file of [...pending].reverse()) {
     const quoted = JSON.stringify(snapshot).replace(/'/g, "''");
     setup += `SET rumazi.stamp_writers_paused='on';\nSET rumazi.before_${number}='${quoted}';\n`;
     checkDistributionStampRollback(psql, number, setup, readFileSync(join(dir, rollback), 'utf8'));
-  }
-  if (file === '4383_restore_service_grants.sql') {
-    checkGrantRollback(psql,
-      readFileSync(join(dir, '2026-12-18-4383-service-grants-before.sql'), 'utf8'),
-      readFileSync(resolve(HERE, '../../../artifacts/api-server/src/migrations', file), 'utf8'),
-      readFileSync(join(dir, rollback), 'utf8'));
-    const snapshot = JSON.parse(readFileSync(join(OUT, 'before-4383.json'), 'utf8'));
-    const quoted = JSON.stringify(snapshot).replace(/'/g, "''");
-    setup += `SET rumazi.grant_writers_paused='on';\nSET rumazi.grants_before_4383='${quoted}';\n`;
   }
   if (rollback) { try { psql(setup + readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
   steps.push({ file, rollback, outcome });
