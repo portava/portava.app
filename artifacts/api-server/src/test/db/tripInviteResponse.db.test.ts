@@ -68,7 +68,7 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
       const result=JSON.parse(String((await ready)[0]));
       assert.equal(result.ok,true);
       const waiting=spawn("psql",["-X","-qAt","-v","ON_ERROR_STOP=1",currentDatabaseUrl()],{stdio:"pipe"});
-      const finished=once(waiting,"exit");
+      const finished=once(waiting,"close");
       let output="";
       waiting.stdout.on("data",b=>{output+=b;});
       waiting.stderr.on("data",b=>{errors+=b;});
