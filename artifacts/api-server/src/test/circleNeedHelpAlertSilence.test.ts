@@ -76,6 +76,8 @@ let noticeReadBacks = 0;
 /** How long a notice insert takes to answer. */
 let noticeInsertDelayMs = 0;
 let readBackOwner: string | null = null;
+/** Who hosts the trip; null for a trip with no host on record. */
+let tripOwner: string | null = HOST;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
@@ -104,7 +106,7 @@ function makeClient(o: { failReads?: string[] }) {
       if (failReads.has(table)) return { data: null, error: DB_ERROR };
       if (table === "profiles") return { data: { id: USER, account_status: "active", handle: "u", name: null, display_name: null }, error: null };
       if (table === "trip_members") return { data: { user_id: USER, role: "member", status: "accepted", trip_id: TRIP }, error: null };
-      if (table === "trips") return { data: { owner_id: HOST, title: "Trip" }, error: null };
+      if (table === "trips") return { data: { owner_id: tripOwner, title: "Trip" }, error: null };
       return { data: null, error: null };
     };
     const b: any = new Proxy({}, {
@@ -129,7 +131,7 @@ function makeClient(o: { failReads?: string[] }) {
 }
 
 function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number; failNoticeReadBacks?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0;
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0; tripOwner = HOST;
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -282,6 +284,59 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
     const r = await post(PATH);
     assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, false, false]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
+  });
+});
+
+// ── Owner decision K (2026-12-18): the answer says WHY the host was not alerted ──
+// The app words each case itself and offers "Try Again" for `not_sent` only.
+describe("POST /circle/contexts/trip/:id/need-help — the reason for the app to word", () => {
+  // This file sends more than the route's 20 requests a minute for one person; the limit is not what is tested here.
+  before(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
+  after(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
+  it("stored: no reason", async () => {
+    install({});
+    const r = await post(PATH);
+    assert.deepEqual([r.body.acknowledged, r.body.reason], [true, null]);
+  });
+
+  it("no host on record: no_host; the asker hosts the trip: requester_is_host; neither is acknowledged", async () => {
+    install({});
+    tripOwner = null;
+    const none = await post(PATH);
+    assert.deepEqual([none.status, none.body.acknowledged, none.body.reason, storedNotices.length], [200, false, "no_host", 0]);
+    assert.doesNotMatch(none.body.message, /alerting your host/i);
+    install({});
+    tripOwner = USER;
+    const self = await post(PATH);
+    assert.deepEqual([self.status, self.body.acknowledged, self.body.reason, storedNotices.length], [200, false, "requester_is_host", 0]);
+  });
+
+  it("a store that plainly failed, or a host that could not be looked up: not_sent, the one case a second press can help", async () => {
+    install({ failNoticeInserts: 99 });
+    assert.equal((await post(PATH)).body.reason, "not_sent");
+    install({ failReads: ["trips"] });
+    assert.equal((await post(PATH)).body.reason, "not_sent");
+  });
+
+  it("a store nobody could confirm, or one still running at the time limit: delivery_uncertain, never not_sent", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.waitMs = 20;
+    try {
+      install({ loseNoticeReplies: 99, failNoticeReadBacks: 99 });
+      const unconfirmed = await post(PATH);
+      assert.deepEqual([unconfirmed.body.acknowledged, unconfirmed.body.reason], [false, "delivery_uncertain"]);
+      NEED_HELP_CONFIRM.limitMs = 40;
+      install({});
+      noticeInsertDelayMs = 200;
+      const late = await post(PATH);
+      assert.deepEqual([late.body.acknowledged, late.body.reason], [false, "delivery_uncertain"]);
+      await new Promise((r) => setTimeout(r, 300));
+    } finally { NEED_HELP_CONFIRM.waitMs = 1_000; NEED_HELP_CONFIRM.limitMs = 5_000; noticeInsertDelayMs = 0; }
+  });
+
+  it("the six outcomes and their reasons, as the app reads them", async () => {
+    const { NEED_HELP_REASON } = await import("../routes/circle.js");
+    assert.deepEqual(NEED_HELP_REASON, { stored: null, self: "requester_is_host", no_host: "no_host", nobody: "not_sent", uncertain: "delivery_uncertain", unreachable: "host_unreachable" });
   });
 });
 

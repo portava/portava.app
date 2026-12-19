@@ -471,7 +471,8 @@ export async function postNeedHelp(
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && (data as any)?.acknowledged === true) return { ok: true, data: { acknowledged: true } };
-    return { ok: false, error: (data as any)?.error ?? 'unknown', status: res.status };
+    // Decision K: a 200 that is not acknowledged carries the server's reason; the screen words it.
+    return { ok: false, error: (data as any)?.reason ?? (data as any)?.error ?? 'unknown', status: res.status };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'network_error' };
   }

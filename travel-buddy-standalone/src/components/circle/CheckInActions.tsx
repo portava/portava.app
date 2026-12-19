@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
-import { color, type as t } from '../../theme/tokens.ts';
+import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy } from './needHelpCopy.ts';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 
@@ -80,13 +80,13 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
           'Alert sent to the host',
           `The ${contextType === 'trip' ? 'trip' : 'event'} host has been alerted that you need help. Your location was not shared. If you are in danger, contact local emergency services.`,
         );
-      } else if (res.status === 429) {
-        Alert.alert('Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.');
-      } else if (res.status === 403) {
-        Alert.alert('Alert not sent', 'You are not a member of this circle, so the host could not be alerted.');
       } else {
-        Alert.alert('Alert not sent', 'The host could not be alerted. Check your connection and try again, or open Safe Return.');
+        // Owner decision K (2026-12-18): the server's reason picks the wording (needHelpCopy.ts).
+        showNeedHelpFailure({ reason: res.error, status: res.status });
       }
+    } catch {
+      // No answer at all: nothing was submitted, and trying again can help.
+      showNeedHelpFailure({});
     } finally {
       setAlerting(false);
     }
@@ -130,6 +130,16 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         { text: 'Open Safe Return', onPress: onNeedHelp },
       ],
     );
+  }
+
+  // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
+  function showNeedHelpFailure(failure: { reason?: string | null; status?: number }) {
+    const copy = needHelpFailureCopy(failure, contextType);
+    Alert.alert(copy.title, copy.body, [
+      ...(copy.retry ? [{ text: 'Try Again', onPress: () => { void alertHost(); } }] : []),
+      { text: 'Open Safe Return', onPress: onNeedHelp },
+      { text: 'Close', style: 'cancel' as const },
+    ]);
   }
 
   return (
