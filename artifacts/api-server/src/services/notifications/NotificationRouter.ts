@@ -379,7 +379,7 @@ export class NotificationRouter {
           tokens:             pushResult.retryTokens ?? (tokens as string[]),
           payload:            pushPayload,
           audienceChecked, outcomeUnknown: pushResult.outcomeUnknown, acceptancePossible: pushResult.acceptancePossible,
-          deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs,
+          deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs, eventAt: notification.createdAt,
           lastError:          deferred ?? 'transient failure on initial attempt',
           // What the provider took on this dispatch, so a safety retry that reads the current
           // addresses does not send to them a second time.
