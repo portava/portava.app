@@ -31,10 +31,12 @@ import express from "express";
 
 import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS, RETRY_AFTER_UNREADABLE_MS } from "../lib/push.js";
 import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
+import { PAGE_AGAIN_AFTER_MS, PAGER_RETRY_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import notificationsRouter from "../routes/notifications.js";
+
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -404,6 +406,102 @@ describe("sendPushNotification — HTTP error handling", () => {
   });
 });
 
+// Owner decision J (2026-12-18): a failure of the provider as a whole is paged; one bad address is not.
+describe("sendPushNotification — a systemic provider failure is paged, once per cause", () => {
+  const pages: PushProviderPage[] = [];
+  let clock = 0;
+  const send = () => sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+  const answer = (status: number) => _setTestFetch(async () => new Response("x", { status }));
+  const ticket = (error: string) => _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "error", message: "m", details: { error } }] }), { status: 200 }));
+  const fresh = () => { pages.length = 0; clock = 1_000_000; _resetPushProviderAlarm(() => clock); setPushProviderPager((p) => { pages.push(p); }); };
+  after(() => _resetPushProviderAlarm());
+
+  it("401 and 403 page at once; 404 on the endpoint pages; 400, 429 and 503 do not", async () => {
+    fresh();
+    for (const status of [401, 403, 404, 400, 429, 503]) { answer(status); await send(); }
+    assert.deepEqual(pages.map((p) => p.key), ["credentials_refused:401", "credentials_refused:403", "endpoint_missing:404"]);
+  });
+
+  it("an address the provider no longer knows concerns that address alone: nobody is paged", async () => {
+    fresh();
+    ticket("DeviceNotRegistered");
+    const r = await send();
+    assert.deepEqual([r.errors.map((e) => e.error), pages.length], [["DeviceNotRegistered"], 0]);
+  });
+
+  it("wrong project credentials reported for an address are paged", async () => {
+    fresh();
+    ticket("InvalidCredentials"); await send();
+    ticket("MismatchSenderId"); await send();
+    assert.deepEqual(pages.map((p) => p.key), ["project_credentials:InvalidCredentials", "project_credentials:MismatchSenderId"]);
+  });
+
+  it("the same cause is paged once per window; the next page says how many were held back", async () => {
+    fresh();
+    answer(401);
+    for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 1);
+    clock += PAGE_AGAIN_AFTER_MS - 1; await send();
+    assert.equal(pages.length, 1);
+    clock += 1; await send();
+    assert.deepEqual([pages.length, pages[1]!.suppressedSince], [2, 5]);
+  });
+
+  // Review of 352c344f1 (low).
+  it("a page the pager did not take does not start the silence: it is tried again after a minute", async () => {
+    fresh();
+    let calls = 0;
+    setPushProviderPager(() => { calls++; throw new Error("pager down"); });
+    answer(401);
+    for (let i = 0; i < 50; i++) await send();
+    assert.equal(calls, 1, "inside the first minute: one try");
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 2);
+    setPushProviderPager(async () => { calls++; throw new Error("pager down"); });
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    await new Promise((r) => setImmediate(r));
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 4, "a pager that rejects is tried again too");
+  });
+
+  it("whole requests refused as wrong (400, 407, 410) three times in a row are paged; an accepted request between ends the row", async () => {
+    fresh();
+    answer(400); await send(); await send();
+    assert.equal(pages.length, 0);
+    await send();
+    assert.deepEqual(pages.map((p) => p.key), ["requests_refused:400"]);
+    fresh();
+    answer(410); await send(); await send();
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "t" }] }), { status: 200 }));
+    await send();
+    answer(410); await send(); await send();
+    assert.equal(pages.length, 0, "two, an accepted request, two");
+    answer(429); for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 0, "a 429 is a wait, not a wrong request");
+  });
+
+  it("a 200 with a request-level error and no tickets is paged by its code", async () => {
+    fresh();
+    _setTestFetch(async () => new Response(JSON.stringify({ errors: [{ code: "UNAUTHORIZED", message: "secret text that must not travel" }] }), { status: 200 }));
+    await send();
+    assert.deepEqual(pages.map((p) => [p.key, JSON.stringify(p).includes("secret text")]), [["request_errors:UNAUTHORIZED", false]]);
+  });
+
+  it("with no pager plugged in, or one that throws or rejects, the send still answers as before", async () => {
+    fresh();
+    answer(401);
+    setPushProviderPager(null);
+    assert.deepEqual([(await send()).refusedStatus, reportPushProviderProblem({ kind: "endpoint_missing", status: 404 })], [401, true]);
+    setPushProviderPager(() => { throw new Error("pager down"); });
+    answer(403);
+    assert.equal((await send()).refusedStatus, 403);
+    clock += PAGE_AGAIN_AFTER_MS;
+    setPushProviderPager(async () => { throw new Error("pager down"); });
+    assert.equal((await send()).refusedStatus, 403);
+    await new Promise((r) => setImmediate(r));
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 5. sendPushNotification — network error
 // ─────────────────────────────────────────────────────────────────────────────
@@ -741,10 +839,11 @@ describe("NotificationRouter — stale token cleanup on DeviceNotRegistered", ()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 16. NotificationRouter — InvalidCredentials deletes the token (same as DeviceNotRegistered)
+// 16. NotificationRouter — InvalidCredentials keeps the token (unlike DeviceNotRegistered)
 // ─────────────────────────────────────────────────────────────────────────────
-describe("NotificationRouter — stale token cleanup on InvalidCredentials", () => {
-  it("deletes the token from notification_devices on InvalidCredentials", async () => {
+describe("NotificationRouter — no stale token cleanup on InvalidCredentials", () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials deletes the address.
+  it("keeps the token in notification_devices on InvalidCredentials (owner decision J)", async () => {
     const INVALID_TOKEN = "ExponentPushToken[invalidCreds]";
     const GOOD_TOKEN    = "ExponentPushToken[goodDevice2]";
 
@@ -763,7 +862,8 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     });
 
     const state: FakeState = {
-      profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+      // The address is also the legacy one, so a wrong clearing of profiles would show.
+      profiles: [{ id: USER_ID, role: "user", expo_push_token: INVALID_TOKEN }],
       notificationDevices: [
         { id: "dev-good2",   user_id: USER_ID, push_token: GOOD_TOKEN,    platform: "expo" },
         { id: "dev-invalid", user_id: USER_ID, push_token: INVALID_TOKEN, platform: "expo" },
@@ -780,9 +880,20 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     await router.route(makeNotification() as any);
 
     const deletedDevices = client.__deleted["notification_devices"] ?? [];
-    assert.ok(
+    assert.equal(
       deletedDevices.some((d: any) => d.push_token === INVALID_TOKEN),
-      "the InvalidCredentials token must be removed from notification_devices",
+      false,
+      "the InvalidCredentials token must NOT be removed from notification_devices",
+    );
+    assert.equal(
+      (client.__updatePatches["profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
+    );
+    assert.equal(
+      (client.__updatePatches["rent_buddy_profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "rent_buddy_profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
     );
     assert.equal(
       deletedDevices.some((d: any) => d.push_token === GOOD_TOKEN),
@@ -1364,11 +1475,12 @@ describe("NotificationRouter — after queueing a retry", () => {
     featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
   });
 
+  // The dead address was InvalidCredentials before owner decision J (2026-12-18); only DeviceNotRegistered is dead now.
   it("dead addresses named by the answered request are cleared although another request is queued for retry", async () => {
     _setTestFetch((async (_url: unknown, init: { body: string }) => {
       const n = JSON.parse(init.body).length;
       return n === 100
-        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "InvalidCredentials" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
         : new Response("busy", { status: 503 });
     }) as never);
     const client = makeFakeClient(state(101));

@@ -10,7 +10,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
-import { sendPushNotification, type PushPayload, type PushResult } from "./push.js";
+import { addressIsGone, sendPushNotification, type PushPayload, type PushResult } from "./push.js";
 import { PushRetryQueue } from "./pushRetryQueue.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -109,7 +109,7 @@ export async function sendPushWithRetry(
   //                        undeliverable); treat the same as DeviceNotRegistered
   //                        so the token doesn't accumulate as a zombie.
   const staleTokens = result.errors
-    .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials")
+    .filter((e) => addressIsGone(e.error)) // not InvalidCredentials: wrong project credentials are paged (decision J) and the address is kept
     .map((e) => e.token);
   if (staleTokens.length > 0) {
     if (db) {

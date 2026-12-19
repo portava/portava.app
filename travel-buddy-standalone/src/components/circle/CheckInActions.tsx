@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
-import { color, type as t } from '../../theme/tokens.ts';
+import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 
@@ -77,16 +77,16 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       if (res.ok) {
         onHostAlerted?.();
         Alert.alert(
-          'Alert sent to the host',
-          `The ${contextType === 'trip' ? 'trip' : 'event'} host has been alerted that you need help. Your location was not shared. If you are in danger, contact local emergency services.`,
+          NEED_HELP_SENT_TITLE,
+          NEED_HELP_SENT,
         );
-      } else if (res.status === 429) {
-        Alert.alert('Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.');
-      } else if (res.status === 403) {
-        Alert.alert('Alert not sent', 'You are not a member of this circle, so the host could not be alerted.');
       } else {
-        Alert.alert('Alert not sent', 'The host could not be alerted. Check your connection and try again, or open Safe Return.');
+        // Owner decision K (2026-12-18): the server's reason picks the wording (needHelpCopy.ts).
+        showNeedHelpFailure({ reason: res.error, status: res.status });
       }
+    } catch {
+      // No answer at all: the alert may or may not have been stored. "Alert status unknown".
+      showNeedHelpFailure({ reason: 'no_answer' });
     } finally {
       setAlerting(false);
     }
@@ -132,6 +132,16 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     );
   }
 
+  // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
+  function showNeedHelpFailure(failure: { reason?: string | null; status?: number }) {
+    const copy = needHelpFailureCopy(failure, contextType);
+    Alert.alert(copy.title, copy.body, [
+      ...(copy.retry ? [{ text: 'Try Again', onPress: () => { void alertHost(); } }] : []),
+      { text: 'Open Safe Return', onPress: onNeedHelp },
+      { text: 'Close', style: 'cancel' as const },
+    ]);
+  }
+
   return (
     <View style={s.wrap}>
       <Text style={s.label}>Check in</Text>
@@ -163,12 +173,20 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         onPress={handleNeedHelp}
         disabled={Boolean(disabled) || alerting}
         accessibilityRole="button"
-        accessibilityLabel="I need help"
+        accessibilityLabel={alerting ? 'Alerting the host' : 'I need help'}
+        accessibilityState={{ busy: alerting, disabled: Boolean(disabled) || alerting }}
         testID="circle-need-help"
       >
         {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}
         <Text style={s.helpText}>{alerting ? 'Alerting the host…' : 'I need help'}</Text>
       </Pressable>
+      {alerting ? (
+        // Safe Return stays one press away while the host alert is being sent (up to ten seconds).
+        <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
+          <Shield size={14} color="#B71C1C" />
+          <Text style={s.helpText}>Open Safe Return</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

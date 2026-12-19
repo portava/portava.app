@@ -12,7 +12,7 @@
  * Has zero effect in production because tests never run in the Expo runtime.
  */
 
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { noteRequestStatus, problemForRequestErrors, problemForTicketError, reportPushProviderProblem } from "./pushProviderAlarm.js";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
@@ -155,6 +155,9 @@ export async function sendPushNotification(
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
+      // Owner decision J: refused credentials or a missing endpoint is the provider as a whole. Page.
+      const systemic = noteRequestStatus(res.status);
+      if (systemic) reportPushProviderProblem(systemic);
       // 429 is a refusal of THIS request, not of the message: nothing was accepted,
       // so sending it again cannot duplicate a push. Other 4xx replies say the
       // request itself is wrong, and repeating it would only be refused again.
@@ -162,6 +165,10 @@ export async function sendPushNotification(
     }
 
     const json = exchange.json;
+    noteRequestStatus(res.status);
+    // A 2xx with request-level errors and no tickets is the provider refusing everybody (decision J).
+    const requestProblem = !Array.isArray(json?.data) ? problemForRequestErrors((json as { errors?: unknown } | null)?.errors) : null;
+    if (requestProblem) reportPushProviderProblem(requestProblem);
     if (!Array.isArray(json?.data) || json.data.length < valid.length) return withoutTickets(valid, json?.data);
     const tickets: PushTicket[] = json.data;
 
@@ -189,6 +196,9 @@ export async function sendPushNotification(
             : undefined,
         }, "expo push: per-token error");
         errors.push({ token, error: errCode, message: errMsg });
+        // Owner decision J: wrong project credentials are not this address's fault. Page (once per cause).
+        const systemic = problemForTicketError(errCode);
+        if (systemic) reportPushProviderProblem(systemic);
       }
     });
 
@@ -424,4 +434,15 @@ export function _setTestRetryRateLimited(on: boolean | null): void { retryRateLi
 /** What sendPushNotification will send to. Anything else is dropped there without an error, so a list with none of these reaches nobody. */
 export function isExpoPushAddress(token: unknown): token is string {
   return typeof token === "string" && token.startsWith("ExponentPushToken[");
+}
+
+/**
+ * Does this per-address error mean the address itself is dead and may be deleted? Only when
+ * the provider says the device is gone (`DeviceNotRegistered`). Owner decision J (2026-12-18):
+ * `InvalidCredentials` is wrong project credentials, the provider side's fault. It used to
+ * delete the address too, and after the credentials were repaired everybody pushed to in the
+ * meantime stayed unreachable until their app registered again.
+ */
+export function addressIsGone(errorCode: string): boolean {
+  return errorCode === "DeviceNotRegistered";
 }

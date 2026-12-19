@@ -37,7 +37,7 @@
  *     NOT change, and a fix that started refusing would be wrong. Until
  *     2026-12-18 both also pinned `acknowledged: true`, on purpose. The owner
  *     then decided that `acknowledged` is true only when a host was alerted,
- *     because installed apps show "Alert sent to the host" for any true and
+ *     because installed apps show their success text ("Alerting your host" since 2026-12-19) for any true and
  *     "Alert not sent" otherwise. The failed-read case below now asserts false.
  *   - The `trips` read is failed on its own; `circle_presence` and
  *     `trip_members` keep working, so the 200 above proves the handler ran its
@@ -76,6 +76,11 @@ let noticeReadBacks = 0;
 /** How long a notice insert takes to answer. */
 let noticeInsertDelayMs = 0;
 let readBackOwner: string | null = null;
+/** Who hosts the trip; null for a trip with no host on record. */
+let tripOwner: string | null = HOST;
+const REACHABLE_HOST = { pushSwitch: "on" as "on" | "off" | "unreadable", status: "active", addresses: ["ExponentPushToken[host1]"], legacyAddress: null as string | null, prefs: null as Record<string, unknown> | null, devicesUnreadable: false };
+let host = { ...REACHABLE_HOST };
+let slowReads: { table: string; ms: number } | null = null;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
@@ -102,15 +107,20 @@ function makeClient(o: { failReads?: string[] }) {
       }
       if (op !== "select") return { data: null, error: null };
       if (failReads.has(table)) return { data: null, error: DB_ERROR };
+      // The host, as the reach check reads them (lib/needHelpReach.ts). By default a push can reach the host.
+      if (table === "feature_flags") return host.pushSwitch === "unreadable" ? { data: null, error: DB_ERROR } : { data: { enabled: host.pushSwitch === "on" }, error: null };
+      if (table === "notification_devices") return host.devicesUnreadable ? { data: null, error: DB_ERROR } : { data: host.addresses.map((push_token) => ({ push_token })), error: null };
+      if (table === "notification_preferences") return { data: host.prefs, error: null };
+      if (table === "profiles" && eq.id === HOST && tripOwner === HOST) return { data: { id: HOST, account_status: host.status, expo_push_token: host.legacyAddress }, error: null };
       if (table === "profiles") return { data: { id: USER, account_status: "active", handle: "u", name: null, display_name: null }, error: null };
       if (table === "trip_members") return { data: { user_id: USER, role: "member", status: "accepted", trip_id: TRIP }, error: null };
-      if (table === "trips") return { data: { owner_id: HOST, title: "Trip" }, error: null };
+      if (table === "trips") return { data: { owner_id: tripOwner, title: "Trip" }, error: null };
       return { data: null, error: null };
     };
     const b: any = new Proxy({}, {
       get(_t, prop) {
         if (typeof prop === "symbol") return undefined;
-        const slow = async () => { if (op === "insert" && table === "notifications" && noticeInsertDelayMs > 0) await new Promise((r) => setTimeout(r, noticeInsertDelayMs)); return settle(); };
+        const slow = async () => { if (op === "insert" && table === "notifications" && noticeInsertDelayMs > 0) await new Promise((r) => setTimeout(r, noticeInsertDelayMs)); if (op === "select" && slowReads?.table === table) await new Promise((r) => setTimeout(r, slowReads!.ms)); return settle(); };
         if (prop === "then") return (res: any, rej: any) => slow().then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => slow();
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {
@@ -129,7 +139,7 @@ function makeClient(o: { failReads?: string[] }) {
 }
 
 function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number; failNoticeReadBacks?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0;
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0; tripOwner = HOST; host = { ...REACHABLE_HOST };
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -227,7 +237,7 @@ describe("POST /circle/contexts/trip/:id/need-help — the host alert", () => {
 // ── TM-create (testing mode, 2026-09-29): the success message says what happened ─
 // The route alerts the context HOST only (the block above, and its own comment:
 // "a host-action alert, not a broadcast"), yet answered "Your circle has been
-// notified". The client's own copy already says "Alert sent to the host"
+// notified". The client's own copy speaks of the host only ("Alerting your host")
 // (CheckInActions.needHelp.component.test.tsx); the server's message now agrees
 // with it instead of claiming a broadcast that never happens.
 describe("POST /circle/contexts/trip/:id/need-help — the message is honest", () => {
@@ -282,6 +292,128 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
     const r = await post(PATH);
     assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, false, false]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
+  });
+});
+
+// ── Owner decision K (2026-12-18): the answer says WHY the host was not alerted ──
+// The app words each case itself and offers "Try Again" for `not_sent` only.
+describe("POST /circle/contexts/trip/:id/need-help — the reason for the app to word", () => {
+  // This file sends more than the route's 20 requests a minute for one person; the limit is not what is tested here.
+  beforeEach(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
+  after(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
+  it("stored: no reason", async () => {
+    install({});
+    const r = await post(PATH);
+    assert.deepEqual([r.body.acknowledged, r.body.reason], [true, null]);
+  });
+
+  it("no host on record: no_host; the asker hosts the trip: requester_is_host; neither is acknowledged", async () => {
+    install({});
+    tripOwner = null;
+    const none = await post(PATH);
+    assert.deepEqual([none.status, none.body.acknowledged, none.body.reason, storedNotices.length], [200, false, "no_host", 0]);
+    assert.doesNotMatch(none.body.message, /alerting your host/i);
+    install({});
+    tripOwner = USER;
+    const self = await post(PATH);
+    assert.deepEqual([self.status, self.body.acknowledged, self.body.reason, storedNotices.length], [200, false, "requester_is_host", 0]);
+  });
+
+  it("a store that plainly failed, or a host that could not be looked up: not_sent, the one case a second press can help", async () => {
+    install({ failNoticeInserts: 99 });
+    assert.equal((await post(PATH)).body.reason, "not_sent");
+    install({ failReads: ["trips"] });
+    assert.equal((await post(PATH)).body.reason, "not_sent");
+  });
+
+  it("a store nobody could confirm, or one still running at the time limit: delivery_uncertain, never not_sent", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.waitMs = 20;
+    try {
+      install({ loseNoticeReplies: 99, failNoticeReadBacks: 99 });
+      const unconfirmed = await post(PATH);
+      assert.deepEqual([unconfirmed.body.acknowledged, unconfirmed.body.reason], [false, "delivery_uncertain"]);
+      NEED_HELP_CONFIRM.limitMs = 40;
+      install({});
+      noticeInsertDelayMs = 200;
+      const late = await post(PATH);
+      assert.deepEqual([late.body.acknowledged, late.body.reason], [false, "delivery_uncertain"]);
+      await new Promise((r) => setTimeout(r, 300));
+    } finally { NEED_HELP_CONFIRM.waitMs = 1_000; NEED_HELP_CONFIRM.limitMs = 5_000; noticeInsertDelayMs = 0; }
+  });
+
+  // Review of 352c344f1 (high): "stored" was answered as "alerted" although no push could arrive.
+  for (const [name, change] of [
+    ["no push address at all", { addresses: [] }],
+    ["only an address the provider client would not send to", { addresses: ["not-a-push-address"] }],
+    ["push switched off for everyone", { pushSwitch: "off" }],
+    ["push off and the safety override off", { prefs: { push_enabled: false, safety_override: false } }],
+    ["an account that is not active", { status: "deactivated" }],
+  ] as const) {
+    it(`a host no push can reach (${name}): host_unreachable, not acknowledged, and the in-app notice is still stored`, async () => {
+      install({});
+      host = { ...host, ...(change as object) };
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, r.body.reason, storedNotices.length], [200, false, false, "host_unreachable", 1]);
+      assert.match(r.body.message, /can't receive alerts right now/);
+    });
+  }
+
+  it("every unreachable host gets the same answer, so the asker learns nothing about which reason it was", async () => {
+    const answers: string[] = [];
+    for (const change of [{ addresses: [] }, { pushSwitch: "off" as const }, { prefs: { push_enabled: false, safety_override: false } }, { status: "deactivated" }]) {
+      install({});
+      host = { ...host, ...change };
+      answers.push(JSON.stringify((await post(PATH)).body));
+    }
+    assert.equal(new Set(answers).size, 1, answers.join(" | "));
+  });
+
+  it("push off with the safety override on, or only the old profile address: a push can go, so the host is being alerted", async () => {
+    install({});
+    host = { ...host, prefs: { push_enabled: false, safety_override: true } };
+    assert.deepEqual([(await post(PATH)).body.acknowledged], [true]);
+    install({});
+    host = { ...host, addresses: [], legacyAddress: "ExponentPushToken[old1]" };
+    assert.deepEqual([(await post(PATH)).body.acknowledged], [true]);
+  });
+
+  it("a push switch or an address list that cannot be read: delivery_uncertain, neither 'alerted' nor 'not sent'", async () => {
+    install({});
+    host = { ...host, pushSwitch: "unreadable" };
+    const a = await post(PATH);
+    assert.deepEqual([a.body.acknowledged, a.body.reason, storedNotices.length], [false, "delivery_uncertain", 1]);
+    install({});
+    host = { ...host, devicesUnreadable: true };
+    const b = await post(PATH);
+    assert.deepEqual([b.body.acknowledged, b.body.reason], [false, "delivery_uncertain"]);
+  });
+
+  it("the message never contradicts the reason", async () => {
+    install({}); tripOwner = USER;
+    assert.doesNotMatch((await post(PATH)).body.message, /alerting your host/i);
+    install({}); host = { ...host, pushSwitch: "unreadable" };
+    const uncertain = (await post(PATH)).body.message as string;
+    assert.match(uncertain, /could not confirm/);
+    assert.doesNotMatch(uncertain, /could not alert your host/);
+  });
+
+  it("the whole host step has one time limit: a host lookup that does not answer is 'not sent', inside the limit", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.stepLimitMs = 150;
+    try {
+      install({});
+      slowReads = { table: "trips", ms: 2_000 };
+      const started = Date.now();
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.reason, storedNotices.length], [200, false, "not_sent", 0]);
+      assert.ok(Date.now() - started < 1_500, `answered after ${Date.now() - started} ms`);
+    } finally { NEED_HELP_CONFIRM.stepLimitMs = 8_000; slowReads = null; }
+  });
+
+  it("the six outcomes and their reasons, as the app reads them", async () => {
+    const { NEED_HELP_REASON } = await import("../routes/circle.js");
+    assert.deepEqual(NEED_HELP_REASON, { stored: null, self: "requester_is_host", no_host: "no_host", nobody: "not_sent", uncertain: "delivery_uncertain", unreachable: "host_unreachable" });
   });
 });
 
@@ -439,5 +571,30 @@ describe("storeNeedHelpHostAlert — the asker does not wait on a slow store", (
     const pushed: unknown[] = [];
     await storeNeedHelpHostAlert(slowClient(10, stored), HOST, PARAMS, USER, (row) => { pushed.push(row); }, 2_000);
     assert.deepEqual([stored.length, pushed.length], [1, 1]);
+  });
+});
+
+// Review of 923fe290f. The app words a 5xx of ours as "Alert status unknown" unless its error is
+// one the route writes BEFORE it looks for the host (needHelpCopy.ts BEFORE_HOST_STEP). This pins
+// that the app's list is exactly the route's 5xx refusals before the host step, so a refusal added
+// there later cannot silently be worded as unknown, nor one after it as "not sent".
+describe("need-help: the 5xx refusals before the host step are the ones the app calls 'not sent'", () => {
+  it("the route's list and the app's list are the same", async () => {
+    const { readFileSync } = await import("node:fs");
+    const route = readFileSync(new URL("../routes/circle.ts", import.meta.url), "utf8");
+    const start = route.indexOf('router.post("/circle/contexts/:type/:id/need-help"');
+    const hostStep = route.indexOf("let hostAlert: NeedHelpHostAlert", start);
+    const end = route.indexOf("\nrouter.", hostStep);
+    assert.ok(start > 0 && hostStep > start && end > hostStep, "the route and its host step are found");
+    const http = readFileSync(new URL("../lib/http.ts", import.meta.url), "utf8");
+    const statusOf = (code: string) => Number(new RegExp(`^\\s*${code}: (\\d+),`, "m").exec(http)?.[1]);
+    const codes = (text: string) => [...text.matchAll(/sendError\(res, "([a-z_]+)"/g)].map((m) => m[1]);
+    const before = [...new Set(codes(route.slice(start, hostStep)).filter((c) => statusOf(c) >= 500))].sort();
+    const app = readFileSync(new URL("../../../../travel-buddy-standalone/src/components/circle/needHelpCopy.ts", import.meta.url), "utf8");
+    const listed = /BEFORE_HOST_STEP[^=]*= new Set\(\[([^\]]*)\]/.exec(app)?.[1].split(",").map((x) => x.trim().replace(/'/g, "")).sort();
+    assert.deepEqual(listed, before);
+    assert.deepEqual(before, ["db_error", "server_not_configured"]);
+    // After the host step began the route writes no refusal of its own: it always answers 200 with a reason.
+    assert.deepEqual(codes(route.slice(hostStep, end)), []);
   });
 });
