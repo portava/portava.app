@@ -270,21 +270,23 @@ describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () =>
   }
 });
 
-it("3932 rejects a restored KYC override even if disabled and still checks the five boosts", { skip: !HAVE_DB }, () => {
-  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
-  const plan = planPostconditionAmendments({
-    files: files.filter(f => f.startsWith("2085_")), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+describe("3932 against the retired booking override", { skip: !HAVE_DB }, () => {
+  it("3932 rejects a restored KYC override even if disabled and still checks the five boosts", () => {
+    const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+    const plan = planPostconditionAmendments({
+      files: files.filter(f => f.startsWith("2085_")), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+    });
+    assert.deepEqual(plan.refused, []);
+    assert.equal(plan.blocks.length, 3);
+    const checks = plan.blocks.map(b => b.text).join("\n");
+    const good = run(checks);
+    assert.equal(good.status, 0, good.stderr);
+    for (const enabled of [true, false]) {
+      const result = run(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('rent_buddy_allow_bookings_without_kyc', ${enabled});\n` + checks);
+      assert.match(result.stderr, /retired booking override is present/);
+    }
+    assert.match(run("DELETE FROM public.feature_flags WHERE flag='MEDIA_ACTIVE_CREATOR_BOOST_ENABLED';\n" + checks).stderr, /expected 5 surviving/);
   });
-  assert.deepEqual(plan.refused, []);
-  assert.equal(plan.blocks.length, 3);
-  const checks = plan.blocks.map(b => b.text).join("\n");
-  const good = run(checks);
-  assert.equal(good.status, 0, good.stderr);
-  for (const enabled of [true, false]) {
-    const result = run(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('rent_buddy_allow_bookings_without_kyc', ${enabled});\n` + checks);
-    assert.match(result.stderr, /retired booking override is present/);
-  }
-  assert.match(run("DELETE FROM public.feature_flags WHERE flag='MEDIA_ACTIVE_CREATOR_BOOST_ENABLED';\n" + checks).stderr, /expected 5 surviving/);
 });
 
 describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {

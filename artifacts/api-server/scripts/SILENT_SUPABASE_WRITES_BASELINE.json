@@ -6,7 +6,6 @@
   "routes/adminCompass.ts": 1,
   "routes/circle.ts": 1,
   "routes/dailyBrief.ts": 1,
-  "routes/events.ts": 1,
   "routes/messaging.ts": 1,
   "routes/postcards.ts": 1,
   "routes/rentABuddyMarketplace.ts": 2,

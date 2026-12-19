@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { psql, HAVE_DB, jsonLiteral } from "../localDb.ts";
+import { psql, HAVE_DB, jsonLiteral } from "./localDb.ts";
 
 // Run only on a disposable release database. Keep both DDL scripts and all rows
 // inside the same outer transaction, including when a rollback guard fires.
@@ -11,12 +11,17 @@ function body(file: string) {
   assert.match(sql, /^BEGIN;[\s\S]*COMMIT;$/);
   return sql.slice(6, -7);
 }
+// The proposal extends the definitions as 4387 left them and refuses any other.
+// 4388 replaced one of them, so step back inside the same outer transaction.
+// These steps go when the proposal is rebased onto the current definitions.
+const stepBack = ["4390-roam-last-call", "4389-roam-calendar", "4388-roam-upcoming-cards"]
+  .map(name => body(`../../../../../db/rollback/2026-12-18-${name}-rollback.sql`)).join("\n");
 
 for (const state of ["pending", "approved", "held", "waitlisted", "checked_in"]) {
   const approved = state === "approved";
   it(`Roam rollback cannot reinstate a guest after withdrawal from a request in state ${state}`, { skip: !HAVE_DB }, () => {
-    const install = body("roam_withdrawal_hold.sql");
-    const rollback = body("roam_withdrawal_hold.rollback.sql");
+    const install = body("proposals/roam_withdrawal_hold.sql");
+    const rollback = body("proposals/roam_withdrawal_hold.rollback.sql");
     const host = randomUUID(), owner = randomUUID(), guest = randomUUID();
     const place = randomUUID(), post = randomUUID(), trip = randomUUID(), stop = randomUUID(), outing = randomUUID();
     const first = randomUUID();
@@ -28,6 +33,7 @@ for (const state of ["pending", "approved", "held", "waitlisted", "checked_in"])
     const action = (id: string, op: string, actor: string = owner) =>
       `SELECT roam_trip_action('${actor}','${id}','${op}',${jsonLiteral(op === "propose" ? proposal : {checkpoint: 1})});`;
     const setup = `BEGIN;
+      ${stepBack}
       ${install}
       INSERT INTO feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true),('roam_public_live_plans_enabled',true),
         ('shared_moments_enabled',true),('external_places_enabled',true),('live_places_enabled',true),('place_days_enabled',true)

@@ -206,6 +206,24 @@ export const KNOWN_WRITERLESS_READS: Record<
   // pending owner decision (which scope, on what evidence), not a missing lane.
 
   // ── EXTERNALLY SEEDED REFERENCE DATA ──────────────────────────────────────
+  // Two VIEWS, not tables. PR #827's 4075 declares them and it is installed on
+  // shared CI, but outside this migration chain, so extractViewNames cannot see
+  // them. The one reader falls back to discovery_shadow_serves where both are
+  // absent. When 4075 joins src/migrations these entries go stale and must go.
+  discovery_shadow_retention_policy: {
+    readers: 1,
+    classification: "external-seed",
+    note:
+      "View declared by PR #827's 4075 (pinned copy: src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql). " +
+      "lib/discoveryShadowDivergenceRead.ts reads its cutoff before any shadow comparison.",
+  },
+  discovery_shadow_serves_visible: {
+    readers: 1,
+    classification: "external-seed",
+    note:
+      "View over discovery_shadow_serves declared by PR #827's 4075 (same pinned copy). The base table has a " +
+      "writer; lib/discoveryShadowDivergenceRead.ts reads the base table only where 4075 is not installed.",
+  },
   fsq_places: {
     readers: 3, // 3 since 2026-10-17: lib/inputAssistance/providerFederation.ts (Input G222/G237), a bounded read behind fsq_places_enabled (seeded FALSE), ranked below every Portava row
     classification: "external-seed",
