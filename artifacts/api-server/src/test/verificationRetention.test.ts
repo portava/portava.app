@@ -35,7 +35,7 @@ const NOW = Date.parse("2026-09-13T00:00:00.000Z");
 
 interface Call { table: string; op: string; filters: Array<[string, string, unknown]> }
 
-function client(opts: { deleted?: any[]; error?: string; flagOn?: boolean } = {}) {
+function client(opts: { deleted?: any[]; error?: string; flagOn?: boolean; real?: any[]; shared?: boolean; changed?: boolean } = {}) {
   const calls: Call[] = [];
   function builder(table: string) {
     const filters: Array<[string, string, unknown]> = [];
@@ -48,7 +48,8 @@ function client(opts: { deleted?: any[]; error?: string; flagOn?: boolean } = {}
       eq: (c: string, v: unknown) => { filters.push(["eq", c, v]); return q; },
       in: (c: string, v: unknown) => { filters.push(["in", c, v]); return q; },
       lt: (c: string, v: unknown) => { filters.push(["lt", c, v]); return q; },
-      gt: () => q, gte: () => q, lte: () => q, is: () => q, not: () => q, or: () => q,
+      neq: (c: string, v: unknown) => { filters.push(["neq", c, v]); return q; },
+      gt: (c: string, v: unknown) => { filters.push(["gt", c, v]); return q; }, gte: () => q, lte: () => q, is: () => q, not: () => q, or: () => q,
       order: () => q, limit: () => q, range: () => q,
       maybeSingle: () =>
         Promise.resolve(
@@ -57,12 +58,19 @@ function client(opts: { deleted?: any[]; error?: string; flagOn?: boolean } = {}
             : { data: null, error: null },
         ),
       single: () => Promise.resolve({ data: null, error: null }),
-      then: (resolve: any) =>
-        Promise.resolve(
-          table === "identity_verifications" && op === "delete"
-            ? (opts.error ? { data: null, error: { message: opts.error } } : { data: opts.deleted ?? [], error: null })
-            : { data: [], error: null },
-        ).then(resolve),
+      then: (resolve: any) => {
+        const filter = (op: string, c: string) => filters.find(f => f[0] === op && f[1] === c)?.[2];
+        let data: any[] = [];
+        if (table === "identity_verifications") {
+          if (op === "delete") {
+            if (opts.error) return Promise.resolve({ data: null, error: { message: opts.error } }).then(resolve);
+            data = filter("eq", "provider") === "mock" ? opts.deleted ?? [] : opts.changed ? [] : [{id: filter("eq", "id")}];
+          } else if (filter("neq", "provider") === "mock") {
+            data = (opts.real ?? []).filter(r => r.id > String(filter("gt", "id") ?? "")).slice(0, 1);
+          } else if (opts.shared) data = [{id: "newer"}];
+        }
+        return Promise.resolve({ data, error: null }).then(resolve);
+      },
     };
     return q;
   }
@@ -79,6 +87,7 @@ describe("verification retention purge", () => {
     await purgeExpiredVerificationRecords(c, { now: NOW });
 
     const call = purgeCall(c)!;
+    assert.ok(call.filters.some(([op, key, value]) => op === "eq" && key === "provider" && value === "mock"));
     const statusFilter = call.filters.find((f) => f[0] === "in" && f[1] === "status");
     assert.ok(statusFilter, "the purge must filter on status; an unfiltered delete empties the table");
     assert.deepEqual(
@@ -161,5 +170,51 @@ describe("the maintenance pass runs the purge", () => {
     const c = client({ deleted: [{ id: "old" }, { id: "older" }], flagOn: true });
     const out: any = await runTrustMaintenance(c);
     assert.equal(out.verificationRecordsPurged, 2);
+  });
+});
+
+describe("retention of provider references", () => {
+  const expired = { id: "a", provider: "stripe", provider_mode: "test", provider_verification_ref: "result",
+    provider_session_id: "session", status: "expired", updated_at: "2025-01-01T00:00:00Z" };
+  const removals = (db: any) => db._calls.filter((c: Call) => c.op === "delete"
+    && c.filters.some(([op, field]) => op === "eq" && field === "id"));
+
+  it("requests the correct copy first, then removes only the unchanged attempt", async () => {
+    const db = client({ real: [expired] });
+    const result = await purgeExpiredVerificationRecords(db, { now: NOW, redactor: async (...args) => {
+      assert.deepEqual(args, ["stripe", "test", "result"]);
+      assert.equal(removals(db).length, 0);
+    } });
+    assert.equal(result.purged, 1);
+    const [call] = removals(db);
+    for (const [field, value] of Object.entries(expired)) {
+      assert.ok(call.filters.some(([op, key, v]: string[]) => op === "eq" && field === key && value === v), field);
+    }
+  });
+
+  it("keeps a refused reference and continues to the next page using its session fallback", async () => {
+    const db = client({ real: [expired, { ...expired, id: "b", provider_verification_ref: null, provider_session_id: "second" }] });
+    const asked: string[] = [];
+    await assert.rejects(purgeExpiredVerificationRecords(db, { now: NOW, redactor: async (_, __, ref) => {
+      asked.push(ref);
+      if (ref === "result") throw new Error("offline");
+    } }), /kept 1/);
+    assert.deepEqual(asked, ["result", "second"]);
+    assert.equal(removals(db).length, 1);
+    assert.ok(removals(db)[0].filters.some(([, k, v]: string[]) => k === "id" && v === "b"));
+  });
+
+  it("never sends shared references or rows without a known mode", async () => {
+    for (const db of [client({real: [expired], shared: true}), client({real: [{ ...expired, provider_mode: null }]})]) {
+      let sends = 0;
+      await assert.rejects(purgeExpiredVerificationRecords(db, { now: NOW, redactor: async () => { sends++; } }), /kept 1/);
+      assert.equal(sends, 0);
+      assert.equal(removals(db).length, 0);
+    }
+  });
+
+  it("reports a changed record instead of counting it as purged", async () => {
+    const db = client({ real: [expired], changed: true });
+    await assert.rejects(purgeExpiredVerificationRecords(db, { now: NOW, redactor: async () => {} }), /kept 1/);
   });
 });

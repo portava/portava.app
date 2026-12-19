@@ -60,3 +60,9 @@ The original [invite branch CI](https://github.com/portava/portava.app/actions/r
 
 * Integrated the amendment from `47f4c480a` to `179bcc4d8` at `317a39fc1`. Retained the media checks and the booking-chat procedure in the safety-exit fixture. Administrator reads now check active account standing. The SQL fixtures include claims by competing administrators, reports arriving during a read, and confidential safety exits.
 * The focused run passed 653 API tests with zero skips and 133 mobile component tests. The two SQL suites still require the hosted run. The documentation checks now point to the current host-alert and stamp-browse code.
+
+### Account deletion and verification
+
+* Combined `15ff1d38e` and `60bc5ee63` at `60c26815d`. The Trust service decides whether an event is referenced. A failed read still stops the deletion. The release retains migration numbers 4397 and 4402, including the hold for either party to an agreed or active Buddy booking. Deployment requires the 4402 receipt.
+* The deletion and schema selection passed 658 tests. One offline PostgreSQL media cleanup test skipped. The follow-up verification, maintenance, schema and Buddy selection passed 455 tests without skips. The selections overlap. The API build and production type check passed and test type checking met its existing baseline.
+* Duplicate verification attempts no longer expose a mismatched hosted link. Real verification retention waits for provider confirmation and checks the database record again. Tests used fake providers. See [outstanding deletion conditions](claude-erasure-reconciliation/README.md#not-closed-and-needed-before-deletion-is-on) and [provider reconciliation](claude-erasure-reconciliation/README.md#open-defects-outside-the-deletion). Keep deletion disabled pending target checks and owner decisions. No target migration or provider erasure was performed.
