@@ -489,6 +489,9 @@ describe("PushRetryQueue — a retry is not delivered to a token another account
     const q = queue([], [], (ctx) => (ctx.table === "notification_devices" ? DB_DOWN : null));
     await new PushRetryQueue(q.db).processQueue();
     assert.deepEqual(sent, [], "an unreadable registry is not 'nobody else holds this device'");
-    assert.ok((q.updated["push_retry_queue"] ?? []).some((p) => p.status === "queued" && p.attempt_count === 2), "re-queued for the next attempt");
+    // Review of fce629af8: nothing was sent, so no attempt is used (this used to count one, and two
+    // failed reads ended an ordinary push after a single request). The push's lifetime ends the wait.
+    const back = (q.updated["push_retry_queue"] ?? []).filter((p) => p.status === "queued" && String(p.last_error ?? "").startsWith("could not check"));
+    assert.deepEqual(back.map((p) => p.attempt_count), [undefined], "re-queued without counting an attempt");
   });
 });

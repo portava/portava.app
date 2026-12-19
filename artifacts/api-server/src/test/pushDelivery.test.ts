@@ -29,7 +29,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 
-import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
+import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS, RETRY_AFTER_UNREADABLE_MS } from "../lib/push.js";
 import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -1082,7 +1082,13 @@ describe("sendPushNotification — a request the provider refused", () => {
   for (const [value, wait] of [
     ["90", 90000], ["Fri, 18 Dec 2026 10:02:00 GMT", 120000],
     ["Fri, 18 Dec 2026 09:59:00 GMT", undefined], ["-1", undefined],
-    ["1.5", undefined], ["999999999999999999", undefined], ["", undefined],
+    ["", undefined],
+    // A wait that was sent and cannot be read as a time, or is too large to be one, is longer
+    // than every limit (the push expires): it used to count as no wait, and the retry went out
+    // after five seconds, earlier than the provider may have said.
+    ["1.5", RETRY_AFTER_UNREADABLE_MS], ["899.5", RETRY_AFTER_UNREADABLE_MS], ["600, 600", RETRY_AFTER_UNREADABLE_MS],
+    ["999999999999999999", RETRY_AFTER_UNREADABLE_MS], ["1000000000000000", RETRY_AFTER_UNREADABLE_MS],
+    ["1000000000000000000000000000000", RETRY_AFTER_UNREADABLE_MS], ["Friday, 18-Dec-26 10:02:00 GMT", RETRY_AFTER_UNREADABLE_MS],
   ] as const) {
     it(`parses Retry-After ${value} on a transient refusal`, async () => {
       _setTestFetch(async () => new Response("", { status: 503, headers: {

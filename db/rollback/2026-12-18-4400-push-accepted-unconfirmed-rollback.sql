@@ -5,6 +5,11 @@
 -- word in last_error. They are never turned into 'sent': the provider gave no
 -- ticket, so delivery is not known. Their delivery attempts are left as they
 -- are (that column has no value list).
+-- resolve_notification_dispatch() keeps the rule 4400 gave it: an attempt that
+-- says accepted_unconfirmed is not a conclusive record. Those attempts stay in
+-- the table after this rollback, so the rule is still needed; it changes
+-- nothing where no such attempt exists. (Going back past 4387 needs a database
+-- restore, owner decision A, and that removes the function with everything else.)
 BEGIN;
 DO $m$
 DECLARE

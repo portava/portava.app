@@ -18,12 +18,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 import type { NotificationPriority } from "../services/notifications/NotificationTemplateService.js";
-import { isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
+import { isExpoPushAddress, pushEvidence, pushRetryClass, retryClassFor, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled, readFlagState } from "./featureFlags.js";
 import {
-  RetryCheckUnreadable, alertNoLongerTrue, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
+  ALL_CLEAR_SINCE, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
+  RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
 
@@ -152,11 +153,11 @@ function providerWait(retryAfterMs: number | undefined, payload: PushPayload | u
 }
 
 /**
- * DEFAULTS, NOT DECIDED. How long after a push was first queued for retry it
- * is still worth sending, by the event type the router puts in the payload.
- * The queue is paused, not emptied, while push is switched off, so without a
- * limit a push can go out days late. The owner decides the real values; this
- * is the one place they live.
+ * How long after a push was first queued for retry it is still worth sending,
+ * by the event type the router puts in the payload. The queue is paused, not
+ * emptied, while push is switched off, so without a limit a push can go out
+ * days late. This is the one place the values live. (The owner's lifetimes of
+ * decision E replace this table on the branch that carries them.)
  */
 export const PUSH_USEFUL_FOR_MS: Readonly<Record<string, number>> = {
   // A call stops ringing after 45 seconds.
@@ -170,15 +171,39 @@ export const PUSH_USEFUL_FOR_MS: Readonly<Record<string, number>> = {
 export { pushRetryClass, type PushRetryClass };
 
 /**
- * NOT DECIDED, ONE SETTING PER CLASS. Send again when the provider may already
- * have accepted the push? Two kinds of failure leave that open:
+ * The notice's own event type. The router stores it with a queued retry (`eventKind`); the
+ * `data.eventType` that travels to the phone can be a producer's (metadata is spread over it).
+ */
+function eventKindOf(payload: PushPayload | undefined, noticeKind?: unknown): string | undefined {
+  const stored = (payload as { eventKind?: unknown } | undefined)?.eventKind;
+  if (typeof stored === "string" && stored) return stored;
+  if (typeof noticeKind === "string" && noticeKind) return noticeKind;
+  const sent = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
+  return typeof sent === "string" && sent ? sent : undefined;
+}
+
+/**
+ * Owner decision C (2026-12-18): an incoming call is a single attempt. A second ring after
+ * the first was refused comes when the caller may have hung up. It is never queued for a retry,
+ * and a call row found in the queue (stored by an older server) is ended without a send.
+ */
+export const SINGLE_ATTEMPT_KIND = "call.incoming";
+export const SINGLE_ATTEMPT = "an incoming call is a single attempt: it is not sent again";
+export function isSingleAttempt(payload: PushPayload | undefined, noticeKind?: unknown): boolean {
+  return eventKindOf(payload, noticeKind) === SINGLE_ATTEMPT_KIND || (payload?.data as { eventType?: unknown } | undefined)?.eventType === SINGLE_ATTEMPT_KIND;
+}
+
+/**
+ * Owner decision G (2026-12-18), one setting per class: yes for a safety push, no for
+ * every other. Send again when the provider may already have accepted the push? Two
+ * kinds of failure leave that open:
  *   - no reply came back (a network error after the request left, or the
  *     request limit ran out);
  *   - HTTP 500, 502 or 504: something in front of the provider's queue failed.
  * `true` sends again and risks a duplicate (one alert has been accepted 17
  * times in an hour of 502s). `false` ends the retry at once, with the outcome
- * recorded as unknown, and risks losing the push. Both are `true` because that
- * is what the server did before this setting existed. The owner decides.
+ * recorded as unknown, and risks losing the push. The owner accepted the
+ * duplicate for a safety alert and not for anything else.
  *
  * 429, 503 and a connection that was never made are not covered: nothing was
  * accepted, so sending again cannot duplicate.
@@ -256,38 +281,54 @@ const NOTICE_GONE = "notice dismissed, expired or gone before the retry";
  *     waits without using an attempt, because an unread choice is not consent.
  */
 export const PUSH_NOT_WANTED_NOW = "the recipient has turned this push off, or it is their quiet time, at the time of the retry";
-async function pushStillWanted(db: SupabaseClient, userId: string, payload: PushPayload | undefined): Promise<boolean> {
-  const data = (payload?.data ?? {}) as { priority?: unknown; category?: unknown; notificationId?: unknown };
-  if (typeof data.priority !== "string" || data.notificationId == null) return true;
-  const category = typeof data.category === "string" ? data.category : undefined;
+async function pushStillWanted(
+  db: SupabaseClient, userId: string, payload: PushPayload | undefined, notice?: { category?: string | null; priority?: string | null } | null,
+): Promise<boolean> {
+  const data = (payload?.data ?? {}) as { priority?: unknown; category?: unknown; notificationId?: unknown; type?: unknown };
+  const marks = (payload ?? {}) as RetryMarks;
+  const routed = typeof data.priority === "string" && data.notificationId != null;
+  // A withdrawal takes an earlier push back. Holding it for quiet hours would leave that push standing.
+  if (!routed && data.type === WITHDRAWAL_PUSH) return true;
+  // The notice's own priority and category, in the order they can be trusted: the notice row,
+  // what the router stored with the retry, then the data that travels to the phone, which a
+  // producer's metadata can overwrite. A push sent without a notice (lib/pushWithRetry.ts) names
+  // neither: it is checked as an ordinary push, or as urgent when it is a safety push.
+  const priority = notice?.priority ?? marks.noticePriority ?? (routed ? data.priority as string : undefined)
+    ?? (pushRetryClass(payload) === "safety" ? "urgent" : "normal");
+  const category = notice?.category ?? marks.noticeCategory ?? (typeof data.category === "string" ? data.category : undefined);
   const service = new NotificationPreferenceService(db);
   const { prefs, readFailed } = await service.getPreferencesResult(userId);
   const categories = await service.getCategoryPreferencesResult(userId);
   if (readFailed || categories.readFailed) {
-    if (data.priority === "urgent" || category === "admin") return true;
+    if (priority === "urgent" || category === "admin") return true;
     throw new RetryCheckUnreadable("push retry: notification preferences unreadable");
   }
   const forCategory = categories.categoryPrefs.find((c) => c.category === category);
-  return service.filterChannels(["push"], prefs, forCategory, data.priority as NotificationPriority, category).length > 0;
+  return service.filterChannels(["push"], prefs, forCategory, priority as NotificationPriority, category).length > 0;
 }
+let _testGateFn: typeof gateRefusesNow | null = null;
+/** @internal Only call from tests. */
+export function _setTestRetryGate(fn: typeof gateRefusesNow | null): void { _testGateFn = fn; }
 let _testPushStillWantedFn: typeof pushStillWanted | null = null;
 export function _setTestPushStillWanted(fn: typeof pushStillWanted | null): void { _testPushStillWantedFn = fn; }
 
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
   PUSH_NOT_WANTED_NOW,
-  NOTICE_GONE, "recipient may no longer receive this notice", "recipient has left the conversation", "recipient has archived the conversation",
-  "withdrawal no longer current or allowed", "the traveller has checked in since", "ALL CLEAR was posted since",
+  NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
+  "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS,
 ]);
 
 /** The notice behind a retry, or null when it is gone. Throws when it cannot be read, so nothing is sent blind. */
 async function readNotice(db: SupabaseClient, notificationId: string): Promise<RetryNotice | null> {
   const { data, error } = await db.from("notifications")
-    .select("id, user_id, actor_id, category, event_type, source_type, source_id, created_at, dismissed_at, expires_at").eq("id", notificationId).maybeSingle();
+    .select("id, user_id, actor_id, category, event_type, source_type, source_id, priority, created_at, dismissed_at, expires_at, metadata").eq("id", notificationId).maybeSingle();
   if (error) throw new RetryCheckUnreadable("push retry: notice state unreadable");
   return (data as RetryNotice | null) ?? null;
 }
 
 /** What the worker keeps with a queued payload. None of it is sent to the provider. */
+/** How long a final row keeps its owed-alarm mark before another worker reports it: longer than a worker needs to raise the alarm itself. */
+const OWED_ALARM_GRACE_MS = 60_000;
 /** How long a safety retry with no address to send to waits before it looks again. */
 const NO_ADDRESS_WAIT_SECONDS = 30;
 
@@ -313,12 +354,20 @@ interface RetryMarks {
   accepted?: string[];
   /** Set just before the provider is asked; gone again once that attempt's result is written. */
   asked?: boolean;
-  /** The first dispatch was told to wait longer than allowed (decision D): the worker ends this row without sending. */
+  /** Stored by an earlier build when the first dispatch was told to wait too long (decision D). Such a push is now ended at the first dispatch and never stored; a row that carries the mark is ended without sending. */
   waitTooLong?: boolean;
+  /** The class the first dispatch decided from the notice's own category and event type (`retryClassFor`). */
+  retryClass?: PushRetryClass;
+  /** The notice's own event type, category and priority: the copies in `data` can be a producer's. */
+  eventKind?: string;
+  noticeCategory?: string;
+  noticePriority?: string;
+  /** Written by the final write of a lost safety push: its alarm is still owed. Taken off once the alarm was raised. */
+  alarmOwed?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong"] as const;
-/** The categories pushRetryClass() calls safety, as the queue query names them. */
-const SAFETY_CATEGORIES = ["safety", "safe_return"];
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed"] as const;
+/** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
+const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
 const TOO_OLD = "queued too long ago to be worth sending";
 /**
@@ -357,6 +406,15 @@ export interface EnqueueOpts {
   retryAfterMs?: number;
   /** Addresses the provider took on the first dispatch. A safety retry leaves them out. */
   accepted?: string[];
+  /** The notice's own event type, category and priority (the router passes them). They decide the class, the single-attempt rule and the preference check; the copies in `payload.data` are what the phone gets. */
+  eventType?: string | null;
+  category?: string | null;
+  priority?: string | null;
+}
+
+/** True when the provider's wait (decision D) is over the limit or ends after the push stops being useful: the push expires, nothing is queued. */
+export function providerWaitTooLong(retryAfterMs: number | undefined, payload: PushPayload | undefined, nowMs: number): boolean {
+  return providerWait(retryAfterMs, payload, new Date(nowMs).toISOString(), nowMs) === "expire";
 }
 
 /** Only retry original destinations with positive, unambiguous registration.
@@ -407,12 +465,27 @@ export class PushRetryQueue {
    * next_retry_at is set to now() + RETRY_DELAYS_SECONDS[0].
    */
   async enqueue(opts: EnqueueOpts): Promise<boolean> {
-    // A wait the provider may not ask for (decision D) is not shortened. The row is stored
-    // marked and due at once, and the worker ends it through the one end path, so the attempt
-    // is written and a safety push raises its alarm.
     const started = Date.now();
+    const eventKind = typeof opts.eventType === "string" && opts.eventType ? opts.eventType : undefined;
+    // Decision C: a call is never queued. True: there is nothing left to store or to confirm.
+    if (isSingleAttempt(opts.payload, eventKind)) {
+      logger.info({ userId: opts.userId, notificationId: opts.notificationId }, "push retry: an incoming call is a single attempt — not queued");
+      return true;
+    }
+    // A wait the provider may not ask for (decision D) is not shortened, and no row is stored
+    // for it: a worker of an older server would not know the mark and would send after five
+    // seconds. The router ends such a push itself, with its attempt and its alarm, before it
+    // gets here (providerWaitTooLong); for any other sender this is the end of the push.
     const wait = providerWait(opts.retryAfterMs, opts.payload, new Date(started).toISOString(), started);
-    const nextRetryAt = new Date(started + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, wait === "expire" ? 0 : wait)).toISOString();
+    if (wait === "expire") {
+      logger.warn({ userId: opts.userId, notificationId: opts.notificationId, retryAfterMs: opts.retryAfterMs }, `push retry: not queued — ${WAIT_TOO_LONG}`);
+      return true;
+    }
+    const nextRetryAt = new Date(started + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, wait)).toISOString();
+    const noticeCategory = typeof opts.category === "string" && opts.category ? opts.category : undefined;
+    const noticePriority = typeof opts.priority === "string" && opts.priority ? opts.priority : undefined;
+    const data = (opts.payload?.data ?? {}) as { category?: unknown; eventType?: unknown };
+    const retryClass = retryClassFor({ category: noticeCategory ?? data.category, eventType: eventKind ?? data.eventType });
 
     try {
       const { error } = await this.db.from("push_retry_queue").insert({
@@ -425,8 +498,8 @@ export class PushRetryQueue {
           ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
           ...(opts.outcomeUnknown || opts.acceptancePossible ? { outcomeUnknown: true } : {}),
           ...(opts.outcomeUnknown ? { lostReplies: 1 } : {}),
-          ...(wait === "expire" ? { waitTooLong: true } : {}),
           ...(opts.accepted?.length ? { accepted: opts.accepted } : {}),
+          retryClass, ...(eventKind ? { eventKind } : {}), ...(noticeCategory ? { noticeCategory } : {}), ...(noticePriority ? { noticePriority } : {}),
         },
         attempt_count:       1,
         max_attempts:        MAX_ATTEMPTS,
@@ -494,6 +567,8 @@ export class PushRetryQueue {
     // that reader to learn what this switch guards (the queue's claim column among it). Only a
     // "not on" answer is asked again, to tell off from unreadable.
     const pushSwitch = await isFlagEnabled(this.db, "push_notifications_enabled") ? "on" : await readFlagState(this.db, "push_notifications_enabled");
+    // An alarm is not a send: owed ones are reported whatever the switch says.
+    await this.reportOwedAlarms();
     if (pushSwitch === "off") {
       logger.info("push retry: push_notifications_enabled=false — queue processing skipped");
       return;
@@ -543,7 +618,7 @@ export class PushRetryQueue {
   private async endOverdueSafetyRows(): Promise<void> {
     const now = getNow();
     const due = await this.db.from("push_retry_queue").select("id, payload, created_at").eq("status", "queued").lte("next_retry_at", now)
-      .in("payload->data->>category", SAFETY_CATEGORIES).order("created_at", { ascending: true });
+      .or(SAFETY_ROWS).order("created_at", { ascending: true });
     if (due.error || !Array.isArray(due.data)) {
       logger.warn({ err: due.error }, "push retry: could not read due rows while the push switch is unreadable");
       return;
@@ -595,19 +670,27 @@ export class PushRetryQueue {
     const end = async (outcome: FinalState, attempts: number, reason?: string, evidence: ReturnType<typeof pushEvidence> | { ticketsMissing?: number } = {}): Promise<void> => {
       // `asked`: an earlier attempt was about to ask the provider and its result was never written.
       const unknown = outcome === "failed" && (mayBeAccepted || reason === OUTCOME_UNKNOWN || marks.asked === true);
-      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence);
-      // "unfinished": the final write failed and the row is still in processing under this claim.
-      // Stale recovery takes it up again and that pass ends it, so an alarm here would be early.
-      // Recovery runs on every pass that is not switched off, also while the switch is unreadable.
-      if (confirmed === false || confirmed === "unfinished" || !safety || outcome !== "failed" || DELIBERATE_ENDS.has(reason ?? "")) return;
-      // "unconfirmed": the final write had no usable reply and the row could not be read back
-      // either. The row may be final with its attempt still pending, which nothing reports later.
-      (_testAlarmFn ?? logger.error.bind(logger))(
+      const alarm = (confirmedInQueue: boolean): void => (_testAlarmFn ?? logger.error.bind(logger))(
         { id, userId, notificationId: noticeId, attempt: attempts, reason, outcome: unknown ? "unknown" : "undelivered" },
-        confirmed === true
+        confirmedInQueue
           ? "push retry: ALARM — a safety push ended undelivered or with its outcome unknown"
           : "push retry: ALARM — a safety push ended undelivered or with its outcome unknown, and that end could not be confirmed in the queue",
       );
+      const lost = safety && outcome === "failed" && !DELIBERATE_ENDS.has(reason ?? "");
+      // A lost safety alert owes an alarm, and the final write itself says so (`alarmOwed`), in
+      // the same statement that ends the row. This worker then raises the alarm and takes the
+      // mark off. A worker that dies in between leaves a final row that still carries the mark,
+      // and the next pass of any worker reports it (reportOwedAlarms): before, such a row stayed
+      // failed with its attempt pending and nobody was told. The alarm is not raised before the
+      // final write: when that write fails the row is taken up again and may still be delivered.
+      const owed = lost ? { payload: { ...payload, ...(providerAsked || marks.asked === true ? { asked: true } : {}), alarmOwed: true } } : {};
+      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence, outcome, owed);
+      if (confirmed === false || confirmed === "unfinished" || !lost) return;
+      // "unconfirmed": the final write had no usable reply and the row could not be read back
+      // either. The row may be final with its attempt still pending; the alarm is raised now, and
+      // if the row did end with the mark, a later pass raises it once more. Twice is the safe side.
+      alarm(confirmed === true);
+      if (confirmed === true) await this.alarmReported(id);
     };
     const tooOld = (): Promise<void> => end("failed", prevAttemptCount, marks.asked === true ? TOO_OLD_UNCONFIRMED : TOO_OLD);
     // What ends a retry as a decision about the notice or its recipient, read once.
@@ -625,7 +708,11 @@ export class PushRetryQueue {
         } catch (err) { throw new RetryCheckUnreadable(String(err)); }
         if (!allowed) return { stop: "recipient may no longer receive this notice", notice };
       }
-      return { stop: await leftTheConversation(this.db, notice) ?? (safety ? await alertNoLongerTrue(this.db, notice) : null), notice };
+      return {
+        stop: await leftTheConversation(this.db, notice) ?? await conversationNoLongerWantsIt(this.db, notice, nowMs())
+          ?? (safety ? await alertNoLongerTrue(this.db, notice) : null),
+        notice,
+      };
     })();
     /** Back to the queue under this worker's claim. `fields` says whether an attempt is counted. */
     const putBack = async (delaySeconds: number, waitMs: number, lastError: string, fields: Record<string, unknown> = {}): Promise<string> => {
@@ -633,10 +720,14 @@ export class PushRetryQueue {
       // instant so they can never disagree (split-clock risk).
       const at = nowMs();
       const nextRetryAt = new Date(at + Math.max(delaySeconds * 1_000, waitMs)).toISOString();
-      const { error } = await this.db.from("push_retry_queue")
+      const write = () => this.db.from("push_retry_queue")
         .update({ status: "queued", next_retry_at: nextRetryAt, last_error: lastError, updated_at: new Date(at).toISOString(), ...fields })
         .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
-      // Left in processing, the row is taken up again by stale recovery.
+      // A failed write is made once more: stale recovery would take the row up again, but it
+      // makes the row due at once, and that loses a wait the provider asked for.
+      let { error } = await write();
+      if (error) ({ error } = await write());
+      // Left in processing, the row is taken up again by stale recovery (without the provider's wait).
       if (error) logger.warn({ err: error, id }, "push retry: could not put the row back; stale recovery will");
       return nextRetryAt;
     };
@@ -651,7 +742,14 @@ export class PushRetryQueue {
         await end("failed", prevAttemptCount, gone ?? SWITCH_UNREADABLE_TOO_LONG);
         return;
       }
-      if (marks.waitTooLong === true) { await end("failed", prevAttemptCount, WAIT_TOO_LONG); return; }
+      if (marks.waitTooLong === true) {
+        // A dismissed notice, or a recipient who may no longer get it, ends as that decision, without the alarm.
+        let gone: string | null = null;
+        try { gone = (await deliberateStop()).stop; }
+        catch (err) { logger.warn({ err, id }, "push retry: the notice could not be checked; ending the expired push with its alarm"); }
+        await end("failed", prevAttemptCount, gone ?? WAIT_TOO_LONG);
+        return;
+      }
       // Owner decision C (2026-12-18): an ordinary push gets max_attempts sends in total, and
       // each is counted in the row before the provider is asked (the claim renewal below). A row
       // that comes back still marked `asked` was counted and then lost its worker: that send
@@ -668,9 +766,9 @@ export class PushRetryQueue {
         // a row with nothing else left has no destination, which is not "sent".
         sendable = (await registeredDestinations(this.db, userId, wanted)).filter(isExpoPushAddress);
       } catch (err) {
-        // An unreadable registry says nothing about the recipient, and nothing was sent. A safety
-        // push loses no attempt to it. Every other push keeps the counted attempt it had before.
-        throw safety && !(err instanceof RetryCheckUnreadable) ? new RetryCheckUnreadable(String(err)) : err;
+        // An unreadable registry says nothing about the recipient, and nothing was sent: no push
+        // loses an attempt to it, as none does to unreadable preferences. Its lifetime ends the wait.
+        throw err instanceof RetryCheckUnreadable ? err : new RetryCheckUnreadable(String(err));
       }
       if (!sendable.length) {
         if (safety && accepted.length > 0) { await end("sent", prevAttemptCount); return; }
@@ -694,7 +792,12 @@ export class PushRetryQueue {
         return;
       }
 
+      if (!noticeId) {
+        const over = await eventNoLongerStands(this.db, payload?.data as { type?: unknown; eventId?: unknown } | undefined);
+        if (over) { await end("failed", prevAttemptCount, over); return; }
+      }
       const notice = await getNotice();
+      if (isSingleAttempt(payload, notice?.event_type)) { await end("failed", prevAttemptCount, SINGLE_ATTEMPT); return; }
       // A kind with its own limit (a call rings for 45 s) is timed from when its notice was made,
       // on the database's clock. Everything else is timed from when the retry was queued.
       const since = hasOwnUsefulTime(payload) ? notice?.created_at ?? item.created_at : item.created_at;
@@ -712,7 +815,12 @@ export class PushRetryQueue {
         await end("failed", prevAttemptCount, OUTCOME_UNKNOWN);
         return;
       }
-      if (!await (_testPushStillWantedFn ?? pushStillWanted)(this.db, userId, payload)) { await end("failed", prevAttemptCount, PUSH_NOT_WANTED_NOW); return; }
+      if (!await (_testPushStillWantedFn ?? pushStillWanted)(this.db, userId, payload, notice)) { await end("failed", prevAttemptCount, PUSH_NOT_WANTED_NOW); return; }
+      // Decision E: the first dispatch's gate, read-only, for a push that went through it then.
+      if (notice && (payload?.data as { notificationId?: unknown } | undefined)?.notificationId != null) {
+        const refused = await (_testGateFn ?? gateRefusesNow)(this.db, userId, notice, { ...payload, ...(textNow ?? {}) });
+        if (refused) { await end("failed", prevAttemptCount, refused); return; }
+      }
       // The reads above take time. A worker that stalled past the stale threshold has lost its
       // claim to another worker, which will send; this one must not. The write also renews the
       // claim, so stale recovery does not take the row while the provider is being asked, and it
@@ -880,6 +988,50 @@ export class PushRetryQueue {
     }
   }
 
+  /** The alarm of a lost safety push was raised: take the owed mark off its final row. A failure leaves the mark, and a later pass raises the alarm once more. */
+  private async alarmReported(queueId: string): Promise<boolean> {
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").select("payload").eq("id", queueId).eq("status", "failed");
+      const stored = (Array.isArray(data) ? data[0] as { payload?: Record<string, unknown> } | undefined : undefined)?.payload;
+      if (error || !stored || stored.alarmOwed !== true) return false;
+      const { alarmOwed: _owed, ...rest } = stored;
+      const cleared = await this.db.from("push_retry_queue").update({ payload: rest })
+        .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true").select("id");
+      return !cleared.error && Array.isArray(cleared.data) && cleared.data.length > 0;
+    } catch { return false; }
+  }
+
+  /**
+   * Safety pushes that ended undelivered while the worker that ended them died before it
+   * raised the alarm (or before it wrote the attempt). Their final row still carries the owed
+   * mark. Each is reported once: the mark is taken off under a condition only one worker can
+   * meet, and that worker raises the alarm and writes the attempt. Rows younger than the
+   * grace time belong to a worker that is still finishing.
+   */
+  private async reportOwedAlarms(): Promise<void> {
+    try {
+      const before = new Date(Date.parse(getNow()) - OWED_ALARM_GRACE_MS).toISOString();
+      const { data, error } = await this.db.from("push_retry_queue")
+        .select("id, user_id, notification_id, attempt_count, last_error, delivery_attempt_id, payload")
+        .eq("status", "failed").eq("payload->>alarmOwed", "true").lt("updated_at", before);
+      if (error || !Array.isArray(data)) return;
+      for (const row of data as Array<{ id: string; user_id: string; notification_id: string | null; attempt_count: number; last_error: string | null; delivery_attempt_id: string | null; payload?: RetryMarks }>) {
+        if (!await this.alarmReported(row.id)) continue;
+        const unknown = row.payload?.asked === true || row.payload?.outcomeUnknown === true || row.last_error === OUTCOME_UNKNOWN;
+        (_testAlarmFn ?? logger.error.bind(logger))(
+          { id: row.id, userId: row.user_id, notificationId: row.notification_id, attempt: row.attempt_count, reason: row.last_error, outcome: unknown ? "unknown" : "undelivered" },
+          "push retry: ALARM — a safety push ended undelivered or with its outcome unknown; the worker that ended it did not report it, a later pass does",
+        );
+        if (row.delivery_attempt_id) {
+          const { error: attemptErr } = await this.db.from("notification_delivery_attempts")
+            .update({ status: "failed", error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, ...(unknown ? { pushOutcome: "unknown" } : {}) } })
+            .eq("id", row.delivery_attempt_id).eq("status", "pending");
+          if (attemptErr) logger.warn({ err: attemptErr, id: row.id }, "push retry: could not write the attempt of a safety push whose alarm was owed");
+        }
+      }
+    } catch (err) { logger.warn({ err }, "push retry: could not look for owed alarms"); }
+  }
+
   /** After a final write with no usable reply: does the row hold this worker's final state? */
   private async finalStateStored(queueId: string, claim: string, outcome: FinalState): Promise<"stored" | "unfinished" | "other" | "unreadable"> {
     try {
@@ -908,6 +1060,8 @@ export class PushRetryQueue {
     errorMessage?: string,
     evidence: ReturnType<typeof pushEvidence> | { pushOutcome: "unknown" } | { ticketsMissing?: number } = {},
     attemptStatus: FinalState = outcome,
+    /** Further columns of the same final write (the owed-alarm mark of a lost safety push). */
+    extra: Record<string, unknown> = {},
   ): Promise<boolean | "unconfirmed" | "unfinished"> {
     const now = new Date().toISOString();
 
@@ -918,13 +1072,14 @@ export class PushRetryQueue {
         attempt_count: attemptCount,
         last_error:    errorMessage ?? null,
         updated_at:    now,
+        ...extra,
       })
       .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
 
     if (outcome === ACCEPTED_UNCONFIRMED && (completion.error as { code?: string } | null)?.code === "23514") {
       // Migration 4400 is not applied here (or was rolled back). The attempt table has no such
       // limit, so the attempt still says accepted_unconfirmed; the queue row ends as failed.
-      return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED);
+      return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra);
     }
     if (completion.error || !completion.data?.length) {
       // The write may be stored although its reply was lost. Read the row back: when it holds
@@ -934,8 +1089,12 @@ export class PushRetryQueue {
       if (stored === "unreadable") stored = await this.finalStateStored(queueId, claim, outcome);
       if (stored === "unfinished") {
         const again = await this.db.from("push_retry_queue")
-          .update({ status: outcome, attempt_count: attemptCount, last_error: errorMessage ?? null, updated_at: now })
+          .update({ status: outcome, attempt_count: attemptCount, last_error: errorMessage ?? null, updated_at: now, ...extra })
           .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
+        if (outcome === ACCEPTED_UNCONFIRMED && (again.error as { code?: string } | null)?.code === "23514") {
+          // The first write failed for another reason, and this one shows that the database has no such status (no migration 4400).
+          return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra);
+        }
         stored = !again.error && again.data?.length ? "stored" : await this.finalStateStored(queueId, claim, outcome);
       }
       if (stored !== "stored") {

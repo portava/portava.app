@@ -85,7 +85,7 @@ reads before every retry. None of it has run against a real provider.
 | A | Keep decision 9, option 1: rolling back past 4387 needs a database restore; the unguarded writer does not come back | The return script stays in the tree as a tested option that is NOT to be used; removing it and enforcing the migration boundary at deployment are not done here |
 | B | Build a worker-only mode (dispatcher and retry worker, no intake or schedulers) | Not built |
 | C | An ordinary push gets three send attempts in total, counted durably before sending, also when a worker dies; calls stay single-attempt | Done. The attempt is counted in the row by the write made just before the provider is asked (the claim renewal, which also sets `asked`), so no column was needed. A worker that dies after that write has used the attempt up: the next claim finds `asked` and, for an ordinary push, ends the row as "outcome unknown" without sending (decision G); a safety push is sent again. A worker that dies between the claim and the count leaves the count unchanged and the row is sent on the next claim. A row whose count has reached `max_attempts` is ended at the claim. This replaces the rule pinned by `a900e8562` (stale recovery did not count; 29 repeats in an hour): that test now carries the row across deaths and gives one send. Safety pushes keep their own rules. A call is ended by its 45 seconds before any second send, and a call row that comes back marked `asked` is ended as unknown. Not covered: the FIRST dispatch is attempt 1 and is counted when the retry row is stored, not before the provider is asked; a death there is the started-delivery case of D4, which is never replayed. A retry worker from before this branch does not count before sending |
-| D | Up to 15 minutes per provider-requested wait; a longer wait, or one past the remaining useful time, expires the push instead of retrying early | Done: `MAX_PROVIDER_WAIT_MS` is 15 minutes. A wait inside it and inside the remaining useful time is kept as given. A longer one ends the row as failed with "expired: the provider asked to wait longer than the limit or than this push stays useful", with the alarm for a safety push. When the first dispatch gets such a wait, the row is stored marked and due at once and the worker ends it without sending. Unit cases and database case S7 |
+| D | Up to 15 minutes per provider-requested wait; a longer wait, or one past the remaining useful time, expires the push instead of retrying early | Done: `MAX_PROVIDER_WAIT_MS` is 15 minutes. A wait inside it and inside the remaining useful time is kept as given. A longer one ends the row as failed with "expired: the provider asked to wait longer than the limit or than this push stays useful", with the alarm for a safety push. When the first dispatch gets such a wait, it ends the push itself: the attempt is written as failed with that reason and no retry row is stored (a worker of an older server does not know the mark and sent such a row after five seconds). A wait the server cannot read (a fraction, a list, another date format, a number too large to add) counts as too long. Unit cases and database case S7 |
 | E | Adopt the owner's lifetimes; read preferences, quiet hours and event validity again before every retry; keep the safety exemptions | Partly done. Built: before every retry the worker reads the recipient's push preferences, category mute and quiet hours again, through the first dispatch's own filter (`filterChannels`), so the exemption is the same one: an urgent notice or the admin category goes out whatever they say, unless the recipient switched the exemption off. Push off, category muted or quiet time ends the retry as failed with "the recipient has turned this push off, or it is their quiet time, at the time of the retry" and no alarm; unreadable preferences make an ordinary retry wait without using an attempt, and an exempt one is sent. Event validity was already read again (notice dismissed, expired or gone; account, block, trip membership, conversation; with I, a safety alert that is no longer true). Only rows the first dispatch put through that filter are checked (the router stores the notice's priority in the payload; calls and withdrawals do not). **Reading taken, for the owner to confirm:** a retry that falls in quiet hours is ended, as the first dispatch suppresses a push in quiet hours; it is not held until they end. The Compass attention gate (`evaluateNotification`) is NOT run again: it writes a decision record on every call. Not built: the lifetimes, whose table has not reached this branch |
 | F | Record `accepted_unconfirmed` for a success reply with no ticket; no automatic resend; record and monitor | Done, with migration `4400_push_accepted_unconfirmed.sql` (PROVISIONAL number; Codex assigns the final one) and its rollback. The first dispatch writes the attempt as `accepted_unconfirmed` and queues nothing; the retry worker ends the queue row and the attempt as `accepted_unconfirmed`, for both classes, with no alarm and no further send. Each occurrence logs one warn line starting "MONITOR", and `SELECT count(*) FROM notification_delivery_attempts WHERE status='accepted_unconfirmed'` counts them; the admin attempts route filters by that status. Nothing reports it as sent: `pushTicketAccepted` is absent and `ticketsMissing` is recorded. The migration widens `push_retry_queue_status_check` by that one value and refuses any other definition; the attempts table has no value list. Either order is safe: a server ahead of the migration is refused by the old check (23514) and ends the row as `failed` with a reason naming the cause, the attempt still says `accepted_unconfirmed`; an older worker never reads or writes the value. The rollback turns stored rows into `failed`, keeping the word in `last_error`. Database case F1 runs all of this under running workers. Not added: an entry in `v2MigrationContracts.ts` (the server does not require 4400) and a count on `/admin/push-retry-health` |
 | G | Send again when acceptance is unknown: yes for safety, no for ordinary pushes | Done: `RESEND_WHEN_ACCEPTANCE_UNKNOWN` is `{ safety: true, other: false }` |
@@ -93,6 +93,74 @@ reads before every retry. None of it has run against a real provider.
 | I | End a safety retry when the alert is no longer true | Done: `END_SAFETY_RETRY_WHEN_NO_LONGER_TRUE` is `true`. An alert whose state cannot be read is still sent |
 | J | Page on systemic failures (provider credentials or configuration, as distinct from one bad address), use an eligible fallback channel, deduplicate alarms | Not built. Which pager and which channel is not named yet |
 | K | Reason-specific messages; recommend trying again only where it can help | Not built. The wording has not reached this branch yet |
+
+### Changed after the review of `fce629af8`
+
+Order of installation, which the review found could go wrong:
+
+1. **Install migration 4400 before the server.** On a database without it the
+   server still never reports a no-ticket success as sent (the row ends as
+   failed with the reason), but the stricter `resolve_notification_dispatch`
+   comes with 4400.
+2. **Stop every worker of an older server before push is switched on.** An
+   older worker does not know the marks in a stored row (`retryClass`,
+   `alarmOwed`, `outcomeUnknown`) and applies none of these rules.
+3. **Empty the retry queue before going back to an older server.** Rolling
+   4400 back leaves `resolve_notification_dispatch` with the stricter rule; an
+   older server neither writes nor reads `accepted_unconfirmed`.
+
+What changed:
+
+- **Calls.** `call.incoming` is never queued. The first dispatch writes its
+  attempt as failed with "an incoming call is a single attempt: it is not sent
+  again"; a call row stored by an older server is ended the same way.
+- **Rule I, both directions, by message times.** A help request ends only for
+  an ALL CLEAR posted after its own message in the same conversation. A waiting
+  ALL CLEAR ends when a newer help request has been posted. The notice names its
+  message (`metadata.causal_event_id`); the time the notice was stored is not
+  used. Unreadable: a help request is sent, an ALL CLEAR waits. Safe Return
+  ends on `safe` or `cancelled` only.
+- **Decision E, read again before every retry:** the first dispatch's gate
+  (quiet hours, muted topics, a category blocked for everyone, a blocked
+  sender) in a read-only run that writes no decision record; the conversation
+  (left, muted, mentions only; a safety-mode message ignores the mute); for a
+  push sent without a notice, the event (`event_cancelled` needs a cancelled
+  event; `event_updated`, `review_prompt`, `event_waitlist_offer` need one that
+  is not). The checks go by the notice's own category, priority and event
+  type, read from the notice or stored with the row, not by the copies a
+  producer's metadata can overwrite. What the phone receives is unchanged.
+- **Not covered by E, said openly.** A push sent directly without a notice
+  (eight callers of `sendPushWithRetry`) is checked on retry for the person's
+  push switch and quiet hours as a normal-priority push; it has no category
+  mute to read, and no caller was changed to pass one. A retry stopped by quiet
+  hours is ended, not held until morning. An alert that is over but whose
+  record this code does not read is still sent: the Circle host alert, an
+  extended Safe Return timer's earlier warning, and the ALL CLEAR sender's own
+  confirmation.
+- **A lost safety push owes an alarm, durably.** The final write of the row
+  carries `payload.alarmOwed`; the alarm is raised after that write is
+  confirmed and the mark is taken off. A worker that dies in between leaves the
+  mark, and the next pass of any worker (60 seconds later at the earliest, with
+  push switched on or off) raises the alarm once and closes the pending
+  attempt. An alarm is not raised before the final write: a row whose final
+  write fails may still be delivered.
+- **Smaller ones.** A put-back write that fails is made once more (when both
+  fail, stale recovery takes the row after two minutes and the provider's
+  longer wait is lost). The second final write is also understood when it is
+  the one refused for the missing status. An unreadable device registry uses no
+  attempt for any class; the push's useful time ends the wait.
+- **`accepted_unconfirmed`** is listed by `unverified-push-attempts.sql`,
+  counted by `/admin/push-retry-health` (`accepted_unconfirmed_24h`), read as
+  "uncertain" by `reconcile-started-deliveries.sql`, and refused as a
+  conclusive record by `resolve_notification_dispatch` (database case D5c).
+
+Limits that remain: a worker that dies after every send still repeats a safety
+push once per two-minute recovery until its useful time ends (ordinary pushes:
+one send). There is no upper limit on how long an unreadable check can hold a
+safety row other than its useful time. D4 (a server that dies during the first
+dispatch) covers routed notices only as "started, needs reconciliation"; for a
+Safe Return alert, a conversation help request and Need Help nothing sends it
+again. That is the next commit on this branch.
 
 **A. Is there an application rollback past 4387?** Decision 9 keeps the two
 gates through a rollback. With them in place the upgraded server is refused by
@@ -127,8 +195,10 @@ two-minute recovery). Whether 29 is acceptable is the question; a shorter
 useful time lowers it. A safety push that the provider keeps refusing is asked
 about 17 times in its hour by design.
 
-Safety means the categories `safety` and `safe_return` (`pushRetryClass` in
-`push.ts`). Urgent priority alone no longer counts.
+Safety means the categories `safety` and `safe_return`, or an event of the
+ladder's band `P0_SAFETY` whatever category it is filed under (`retryClassFor`
+in `push.ts`, the one place that decides it). The first dispatch stores the
+answer in the retry row. Urgent priority alone does not count.
 
 **D. The cap.** Five minutes is a placeholder chosen to sit above the waits D7
 exercises (120 and 180 seconds). The cap bounds one wait; the useful time in E

@@ -22,6 +22,7 @@ import {
   _resetCleanupFailureCount,
   _getCleanupFailureCount,
   _notificationRouterLogger,
+  _setTestRouterAlarm,
 } from "../services/notifications/NotificationRouter.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
@@ -105,6 +106,8 @@ interface FakeDbOpts {
   deleteDeviceError?: Error | null;
   /** When set, profiles UPDATE (null legacy token) returns this error instead of succeeding. */
   profilesUpdateError?: Error | null;
+  /** Only push_notifications_enabled reads as on; every other flag as off. */
+  onlyPushSwitchOn?: boolean;
   /** When set, rent_buddy_profiles UPDATE returns this error instead of succeeding. */
   rentBuddyUpdateError?: Error | null;
 }
@@ -189,6 +192,8 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
             // Return enabled=true by default so the push kill-switch doesn't
             // suppress push in tests that don't explicitly test the disabled state.
             if (table === "feature_flags") {
+              // `onlyPushSwitchOn`: every other flag is off, so the Compass gate's per-category block flags do not hold ordinary notices.
+              if (opts.onlyPushSwitchOn) return { data: { enabled: eqFilters.flag === "push_notifications_enabled" }, error: null };
               return { data: { enabled: true }, error: null };
             }
             return { data: null, error: null };
@@ -1367,5 +1372,73 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       0,
       "cleanup failure counter must reset to 0 after a healthy call following lone Step 2 failures",
     );
+  });
+});
+
+// ── Review of fce629af8: what the first dispatch hands to the retry queue ────
+describe("NotificationRouter — review of fce629af8: calls, a wait that is too long, and the notice's own class", () => {
+  const refused = (s: number, headers: Record<string, string> = {}) => (async () => new Response("", { status: s, headers })) as any;
+  let alarms: string[] = [];
+  beforeEach(() => { alarms = []; _setTestRouterAlarm((_f, message) => { alarms.push(message); }); });
+  afterEach(() => { _setTestRouterAlarm(null); });
+  const send = async (notice: Partial<NotificationRow>, fetchImpl: any) => {
+    let asked = 0;
+    _setTestFetch((async (...a: any[]) => { asked++; return fetchImpl(...a); }) as any);
+    const db = makeFakeDb({ onlyPushSwitchOn: true });
+    await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
+    return { db, asked, attempts: db.deliveryAttempts.filter((a) => a.channel === "push") };
+  };
+  const WAIT_TOO_LONG = "expired: the provider asked to wait longer than the limit or than this push stays useful";
+
+  it("an incoming call that meets a 503 is not queued: one request, and its attempt says why", async () => {
+    const r = await send({ category: "admin", eventType: "call.incoming", priority: "urgent" }, refused(503));
+    assert.deepEqual([r.asked, r.db.retryQueueInserts.length], [1, 0]);
+    assert.deepEqual(r.attempts.map((a) => [a.status, a.error_message]), [["failed", "an incoming call is a single attempt: it is not sent again"]]);
+  });
+
+  for (const header of ["3600", "901", "600, 600", "899.5", "1000000000000000"]) {
+    it(`a first dispatch told to wait "${header}" stores no retry row: the push ends there, with the alarm for a safety push`, async () => {
+      // A row marked "wait too long" was stored and due at once; a worker of an older server sent it after five seconds.
+      const safety = await send({ category: "safe_return", eventType: "safe_return.missed" }, refused(429, { "Retry-After": header }));
+      assert.deepEqual([safety.asked, safety.db.retryQueueInserts.length, alarms.length], [1, 0, 1]);
+      assert.deepEqual(safety.attempts.map((a) => [a.status, a.error_message]), [["failed", WAIT_TOO_LONG]]);
+      assert.match(alarms[0]!, /ALARM .* expired at its first dispatch/);
+      alarms = [];
+      const ordinary = await send({ category: "admin", eventType: "trip.updated", priority: "urgent" }, refused(429, { "Retry-After": header }));
+      assert.deepEqual([ordinary.db.retryQueueInserts.length, ordinary.attempts.map((a) => a.error_message), alarms.length], [0, [WAIT_TOO_LONG], 0]);
+    });
+  }
+
+  it("a wait inside the limit is queued as before, and a gateway error that expires says the outcome is unknown", async () => {
+    const kept = await send({ category: "safe_return", eventType: "safe_return.missed" }, refused(429, { "Retry-After": "120" }));
+    assert.deepEqual([kept.db.retryQueueInserts.length, kept.attempts.map((a) => a.status), alarms.length], [1, ["pending"], 0]);
+    const gateway = await send({ category: "safe_return", eventType: "safe_return.missed" }, refused(502, { "Retry-After": "3600" }));
+    assert.deepEqual([gateway.db.retryQueueInserts.length, gateway.attempts[0]!.metadata?.pushOutcome], [0, "unknown"]);
+  });
+
+  it("the retry row carries the notice's own class, event type, category and priority; the data sent to the phone keeps what metadata put there", async () => {
+    const r = await send({ category: "passport", eventType: "passport.featured", priority: "normal", metadata: { category: "best_video", eventType: "flight_delay", priority: "urgent" } as any }, refused(503));
+    assert.equal(r.db.retryQueueInserts.length, 1);
+    const stored = r.db.retryQueueInserts[0].payload;
+    assert.deepEqual([stored.retryClass, stored.eventKind, stored.noticeCategory, stored.noticePriority], ["other", "passport.featured", "passport", "normal"]);
+    assert.deepEqual([stored.data.category, stored.data.eventType, stored.data.priority], ["best_video", "flight_delay", "urgent"]);
+  });
+
+  it("an event of the safety band filed under another category is a safety push on its first dispatch too", async () => {
+    // The Buddy safety alert to administrators (category admin, band P0_SAFETY) got the ordinary rules.
+    const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
+    const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
+    const p0 = Object.values(TEMPLATES as Record<string, { eventType: string }>).find((t) => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
+    const queued = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(502));
+    assert.deepEqual([queued.db.retryQueueInserts.length, queued.db.retryQueueInserts[0]?.payload.retryClass], [1, "safety"], "a gateway error is sent again for a safety push");
+    const lost = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(401));
+    assert.deepEqual([lost.attempts.map((a) => a.status), alarms.length], [["failed"], 1]);
+    alarms = [];
+    // The same answers for an ordinary admin notice: its row is stored as ordinary and marked, so
+    // the worker ends it as outcome unknown without a second send (decision G), and there is no alarm.
+    const plain = await send({ category: "admin", eventType: "admin.account_notice", priority: "urgent" }, refused(502));
+    assert.deepEqual(plain.db.retryQueueInserts.map((r) => [r.payload.retryClass, r.payload.outcomeUnknown]), [["other", true]]);
+    await send({ category: "admin", eventType: "admin.account_notice", priority: "urgent" }, refused(401));
+    assert.equal(alarms.length, 0);
   });
 });
