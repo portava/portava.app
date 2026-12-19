@@ -119,17 +119,21 @@ const MAX_ATTEMPTS = 3;
 const STALE_PROCESSING_THRESHOLD_MS = 2 * 60 * 1_000; // 2 minutes
 
 /**
- * The longest a provider's Retry-After may postpone a retry. Without a limit
- * one header can hold a push for hours and deliver it long after it mattered.
- * A provider that asked for longer is simply asked again at this point; if it
- * still refuses, the attempt is counted and the push ends as failed.
+ * Owner decision D (2026-12-18). The longest wait a provider may ask for with Retry-After. A
+ * wait up to this limit, and inside what is left of the push's useful time, is kept as the
+ * provider gave it. A longer one is not cut short: asking again early is what the provider
+ * said not to do. The push expires instead (WAIT_TOO_LONG), with the alarm for a safety push.
  */
-export const MAX_PROVIDER_WAIT_MS = 5 * 60 * 1_000;
+export const MAX_PROVIDER_WAIT_MS = 15 * 60 * 1_000;
+export const WAIT_TOO_LONG = "expired: the provider asked to wait longer than the limit or than this push stays useful";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function providerWait(retryAfterMs: number | undefined): number {
-  return Math.min(Math.max(retryAfterMs ?? 0, 0), MAX_PROVIDER_WAIT_MS);
+/** The wait the provider asked for, or "expire" when it is over the limit or ends after the push's useful time. */
+function providerWait(retryAfterMs: number | undefined, payload: PushPayload | undefined, since: unknown, nowMs: number): number | "expire" {
+  const wanted = Math.max(retryAfterMs ?? 0, 0);
+  if (wanted > MAX_PROVIDER_WAIT_MS) return "expire";
+  return wanted > 0 && !stillUseful(payload, since, new Date(nowMs + wanted).toISOString()) ? "expire" : wanted;
 }
 
 /**
@@ -263,8 +267,10 @@ interface RetryMarks {
   accepted?: string[];
   /** Set just before the provider is asked; gone again once that attempt's result is written. */
   asked?: boolean;
+  /** The first dispatch was told to wait longer than allowed (decision D): the worker ends this row without sending. */
+  waitTooLong?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong"] as const;
 /** The categories pushRetryClass() calls safety, as the queue query names them. */
 const SAFETY_CATEGORIES = ["safety", "safe_return"];
 /** The end of a row whose useful time ran out. */
@@ -355,9 +361,12 @@ export class PushRetryQueue {
    * next_retry_at is set to now() + RETRY_DELAYS_SECONDS[0].
    */
   async enqueue(opts: EnqueueOpts): Promise<boolean> {
-    const nextRetryAt = new Date(
-      Date.now() + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, providerWait(opts.retryAfterMs)),
-    ).toISOString();
+    // A wait the provider may not ask for (decision D) is not shortened. The row is stored
+    // marked and due at once, and the worker ends it through the one end path, so the attempt
+    // is written and a safety push raises its alarm.
+    const started = Date.now();
+    const wait = providerWait(opts.retryAfterMs, opts.payload, new Date(started).toISOString(), started);
+    const nextRetryAt = new Date(started + Math.max(RETRY_DELAYS_SECONDS[0] * 1_000, wait === "expire" ? 0 : wait)).toISOString();
 
     try {
       const { error } = await this.db.from("push_retry_queue").insert({
@@ -370,6 +379,7 @@ export class PushRetryQueue {
           ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
           ...(opts.outcomeUnknown || opts.acceptancePossible ? { outcomeUnknown: true } : {}),
           ...(opts.outcomeUnknown ? { lostReplies: 1 } : {}),
+          ...(wait === "expire" ? { waitTooLong: true } : {}),
           ...(opts.accepted?.length ? { accepted: opts.accepted } : {}),
         },
         attempt_count:       1,
@@ -595,6 +605,7 @@ export class PushRetryQueue {
         await end("failed", prevAttemptCount, gone ?? SWITCH_UNREADABLE_TOO_LONG);
         return;
       }
+      if (marks.waitTooLong === true) { await end("failed", prevAttemptCount, WAIT_TOO_LONG); return; }
       // Who to send to. An ordinary retry keeps the addresses of its first attempt. A safety retry
       // reads the recipient's addresses as they are now, so a phone that registered a new address
       // in the meantime is reached, and leaves out the ones the provider already accepted.
@@ -723,7 +734,9 @@ export class PushRetryQueue {
           const delays: readonly number[] = untilUseless ? SAFETY_RETRY_DELAYS_SECONDS : RETRY_DELAYS_SECONDS;
           const step = Math.max(0, (safety ? (lost ? lostReplies : newAttemptCount - lostReplies) : newAttemptCount) - 1);
           const acceptedNow = acceptedAddresses(sendable, result);
-          const nextRetryAt = await putBack(delays[step] ?? delays[delays.length - 1]!, providerWait(result.retryAfterMs), "retryable failure", {
+          const wait = providerWait(result.retryAfterMs, payload, since, nowMs());
+          if (wait === "expire") { await end("failed", newAttemptCount, WAIT_TOO_LONG); return; }
+          const nextRetryAt = await putBack(delays[step] ?? delays[delays.length - 1]!, wait, "retryable failure", {
             attempt_count: newAttemptCount,
             // Only the addresses the provider refused go again; the rest were accepted.
             ...(result.retryTokens ? { tokens: result.retryTokens } : {}),

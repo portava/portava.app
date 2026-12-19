@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 
 import { _setTestRetryAlarm, _setTestResendWhenUnknown, SWITCH_UNREADABLE_TOO_LONG, TOO_OLD_UNCONFIRMED } from "../lib/pushRetryQueue.js";
 import { THREAD_SAFETY_SOURCE, SAFE_RETURN_SOURCE, _setTestEndWhenNoLongerTrue } from "../lib/pushRetrySafety.js";
-import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, WAIT_TOO_LONG, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
 import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
 // The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
@@ -4454,44 +4454,88 @@ describe("PushRetryQueue — a provider that never answers", () => {
   });
 });
 
-describe("PushRetryQueue — the provider's Retry-After is capped", () => {
+// Owner decision D (2026-12-18). Until then a wait longer than the limit was cut to it (five
+// minutes) and the provider asked again early; these cases pinned that. Now a wait up to 15
+// minutes inside the push's useful time is kept, and anything longer expires the push.
+describe("PushRetryQueue — the provider's Retry-After: kept up to 15 minutes, otherwise the push expires", () => {
   const SIX_HOURS = 21_600_000;
-  const row = () => ({
+  const SAFE = { category: "safe_return", eventType: "safe_return.missed", priority: "urgent" };
+  const row = (extra: Record<string, unknown> = {}) => ({
     id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: null, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD,
-    attempt_count: 1, max_attempts: 3, delivery_attempt_id: null, status: "queued",
-    next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+    attempt_count: 1, max_attempts: 3, delivery_attempt_id: ATTEMPT_ID, status: "queued",
+    created_at: new Date(Date.now() - 1_000).toISOString(), next_retry_at: new Date(Date.now() - 1_000).toISOString(), ...extra,
   });
   const waitOf = (iso: unknown, from: number) => new Date(iso as string).getTime() - from;
+  const lastOwn = (client: ReturnType<typeof makeFakeClient>) => client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+  afterEach(() => { _setTestSendPush(null); _setTestRetryAlarm(null); });
 
-  it("a first enqueue never waits longer than the cap", async () => {
+  it("the limit is 15 minutes", () => { assert.equal(MAX_PROVIDER_WAIT_MS, 15 * 60 * 1_000); });
+
+  it("a first enqueue told to wait six hours is stored marked and due at once, and the worker ends it without sending", async () => {
     const client = makeFakeClient([]);
     const before = Date.now();
     await new PushRetryQueue(client as never).enqueue({
-      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: null, retryAfterMs: SIX_HOURS,
+      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: ATTEMPT_ID, retryAfterMs: SIX_HOURS,
     });
-    const wait = waitOf(client.insertedRows["push_retry_queue"]?.[0]?.next_retry_at, before);
-    assert.ok(wait >= MAX_PROVIDER_WAIT_MS && wait <= MAX_PROVIDER_WAIT_MS + 2_000, `waited ${wait} ms`);
+    const stored = client.insertedRows["push_retry_queue"]![0]!;
+    assert.ok(waitOf(stored.next_retry_at, before) <= 7_000, "not held for the limit and then asked again early");
+    assert.equal((stored.payload as { waitTooLong?: boolean }).waitTooLong, true);
+
+    let sends = 0;
+    _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
+    const worker = makeFakeClient([row({ payload: stored.payload })]);
+    await new PushRetryQueue(worker as never).processQueue();
+    assert.deepEqual([sends, lastOwn(worker)?.patch.status, lastOwn(worker)?.patch.last_error], [0, "failed", WAIT_TOO_LONG]);
+    assert.deepEqual(worker.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => c.patch.status), ["failed"]);
   });
 
-  it("a wait shorter than the cap is kept as the provider gave it", async () => {
-    const client = makeFakeClient([]);
-    const before = Date.now();
-    await new PushRetryQueue(client as never).enqueue({
-      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: null, retryAfterMs: 120_000,
-    });
-    const wait = waitOf(client.insertedRows["push_retry_queue"]?.[0]?.next_retry_at, before);
-    assert.ok(wait >= 120_000 && wait <= 122_000, `waited ${wait} ms`);
+  it("a wait inside the limit is kept as the provider gave it: two minutes, and twelve minutes", async () => {
+    for (const ms of [120_000, 720_000]) {
+      const client = makeFakeClient([]);
+      const before = Date.now();
+      await new PushRetryQueue(client as never).enqueue({
+        notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: null, retryAfterMs: ms,
+      });
+      const stored = client.insertedRows["push_retry_queue"]![0]!;
+      const wait = waitOf(stored.next_retry_at, before);
+      assert.ok(wait >= ms && wait <= ms + 2_000, `waited ${wait} ms for ${ms}`);
+      assert.equal((stored.payload as { waitTooLong?: boolean }).waitTooLong, undefined);
+    }
   });
 
-  it("a second refusal with a six-hour wait is retried at the cap", async () => {
+  it("a second refusal with a six-hour wait expires the push; it is not asked again at the limit", async () => {
     _setTestSendPush(async () => ({ sent: 0, errors: [], retryable: true, refusedStatus: 429, retryAfterMs: SIX_HOURS }));
     const client = makeFakeClient([row()]);
-    const before = Date.now();
     await new PushRetryQueue(client as never).processQueue();
-    const requeued = client.updateCalls.find(
-      (c) => c.table === "push_retry_queue" && c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID);
-    const wait = waitOf(requeued?.patch.next_retry_at, before);
-    assert.ok(wait >= MAX_PROVIDER_WAIT_MS && wait <= MAX_PROVIDER_WAIT_MS + 2_000, `waited ${wait} ms`);
+    assert.deepEqual([lastOwn(client)?.patch.status, lastOwn(client)?.patch.last_error, lastOwn(client)?.patch.attempt_count], ["failed", WAIT_TOO_LONG, 2]);
+  });
+
+  it("a wait inside the limit but past what is left of the useful time expires the push too", async () => {
+    // Queued 55 minutes ago; one hour of useful time; the provider asks for ten more minutes.
+    _setTestSendPush(async () => ({ sent: 0, errors: [], retryable: true, refusedStatus: 429, retryAfterMs: 600_000 }));
+    const late = makeFakeClient([row({ created_at: new Date(Date.now() - 55 * 60_000).toISOString() })]);
+    await new PushRetryQueue(late as never).processQueue();
+    assert.deepEqual([lastOwn(late)?.patch.status, lastOwn(late)?.patch.last_error], ["failed", WAIT_TOO_LONG]);
+    // The same wait with time to spare is kept.
+    const early = makeFakeClient([row()]);
+    const before = Date.now();
+    await new PushRetryQueue(early as never).processQueue();
+    const wait = waitOf(lastOwn(early)?.patch.next_retry_at, before);
+    assert.deepEqual([lastOwn(early)?.patch.status, wait >= 600_000 && wait <= 602_000], ["queued", true]);
+  });
+
+  it("for a safety push an expiry raises the alarm: it never ends in silence", async () => {
+    const alarms: Array<Record<string, unknown>> = [];
+    _setTestRetryAlarm((fields) => { alarms.push(fields); });
+    _setTestSendPush(async () => ({ sent: 0, errors: [], retryable: true, refusedStatus: 429, retryAfterMs: SIX_HOURS }));
+    const client = makeFakeClient([row({ payload: { ...BASE_PAYLOAD, data: SAFE } })]);
+    await new PushRetryQueue(client as never).processQueue();
+    assert.deepEqual([lastOwn(client)?.patch.status, lastOwn(client)?.patch.last_error, alarms.length, alarms[0]?.reason], ["failed", WAIT_TOO_LONG, 1, WAIT_TOO_LONG]);
+
+    // And the row marked at the first dispatch.
+    const marked = makeFakeClient([row({ payload: { ...BASE_PAYLOAD, data: SAFE, waitTooLong: true } })]);
+    await new PushRetryQueue(marked as never).processQueue();
+    assert.deepEqual([lastOwn(marked)?.patch.last_error, alarms.length], [WAIT_TOO_LONG, 2]);
   });
 });
 

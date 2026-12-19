@@ -1213,21 +1213,37 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     }
   });
 
-  it("S7 a six-hour Retry-After holds a retry for five minutes, not six hours", async () => {
+  // Owner decision D (2026-12-18). This case pinned "held for five minutes, then asked again". A wait the
+  // provider may ask for (up to 15 minutes, inside the push's useful time) is now kept; a longer one expires the push.
+  it("S7 a ten-minute Retry-After is kept as given; a six-hour one expires the push instead of asking again early", async () => {
     const who = person("longwait");
     const start = Date.now();
-    sinkRefusals = 1; sinkRefusalStatus = 429; retryAfter = "21600";
+    sinkRefusals = 1; sinkRefusalStatus = 429; retryAfter = "600";
     try {
       assert.equal((await send(G1, notice(who.id))).status, 201);
-      await until("the capped retry to be queued", () => queued(who.id) === 0
+      await until("the retry to be queued", () => queued(who.id) === 0
         && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
     } finally { sinkRefusals = 0; sinkRefusalStatus = 503; retryAfter = null; }
     const due = Date.parse(scalar(`SELECT next_retry_at FROM public.push_retry_queue WHERE user_id='${who.id}'`)!);
-    assert.ok(due >= start + 300_000 && due <= Date.now() + 300_000, `due ${due - start} ms after the send`);
+    assert.ok(due >= start + 600_000 && due <= Date.now() + 600_000, `due ${due - start} ms after the send`);
     await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(due - 1).toISOString() })));
     assert.equal(deliveredTo(who.id).length, 0, "not early");
     await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(due).toISOString() })));
     assert.equal(deliveredTo(who.id).length, 1);
+
+    const far = person("toolongwait");
+    sinkRefusals = 1; sinkRefusalStatus = 429; retryAfter = "21600";
+    try {
+      assert.equal((await send(G1, notice(far.id))).status, 201);
+      await until("the expiring retry to be queued", () => queued(far.id) === 0
+        && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${far.id}' AND status='queued'`) === 1);
+    } finally { sinkRefusals = 0; sinkRefusalStatus = 503; retryAfter = null; }
+    const soon = Date.parse(scalar(`SELECT next_retry_at FROM public.push_retry_queue WHERE user_id='${far.id}'`)!);
+    assert.ok(soon <= Date.now() + 10_000, "due at once, to be ended, not held for the limit");
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(soon + 1).toISOString() })));
+    assert.deepEqual(rows<{ status: string; last_error: string }>(`SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${far.id}'`),
+      [{ status: "failed", last_error: "expired: the provider asked to wait longer than the limit or than this push stays useful" }]);
+    assert.equal(deliveredTo(far.id).length, 0, "never asked again");
   });
 
   it("S2 a provider reply lost after acceptance is retried; the sink shows what the device received", async (t) => {
