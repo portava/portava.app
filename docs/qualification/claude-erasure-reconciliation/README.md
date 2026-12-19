@@ -412,12 +412,17 @@ Each of the 78 writes of one deletion was also refused once, last at `66074f955`
 
 An earlier version of this page gave 5,054 and 396 passes for the unit files. Those runs used `--test-force-exit`, which can drop tests from the count without saying so. The figures here come from runs without it.
 
-**The release branch at `9cf0f95f6`** is merged into `claude/rc-erasure-owner-decisions`, because the two had changed the same lines of `erasureHolds.ts`. The release had moved its reads to `erasureHoldReads.ts`, one for each table and written out. Both changes are kept, with one more table in that list, `moderation_reports`. Every database suite in the table, the native media suite and the sixteen cases were run again after the merge, with the same results. The unit files were run before the merge, and those next to the conflicts again after it. All others after the merge are left to the hosted run.
+**The release branch at `9cf0f95f6`** had changed the same lines of `erasureHolds.ts` as PR 855. It had moved its reads to `erasureHoldReads.ts`, one for each table and written out. The conflict is resolved on `claude/rc-erasure-reconciliation-r5`, which is the head of PR 855 plus that release, and `claude/rc-erasure-owner-decisions` takes it from there. Both changes are kept, with one more table in that list, `moderation_reports`.
 
-On the merged version 58 of 61 repository guards pass. It was 59 before the merge. The other three:
+The release read `trust_restrictions` directly, which `check:trust-table-ownership` refuses. The Trust service now answers the question itself (`restrictionsCiteTrustEvents`): yes, no or unavailable. Unavailable stops the deletion, as it did before. Seven ways to break this and the new read were tried, and each made a test fail.
+
+The results in the table are from before this merge unless it says otherwise. After it, the suites about deletion and recovery, `rabPlanWriteDeadline` (17 pass), the native media suite and the sixteen cases were run again and pass. `postcardCanonicalLifecycle` passed in full on `-r5`. On this branch three of its cases failed, two with a time limit, on an overloaded computer. They pass when repeated on their own. A full pass on the merged version is left to the hosted run.
+
+A hosted run of this branch at `60bc5ee63`, where the release was merged in directly, passed every job except the unit suite. There 25 tests fail, the same 25 as on the release branch itself.
+
+59 of 61 repository guards pass on the merged version. The other two:
 
 - `check:census-freshness` names `accountDeletionInterruption.db.test.ts`, `accountDeletionTargetCheck.db.test.ts`, `rabPlanWriteDeadline.db.test.ts`, `purgePaths.ts` and `telegraph-phase0-inventory.md`, whose count of migrations includes 4397 and 4402. All five are from this change, and the acknowledgement is Codex's to renew.
-- `check:trust-table-ownership` refuses the read of `trust_restrictions` in `erasureHoldReads.ts`. It fails on the release branch as well, where that file came from, and is left to its author.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
 **Changes to existing tests.** Each one follows a rule that changed, and no threshold moved.
