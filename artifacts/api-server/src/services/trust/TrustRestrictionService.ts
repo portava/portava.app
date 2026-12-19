@@ -537,3 +537,10 @@ export async function liftOwnRestrictionOnAppeal(
     return { state: "failed", reason: err instanceof Error ? err.message : "lift threw" };
   }
 }
+
+/** Deletion must retain events referenced by a restriction, including a lifted
+ * one. The caller scopes this query to its owned event IDs and handles errors
+ * as an unreadable hold. Do not apply active-restriction filtering here. */
+export function restrictionSourcesForErasure(sc: SupabaseClient) {
+  return sc.from("trust_restrictions").select("source_event_id");
+}

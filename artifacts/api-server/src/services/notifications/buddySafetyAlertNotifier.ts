@@ -199,7 +199,11 @@ const unstored = new Map<string, Kept>();
 const KEEP = 1_000;
 
 async function insertAlert(sc: SupabaseClient, row: Row): Promise<"stored" | "already"> {
-  const { error } = await sc.from("rent_buddy_safety_events").insert(row);
+  const { error } = await sc.from("rent_buddy_safety_events").insert({
+    id: row.id, booking_id: row.booking_id, actor_user_id: row.actor_user_id,
+    target_user_id: row.target_user_id, event_type: row.event_type,
+    event_status: row.event_status, metadata: row.metadata,
+  });
   if (!error) return "stored";
   if ((error as any).code === "23505") return "already";
   throw error;

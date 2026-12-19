@@ -57,9 +57,9 @@ router.get("/rent-a-buddy/admin/safety/events/count", asyncHandler(async (req, r
 
 /** Moves the status when it is still `from`: true, false when it is not, "unknown" when no answer says which. */
 async function moveStatus(sc: any, eventId: string, from: string, to: string): Promise<{ moved: boolean | "unknown"; now?: unknown; error?: unknown }> {
-  const { data, error } = await sc.from(EVENTS).update({ event_status: to }).eq("id", eventId).eq("event_status", from).select("id");
+  const { data, error } = await sc.from("rent_buddy_safety_events").update({ event_status: to }).eq("id", eventId).eq("event_status", from).select("id");
   if (!error && Array.isArray(data)) return { moved: data.length > 0 };
-  const { data: now, error: readError } = await sc.from(EVENTS).select("event_status").eq("id", eventId).maybeSingle();
+  const { data: now, error: readError } = await sc.from("rent_buddy_safety_events").select("event_status").eq("id", eventId).maybeSingle();
   return { moved: !readError && now?.event_status === from ? false : "unknown", now: now?.event_status, error: error ?? "not a row list" };
 }
 
@@ -86,7 +86,7 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
   const own = await ownCasesOr500(req, res, sc, adminId, EVENTS);
   if (!own) return;
   try {
-    const { data: event, error } = await sc.from(EVENTS)
+    const { data: event, error } = await sc.from("rent_buddy_safety_events")
       .select("id, booking_id, actor_user_id, target_user_id, event_status").eq("id", eventId).maybeSingle();
     if (error) throw new SafetyAlertReadError("the alert", error);
     if (!event || isOwnCase(event, own, ALERT_PEOPLE)) return sendError(res, "not_found", "This alert does not exist.");

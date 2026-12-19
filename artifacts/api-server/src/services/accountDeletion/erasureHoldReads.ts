@@ -4,6 +4,8 @@
  * compares those names with the live schema, and it cannot follow a name that
  * arrives in a variable. The lists in erasureHolds.ts are typed from these maps,
  * so an entry there without a read here does not compile. */
+import { restrictionSourcesForErasure } from "../trust/TrustRestrictionService.js";
+
 type Read = (sc: any) => any;
 
 /** Ids of rows that belong to an account. The caller adds the owner filter. */
@@ -29,7 +31,7 @@ export const REFERENCE_READS = {
   trip_plan_items: { subgroup_id: sc => sc.from('trip_plan_items').select('subgroup_id') },
   report_evidence: { report_id: sc => sc.from('report_evidence').select('report_id') },
   live_place_recaps: { moment_id: sc => sc.from('live_place_recaps').select('moment_id') },
-  trust_restrictions: { source_event_id: sc => sc.from('trust_restrictions').select('source_event_id') },
+  trust_restrictions: { source_event_id: restrictionSourcesForErasure },
   rent_buddy_bookings: { buddy_id: sc => sc.from('rent_buddy_bookings').select('buddy_id') },
   rab_accepted_segment_terms: { buddy_id: sc => sc.from('rab_accepted_segment_terms').select('buddy_id'), booking_id: sc => sc.from('rab_accepted_segment_terms').select('booking_id') },
   rab_experience_editions: { buddy_id: sc => sc.from('rab_experience_editions').select('buddy_id') },
