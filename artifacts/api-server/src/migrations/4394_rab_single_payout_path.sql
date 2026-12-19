@@ -365,7 +365,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
   CROSS JOIN LATERAL (SELECT o.refunds_counted->p.id::text AS c) w CROSS JOIN LATERAL public.rab_refunded_low(p,(w.c->>'at')::timestamptz,(w.c->>'refundedMinor')::bigint,(w.c->>'feeReturnedMinor')::bigint) l
   CROSS JOIN LATERAL public.rab_loss_share(p) n
   CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',l.refunded_minor))) b
-  CROSS JOIN LATERAL (SELECT least(n.fee_target_minor,least(l.fee_back_minor,b.fee_target_minor)+n.fee_target_minor-b.fee_target_minor) AS total) x
+  CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',(w.c->>'refundedMinor')::bigint))) m
+  -- What was missing when the payout left, less what came back for it since: Finance still has to return that.
+  CROSS JOIN LATERAL (SELECT n.fee_target_minor-greatest(0,least(greatest(0,m.fee_target_minor-(w.c->>'feeReturnedMinor')::bigint),b.fee_target_minor)-greatest(0,l.fee_back_minor-(w.c->>'feeReturnedMinor')::bigint)) AS total) x
   WHERE p.recipient_party_id=p_party AND p.currency=p_currency AND p.state IN ('partially_refunded','refunded') AND o.state='paid' AND o.proof_needed IS NULL
    AND w.c IS NOT NULL AND p.amount_refunded_minor>l.refunded_minor AND x.total>p.platform_fee_refunded_minor
 $$;

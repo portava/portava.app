@@ -1514,9 +1514,12 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     } else {
       const met: Array<() => void> = [], all = () => new Promise<void>((go) => { met.push(go); if (met.length === 2) for (const f of met.splice(0)) f(); });
       const undo = [one, two].map((by) => {
-        const store = by.deps.store as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>, insert = store["insertRefund"]!;
+        const store = by.deps.store as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>, insert = store["insertRefund"]!, update = store["updateRefund"]!;
         store["insertRefund"] = async (...a) => { await all(); const r = await insert(...a); await all(); return r; };
-        return () => { store["insertRefund"] = insert; };
+        // Neither gives way before both have seen the other.
+        let seen = false;
+        store["updateRefund"] = async (...a) => { if (!seen) { seen = true; await all(); } return update(...a); };
+        return () => { store["insertRefund"] = insert; store["updateRefund"] = update; };
       });
       const [, other] = await Promise.all([sweep(b), support(b, "part", part, two)]);
       for (const f of undo) f();
