@@ -33,6 +33,8 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { wallPageOwner, withWallPages } from './wallFirstPageAccess.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import { Image } from 'expo-image';
 import { hydrateMediaUrls } from '../../../services/mediaUrl.ts';
 import { revalidateCachedObjects } from './wallApi.ts';
@@ -127,6 +129,12 @@ export async function readFirstPageCache(
 ): Promise<CachedFirstPage | null> {
   const storage = opts.storage ?? wallStorage;
   const now = opts.now ?? Date.now();
+  const asked = currentDiscoveryScope();
+  const page = await withWallPages(() => readStoredPage(mode, storage, now));
+  return isCurrentDiscoveryScope(asked) ? page : null;
+}
+
+async function readStoredPage(mode: WallMode, storage: StorageLike, now: number): Promise<CachedFirstPage | null> {
   const raw = await storage.getItem(cacheKey(mode));
   if (!raw) return null;
 
@@ -149,7 +157,12 @@ export async function readFirstPageCache(
     return null;
   }
 
-  const owner = wallPageOwner(); if (parsed.owner !== owner) { if (owner !== null) await storage.removeItem(cacheKey(mode)); return null; } /* not known yet: neither shown nor destroyed */ const ageMs = Math.max(0, now - parsed.cachedAt);
+  const owner = wallPageOwner();
+  if (parsed.owner !== owner) {
+    if (owner !== null) await storage.removeItem(cacheKey(mode));
+    return null;
+  }
+  const ageMs = Math.max(0, now - parsed.cachedAt);
   if (ageMs > FIRST_PAGE_MAX_AGE_MS || parsed.items.length === 0) {
     await storage.removeItem(cacheKey(mode));
     return null;
@@ -181,7 +194,8 @@ export async function writeFirstPageCache(
     items: items.slice(0, FIRST_PAGE_MAX_ITEMS),
     cachedAt: now,
   };
-  await storage.setItem(cacheKey(mode), JSON.stringify(payload));
+  const raw = JSON.stringify(payload);
+  await withWallPages(() => storage.setItem(cacheKey(mode), raw));
 }
 
 /**
@@ -236,7 +250,7 @@ export async function revalidateFirstPageCache(
   // revalidation is not a refresh, and must not make a 20-hour-old page look
   // freshly fetched (which would suppress the stale label §31 requires).
   await writeFirstPageCache(mode, survivors, { storage, now: cached.cachedAt });
-  return survivors;
+  return isCurrentDiscoveryScope(asked) ? survivors : null;
 }
 
 /** Drop the cached page for a mode (e.g. after a policy-driven revalidation). */
@@ -245,7 +259,7 @@ export async function clearFirstPageCache(
   opts: { storage?: StorageLike } = {},
 ): Promise<void> {
   const storage = opts.storage ?? wallStorage;
-  await storage.removeItem(cacheKey(mode));
+  await withWallPages(() => storage.removeItem(cacheKey(mode)));
 }
 
 /** Pull the still-image URLs worth warming from one projection. */
@@ -339,5 +353,3 @@ function currentWallImageTargetPx(): number {
 import { Dimensions } from 'react-native';
 import { drawnWallMediaOf, pickWallImageRef, wallImageTargetPx } from './wallImageVariant.ts';
 import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts';
-import { wallPageOwner } from './wallFirstPageAccess.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';

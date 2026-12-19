@@ -21,6 +21,7 @@ jest.mock('../../services/wallApi', () => ({
 import { useWallFeed } from '../useWallFeed.ts';
 import { fetchWall, revalidateCachedObjects } from '../../services/wallApi.ts';
 import { revalidateFirstPageCache } from '../../services/wallPrefetch.ts';
+import { forgetWallPerson } from '../../services/wallFirstPageAccess.ts';
 import { blockUser } from '../../../../services/blocks.ts';
 import { muteUser } from '../../../../services/mutes.ts';
 import { unfollowUser } from '../../../../services/follows.ts';
@@ -101,5 +102,10 @@ it('a check answered after an account change cannot save the old page for the ne
   answer({ ok: true, eligibleObjectIds: ['post-dana'] });
   expect(await pending).toBeNull();
   revalidate.mockResolvedValue({ ok: false, error: 'offline' });
+  expect((await open()).ids).toEqual([]);
+});
+
+it('two concurrent removals cannot put the first person back into the offline page', async () => {
+  await Promise.all([forgetWallPerson('user-c'), forgetWallPerson('user-d')]);
   expect((await open()).ids).toEqual([]);
 });

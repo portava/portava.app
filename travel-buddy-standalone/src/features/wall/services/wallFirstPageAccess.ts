@@ -7,6 +7,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { currentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 
+// A removal reads and rewrites a page. Serialize it with all other page I/O
+// so two removals cannot restore each other's items or race an offline read.
+let pending = Promise.resolve();
+export function withWallPages<T>(work: () => Promise<T>): Promise<T> {
+  const result = pending.then(work);
+  pending = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 const PREFIX = 'wall:firstpage:';
 
 /** The account a page saved now is for. Null until the app has said who is signed in. */
@@ -19,7 +28,11 @@ export function wallPageOwner(): string | null {
  * An item that names no author cannot be shown to be somebody else's, so it goes
  * too; the next successful load puts back what is still allowed.
  */
-export async function forgetWallPerson(userId: string): Promise<void> {
+export function forgetWallPerson(userId: string): Promise<void> {
+  return withWallPages(() => removePerson(userId));
+}
+
+async function removePerson(userId: string): Promise<void> {
   const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(PREFIX));
   for (const key of keys) {
     const raw = await AsyncStorage.getItem(key);
