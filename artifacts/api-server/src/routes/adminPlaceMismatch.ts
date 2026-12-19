@@ -41,10 +41,10 @@ router.get("/admin/place-mismatch-reports", asyncHandler(async (req, res) => {
   let q = sc
     .from("place_mismatch_reports")
     .select(
-      "id, post_id, reporter_id, reported_place_id, reason, status, resolved_action, resolved_at, created_at, posts!post_id(content), places!reported_place_id(name)",
+      "id, post_id, reporter_id, reported_place_id, reason, status, resolved_action, resolved_at, created_at, posts!post_id!inner(content), places!reported_place_id(name)",
       { count: "exact" },
     )
-    .eq("status", status)
+    .eq("status", status).or(`author_id.is.null,author_id.neq.${admin.userId}`, { referencedTable: "posts" }) // a report about the administrator's own post is for another administrator
     .order("created_at", { ascending: false })
     .limit(limit);
 
@@ -114,7 +114,8 @@ router.post("/admin/place-mismatch-reports/:id/resolve", asyncHandler(async (req
     .eq("id", reportId)
     .maybeSingle();
 
-  if (fetchErr) { sendError(res, "db_error", fetchErr.message); return; } if (!report) { // a failed read is not "no such report" (it answered 404)
+  const { data: post, error: postReadErr } = report ? await sc.from("posts").select("author_id").eq("id", (report as any).post_id).maybeSingle() : { data: null, error: null };
+  if (fetchErr || postReadErr) { sendError(res, "db_error", (fetchErr ?? postReadErr)!.message); return; } if (!report || (post as any)?.author_id === userId) { // a report about their own post does not exist for them. A failed read is not "no such report" (it answered 404)
     sendError(res, "not_found", "Report not found");
     return;
   }
@@ -122,7 +123,6 @@ router.post("/admin/place-mismatch-reports/:id/resolve", asyncHandler(async (req
     res.status(409).json({ error: "already_resolved", message: "This report is already resolved" });
     return;
   }
-
   const now = new Date().toISOString();
 
   // CLAIM FIRST (wave 5), guarded on the status this request READ, as lib/legacyReportClose.ts claims a legacy

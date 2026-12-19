@@ -90,7 +90,7 @@ import {
 import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
-import { isAdmin } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
+import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
 
 const router = Router();
 
@@ -822,7 +822,7 @@ router.get("/hidden-gems/:id", async (req, res) => {
     }
 
     res.json({ gem: safe, guideProfile, savedByMe });
-  } catch (err: any) {
+  } catch (err: any) { if (err instanceof RoleUnreadableError) throw err; // 503: whether the caller may see it is not known
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
     sendError(res, "db_error", err.message);
   }
@@ -1478,7 +1478,7 @@ router.get("/admin/hidden-gems/reported", async (req, res) => {
   }
 
   try {
-    const gems = await getReportedGems(sc);
+    const gems = await getReportedGems(sc, user.id);
     res.json({ gems });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
@@ -1520,7 +1520,7 @@ router.get("/admin/hidden-gems/sensitive-gems", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   if (!await isAdmin(sc, user.id)) { sendError(res, "forbidden", "Admin access required"); return; }
   try {
-    const gems = await getSensitiveGems(sc);
+    const gems = await getSensitiveGems(sc, user.id);
     res.json({ gems });
   } catch (err: any) { sendError(res, "db_error", err.message); }
 });
@@ -1533,7 +1533,7 @@ router.get("/admin/hidden-gems/duplicate-candidates", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   if (!await isAdmin(sc, user.id)) { sendError(res, "forbidden", "Admin access required"); return; }
   try {
-    const gems = await getDuplicateCandidates(sc);
+    const gems = await getDuplicateCandidates(sc, user.id);
     res.json({ gems });
   } catch (err: any) { sendError(res, "db_error", err.message); }
 });

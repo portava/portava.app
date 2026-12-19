@@ -13,7 +13,7 @@
  * skipped rather than fabricated — see auditReportAction's doc comment.
  */
 
-import { resolveContentOwnerDetailed, type ModerationMetadata } from "./contentOwner.js";
+import { resolveContentOwnerDetailed, type ModerationMetadata } from "./contentOwner.js"; import { reportsKeptFrom } from "./adminOwnCases.js";
 import { moderationActionReportLinkReady, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "./moderationReportSnapshots.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -248,7 +248,7 @@ export type ActionReportLink =
 export async function checkActionReportLink(
   sc: any,
   rawReportId: unknown,
-  targetUserId: string,
+  targetUserId: string, adminId: string,
 ): Promise<ActionReportLink> {
   if (rawReportId === undefined || rawReportId === null) return { ok: true, reportId: null, metadata: undefined };
   if (typeof rawReportId !== "string" || !UUID_RE.test(rawReportId)) {
@@ -266,7 +266,7 @@ export async function checkActionReportLink(
     if (error) {
       return { ok: false, code: "degraded_unavailable", message: "The report this action cites could not be read right now, so nothing was changed. Please try again." };
     }
-    report = data;
+    report = data && (await reportsKeptFrom(sc, adminId, "moderation_reports", (q) => q.eq("id", reportId))).length > 0 ? null : data; // one that is kept from this administrator (lib/adminOwnCases.ts) does not exist for them: the same answer
   } catch {
     return { ok: false, code: "degraded_unavailable", message: "The report this action cites could not be read right now, so nothing was changed. Please try again." };
   }
@@ -310,7 +310,7 @@ export async function checkContentReportLink(
   sc: any,
   rawReportId: unknown,
   entityType: string,
-  entityId: string,
+  entityId: string, adminId: string,
 ): Promise<ActionReportLink> {
   if (rawReportId === undefined || rawReportId === null) return { ok: true, reportId: null, metadata: undefined };
   if (typeof rawReportId !== "string" || !UUID_RE.test(rawReportId)) {
@@ -327,7 +327,7 @@ export async function checkContentReportLink(
   if (!owner.ownerUserId) {
     return { ok: false, code: "conflict", message: "This content has no accountable owner, so a report about a person cannot be cited for it. Nothing was changed." };
   }
-  return checkActionReportLink(sc, rawReportId, owner.ownerUserId);
+  return checkActionReportLink(sc, rawReportId, owner.ownerUserId, adminId);
 }
 
 /**

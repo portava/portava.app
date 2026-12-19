@@ -206,7 +206,7 @@ async function projectGemPrivacy(raw: any, db: SupabaseClient | null, callerId: 
     callerTripId,
   );
 
-  const { latitude: _lat, longitude: _lng, approx_latitude: _alat, approx_longitude: _alng, ...rest } = raw;
+  const { latitude: _lat, longitude: _lng, approx_latitude: _alat, approx_longitude: _alng, report_count: _reports, ...rest } = raw; // that and how often a gem was reported is for the administrators only, not for its author
 
   return {
     ...rest,

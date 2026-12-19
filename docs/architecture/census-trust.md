@@ -4333,7 +4333,7 @@ No database was read or written, no flag was touched, and 3705 is used as writte
   database (probed) it ALSO writes the `moderation_actions.report_id` column. Without 3705 the row is today's row plus
   the metadata link; the route never answers 500 for it.
 - **The doors.** Every user-targeted action in `routes/admin.ts` takes the link: warn
-  (`artifacts/api-server/src/routes/admin.ts:1684#const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId);`),
+  (`artifacts/api-server/src/routes/admin.ts:1684#const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId);`),
   restrict, suspend (`artifacts/api-server/src/routes/admin.ts:1736#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason, link.metadata);`),
   ban, restrict-bio, restrict-messaging, restrict-visibility, hide-posts, avatar and cover removal, and
   `PATCH /admin/users/:userId/moderation-action` (its hand-written insert goes through `reportLinkInsertFields`).
@@ -4341,8 +4341,8 @@ No database was read or written, no flag was touched, and 3705 is used as writte
   `PATCH /admin/events/:eventId/moderate` check the report against the content's owner (an event's host), resolved
   before the content is touched
   (`artifacts/api-server/src/lib/moderationAudit.ts:309#export async function checkContentReportLink(`,
-  `artifacts/api-server/src/routes/admin.ts:3036#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId);`,
-  `artifacts/api-server/src/routes/adminMedia.ts:701#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id);`).
+  `artifacts/api-server/src/routes/admin.ts:3036#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId, admin.userId);`,
+  `artifacts/api-server/src/routes/adminMedia.ts:701#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId);`).
   Acting does not close the report. The review route still does that, and its own row is linked too, so a report's
   trail reads "suspended (report R)" and then "report_actioned (report R)". Every `routes/admin.ts` and
   `routes/adminMedia.ts` edit is line-neutral, so no citation into either file moved; three anchors in the TV-4a cell

@@ -253,6 +253,12 @@ const SAFETY = ["rent_buddy_safety_events", "rent_buddy_safety_checkins", "rent_
   "buddy_booking_events", "rent_buddy_profiles", "rent_buddy_user_limits", "rent_buddy_policy_flags", "rent_buddy_admin_access_logs", "rent_buddy_admin_actions",
   "rent_buddy_admin_response_templates", "rent_buddy_review_notes", "rent_buddy_reviews", "buddy_availability", "buddy_booking_checkins", "buddy_booking_requests",
   "buddy_bookings", "buddy_change_requests", "buddy_disputes", "buddy_favorites", "buddy_profiles", "buddy_reviews"];
+/** Reports, moderation, measures against an account, and holds: who reported whom, and what was decided. */
+const REPORTS = ["reports", "report_evidence", "message_reports", "thread_reports", "telegraph_report_evidence", "moderation_reports", "moderation_report_captures", "moderation_actions",
+  "appeals", "event_reports", "hidden_gem_reports", "hashtag_reports", "highlight_reports", "place_image_reports", "place_mismatch_reports", "discovery_place_reports", "trail_reports",
+  "trail_fare_disputes", "call_moderation_actions", "user_account_states", "trust_events", "trust_caps", "trust_restrictions", "trust_reviews", "trust_admin_actions", "compass_abuse_flags",
+  "rab_review_appeals", "rab_internal_holds", "rab_cash_reports", "rab_intro_contact_reports", "rab_provider_evidence", "rent_buddy_emergency_contacts_snapshot", "safe_return_events", "safe_return_sessions",
+  "admin_access_log", "notifications", "notification_delivery_attempts"];
 
 describe("4399 — what only the API may do", { skip }, () => {
   it("the API's role can run each statement", () => {
@@ -289,12 +295,22 @@ describe("4399 — what only the API may do", { skip }, () => {
   it("the safety tables and the views over them give a client nothing at all", () => {
     const held = rows<{ held: string }>(RIGHTS).map((r) => r.held);
     const exists = new Set(rows<{ n: string }>(`SELECT relname AS n FROM pg_class c WHERE ${OURS}`).map((r) => r.n));
-    for (const t of SAFETY) {
+    for (const t of [...SAFETY, ...REPORTS]) {
       assert.ok(exists.has(t), `${t} is gone: correct this list`);
       assert.deepEqual(held.filter((h) => h.startsWith(`${t} `)), [], t);
     }
-    const others = [...exists].filter((t) => /^(rent_buddy_(admin|risk|safety|policy|support|dispute)|buddy_)/.test(t));
+    const others = [...exists].filter((t) => /^(rent_buddy_(admin|risk|safety|policy|support|dispute)|buddy_)|_reports$|moderation|_disputes$|_appeals$/.test(t));
     assert.deepEqual(held.filter((h) => others.includes(h.split(" ")[0]!)), []);
+  });
+
+  it("no function a client can call, and no realtime publication, hands out a safety row", () => {
+    const area = [...SAFETY, ...REPORTS].join("|");
+    const callable = rows<{ fn: string }>(`SELECT DISTINCT n.nspname || '.' || p.proname AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.prorettype <> 'trigger'::regtype
+        AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')) AND p.prosrc ~ '\\m(${area})\\M' ORDER BY 1`).map((r) => r.fn);
+    assert.deepEqual(callable, ["authz.caller_in_good_standing"]); // whether the CALLER is banned or suspended: true or false
+    // Realtime sends a change only with the columns the person may SELECT, and here that is none. No migration publishes one of these tables either.
+    assert.deepEqual(rows(`SELECT pubname, tablename FROM pg_publication_tables WHERE schemaname = 'public' AND tablename ~ '^(${area})$'`), []);
   });
 });
 

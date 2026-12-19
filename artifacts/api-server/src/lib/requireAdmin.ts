@@ -37,7 +37,7 @@
  * isAdmin(sc, userId)         → boolean. Sends nothing. For call sites that
  *                               already own their response.
  *
- * Both fail closed on a query error, a missing profile, or a non-matching role.
+ * Both fail closed on a query error (503: isAdmin throws), a missing profile, or a non-matching role.
  */
 
 import { requireUser } from "./http";
@@ -170,7 +170,7 @@ export async function requireAdmin(
  * response. For call sites that have already begun composing their own reply
  * and must not have a 403 written underneath them (hiddenGems.ts).
  *
- * Fails closed: any error, missing row, unmatched role or account that is not active returns false.
+ * Fails closed: a missing row, an unmatched role or an account that is not active returns false. A read that failed is no answer about the role: it THROWS, and the request ends with 503 instead of telling an administrator that they are none.
  */
 export async function isAdmin(
   sc: any,
@@ -183,8 +183,8 @@ export async function isAdmin(
     .eq("id", userId)
     .maybeSingle();
 
-  if (error || !data) return false;
-  return roles.includes((data as any).role) && accountStanding(data, sc) === "active";
+  if (error) throw new RoleUnreadableError(error);
+  return !!data && roles.includes((data as any).role) && standsActive(accountStanding(data, sc));
 }
 
 /**
@@ -207,4 +207,15 @@ function accountStanding(row: any, client: unknown): "active" | "closed" | "unkn
   if (status === "active") return "active";
   if (typeof status === "string") return "closed";
   return isPostgrestBackedClient(client) ? "unknown" : "active";
+}
+
+/** Whether the caller is an administrator could not be read. The error handler answers it as requireAdmin does: 503, "Could not verify admin role" (lib/errorEnvelope.ts). */
+export class RoleUnreadableError extends Error {
+  readonly status = 503;
+  readonly code = "db_error";
+  constructor(readonly cause: unknown) { super("Could not verify admin role"); }
+}
+function standsActive(standing: ReturnType<typeof accountStanding>): boolean {
+  if (standing === "unknown") throw new RoleUnreadableError("the role was read without the account's state");
+  return standing === "active";
 }

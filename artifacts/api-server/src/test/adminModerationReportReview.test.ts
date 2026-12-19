@@ -217,16 +217,16 @@ describe("TV-4a §2 — what was reported, not a bare UUID", () => {
   });
 
   it("a FAILED read is `unavailable` — never not_found, never a null name — and the page says so", async () => {
-    install(makeFake(world(), { errorOn: ["messages", "places"] }));
+    install(makeFake(world(), { errorOn: ["posts", "places"] }));
     const { status, body } = await call("GET", "/admin/moderation/reports?status=open");
     assert.equal(status, 200);
-    const msg = body.reports.find((r: any) => r.id === R(2));
-    assert.equal(msg.subject_snapshot.state, "unavailable");
+    const post = body.reports.find((r: any) => r.id === R(1));
+    assert.equal(post.subject_snapshot.state, "unavailable"); assert.deepEqual([post.reporter_id, post.details, post.ownerUnknown], [null, null, true], "it may be about the reader");
     const place = body.reports.find((r: any) => r.id === R(5));
     assert.equal(place.subject_snapshot.state, "unavailable");
-    assert.deepEqual([...body.snapshotsUnavailableFor].sort(), ["message", "place"]);
+    assert.deepEqual([...body.snapshotsUnavailableFor].sort(), ["place", "post"]);
     // Other types on the same page are unaffected.
-    assert.equal(body.reports.find((r: any) => r.id === R(1)).subject_snapshot.state, "ok");
+    assert.equal(body.reports.find((r: any) => r.id === R(2)).subject_snapshot.state, "ok");
   });
 });
 
@@ -389,5 +389,13 @@ describe("the moderation snapshot contract shared with the mobile admin screen",
     // And the `unsupported` entry really names a type no reader handles.
     assert.equal(built.unsupported.subject_snapshot.state, "unsupported");
     assert.ok(!SNAPSHOT_SUBJECT_TYPES.includes(built.unsupported.subject_type), built.unsupported.subject_type);
+  });
+});
+
+describe("TV-4a §2 — whose chat it is", () => {
+  it("when nobody can say whose chat a reported message is in, the page is refused: the reader may be in it", async () => {
+    install(makeFake(world(), { errorOn: ["messages"] }));
+    const { status, body } = await call("GET", "/admin/moderation/reports?status=open");
+    assert.deepEqual([status, body.reports], [500, undefined]);
   });
 });

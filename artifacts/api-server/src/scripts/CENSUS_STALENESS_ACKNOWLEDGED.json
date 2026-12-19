@@ -1947,7 +1947,7 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
-        "artifacts/api-server/src/routes/notifications.ts": "9e3128df0ab8f8998379e1b5c675f46d6de6900b",
+        "artifacts/api-server/src/routes/notifications.ts": "d41490fe8900ecb8bf2a4bf3585237300153be77",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "7c57b56d7f580f14bb7c9044cfbced47818ac553",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "efa70a08b2394447d956e21e1522baac5840bb41",
@@ -2014,7 +2014,8 @@
       "review20261219Notification": "4400 increases the inventory to 1095 migrations, 65 referencing messaging. Call signaling records the caller for later block checks. The audience reader rechecks retry eligibility. Admin delivery health separates unconfirmed pushes from confirmed sends. These changes do not create a new inbox surface.",
       "review20261219DeletionRecovery": "Regeneration counts 1097 SQL files after 4397 and 4402. Neither adds a messaging table reference. The number with messaging references remains 65.",
       "review20261219CIRepairs": "Event review prompts now log a failed notice insert. The recipient and payload stay unchanged.",
-      "review20261219ClientAndEndings": "4399 limits client access and 4406 delays session notices. With the 4405 booking chat this gives 67 messaging references among 1099 migrations. Invites require a recorded decision. Safe Return remembers the validated trip."
+      "review20261219ClientAndEndings": "4399 limits client access and 4406 delays session notices. With the 4405 booking chat this gives 67 messaging references among 1099 migrations. Invites require a recorded decision. Safe Return remembers the validated trip.",
+      "review20261219SafetyReports": "The administrators' list of sent notices takes its page into the filter that leaves out notices about their own Buddy bookings, so that more than 150 of them no longer close the list. Same line count. No notification rule, delivery or Telegraph verdict changed."
     },
     {
       "census": "census-compass.md",
@@ -4457,6 +4458,7 @@
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql",
         "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts",
+        "artifacts/api-server/src/test/db/adminReportedPeople.db.test.ts",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts",
@@ -4673,7 +4675,8 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "0487f40cf8bcaaf4b8f8cef8feca555787aa2499",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "1bf47c266b506418f8740f943006af147e141b72",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
-        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "309ee3c0fc097590df827de1afda385890ab5a60",
+        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "74dc3da8637083b33dbb550e9322188895a148c9",
+        "artifacts/api-server/src/test/db/adminReportedPeople.db.test.ts": "b926e01a809ad8c112b64810651dfa32cac5cd57",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "390d4b48a9c9dc249f4b2586bb5da8b641b0c5b6",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "f4b49d94914713491e79f64d60862fafd1d88baf",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "58d62298574ea8cd204c1a6651829db423c16c1d",
@@ -4691,7 +4694,7 @@
         "artifacts/api-server/src/test/db/rabRefundRequests.db.test.ts": "22f1d3395b9374c9bfbfc87a89d401dcb49903e4",
         "artifacts/api-server/src/lib/privacy/dtos.ts": "dbc282f563196948571fe29f1aa850a770f52bff",
         "artifacts/api-server/src/test/db/clientAccessList.ts": "af19ea92448dd42ab0e9f0ae332d61dfedfeefda",
-        "artifacts/api-server/src/test/db/clientDatabaseAccess.db.test.ts": "a1c885b1555b4c07197542a01f05b8ac968bb763",
+        "artifacts/api-server/src/test/db/clientDatabaseAccess.db.test.ts": "553d7182086c4fb4b5c857ae23f3a4f2b09a8618",
         "artifacts/api-server/src/test/db/clientRights.ts": "d3364a277bf9a5038abf686f3e5bbbfdc4892daf",
         "artifacts/api-server/src/test/db/clientRightsBefore4399.json": "7f5394975a10d2978482044aa1c21babd34fc063",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
@@ -4816,7 +4819,8 @@
       "review20261219ClientAndEndings": "Safe Return retains the validated trip reference. Trip detail distinguishes public preview and failed reads. Earlier policy suites restore their historical grants temporarily. Buddy safety parity exercises booking chat via 4405 and compares immediate and delayed outcomes for ordinary and safety endings with service plans.",
       "review20261219AccessFixtures": "VisitorTripView names the limited trip preview. Tests cover host switches, anonymous views, server-recorded Safe Return after leaving, the direct client access list and restoration of prior grants when exercising subgroup and transport policies.",
       "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed.",
-      "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices."
+      "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices.",
+      "review20261219SafetyReports": "The Buddy safety queue suite gained cases for the list of sent notices, an unreadable put-back history, a partial risk scan and trust ceilings. The client access suite now also covers every table of reports, callable functions and publications. adminReportedPeople.db.test.ts is new: it stores synthetic trips and trip members to show that an administrator on a reported trip cannot read the report. No Trips behavior or verdict changed."
     },
     {
       "census": "census-map.md",
@@ -5819,7 +5823,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "386777ab3b0d278251bbe8cbe71c16b64b84b11e",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "28cd7be08ed023aa47807db584373f01382db0ba",
         "artifacts/api-server/src/lib/contentOwner.ts": "108378575829bc7043fe60a2a0d53cea68a64ba4",
-        "artifacts/api-server/src/lib/requireAdmin.ts": "83dd705cf62b5636432d92e9e3a8b3fe8f7a5547",
+        "artifacts/api-server/src/lib/requireAdmin.ts": "ef10d671a0aa71754fcb507c2bb1e6d0ed2e1fc5",
         "artifacts/api-server/src/services/identityVerification/retention.ts": "b77617175deafd2644adb3ce6b16eaf9b62e757b",
         "artifacts/api-server/src/test/verification.test.ts": "5530dc36d4001215c55c5b04fa3e46b2e4e043ab",
         "artifacts/api-server/src/test/verificationRetention.test.ts": "a071ac9726b32664f636a5648f0307e229e86c0f",
@@ -5865,7 +5869,8 @@
       "review20261219Verification": "Updated TV-1a, TRV2-05 and TV-7b evidence. Conflicting sessions no longer return an unrelated hosted flow. The same two terminal statuses and 90-day cutoff apply. Real attempts require provider confirmation, with unresolved references kept and reported. No change to trust scoring or standing verification eligibility.",
       "review20261219CIRepairs": "The event route logs returned notice errors. The read-failure fixture waits for comparisons. Neither change alters review eligibility or scoring.",
       "review20261219ClientAndEndings": "Event invites require recorded authority and normalized ids. Share links require current host authority. The failure and waitlist tests cover those checks.",
-      "review20261219AccessFixtures": "The profile boundary suite now requires direct profile edits to fail, leaving verification to the API."
+      "review20261219AccessFixtures": "The profile boundary suite now requires direct profile edits to fail, leaving verification to the API.",
+      "review20261219SafetyReports": "isAdmin throws a 503 when the role or the account state cannot be read, where it answered that the caller is no administrator. Every caller still refuses. The cited lines did not move; three cited calls of the report link check gained the administrator's id and were updated in the census. No verdict changed."
     },
     {
       "census": "census-wall.md",
@@ -7071,7 +7076,7 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "1a7f24281c8b0fec5c69a635a77eea666cf6839d",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "9e3128df0ab8f8998379e1b5c675f46d6de6900b",
+        "artifacts/api-server/src/routes/notifications.ts": "d41490fe8900ecb8bf2a4bf3585237300153be77",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "7269453fd9154462d0c805fbe8d1f9b0e754a37f",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "2db12a7f1e84b955ee262937dff2fcd1bcb0d9ad",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
@@ -7107,7 +7112,8 @@
       "review20261219TrailAndInvites": "The cancelled trip view retains Trail payment follow-up. No change to Layover access or itinerary matching.",
       "review20261219Notification": "The admin health response counts provider acceptances without a ticket separately. It does not change Layover alerts or entry.",
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content.",
-      "review20261219ClientAndEndings": "Trip detail distinguishes loading, failed lookup and the visitor view. Layover eligibility and reads are unchanged."
+      "review20261219ClientAndEndings": "Trip detail distinguishes loading, failed lookup and the visitor view. Layover eligibility and reads are unchanged.",
+      "review20261219SafetyReports": "The administrators' list of sent notices takes its page into the filter that leaves out notices about their own Buddy bookings, so that more than 150 of them no longer close the list. Same line count. No Layover notice, prediction or verdict changed."
     }
   ],
   "retired": [

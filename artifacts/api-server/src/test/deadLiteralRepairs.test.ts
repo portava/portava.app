@@ -134,7 +134,7 @@ describe("hidden-gem duplicate detection fires again", () => {
     // This one THREW on its error rather than swallowing it, so
     // GET /admin/hidden-gems/duplicate-candidates returned db_error on every
     // single call. The assertion is that it resolves at all.
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     assert.ok(Array.isArray(out), "the admin duplicate queue must resolve, not throw");
     assert.ok(out.length > 0, "a pending gem identical to an active one is a candidate");
   });
