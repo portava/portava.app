@@ -117,7 +117,12 @@ function makeClient(state: FakeState = {}, callerUserId = ALICE_ID) {
         filtered = filtered.filter((r) => typeof r[col] === "string" && rx.test(r[col]));
         return b;
       },
-      or: (_f: string) => b,
+      or: (f: string) => {
+        // The one shape the event reads send; any other filter passes through.
+        const m = /^ends_at\.gt\.([^,]+),and\(ends_at\.is\.null,starts_at\.gt\.([^)]+)\)$/.exec(f);
+        if (m) filtered = filtered.filter((r) => (r.ends_at != null ? r.ends_at > m[1]! : r.starts_at > m[2]!));
+        return b;
+      },
       order: (_col: string, _opts?: any) => b,
       limit: (_n: number) => b,
       is: (col: string, val: any) => {
@@ -672,6 +677,35 @@ describe("GET /api/pulse/live", () => {
     const found = (body.items as any[]).find((i: any) => i.item_id === "ev-0011-0000-0000-000000000001");
     assert.equal(found, undefined, "ended event should not appear");
   });
+
+  for (const via of ["hosted", "RSVP'd", "saved"] as const) {
+    it(`E — ${via} events without an end time appear, then drop off`, async () => {
+      const past7h = new Date(Date.now() - 7 * 60 * 60_000).toISOString();
+      const row = (id: string, starts_at: string, ends_at: string | null) => ({
+        id, host_id: via === "hosted" ? ALICE_ID : BOB_ID, title: id, starts_at, ends_at,
+        city: "Manila", state: "open", visibility: "public", going_count: 0, max_attendees: null,
+      });
+      const events = [
+        row("open-upcoming", in3days, null),
+        row("open-ongoing", past2h, null),
+        row("open-stale", past7h, null),
+        row("recorded-end-passed", past2h, past1h),
+      ];
+      const links = events.map((e) => ({ event_id: e.id, user_id: ALICE_ID, status: "going" }));
+      _setTestClient(makeClient({
+        events,
+        event_rsvps: via === "RSVP'd" ? links : [],
+        event_saves: via === "saved" ? links : [],
+      }), true);
+
+      const { body } = await req(app, "/api/pulse/live");
+      const items = (body.items as any[]).filter((i) => i.item_type === "event");
+      assert.deepEqual(items.map((i) => i.item_id).sort(), ["open-ongoing", "open-upcoming"]);
+      const upcoming = items.find((i) => i.item_id === "open-upcoming");
+      assert.equal(upcoming.ends_at, null, "no end time is invented for display");
+      assert.equal(Date.parse(upcoming.expires_at), Date.parse(in3days) + 6 * 60 * 60_000);
+    });
+  }
 
   it("E — events in cancelled state are excluded by state filter", async () => {
     _setTestClient(makeClient({

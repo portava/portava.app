@@ -1322,7 +1322,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, max_attendees, going_count")
         .eq("host_id", user.id)
         .in("state", ["open", "started"])
-        .gt("ends_at", now),
+        .or(eventNotOver(nowMs)),
       sc.from("event_rsvps")
         .select("event_id, status")
         .eq("user_id", user.id)
@@ -1356,7 +1356,7 @@ router.get("/pulse/live", async (req, res) => {
         primary_action:    { label: 'Manage', type: 'navigate_event' },
         secondary_action:  null,
         reason_labels:     atCapacity ? ['Your event', 'Full'] : ['Your event'],
-        expires_at:        (ev.ends_at as string | null) ?? null,
+        expires_at:        eventCardExpiry(ev),
         is_joinable:       !atCapacity,
         // No _urgency override — let urgency() derive from status_label + user_relationship='host'
       });
@@ -1369,7 +1369,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
         .in("id", rsvpEventIds)
         .in("state", ["open", "started"])
-        .gt("ends_at", now)
+        .or(eventNotOver(nowMs))
         .neq("host_id", user.id);
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
@@ -1400,7 +1400,7 @@ router.get("/pulse/live", async (req, res) => {
           primary_action:    { label: 'View', type: 'navigate_event' },
           secondary_action:  atCapacity ? null : { label: 'Invite', type: 'share_event' },
           reason_labels:     ["You're going"],
-          expires_at:        (ev.ends_at as string | null) ?? null,
+          expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
         });
       }
@@ -1921,7 +1921,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
         .in("id", newSavedIds)
         .in("state", ["open", "started"])
-        .gt("ends_at", now)
+        .or(eventNotOver(nowMs))
         .in("visibility", ["public", "friends_only"]);
 
       for (const ev of (savedEvents as any[]) ?? []) {
@@ -1950,7 +1950,7 @@ router.get("/pulse/live", async (req, res) => {
           primary_action:    { label: 'View', type: 'navigate_event' },
           secondary_action:  { label: 'RSVP Going', type: 'rsvp_event_going' },
           reason_labels:     atCapacity ? ['Saved', 'Full'] : ['Saved'],
-          expires_at:        (ev.ends_at as string | null) ?? null,
+          expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
           // No _urgency override — let urgency() derive from status_label + user_relationship='saved'
         });
@@ -2130,4 +2130,25 @@ import { FailedSources } from "../lib/feedReads.js";
 function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: string): { likeCount: number | null; commentCount: number | null; likedByMe: boolean | null } {
   const eng = byPost.get(postId) ?? UNKNOWN_POST_ENGAGEMENT;
   return { likeCount: eng.likeCount, commentCount: eng.commentCount, likedByMe: eng.likedByMe };
+}
+
+// Events with no end time. Declared at the tail so no cited line moves.
+import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";
+
+/**
+ * PostgREST filter: the event has not ended. `ends_at` is optional when an event
+ * is created, and `ends_at > now` is never true for NULL, so a plain comparison
+ * hid every open-ended event. Those are taken to last as long as check-in
+ * assumes, so they also leave the rail instead of reading "Ongoing" forever.
+ */
+export function eventNotOver(nowMs: number): string {
+  const openEndedSince = new Date(nowMs - EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
+  return `ends_at.gt.${new Date(nowMs).toISOString()},and(ends_at.is.null,starts_at.gt.${openEndedSince})`;
+}
+
+/** When the card leaves the rail: the recorded end, else the assumed one. `ends_at` itself stays null. */
+export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: string | null }): string | null {
+  if (ev.ends_at) return ev.ends_at;
+  const startMs = ev.starts_at ? Date.parse(ev.starts_at) : NaN;
+  return Number.isNaN(startMs) ? null : new Date(startMs + EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
 }
