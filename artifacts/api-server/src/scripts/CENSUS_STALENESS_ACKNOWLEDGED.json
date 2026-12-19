@@ -965,7 +965,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "c5802928918b211455955042a78d06f71af1d3a4",
+        "artifacts/api-server/package.json": "33d4479139c3c1e1773178314515783b5ca142ab",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
@@ -1048,7 +1048,8 @@
       "review20261219RoamAndSafety": "The package test command adds Roam withdrawal and Buddy report privacy tests without changing Discovery test selection.",
       "review20261219TrailAndInvites": "Test registration now includes Trail payment notices and invite-link authority without changing Discovery behavior.",
       "review20261219MediaFiles": "The test script registers mediaFileOwnership and storageAddressGuard tests. No change to Discovery ranking.",
-      "review20261219Notification": "The API package adds a worker-only command and a process test. Discovery test registration, ranking and serving remain unchanged."
+      "review20261219Notification": "The API package adds a worker-only command and a process test. Discovery test registration, ranking and serving remain unchanged.",
+      "review20261219RefundRequests": "API test registration adds Buddy cancellation and refund request tests. Discovery runtime and commands are unchanged."
     },
     {
       "census": "census-telegraph.md",
@@ -4552,7 +4553,7 @@
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "010787c9cf37c7bb8058fe4a9cdebff2fe7d9208",
         "artifacts/api-server/src/test/db/buddyReviewedRefund.db.test.ts": "f4f8b7adf803ea3559593648a9c3a3eda0beb776",
         "artifacts/api-server/src/test/db/moneyPathBoundaries.db.test.ts": "5efac5f22d0f52b82f44674c6720373e67704c4e",
-        "artifacts/api-server/src/test/db/paidChangeWorker.ts": "936733a34d100c6b7e4606c1238647ac120bfb69",
+        "artifacts/api-server/src/test/db/paidChangeWorker.ts": "0321b2172609a13de4dbcb905d4af56b799860a3",
         "artifacts/api-server/src/test/db/paidChangeWorld.ts": "56537fbc30ebf7fddbdc7c723c0a0cffff1cc5e7",
         "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "7693bc1ac9dbd705d3a1f3023163930105e09db6",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "8a41b8220c94eef7158c475c6faa9c06245bebde",
@@ -4758,7 +4759,8 @@
       "review20261219BuddyChat": "The Buddy booking chat SQL suite checks concurrent accept and open, partial failure, retry, membership and inbox delivery. It does not change trip planning or assert the combined database already passed.",
       "review20261219Notification": "The shared push helper now retains the retry class and retries only affected tokens. Cutover tests require the local gateway origin and reject redirects. The local worker exercises claims and delivery recovery. No provider or physical device result follows from those fixtures.",
       "review20261219ChatAndRecovery": "Booking chat fixtures now check restoration, safety removal, inbox links and older servers. Notification fixtures test progress past withheld rows and use isolated worker controls for overdue and alarm passes without provider calls. These changes affect test coverage only.",
-      "review20261219NotificationLifetimes": "The trip invitation race test waits for psql output to close. Push cleanup keeps device addresses on provider configuration failures and clears only dead addresses. No trip access rules changed."
+      "review20261219NotificationLifetimes": "The trip invitation race test waits for psql output to close. Push cleanup keeps device addresses on provider configuration failures and clears only dead addresses. No trip access rules changed.",
+      "review20261219RefundRequests": "The paid change fixture mounts the refund and cancellation routes with injected fake processor controls and exposes their recovery passes for database tests."
     },
     {
       "census": "census-map.md",
