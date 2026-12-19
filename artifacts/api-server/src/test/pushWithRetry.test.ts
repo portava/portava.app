@@ -21,6 +21,14 @@ import { _setTestFetch } from "../lib/push.js";
 import { sendPushWithRetry, _setTestClearDeadTokens } from "../lib/pushWithRetry.js";
 import { logger } from "../lib/logger.js";
 
+// These tests were written when InvalidCredentials deleted the address, and use it to drive the
+// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
+// this file that say so run with the setting as shipped.
+import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid } from "../lib/push.js";
+import { before as _beforeAll, after as _afterAll } from "node:test";
+_beforeAll(() => _keepOnInvalid(false));
+_afterAll(() => _keepOnInvalid(null));
+
 const USER1 = "aa000000-0001-0001-0001-000000000001";
 const USER2 = "aa000000-0002-0002-0002-000000000002";
 const TOKEN1 = "ExponentPushToken[user1]";

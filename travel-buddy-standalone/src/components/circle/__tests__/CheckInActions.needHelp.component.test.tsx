@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent } from '@testing-library/react-native';
+import { render, fireEvent, act } from '@testing-library/react-native';
 import { CheckInActions } from '../CheckInActions.tsx';
 
 jest.mock('../../../services/circle.ts', () => ({
@@ -79,6 +79,13 @@ describe('CheckInActions — need help', () => {
     ['delivery_uncertain', 200, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
     ['host_unreachable', 200, 'Alert not sent', 'Your host can’t receive alerts right now. Contact them directly or open Safe Return.', false],
     ['internal', 500, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
+    ['not_configured', undefined, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
+    // Review of 352c344f1 (high): the alert may have been stored, so these are never "not sent" and offer no second press.
+    ['no_answer', undefined, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['unreadable_answer', 502, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['unreadable_answer', 504, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['unreadable_answer', 200, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['bad_gateway', 502, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
     ['rate_limited', 429, 'Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.', false],
     ['forbidden', 403, 'Alert not sent', 'You are not a member of this circle, so the host could not be alerted.', false],
   ])('%s (%s): its own wording, the emergency sentence, Safe Return always, Try Again only where it can help', async (error, status, title, text, retry) => {
@@ -95,16 +102,38 @@ describe('CheckInActions — need help', () => {
     expect(`${r.title} ${r.body}`).not.toMatch(/not sent|couldn’t send/i);
   });
 
-  it('a request that throws is a connection failure: Try Again sends it again, Open Safe Return opens Safe Return', async () => {
+  it('a request that throws has an unknown outcome: "Alert status unknown", and no Try Again', async () => {
     circle.postNeedHelp.mockRejectedValueOnce(new Error('offline'));
     const r = await press();
-    expect([r.title, r.buttons]).toEqual(['Alert not sent', ['Try Again', 'Open Safe Return', 'Close']]);
+    expect([r.title, r.buttons]).toEqual(['Alert status unknown', ['Open Safe Return', 'Close']]);
+    expect(`${r.title} ${r.body}`).not.toMatch(/not sent|couldn’t send/i);
+  });
+
+  it('Try Again, where it is offered, sends the alert again', async () => {
+    circle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'not_sent', status: 200 });
+    const r = await press();
     circle.postNeedHelp.mockResolvedValue({ ok: true, data: { acknowledged: true } });
     await lastButtons(alertSpy).find((b) => b.text === 'Try Again')!.onPress!();
     await new Promise((res) => setTimeout(res, 0));
     expect(circle.postNeedHelp).toHaveBeenCalledTimes(2);
     expect(alertSpy.mock.calls[alertSpy.mock.calls.length - 1][0]).toBe('Alert sent to the host');
     expect(r.onHostAlerted).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the alert is being sent, the button says it is busy and Open Safe Return stays one press away', async () => {
+    let answer: (v: unknown) => void = () => {};
+    circle.postNeedHelp.mockReturnValue(new Promise((res) => { answer = res; }));
+    const m = await mount();
+    expect(m.queryByTestId('circle-need-help-safe-return')).toBeNull();
+    const sending = act(async () => { lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!(); await new Promise((res) => setTimeout(res, 0)); });
+    await sending;
+    const button = m.getByTestId('circle-need-help');
+    expect([button.props.accessibilityLabel, button.props.accessibilityState]).toEqual(['Alerting the host', { busy: true, disabled: true }]);
+    await fireEvent.press(m.getByTestId('circle-need-help-safe-return'));
+    expect(m.onNeedHelp).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ ok: true, data: { acknowledged: true } }); await new Promise((res) => setTimeout(res, 0)); });
+    expect(m.queryByTestId('circle-need-help-safe-return')).toBeNull();
+    expect(m.getByTestId('circle-need-help').props.accessibilityLabel).toBe('I need help');
   });
 
   it('Open Safe Return on a failure screen opens Safe Return', async () => {

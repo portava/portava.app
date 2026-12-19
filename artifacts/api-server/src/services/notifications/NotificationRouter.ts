@@ -13,8 +13,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue, acceptedAddresses } from "../../lib/pushRetryQueue.js";
+import { addressIsGone, isExpoPushAddress, pushEvidence, pushRetryClass, sendPushNotification } from "../../lib/push.js";
+import { PushRetryQueue, acceptedAddresses, noticePushExpired, LOST_ALERT_RECORD, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { TEMPLATES } from "./NotificationTemplateService.js";
@@ -327,7 +327,7 @@ export class NotificationRouter {
       }
 
       if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
-        await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens');
+        await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens', safetyPush ? LOST_ALERT_RECORD : {}); if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push has no address to go to; only the in-app notice exists');
         return;
       }
 
@@ -355,6 +355,15 @@ export class NotificationRouter {
         ...((pushChannelId ?? returnDelivery.channelId) !== undefined ? { channelId: pushChannelId ?? returnDelivery.channelId } : {}), ...(timeSensitiveTokens.length > 0 ? { timeSensitiveTokens } : {}),
       };
 
+      // Owner decision E holds for the first dispatch and for its recovery pass too: a notice
+      // past its lifetime is not pushed (a recovered dispatch can be hours old). A safety alert
+      // that ends this way leaves the failure record and the alarm, as an expired retry does.
+      if (noticePushExpired(notification, routerNow())) {
+        await this.logAttempt(notification.id, userId, 'push', 'failed', TOO_OLD, { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
+        if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push was past its lifetime before it could be sent, and was not sent');
+        return;
+      }
+
       // A deferred safety push (a read above failed) asks the provider nothing now and is queued.
       const pushResult: Awaited<ReturnType<typeof sendPushNotification>> = deferred
         ? { sent: 0, errors: [], retryable: true }
@@ -362,6 +371,11 @@ export class NotificationRouter {
 
       // ── Retry queue for transient failures ─────────────────────────────────
       if (pushResult.retryable) {
+        // An incoming call is a single attempt (owner decisions C and E): it is never queued.
+        if (notification.eventType === SINGLE_ATTEMPT_KIND) {
+          await this.logAttempt(notification.id, userId, 'push', 'failed', SINGLE_ATTEMPT, { tokenCount: tokens.length });
+          return;
+        }
         // Create a 'pending' delivery attempt — the retry queue will update it
         // to 'sent' or 'failed' once the delivery is resolved.
         // A deferred push keeps the status its failed read had before it was queued (pinned by
@@ -379,7 +393,7 @@ export class NotificationRouter {
           tokens:             pushResult.retryTokens ?? (tokens as string[]),
           payload:            pushPayload,
           audienceChecked, outcomeUnknown: pushResult.outcomeUnknown, acceptancePossible: pushResult.acceptancePossible,
-          deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs, eventAt: notification.createdAt,
+          deliveryAttemptId:  attemptId, retryAfterMs: pushResult.retryAfterMs, eventAt: notification.createdAt, eventType: notification.eventType,
           lastError:          deferred ?? 'transient failure on initial attempt',
           // What the provider took on this dispatch, so a safety retry that reads the current
           // addresses does not send to them a second time.
@@ -395,7 +409,7 @@ export class NotificationRouter {
         // A send split into several requests can name dead addresses in the requests that were
         // answered. They are cleared now, not left for a retry that no longer carries them.
         const deadBeforeRetry = pushResult.errors
-          .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials").map((e) => e.token);
+          .filter((e) => addressIsGone(e.error)).map((e) => e.token); // InvalidCredentials is not the address's fault (decision J): kept
         if (deadBeforeRetry.length > 0) {
           await this.cleanupStaleTokens(userId, deadBeforeRetry, (profile as any)?.expo_push_token ?? null);
         }
@@ -420,7 +434,7 @@ export class NotificationRouter {
       //                        separate rate-limit back-off strategy can be added
       //                        on top without touching the token registry.
       const staleTokens = pushResult.errors
-        .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials")
+        .filter((e) => addressIsGone(e.error)) // InvalidCredentials: wrong project credentials, paged (decision J); the address is kept
         .map((e) => e.token);
 
       const rateLimitedTokens = pushResult.errors
@@ -449,7 +463,7 @@ export class NotificationRouter {
         await this.logAttempt(notification.id, userId, 'push', 'failed',
           pushResult.refusedStatus !== undefined
             ? `push provider refused the request (HTTP ${pushResult.refusedStatus})`
-            : 'no address accepted the push', { tokenCount: tokens.length });
+            : 'no address accepted the push', { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
         // No retry follows a 4xx or an all-refused send. For a safety push that is a lost alert.
         if (pushRetryClass(pushPayload) === "safety") {
           routerAlarm(
@@ -681,6 +695,11 @@ async function pushSwitchState(db: SupabaseClient): Promise<"on" | "off" | "unre
 const SWITCH_UNREADABLE = "push switch unreadable";
 /** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */
 const NOT_READ: { data: any; error: any } = { data: null, error: null };
+
+let _testRouterNow: (() => number) | null = null;
+/** @internal Only call from tests whose notices carry a fixed date. Pass null to restore the clock. */
+export function _setTestRouterNow(fn: (() => number) | null): (() => number) | null { const before = _testRouterNow; _testRouterNow = fn; return before; }
+function routerNow(): number { return (_testRouterNow ?? Date.now)(); }
 
 let _testRouterAlarm: ((fields: Record<string, unknown>, message: string) => void) | null = null;
 /** @internal Only call from tests. Pass null to restore the log line. */

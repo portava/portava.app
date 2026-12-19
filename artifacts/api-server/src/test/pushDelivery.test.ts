@@ -31,11 +31,19 @@ import express from "express";
 
 import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
 import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
-import { PAGE_AGAIN_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
+import { PAGE_AGAIN_AFTER_MS, PAGER_RETRY_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import notificationsRouter from "../routes/notifications.js";
+
+// These tests were written when InvalidCredentials deleted the address, and use it to drive the
+// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
+// this file that say so run with the setting as shipped.
+import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid } from "../lib/push.js";
+import { before as _beforeAll, after as _afterAll } from "node:test";
+_beforeAll(() => _keepOnInvalid(false));
+_afterAll(() => _keepOnInvalid(null));
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -438,6 +446,46 @@ describe("sendPushNotification — a systemic provider failure is paged, once pe
     assert.equal(pages.length, 1);
     clock += 1; await send();
     assert.deepEqual([pages.length, pages[1]!.suppressedSince], [2, 5]);
+  });
+
+  // Review of 352c344f1 (low).
+  it("a page the pager did not take does not start the silence: it is tried again after a minute", async () => {
+    fresh();
+    let calls = 0;
+    setPushProviderPager(() => { calls++; throw new Error("pager down"); });
+    answer(401);
+    for (let i = 0; i < 50; i++) await send();
+    assert.equal(calls, 1, "inside the first minute: one try");
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 2);
+    setPushProviderPager(async () => { calls++; throw new Error("pager down"); });
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    await new Promise((r) => setImmediate(r));
+    clock += PAGER_RETRY_AFTER_MS; await send();
+    assert.equal(calls, 4, "a pager that rejects is tried again too");
+  });
+
+  it("whole requests refused as wrong (400, 407, 410) three times in a row are paged; an accepted request between ends the row", async () => {
+    fresh();
+    answer(400); await send(); await send();
+    assert.equal(pages.length, 0);
+    await send();
+    assert.deepEqual(pages.map((p) => p.key), ["requests_refused:400"]);
+    fresh();
+    answer(410); await send(); await send();
+    _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "ok", id: "t" }] }), { status: 200 }));
+    await send();
+    answer(410); await send(); await send();
+    assert.equal(pages.length, 0, "two, an accepted request, two");
+    answer(429); for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 0, "a 429 is a wait, not a wrong request");
+  });
+
+  it("a 200 with a request-level error and no tickets is paged by its code", async () => {
+    fresh();
+    _setTestFetch(async () => new Response(JSON.stringify({ errors: [{ code: "UNAUTHORIZED", message: "secret text that must not travel" }] }), { status: 200 }));
+    await send();
+    assert.deepEqual(pages.map((p) => [p.key, JSON.stringify(p).includes("secret text")]), [["request_errors:UNAUTHORIZED", false]]);
   });
 
   it("with no pager plugged in, or one that throws or rejects, the send still answers as before", async () => {

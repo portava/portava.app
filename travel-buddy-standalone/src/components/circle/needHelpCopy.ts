@@ -1,7 +1,9 @@
 /**
  * Owner decision K (2026-12-18): what a member reads when "Alert the host" did not go through.
  * The server answers with a reason (routes/circle.ts NEED_HELP_REASON); a request that never
- * got an answer is a connection failure. The wording below is the owner's.
+ * got an answer has an UNKNOWN outcome (services/circle.ts). The wording below is the owner's.
+ * The app has no knowledge of being offline before it sends, so "not sent" is never guessed
+ * from a missing answer.
  *
  *  - "Try Again" is offered only where a second press can succeed.
  *  - "Open Safe Return" is offered on every one of these.
@@ -23,14 +25,20 @@ export function needHelpFailureCopy(
       return say('Alert not sent', `There’s no host linked to this ${place}. Open Safe Return or contact someone you trust directly.`);
     case 'requester_is_host':
       return say('Alert not sent', `You’re the host of this ${place}. Open Safe Return or contact someone you trust directly.`);
-    case 'delivery_uncertain':
-      return say('Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.');
     case 'host_unreachable':
       return say('Alert not sent', 'Your host can’t receive alerts right now. Contact them directly or open Safe Return.');
   }
+  // The alert may have been stored and pushed: the server could not confirm it, or its answer never
+  // arrived (no reply inside the time limit, a dropped connection, a gateway's 502 or 504, a reply
+  // that could not be read). Never "not sent", and no "Try Again": a second press could alert twice.
+  const unknown = failure.reason == null || UNKNOWN_OUTCOME.has(failure.reason) || failure.status === 502 || failure.status === 504;
+  if (unknown) return say('Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.');
   // Refusals the server makes before it looks for the host. Their wording was here before decision K.
   if (failure.status === 429) return say('Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.');
   if (failure.status === 403) return say('Alert not sent', 'You are not a member of this circle, so the host could not be alerted.');
-  // `not_sent`, a server error, or no answer at all: nothing was submitted, and trying again can help.
+  // Known not to have been sent: the server said `not_sent`, the server itself refused or failed
+  // before it reached the host step, or the app has no server to ask. Trying again can help.
   return say('Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true);
 }
+
+const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set(['delivery_uncertain', 'no_answer', 'unreadable_answer', 'unknown']);

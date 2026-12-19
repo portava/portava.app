@@ -54,6 +54,52 @@ describe('MAP-F08 postNeedHelp', () => {
     const r = await postNeedHelp('trip', 't-1');
     expect(r.ok).toBe(false);
   });
+
+  // Review of 352c344f1: from the server's answer to the words on the screen, through the real service.
+  const { needHelpFailureCopy } = require('../../components/circle/needHelpCopy.ts');
+  const shown = async () => {
+    const r = await postNeedHelp('trip', 't-1');
+    const copy = needHelpFailureCopy({ reason: r.error, status: r.status }, 'trip');
+    return [r.error, copy.title, copy.retry];
+  };
+  it.each([
+    [200, { acknowledged: false, reason: 'no_host' }, ['no_host', 'Alert not sent', false]],
+    [200, { acknowledged: false, reason: 'requester_is_host' }, ['requester_is_host', 'Alert not sent', false]],
+    [200, { acknowledged: false, reason: 'host_unreachable' }, ['host_unreachable', 'Alert not sent', false]],
+    [200, { acknowledged: false, reason: 'not_sent' }, ['not_sent', 'Alert not sent', true]],
+    [200, { acknowledged: false, reason: 'delivery_uncertain' }, ['delivery_uncertain', 'Alert status unknown', false]],
+    [200, { acknowledged: false }, ['unreadable_answer', 'Alert status unknown', false]],
+    [500, { error: 'internal' }, ['internal', 'Alert not sent', true]],
+    [500, null, ['unreadable_answer', 'Alert status unknown', false]],
+    [502, { error: 'bad gateway' }, ['unreadable_answer', 'Alert status unknown', false]],
+    [504, null, ['unreadable_answer', 'Alert status unknown', false]],
+  ])('a %s answer %j reaches the screen as %j', async (status, body, expected) => {
+    respond(status, body);
+    await expect(shown()).resolves.toEqual(expected);
+  });
+  it('the host texts differ by reason', async () => {
+    const bodies = ['no_host', 'requester_is_host', 'host_unreachable'].map((reason) => needHelpFailureCopy({ reason, status: 200 }, 'trip').body);
+    expect(new Set(bodies).size).toBe(3);
+  });
+  it('a body that cannot be read, and a request that throws, have an unknown outcome', async () => {
+    (global as any).fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => { throw new Error('cut off'); } }));
+    await expect(shown()).resolves.toEqual(['unreadable_answer', 'Alert status unknown', false]);
+    (global as any).fetch = jest.fn(async () => { throw new Error('connection dropped'); });
+    await expect(shown()).resolves.toEqual(['no_answer', 'Alert status unknown', false]);
+  });
+  it('no answer inside ten seconds: the app stops waiting and says the outcome is unknown', async () => {
+    jest.useFakeTimers();
+    try {
+      (global as any).fetch = jest.fn(() => new Promise(() => {}));
+      const pending = shown();
+      await jest.advanceTimersByTimeAsync(9_999);
+      let settled = false; void pending.then(() => { settled = true; });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(2);
+      await expect(pending).resolves.toEqual(['no_answer', 'Alert status unknown', false]);
+    } finally { jest.useRealTimers(); }
+  });
 });
 
 describe('PLAT-F11 removeCircleMember', () => {

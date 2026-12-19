@@ -26,7 +26,7 @@
  *     read it would show up).
  */
 import { createHash } from "node:crypto";
-import type { NotificationRow } from "../NotificationService.js";
+import type { NotificationRow } from "../NotificationService.js"; import { _setTestRouterNow } from "../NotificationRouter.js";
 
 export const USER = "aa000000-0000-4000-8000-0000000000aa";
 
@@ -106,6 +106,8 @@ export async function runRouterMatrix(
 ): Promise<Decision[]> {
   const out: Decision[] = [];
   const rows = matrixRows(templates);
+  // The notices here carry a fixed date; the router's lifetime check (decision E) reads this clock for the run.
+  const clockBefore = _setTestRouterNow(() => Date.parse("2026-10-12T00:00:00.000Z"));
   const prevSwitch = process.env.PUSH_IOS_TIME_SENSITIVE_ENTITLED;
   try {
     for (const sw of ["off", "on"] as const) {
@@ -134,6 +136,7 @@ export async function runRouterMatrix(
   } finally {
     if (prevSwitch === undefined) delete process.env.PUSH_IOS_TIME_SENSITIVE_ENTITLED; else process.env.PUSH_IOS_TIME_SENSITIVE_ENTITLED = prevSwitch;
     setFetch(null);
+    _setTestRouterNow(clockBefore);
   }
   return out;
 }

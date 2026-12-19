@@ -85,8 +85,8 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         showNeedHelpFailure({ reason: res.error, status: res.status });
       }
     } catch {
-      // No answer at all: nothing was submitted, and trying again can help.
-      showNeedHelpFailure({});
+      // No answer at all: the alert may or may not have been stored. "Alert status unknown".
+      showNeedHelpFailure({ reason: 'no_answer' });
     } finally {
       setAlerting(false);
     }
@@ -173,12 +173,20 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         onPress={handleNeedHelp}
         disabled={Boolean(disabled) || alerting}
         accessibilityRole="button"
-        accessibilityLabel="I need help"
+        accessibilityLabel={alerting ? 'Alerting the host' : 'I need help'}
+        accessibilityState={{ busy: alerting, disabled: Boolean(disabled) || alerting }}
         testID="circle-need-help"
       >
         {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}
         <Text style={s.helpText}>{alerting ? 'Alerting the host…' : 'I need help'}</Text>
       </Pressable>
+      {alerting ? (
+        // Safe Return stays one press away while the host alert is being sent (up to ten seconds).
+        <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
+          <Shield size={14} color="#B71C1C" />
+          <Text style={s.helpText}>Open Safe Return</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

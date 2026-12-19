@@ -20,9 +20,17 @@ import assert from "node:assert/strict";
 
 import { _setTestRetryAlarm, _setTestResendWhenUnknown, SWITCH_UNREADABLE_TOO_LONG, TOO_OLD_UNCONFIRMED } from "../lib/pushRetryQueue.js";
 import { THREAD_SAFETY_SOURCE, SAFE_RETURN_SOURCE, _setTestEndWhenNoLongerTrue } from "../lib/pushRetrySafety.js";
-import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, pushLifetimeMs, WAIT_TOO_LONG, ATTEMPTS_USED_UP, PUSH_NOT_WANTED_NOW, ACCEPTED_UNCONFIRMED, NO_STATUS_YET, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, pushLifetimeMs, pushIsBacked, WAIT_TOO_LONG, ATTEMPTS_USED_UP, PUSH_NOT_WANTED_NOW, ACCEPTED_UNCONFIRMED, NO_STATUS_YET, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
 import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
+
+// These tests were written when InvalidCredentials deleted the address, and use it to drive the
+// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
+// this file that say so run with the setting as shipped.
+import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid, _setTestKeepAddressOnInvalidCredentials } from "../lib/push.js";
+import { before as _beforeAll, after as _afterAll } from "node:test";
+_beforeAll(() => _keepOnInvalid(false));
+_afterAll(() => _keepOnInvalid(null));
 // The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
 // exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
 _allowRetryAudience(async () => true);
@@ -4646,13 +4654,21 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
   // Owner decision E (2026-12-18). The second half pinned one hour for every other push.
   it("an incoming-call push is ended once it is older than its ring (45 s); an ordinary push after 15 minutes; one with no notice behind it after 5", async () => {
     assert.deepEqual(PUSH_USEFUL_FOR_MS, {
-      "call.incoming": 45_000, "layover.return.leave_now": 600_000, "layover.return.get_help": 600_000,
+      "call.incoming": 45_000, layover_return: 600_000,
       "circle.need_help_host_alert": 900_000, "needs_help_triggered": 900_000, "telegraph.safety_all_clear": 900_000, "safe_return.cleared": 900_000,
       "safe_return.missed": 1_800_000, safety: 1_800_000, unbacked: 300_000, default: 900_000,
     });
     const TOO_OLD = "queued too long ago to be worth sending";
-    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(46)), { sends: 0, status: "failed", error: TOO_OLD });
-    assert.equal((await run(row({ eventType: "call.incoming" }), at(44))).sends, 1);
+    // Review of 352c344f1: a call is a single attempt. It is no longer queued; a row found queued
+    // (from before) is ended unsent, inside its 45 seconds as well as after them.
+    const ONE_ATTEMPT = "an incoming call is a single attempt: it is not sent again";
+    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(46)), { sends: 0, status: "failed", error: ONE_ATTEMPT });
+    assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(4)), { sends: 0, status: "failed", error: ONE_ATTEMPT });
+    const stored = makeFakeClient([]);
+    assert.equal(await new PushRetryQueue(stored as never).enqueue({
+      notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { eventType: "call.incoming" } }, deliveryAttemptId: ATTEMPT_ID,
+    }), true);
+    assert.equal((stored.insertedRows["push_retry_queue"] ?? []).length, 0, "a call is never queued");
     assert.equal((await run(row({ eventType: "trip.updated" }), at(899))).sends, 1);
     assert.deepEqual(await run(row({ eventType: "trip.updated" }), at(901)), { sends: 0, status: "failed", error: TOO_OLD });
     assert.equal((await run(row({}, null), at(299))).sends, 1);
@@ -4666,7 +4682,32 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
       of({ eventType: "telegraph.sos", category: "safety" }), of({ eventType: "telegraph.safety_all_clear", category: "safety" }),
       of({ eventType: "layover.return.leave_now" }), of({ eventType: "trip.updated" }), of({ eventType: "trip.updated" }, false),
       of({ eventType: "safety" }), of({ eventType: "unbacked" }), of({ eventType: "default" }, false), of({ eventType: "call.incoming" }, false) * 60,
-    ], [15, 30, 30, 15, 10, 15, 5, 15, 15, 5, 45]);
+      of({ eventType: "layover.return.start_heading_back" }), of({ eventType: "layover.return.get_help" }), of({ eventType: "layover_return" }),
+    ], [15, 30, 30, 15, 10, 15, 5, 15, 15, 5, 45, 10, 10, 15]);
+  });
+
+  // Review of 352c344f1: a producer's metadata.eventType overwrites data.eventType ("leave now" travels as
+  // 'flight_delay'), so the lifetime is read from the notice's own event type, stored beside the event time.
+  it("E: the lifetime follows the notice's own event type, not the one in the data sent to the phone", () => {
+    const stored = { ...BASE_PAYLOAD, data: { eventType: "flight_delay", category: "airport" }, eventKind: "layover.return.leave_now" };
+    assert.equal(pushLifetimeMs(stored as never) / 60_000, 10, "stored by the router at queueing");
+    assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { eventType: "flight_delay" } } as never, true, "layover.return.get_help") / 60_000, 10, "an older row: from the notice the worker read");
+    assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { eventType: "flight_delay" } } as never) / 60_000, 15, "nothing else known: the data's");
+  });
+
+  it("E: a push that names an event or a trip has something behind it (15 minutes); one that names nothing has 5", () => {
+    assert.deepEqual([
+      pushIsBacked(null, { ...BASE_PAYLOAD, data: { eventId: "e1", type: "event_cancelled" } } as never),
+      pushIsBacked(null, { ...BASE_PAYLOAD, data: { tripId: "t1", type: "trip_invite_received" } } as never),
+      pushIsBacked(null, { ...BASE_PAYLOAD, data: { type: "memory_tag" } } as never), pushIsBacked(null, BASE_PAYLOAD as never), pushIsBacked(NOTIF_ID, BASE_PAYLOAD as never),
+    ], [true, true, false, false, true]);
+  });
+
+  it("E: an event time in the future does not lengthen the life: it counts from the queueing at the latest", async () => {
+    const ahead = new Date(Date.parse(QUEUED_AT) + 24 * 3_600_000).toISOString();
+    const stored = () => ({ ...row({ eventType: "trip.updated" }), payload: { ...BASE_PAYLOAD, data: { eventType: "trip.updated" }, eventAt: ahead } });
+    assert.equal((await run(stored() as never, at(899))).sends, 1);
+    assert.deepEqual(await run(stored() as never, at(901)), { sends: 0, status: "failed", error: "queued too long ago to be worth sending" });
   });
 
   it("E: the lifetime counts from the original event, and a retry never extends it", async () => {
@@ -4768,8 +4809,9 @@ describe("PushRetryQueue — a retry that waited while push was switched off", (
   });
 
   it("push back on after two days: an incoming call is ended as too old, not sent", async () => {
+    // Since the review of 352c344f1 a call found queued is ended as a single attempt, whatever its age.
     assert.deepEqual(await tick(true, TWO_DAYS_LATER, "call.incoming"),
-      { sends: 0, status: "failed", error: "queued too long ago to be worth sending" });
+      { sends: 0, status: "failed", error: "an incoming call is a single attempt: it is not sent again" });
   });
 
   it("push back on inside the useful time: the audience is asked again, and a block made meanwhile stops the push", async () => {
@@ -5440,7 +5482,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
   });
 
   it("E: a push the first dispatch never put through the preference filter (no priority in its payload) is not checked here either", async () => {
-    const call = life([], { data: { ...CALL, priority: undefined } });
+    const call = life([], { data: { ...ORDINARY, priority: undefined } }); // was a call; a queued call is no longer sent at all
     const reads = withPreferences(call, { prefs: { push_enabled: false } });
     await call.run(5);
     assert.deepEqual([call.item.status, call.sends.length, reads], ["sent", 1, []]);
@@ -5456,6 +5498,68 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const ordinary = life([R503, R503, R503], { data: ORDINARY });
     await ordinary.run(1_000);
     assert.deepEqual([ordinary.item.status, (attemptWrites(ordinary.db).at(-1)!.metadata as { operationalFailure?: boolean }).operationalFailure, ordinary.alarms.length], ["failed", undefined, 0]);
+  });
+
+  // ── Review of 352c344f1: protections that no test held ─────────────────────
+  const STANDS = { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null };
+  const before = (minutes: number) => new Date(Date.parse(QUEUED_AT) - minutes * 60_000).toISOString();
+
+  it("E: a row with no stored event time is timed from its notice's created_at, not from its own", async () => {
+    const old = life([], { data: ORDINARY, noticeId: NOTIF_ID, fake: { notice: { ...STANDS, event_type: "trip.updated", created_at: before(14) } } });
+    old.item.next_retry_at = new Date(Date.parse(QUEUED_AT) + 90_000).toISOString();
+    await old.run(120);
+    assert.deepEqual([old.item.status, old.item.last_error, old.sends.length], ["failed", "queued too long ago to be worth sending", 0]);
+    // Control: the same row with a notice made when the row was queued is sent.
+    const fresh = life([], { data: ORDINARY, noticeId: NOTIF_ID, fake: { notice: { ...STANDS, event_type: "trip.updated", created_at: QUEUED_AT } } });
+    fresh.item.next_retry_at = new Date(Date.parse(QUEUED_AT) + 90_000).toISOString();
+    await fresh.run(120);
+    assert.deepEqual([fresh.item.status, fresh.sends.length], ["sent", 1]);
+  });
+
+  it("E: an older row's lifetime is read from the notice's event type when the data names another", async () => {
+    const warning = life([], { data: { category: "airport", eventType: "flight_delay", priority: "urgent" }, noticeId: NOTIF_ID, fake: { notice: { ...STANDS, event_type: "layover.return.leave_now", created_at: QUEUED_AT } } });
+    warning.item.next_retry_at = new Date(Date.parse(QUEUED_AT) + 11 * 60_000).toISOString();
+    await warning.run(12 * 60);
+    assert.deepEqual([warning.item.status, warning.item.last_error, warning.sends.length], ["failed", "queued too long ago to be worth sending", 0], "eleven minutes after a ten-minute warning");
+  });
+
+  it("E: a safety alert with no address waits only until the EVENT's lifetime is over, not the queue row's", async () => {
+    const waiting = life([], { marks: { eventAt: before(29) }, noticeId: NOTIF_ID, fake: { currentAddresses: () => [], notice: STANDS } });
+    await waiting.run(300);
+    assert.deepEqual([waiting.item.status, waiting.item.last_error, waiting.alarms.length], ["failed", "no current destination for this recipient", 1], "29 minutes old when queued: over inside five more");
+  });
+
+  it("E: the pass that ends overdue safety rows while the switch is unreadable counts from the event too", async () => {
+    const overdue = life([], { marks: { eventAt: before(120) }, fake: { pushSwitchUnreadable: true } });
+    await new PushRetryQueue(overdue.db as never).processQueue();
+    for (const call of overdue.db.updateCalls) if (call.table === "push_retry_queue" && call.filters.id === QUEUE_ROW_ID) Object.assign(overdue.item, call.patch);
+    assert.deepEqual([overdue.item.status, overdue.item.last_error, overdue.alarms.length, overdue.sends.length], ["failed", SWITCH_UNREADABLE_TOO_LONG, 1, 0]);
+  });
+
+  it("E: no operational failure record when an address had accepted the alert, nor on a deliberate end", async () => {
+    const reached = life(Array.from({ length: 40 }, () => R503), { marks: { accepted: ["ExponentPushToken[otherPhone]"] } });
+    await reached.run(2_200);
+    const last = (l: ReturnType<typeof life>) => attemptWrites(l.db).at(-1)!.metadata as { operationalFailure?: boolean; fallbackChannel?: string };
+    assert.deepEqual([reached.item.status, last(reached).operationalFailure, last(reached).fallbackChannel], ["failed", undefined, undefined]);
+
+    const dismissed = life([], { noticeId: NOTIF_ID, fake: { notice: { ...STANDS, dismissed_at: QUEUED_AT } } });
+    await dismissed.run(60);
+    assert.deepEqual([dismissed.item.status, dismissed.item.last_error, last(dismissed).operationalFailure, dismissed.alarms.length],
+      ["failed", "notice dismissed, expired or gone before the retry", undefined, 0]);
+  });
+
+  it("J: InvalidCredentials keeps the address (the setting as shipped); DeviceNotRegistered still clears it", async () => {
+    _setTestKeepAddressOnInvalidCredentials(null);
+    try {
+      const cleared: string[][] = [];
+      _setTestClearDeadTokens(async (_db, tokens) => { cleared.push([...tokens]); });
+      const wrong = life([{ sent: 0, errors: [{ token: PUSH_TOKEN, error: "InvalidCredentials" }] }], { data: ORDINARY });
+      await wrong.run(10);
+      assert.deepEqual(cleared, [], "wrong project credentials are not the address's fault");
+      const gone = life([{ sent: 0, errors: [{ token: PUSH_TOKEN, error: "DeviceNotRegistered" }] }], { data: ORDINARY });
+      await gone.run(10);
+      assert.deepEqual(cleared, [[PUSH_TOKEN]]);
+    } finally { _setTestKeepAddressOnInvalidCredentials(false); _setTestClearDeadTokens(null); }
   });
 
   // ── Review of 42928f715 ────────────────────────────────────────────────────
@@ -5596,7 +5700,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 
   it("layover leave-now and get-help end after ten minutes (provisional), not an hour", async () => {
     for (const eventType of ["layover.return.leave_now", "layover.return.get_help"]) {
-      assert.equal(PUSH_USEFUL_FOR_MS[eventType], 600_000);
+      assert.equal(pushLifetimeMs({ title: "", body: "", data: { eventType } }), 600_000);
       const l = life([], { data: { category: "airport", eventType, priority: "urgent" } });
       l.item.next_retry_at = new Date(Date.parse(QUEUED_AT) + 660_000).toISOString();
       await l.run(700);

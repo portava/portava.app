@@ -22,8 +22,17 @@ import {
   _resetCleanupFailureCount,
   _getCleanupFailureCount,
   _notificationRouterLogger,
+  _setTestRouterAlarm,
 } from "../services/notifications/NotificationRouter.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
+
+// These tests were written when InvalidCredentials deleted the address, and use it to drive the
+// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
+// this file that say so run with the setting as shipped.
+import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid } from "../lib/push.js";
+import { before as _beforeAll, after as _afterAll } from "node:test";
+_beforeAll(() => _keepOnInvalid(false));
+_afterAll(() => _keepOnInvalid(null));
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -105,6 +114,8 @@ interface FakeDbOpts {
   deleteDeviceError?: Error | null;
   /** When set, profiles UPDATE (null legacy token) returns this error instead of succeeding. */
   profilesUpdateError?: Error | null;
+  /** Only push_notifications_enabled reads as on; every other flag as off. */
+  onlyPushSwitchOn?: boolean;
   /** When set, rent_buddy_profiles UPDATE returns this error instead of succeeding. */
   rentBuddyUpdateError?: Error | null;
 }
@@ -189,6 +200,8 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
             // Return enabled=true by default so the push kill-switch doesn't
             // suppress push in tests that don't explicitly test the disabled state.
             if (table === "feature_flags") {
+              // `onlyPushSwitchOn`: every other flag is off, so the Compass gate's per-category block flags do not hold ordinary notices.
+              if (opts.onlyPushSwitchOn) return { data: { enabled: eqFilters.flag === "push_notifications_enabled" }, error: null };
               return { data: { enabled: true }, error: null };
             }
             return { data: null, error: null };
@@ -1367,5 +1380,92 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       0,
       "cleanup failure counter must reset to 0 after a healthy call following lone Step 2 failures",
     );
+  });
+});
+
+// ── Review of 352c344f1: the first dispatch ──────────────────────────────────
+// The lifetimes of owner decision E held for retries only; a call is a single attempt; a
+// safety alert that reaches nobody on its first dispatch leaves the same record as a lost retry.
+// The cases that are not safety alerts travel as `admin`, which is not a safety class and which the
+// Compass gate lets through at urgent priority.
+describe("NotificationRouter — first dispatch: lifetime, single-attempt calls, lost safety alerts", () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const status = (s: number) => (async () => ({ ok: false, status: s, headers: new Headers(), json: async () => ({}) })) as any;
+  let alarms: string[] = [];
+  beforeEach(() => { alarms = []; _setTestRouterAlarm((_f, message) => { alarms.push(message); }); });
+  afterEach(() => { _setTestRouterAlarm(null); _keepOnInvalid(false); });
+  const pushAttempts = (db: FakeDb) => db.deliveryAttempts.filter((a) => a.channel === "push");
+  const route = async (notice: Partial<NotificationRow>, fetchImpl: any = okFetch, dbOpts: FakeDbOpts = {}) => {
+    let asked = 0;
+    _setTestFetch((async (...a: any[]) => { asked++; return fetchImpl(...a); }) as any);
+    const db = makeFakeDb({ onlyPushSwitchOn: true, ...dbOpts });
+    await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
+    return { db, asked, attempts: pushAttempts(db) };
+  };
+
+  it("a retry is queued with the notice's own created_at and event type, whatever the data sent to the phone says", async () => {
+    const createdAt = minutesAgo(5);
+    const r = await route({ category: "airport", eventType: "layover.return.leave_now", metadata: { eventType: "flight_delay" } as any, createdAt }, status(503));
+    assert.equal(r.db.retryQueueInserts.length, 1);
+    const stored = r.db.retryQueueInserts[0].payload;
+    assert.deepEqual([stored.eventAt, stored.eventKind, stored.data.eventType], [createdAt, "layover.return.leave_now", "flight_delay"]);
+  });
+
+  it("an incoming call that meets a 503 is not queued: one request, and its attempt says why", async () => {
+    const r = await route({ category: "admin", eventType: "call.incoming", priority: "urgent", createdAt: minutesAgo(0) }, status(503));
+    assert.deepEqual([r.asked, r.db.retryQueueInserts.length], [1, 0]);
+    assert.deepEqual(r.attempts.map((a) => [a.status, a.error_message]), [["failed", "an incoming call is a single attempt: it is not sent again"]]);
+  });
+
+  for (const [name, notice, safety] of [
+    ["a call two minutes old", { category: "admin", eventType: "call.incoming", createdAt: minutesAgo(2) }, false],
+    ["a missed check-in 40 minutes old", { category: "safe_return", eventType: "safe_return.missed", createdAt: minutesAgo(40) }, true],
+    ["an ordinary notice left for two days (a recovered dispatch)", { category: "admin", eventType: "trip.updated", createdAt: minutesAgo(2 * 24 * 60) }, false],
+    ["a leave-now warning 11 minutes old", { category: "airport", eventType: "layover.return.leave_now", createdAt: minutesAgo(11) }, false],
+  ] as const) {
+    it(`${name} is past its lifetime: not sent, recorded as failed${safety ? ", with the failure record and the alarm" : ""}`, async () => {
+      const r = await route(notice as Partial<NotificationRow>);
+      assert.deepEqual([r.asked, r.db.retryQueueInserts.length], [0, 0]);
+      assert.deepEqual(r.attempts.map((a) => [a.status, a.error_message]), [["failed", "queued too long ago to be worth sending"]]);
+      assert.deepEqual([r.attempts[0].metadata?.operationalFailure ?? false, alarms.length], [safety, safety ? 1 : 0]);
+      if (safety) assert.equal(r.attempts[0].metadata.fallbackChannel, "none: no fallback channel is configured");
+    });
+  }
+
+  it("inside the lifetime the same notices are sent", async () => {
+    for (const notice of [
+      { category: "safe_return", eventType: "safe_return.missed", createdAt: minutesAgo(29) },
+      { category: "admin", eventType: "trip.updated", createdAt: minutesAgo(14) },
+      { category: "airport", eventType: "layover.return.leave_now", createdAt: minutesAgo(9) },
+    ]) {
+      const r = await route(notice as Partial<NotificationRow>);
+      assert.deepEqual([r.asked, r.attempts.map((a) => a.status)], [1, ["sent"]], notice.eventType);
+    }
+  });
+
+  it("a safety alert refused for good on its first dispatch carries the failure record; an ordinary push does not", async () => {
+    const lost = await route({ category: "safe_return", eventType: "safe_return.missed" }, status(401));
+    assert.deepEqual([lost.attempts[0].status, lost.attempts[0].metadata.operationalFailure, lost.attempts[0].metadata.fallbackChannel, alarms.length],
+      ["failed", true, "none: no fallback channel is configured", 1]);
+    alarms = [];
+    const ordinary = await route({ category: "admin", eventType: "trip.updated", priority: "urgent" }, status(401));
+    assert.deepEqual([ordinary.attempts[0].status, ordinary.attempts[0].metadata.operationalFailure, alarms.length], ["failed", undefined, 0]);
+  });
+
+  it("a safety alert for somebody with no push address raises the alarm and carries the failure record", async () => {
+    const r = await route({ category: "safe_return", eventType: "safe_return.missed" }, okFetch, { deviceTokens: [] });
+    assert.deepEqual([r.asked, r.attempts.map((a) => [a.status, a.error_message, a.metadata?.operationalFailure]), alarms.length],
+      [0, [["suppressed", "no push tokens", true]], 1]);
+    alarms = [];
+    const ordinary = await route({ category: "admin", eventType: "trip.updated", priority: "urgent" }, okFetch, { deviceTokens: [] });
+    assert.deepEqual([ordinary.attempts.map((a) => [a.status, a.metadata?.operationalFailure]), alarms.length], [[["suppressed", undefined]], 0]);
+  });
+
+  it("InvalidCredentials keeps the address (the setting as shipped); DeviceNotRegistered deletes it", async () => {
+    _keepOnInvalid(null);
+    const wrong = await route({}, invalidCredFetch);
+    assert.deepEqual([wrong.db.deletedDeviceTokens, wrong.db.profilesNulled], [[], []]);
+    const gone = await route({}, deviceNotRegisteredFetch);
+    assert.equal(gone.db.deletedDeviceTokens.length, 1);
   });
 });

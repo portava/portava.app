@@ -78,6 +78,9 @@ let noticeInsertDelayMs = 0;
 let readBackOwner: string | null = null;
 /** Who hosts the trip; null for a trip with no host on record. */
 let tripOwner: string | null = HOST;
+const REACHABLE_HOST = { pushSwitch: "on" as "on" | "off" | "unreadable", status: "active", addresses: ["ExponentPushToken[host1]"], legacyAddress: null as string | null, prefs: null as Record<string, unknown> | null, devicesUnreadable: false };
+let host = { ...REACHABLE_HOST };
+let slowReads: { table: string; ms: number } | null = null;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
@@ -104,6 +107,11 @@ function makeClient(o: { failReads?: string[] }) {
       }
       if (op !== "select") return { data: null, error: null };
       if (failReads.has(table)) return { data: null, error: DB_ERROR };
+      // The host, as the reach check reads them (lib/needHelpReach.ts). By default a push can reach the host.
+      if (table === "feature_flags") return host.pushSwitch === "unreadable" ? { data: null, error: DB_ERROR } : { data: { enabled: host.pushSwitch === "on" }, error: null };
+      if (table === "notification_devices") return host.devicesUnreadable ? { data: null, error: DB_ERROR } : { data: host.addresses.map((push_token) => ({ push_token })), error: null };
+      if (table === "notification_preferences") return { data: host.prefs, error: null };
+      if (table === "profiles" && eq.id === HOST && tripOwner === HOST) return { data: { id: HOST, account_status: host.status, expo_push_token: host.legacyAddress }, error: null };
       if (table === "profiles") return { data: { id: USER, account_status: "active", handle: "u", name: null, display_name: null }, error: null };
       if (table === "trip_members") return { data: { user_id: USER, role: "member", status: "accepted", trip_id: TRIP }, error: null };
       if (table === "trips") return { data: { owner_id: tripOwner, title: "Trip" }, error: null };
@@ -112,7 +120,7 @@ function makeClient(o: { failReads?: string[] }) {
     const b: any = new Proxy({}, {
       get(_t, prop) {
         if (typeof prop === "symbol") return undefined;
-        const slow = async () => { if (op === "insert" && table === "notifications" && noticeInsertDelayMs > 0) await new Promise((r) => setTimeout(r, noticeInsertDelayMs)); return settle(); };
+        const slow = async () => { if (op === "insert" && table === "notifications" && noticeInsertDelayMs > 0) await new Promise((r) => setTimeout(r, noticeInsertDelayMs)); if (op === "select" && slowReads?.table === table) await new Promise((r) => setTimeout(r, slowReads!.ms)); return settle(); };
         if (prop === "then") return (res: any, rej: any) => slow().then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => slow();
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {
@@ -131,7 +139,7 @@ function makeClient(o: { failReads?: string[] }) {
 }
 
 function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number; failNoticeReadBacks?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0; tripOwner = HOST;
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0; noticeReadBacks = 0; readBackOwner = null; noticeInsertDelayMs = 0; tripOwner = HOST; host = { ...REACHABLE_HOST };
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -291,7 +299,7 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
 // The app words each case itself and offers "Try Again" for `not_sent` only.
 describe("POST /circle/contexts/trip/:id/need-help — the reason for the app to word", () => {
   // This file sends more than the route's 20 requests a minute for one person; the limit is not what is tested here.
-  before(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
+  beforeEach(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
   after(async () => { (await import("../lib/rateLimit.js"))._resetRateLimit("circle_need_help", USER); });
   it("stored: no reason", async () => {
     install({});
@@ -332,6 +340,75 @@ describe("POST /circle/contexts/trip/:id/need-help — the reason for the app to
       assert.deepEqual([late.body.acknowledged, late.body.reason], [false, "delivery_uncertain"]);
       await new Promise((r) => setTimeout(r, 300));
     } finally { NEED_HELP_CONFIRM.waitMs = 1_000; NEED_HELP_CONFIRM.limitMs = 5_000; noticeInsertDelayMs = 0; }
+  });
+
+  // Review of 352c344f1 (high): "stored" was answered as "alerted" although no push could arrive.
+  for (const [name, change] of [
+    ["no push address at all", { addresses: [] }],
+    ["only an address the provider client would not send to", { addresses: ["not-a-push-address"] }],
+    ["push switched off for everyone", { pushSwitch: "off" }],
+    ["push off and the safety override off", { prefs: { push_enabled: false, safety_override: false } }],
+    ["an account that is not active", { status: "deactivated" }],
+  ] as const) {
+    it(`a host no push can reach (${name}): host_unreachable, not acknowledged, and the in-app notice is still stored`, async () => {
+      install({});
+      host = { ...host, ...(change as object) };
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, r.body.reason, storedNotices.length], [200, false, false, "host_unreachable", 1]);
+      assert.match(r.body.message, /can't receive alerts right now/);
+    });
+  }
+
+  it("every unreachable host gets the same answer, so the asker learns nothing about which reason it was", async () => {
+    const answers: string[] = [];
+    for (const change of [{ addresses: [] }, { pushSwitch: "off" as const }, { prefs: { push_enabled: false, safety_override: false } }, { status: "deactivated" }]) {
+      install({});
+      host = { ...host, ...change };
+      answers.push(JSON.stringify((await post(PATH)).body));
+    }
+    assert.equal(new Set(answers).size, 1, answers.join(" | "));
+  });
+
+  it("push off with the safety override on, or only the old profile address: a push can go, so the host is being alerted", async () => {
+    install({});
+    host = { ...host, prefs: { push_enabled: false, safety_override: true } };
+    assert.deepEqual([(await post(PATH)).body.acknowledged], [true]);
+    install({});
+    host = { ...host, addresses: [], legacyAddress: "ExponentPushToken[old1]" };
+    assert.deepEqual([(await post(PATH)).body.acknowledged], [true]);
+  });
+
+  it("a push switch or an address list that cannot be read: delivery_uncertain, neither 'alerted' nor 'not sent'", async () => {
+    install({});
+    host = { ...host, pushSwitch: "unreadable" };
+    const a = await post(PATH);
+    assert.deepEqual([a.body.acknowledged, a.body.reason, storedNotices.length], [false, "delivery_uncertain", 1]);
+    install({});
+    host = { ...host, devicesUnreadable: true };
+    const b = await post(PATH);
+    assert.deepEqual([b.body.acknowledged, b.body.reason], [false, "delivery_uncertain"]);
+  });
+
+  it("the message never contradicts the reason", async () => {
+    install({}); tripOwner = USER;
+    assert.doesNotMatch((await post(PATH)).body.message, /alerting your host/i);
+    install({}); host = { ...host, pushSwitch: "unreadable" };
+    const uncertain = (await post(PATH)).body.message as string;
+    assert.match(uncertain, /could not confirm/);
+    assert.doesNotMatch(uncertain, /could not alert your host/);
+  });
+
+  it("the whole host step has one time limit: a host lookup that does not answer is 'not sent', inside the limit", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.stepLimitMs = 150;
+    try {
+      install({});
+      slowReads = { table: "trips", ms: 2_000 };
+      const started = Date.now();
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.reason, storedNotices.length], [200, false, "not_sent", 0]);
+      assert.ok(Date.now() - started < 1_500, `answered after ${Date.now() - started} ms`);
+    } finally { NEED_HELP_CONFIRM.stepLimitMs = 8_000; slowReads = null; }
   });
 
   it("the six outcomes and their reasons, as the app reads them", async () => {

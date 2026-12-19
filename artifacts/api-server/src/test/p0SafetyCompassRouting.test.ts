@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { _setTestFetch } from "../lib/push.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
-import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
+import { NotificationRouter, _setTestRouterNow } from "../services/notifications/NotificationRouter.js"; _setTestRouterNow(() => Date.parse("2026-10-17T00:00:00.000Z")); // the notices here carry a fixed date; the router's lifetime check (decision E) reads this clock
 import { runRouterMatrix, quietWindowAroundNow, type Decision } from "../services/notifications/__tests__/routerDecisionMatrix.js";
 import { bandFor } from "../domain/telegraph/policies/attentionLadder.js";
 

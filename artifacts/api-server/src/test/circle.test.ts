@@ -988,7 +988,11 @@ describe("POST /circle/contexts/:type/:id/need-help", () => {
     _setTestServiceClient(tc as any);
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "SOS" }, TARGET_TOKEN);
     assert.equal(r.status, 200, "non-host member need-help should succeed (host-alert fires, not skipped)");
-    assert.equal(r.body.acknowledged, true);
+    // The host-alert branch was reached: the route answered about the HOST, not "you are the host".
+    // This file's client gives the host no push address, so since the review of 352c344f1 the
+    // answer is "your host can't receive alerts", not "alerted" (circleNeedHelpAlertSilence.test.ts
+    // covers a host a push can reach).
+    assert.deepEqual([r.body.acknowledged, r.body.reason], [false, "host_unreachable"]);
     // Restore auth to VIEWER_ID for subsequent tests
     const vc = makeClient(VIEWER_ID);
     _setTestClient(vc as any, true);
