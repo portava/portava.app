@@ -406,7 +406,7 @@ function schedulerReports(): JobReport[] {
     lastSuccessAt: null,
     consecutiveFailures: waitlist.consecutiveFailures,
   });
-  const endings = getEndingNoticeStatus(); reports.push({ job: "rentBuddyEndingNotices", status: classify(endings), lastRunAt: endings.lastRunAt, lastSuccessAt: null, consecutiveFailures: endings.consecutiveFailures }); // 4406
+  const endings = getEndingNoticeStatus(); reports.push({ job: "rentBuddyEndingNotices", status: classify({ ...endings, consecutiveFailures: endings.consecutiveFailures + endings.stuck }), lastRunAt: endings.lastRunAt, lastSuccessAt: null, consecutiveFailures: endings.consecutiveFailures, detail: `${endings.stuck} bookings whose follow-up after the end keeps failing (tried at most every 6 hours)` }); // 4406. The page is public: a number, never which
   const buddy = getBuddyRequestSweepStatus();
   reports.push({
     job: "rentBuddyRequestSweeper",

@@ -55,11 +55,13 @@ async function levelsFlag(sc: SupabaseClient): Promise<"on" | "off" | "unknown">
  * The thread notification state of each of `userIds` who is an ACTIVE member of
  * `threadId`. A user absent from the map has no active membership. `ok: false`
  * means the read failed — callers must not deliver on it as if nobody had muted.
+ * `who: "departed"` reads those who have LEFT (absentBookingPartner.ts): the choice they made while inside still stands.
  */
 export async function readThreadNotificationStates(
   sc: SupabaseClient,
   threadId: string,
   userIds: readonly string[],
+  who: "active" | "departed" = "active",
 ): Promise<{ ok: true; levelsOn: boolean; states: Map<string, ThreadNotificationState> } | { ok: false }> {
   const flag = await levelsFlag(sc);
   if (flag === "unknown") return { ok: false };
@@ -69,10 +71,8 @@ export async function readThreadNotificationStates(
     const base = levelsOn
       ? sc.from("message_thread_members").select("user_id, muted_at, notification_level, muted_until")
       : sc.from("message_thread_members").select("user_id, muted_at");
-    const { data, error } = await base
-      .eq("thread_id", threadId)
-      .in("user_id", [...userIds])
-      .is("left_at", null);
+    const asked = base.eq("thread_id", threadId).in("user_id", [...userIds]);
+    const { data, error } = await (who === "active" ? asked.is("left_at", null) : asked.not("left_at", "is", null));
     if (error || !Array.isArray(data)) return { ok: false };
     const requestedUsers = new Set(userIds);
     const states = new Map<string, ThreadNotificationState>();

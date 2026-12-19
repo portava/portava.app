@@ -798,6 +798,7 @@ it(
         NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handNew}' AND buddy_id='${second}' AND status='in_progress' AND started_at=to_timestamp(t+1800) AND NOT rab_settlement_hold) OR
         NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handOld}' AND status='completed' AND rab_settlement_hold AND reviewed_total_minor=8000) THEN RAISE EXCEPTION 'segment ownership, clock or money wrong'; END IF;
       IF NOT EXISTS(SELECT FROM message_thread_members WHERE thread_id='${handOld}' AND user_id='${provider}' AND left_at=to_timestamp(t+1800)) THEN RAISE EXCEPTION 'thread not revoked on transfer'; END IF;
+      IF EXISTS(SELECT FROM rab_ending_notices WHERE booking_id='${handOld}') THEN RAISE EXCEPTION 'a handoff would be told as an ending'; END IF;
       BEGIN
         UPDATE rent_buddy_bookings SET cash_balance_confirmed_by_buddy=true WHERE id='${handOld}';
         RAISE EXCEPTION 'cash assumed after transfer';

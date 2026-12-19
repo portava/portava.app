@@ -37,14 +37,14 @@ let deps: PaymentSliceDeps;
 let server: http.Server;
 let base = "";
 
-/** Auth, profiles (role, account_status) and feature_flags — all the routes read through supabase. */
+/** Auth, profiles (role, account_status), feature_flags and the bookings a person is on (nobody here has one) — all the routes read through supabase. */
 function authClient() {
   return {
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
     from(table: string) {
       const f: Record<string, unknown> = {};
       const q: any = {
-        select: () => q,
+        select: () => q, order: () => q, limit: async () => ({ data: [], error: null }),
         eq: (c: string, v: unknown) => { f[c] = v; return q; },
         maybeSingle: async () => {
           if (table === "feature_flags") return { data: { flag: f["flag"], enabled: !!flags[String(f["flag"])] }, error: null };

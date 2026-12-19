@@ -23,6 +23,12 @@
  * server that stopped half-way, or two servers at once, cannot send one twice.
  * The push itself is claimed once by NotificationDispatch.
  *
+ * THE NOTICES DO NOT WAIT FOR THE CHAT. They go first, and the row remembers that
+ * they went (`told`). What is left, the chat or a notice, is tried again without the
+ * other, after 2, 4, 8 … minutes and at last every 6 hours. A chat that no longer
+ * exists is no chat. A row that failed three times is counted on the health page
+ * (routes/health.ts), as a number and nothing else, until it is handled.
+ *
  * STILL TRUE. The booking is read again at that moment. One that is in dispute or
  * was taken back sends nothing. One the traveller has confirmed meanwhile does not
  * ask for a confirmation; the confirmation has a row of its own. A person whose
@@ -52,7 +58,7 @@ const ATTEMPT_LIMIT_MS = 60_000;
 
 const PENDING = "completed_pending_traveler_confirmation";
 
-interface Due { id: string; booking_id: string; ended_status: string; from_session: boolean; lease: string }
+interface Due { id: string; booking_id: string; ended_status: string; from_session: boolean; lease: string; told: boolean; attempts: number }
 interface Booking {
   id: string; status: string; traveler_id: string; buddy_id: string; telegraph_thread_id: string | null;
   stay_connected_traveler: boolean | null; stay_connected_buddy: boolean | null;
@@ -99,8 +105,10 @@ async function tell(db: SupabaseClient, row: Due, userId: string | null, eventTy
   }
 }
 
+interface ChatPart { sender: string | null; subtype: string; text: string; card: string | null; archive: boolean }
+
 /** The message in the booking's chat, and the card after it. `sender` is the person it has always been sent for. */
-async function writeInChat(db: SupabaseClient, row: Due, booking: Booking, sender: string | null, subtype: string, text: string, cardStatus: string | null): Promise<void> {
+async function writeInChat(db: SupabaseClient, row: Due, booking: Booking, { sender, subtype, text, card: cardStatus }: ChatPart): Promise<void> {
   if (!booking.telegraph_thread_id || !sender) return;
   const { emitBookingCard, emitBookingMilestone } = await import("../routes/rentABuddy.js");
   const message = idOf(row, "message"), card = idOf(row, "card");
@@ -121,44 +129,38 @@ async function archive(db: SupabaseClient, booking: Booking): Promise<void> {
   if (error) throw Object.assign(new Error("the chat was not archived"), { cause: error });
 }
 
-/** Everything one row asks for. Throws when something could not be done: the row stays and is tried again. */
-async function deliver(db: SupabaseClient, row: Due): Promise<void> {
-  const booking = await read<Booking | null>("the booking", db.from("rent_buddy_bookings")
-    .select("id, status, traveler_id, buddy_id, telegraph_thread_id, stay_connected_traveler, stay_connected_buddy")
-    .eq("id", row.booking_id).maybeSingle());
-  // In dispute, cancelled, or gone: what we were going to say is no longer true.
-  if (!booking || (booking.status !== "completed" && booking.status !== PENDING)) return;
+/** What one row asks for: the notices, and what goes into the chat. Nothing is sent here. */
+async function plan(db: SupabaseClient, row: Due, booking: Booking): Promise<{ notices: Array<() => Promise<void>>; chat: ChatPart | null }> {
   const profile = await read<{ user_id: string | null } | null>("the Buddy", db.from("rent_buddy_profiles")
     .select("user_id").eq("id", booking.buddy_id).maybeSingle());
   const [traveler, buddy] = await Promise.all([reachable(db, booking.traveler_id), reachable(db, profile?.user_id ?? null)]);
-  const params = { bookingId: booking.id };
+  const about = (userId: string | null, eventType: string) => () => tell(db, row, userId, eventType, "booking", { bookingId: booking.id });
 
   if (!row.from_session) {
-    if (booking.status !== "completed") return;
+    if (booking.status !== "completed") return { notices: [], chat: null };
     const confirmed = await read<unknown[]>("the booking's events", db.from("buddy_booking_events").select("id")
       .eq("booking_id", booking.id).eq("event", "traveler_confirmed").limit(1));
     if (confirmed.length > 0) {
-      await writeInChat(db, row, booking, traveler, "rent_buddy_completed", "Confirmed — booking complete! Thank you for using Rent a Buddy.", null);
-      await tell(db, row, buddy, "rent_buddy.booking_completed", "booking", params);
-      await archive(db, booking);
-      return;
+      return {
+        notices: [about(buddy, "rent_buddy.booking_completed")],
+        chat: { sender: traveler, subtype: "rent_buddy_completed", text: "Confirmed — booking complete! Thank you for using Rent a Buddy.", card: null, archive: true },
+      };
     }
     // The time to confirm ran out (lib/rentBuddyRequestSweeper.ts): both are told.
-    await tell(db, row, traveler, "rent_buddy.booking_completed", "booking", params);
-    await tell(db, row, buddy, "rent_buddy.booking_completed", "booking", params);
-    return;
+    return { notices: [about(traveler, "rent_buddy.booking_completed"), about(buddy, "rent_buddy.booking_completed")], chat: null };
   }
 
+  const notices: Array<() => Promise<void>> = [];
+  let chat: ChatPart | null = null;
   if (booking.status === row.ended_status) {
     if (row.ended_status === PENDING) {
+      notices.push(about(traveler, "rent_buddy.booking_pending_confirmation"));
       // The 24 hours run from the end of the session, not from this message.
-      await writeInChat(db, row, booking, buddy, "rent_buddy_pending_confirmation",
-        "Session finished! Traveler has 24h from the end of the session to review or raise a dispute.", PENDING);
-      await tell(db, row, traveler, "rent_buddy.booking_pending_confirmation", "booking", params);
+      chat = { sender: buddy, subtype: "rent_buddy_pending_confirmation", card: PENDING, archive: false,
+        text: "Session finished! Traveler has 24h from the end of the session to review or raise a dispute." };
     } else {
-      await writeInChat(db, row, booking, traveler, "rent_buddy_completed", "Booking completed — hope you had a great time!", "completed");
-      await tell(db, row, buddy, "rent_buddy.booking_completed", "booking", params);
-      await archive(db, booking);
+      notices.push(about(buddy, "rent_buddy.booking_completed"));
+      chat = { sender: traveler, subtype: "rent_buddy_completed", text: "Booking completed — hope you had a great time!", card: "completed", archive: true };
     }
   }
   const stamps = await read<Array<{ user_id: string; stamp_definitions: { slug: string } | null }>>("the stamps", db.from("user_stamps")
@@ -166,9 +168,40 @@ async function deliver(db: SupabaseClient, row: Due): Promise<void> {
   for (const person of [traveler, buddy]) {
     const slugs = stamps.filter((s) => s.user_id === person).map((s) => s.stamp_definitions?.slug ?? "").filter(Boolean).sort();
     if (slugs.length === 0) continue;
-    await tell(db, row, person, "passport.stamp_earned", "rent_buddy", person === traveler
-      ? { location: "Rent a Buddy" } : { stamps: slugs.join(","), count: String(slugs.length) });
+    notices.push(() => tell(db, row, person, "passport.stamp_earned", "rent_buddy", person === traveler
+      ? { location: "Rent a Buddy" } : { stamps: slugs.join(","), count: String(slugs.length) }));
   }
+  return { notices, chat };
+}
+
+/** Everything one row asks for. Throws when something could not be done: the row stays, and only that is tried again. */
+async function deliver(db: SupabaseClient, row: Due): Promise<void> {
+  const booking = await read<Booking | null>("the booking", db.from("rent_buddy_bookings")
+    .select("id, status, traveler_id, buddy_id, telegraph_thread_id, stay_connected_traveler, stay_connected_buddy")
+    .eq("id", row.booking_id).maybeSingle());
+  // In dispute, cancelled, or gone: what we were going to say is no longer true.
+  if (!booking || (booking.status !== "completed" && booking.status !== PENDING)) return;
+  const { notices, chat } = await plan(db, row, booking);
+
+  let failure: unknown;
+  if (!row.told) {
+    for (const send of notices) await send().catch((err: unknown) => { failure ??= err; });
+    if (!failure) {
+      const { error } = await db.from("rab_ending_notices").update({ told: true }).eq("id", row.id).eq("lease", row.lease);
+      if (error) failure = Object.assign(new Error("it was not recorded that the notices are out"), { cause: error });
+    }
+  }
+  if (chat && booking.telegraph_thread_id) {
+    try {
+      const there = await read<unknown[]>("the chat", db.from("message_threads").select("id").eq("id", booking.telegraph_thread_id));
+      if (there.length > 0) {
+        await writeInChat(db, row, booking, chat);
+        // Last of all, so that a later attempt does not file the chat away a second time.
+        if (chat.archive && !failure) await archive(db, booking);
+      }
+    } catch (err) { failure ??= err; }
+  }
+  if (failure) throw failure;
 }
 
 async function within(work: Promise<void>): Promise<void> {
@@ -182,7 +215,7 @@ async function within(work: Promise<void>): Promise<void> {
 
 export interface EndingNoticePass { handled: number; failed: number }
 
-/** One look at what is due. A row that fails is tried again in two minutes, and never holds up the others. */
+/** One look at what is due. A row that fails is tried again later, each time after a longer wait, and never holds up the others. */
 export async function sendDueEndingNotices(db: SupabaseClient): Promise<EndingNoticePass> {
   const pass: EndingNoticePass = { handled: 0, failed: 0 };
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -195,7 +228,7 @@ export async function sendDueEndingNotices(db: SupabaseClient): Promise<EndingNo
         pass.handled += 1;
       } catch (err) {
         pass.failed += 1;
-        logger.error({ err, bookingId: row.booking_id }, "the notices about the end of a booking were NOT all sent — they are tried again in two minutes");
+        logger.error({ err, bookingId: row.booking_id, attempt: row.attempts }, "what follows the end of a booking was NOT all done — it is tried again, at the latest in six hours");
       }
     }));
     if (due.length === 0) break;
@@ -205,14 +238,23 @@ export async function sendDueEndingNotices(db: SupabaseClient): Promise<EndingNo
 
 // ── Scheduler ─────────────────────────────────────────────────────────────────
 
-const status = { lastRunAt: null as string | null, consecutiveFailures: 0 };
+/** This many failed attempts are no passing trouble any more: 2 + 4 minutes have gone by. */
+const STUCK_AFTER = 3;
+const status = { lastRunAt: null as string | null, consecutiveFailures: 0, /** Rows that keep failing, counted once a minute. */ stuck: 0 };
+let looks = 0;
 export function getEndingNoticeStatus(): Readonly<typeof status> { return { ...status }; }
 
-async function tickOnce(): Promise<void> {
+export async function tickOnce(): Promise<void> {
   const db = getServiceClient();
   if (!db) return; // no service client yet: try again at the next look
   try {
     const pass = await sendDueEndingNotices(db);
+    if (pass.failed > 0 || looks++ % 12 === 0) {
+      // A pass that finds nothing due says nothing about the rows that wait for their next attempt.
+      const { count, error } = await db.from("rab_ending_notices").select("id", { count: "exact", head: true }).gte("attempts", STUCK_AFTER);
+      if (error) throw Object.assign(new Error("the endings that keep failing could not be counted"), { cause: error });
+      status.stuck = count ?? 0;
+    }
     status.lastRunAt = new Date().toISOString();
     status.consecutiveFailures = pass.failed > 0 ? status.consecutiveFailures + 1 : 0;
   } catch (err) {

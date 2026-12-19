@@ -13,6 +13,7 @@ import {
   listServiceAppeals,
   decideServiceAppeal,
   listSegmentCases,
+  readSegmentCaseReaders,
   decideSegmentCase,
   type SegmentCase,
   type ReviewAppealCase,
@@ -253,6 +254,7 @@ export default function ServiceCases() {
   const [tab, setTab] = useState('appeals');
   const [appeals, setAppeals] = useState<ReviewAppealCase[]>([]);
   const [cases, setCases] = useState<SegmentCase[]>([]);
+  const [onlyAdmin, setOnlyAdmin] = useState(false);
   const [state, setState] = useState('Loading…');
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
@@ -262,6 +264,7 @@ export default function ServiceCases() {
     setState('Loading…');
     setAppeals([]);
     setCases([]);
+    setOnlyAdmin(false);
     async function load() {
       if (tab === 'appeals') {
         const r = await listServiceAppeals();
@@ -269,8 +272,9 @@ export default function ServiceCases() {
         if (r.ok) setAppeals(r.data);
         setState(r.ok ? (r.data.length ? '' : 'No open appeals') : bookingErrorCopy(r.error));
       } else {
-        const r = await listSegmentCases();
+        const [r, readers] = await Promise.all([listSegmentCases(), readSegmentCaseReaders()]);
         if (!active) return;
+        setOnlyAdmin(readers.ok && !readers.data.otherAdministrator);
         if (r.ok) setCases(r.data);
         setState(r.ok ? (r.data.length ? '' : 'No open segment settlements') : bookingErrorCopy(r.error));
       }
@@ -291,6 +295,13 @@ export default function ServiceCases() {
       onTab={setTab}
     >
       <ScrollView contentContainerStyle={c.list}>
+        {/* The same words with and without such a case: they must not tell this person that there is one. */}
+        {onlyAdmin && (
+          <Text>
+            You are the only active administrator. Cases on bookings you take part in yourself are never listed here, and
+            nobody else can decide them. Add a second administrator.
+          </Text>
+        )}
         {!!state && <Text>{state}</Text>}
         {tab === 'appeals'
           ? appeals.map((item) => <Appeal key={item.id} item={item} refresh={refresh} />)

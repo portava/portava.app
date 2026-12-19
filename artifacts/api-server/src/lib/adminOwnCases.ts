@@ -154,6 +154,46 @@ export async function ownBookingIds(req: any, sc: any, adminId: string): Promise
   }
 }
 
+/** For a Finance route: the bookings this administrator is on, or null after it answered that they could not be read. */
+export async function ownBookingsOr500(req: any, res: any, sc: any, adminId: string): Promise<Set<string> | null> {
+  try {
+    return new Set((await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string));
+  } catch (err) { return unreadable(req, res, adminId, "rent_buddy_bookings", err); }
+}
+
+/**
+ * For a Finance route about one booking: true after it answered. A booking of the
+ * administrator's own answers 404 whether or not Finance has a case on it, because
+ * only then does the answer not say that there is one (owner, 2026-12-18: the other
+ * person must not be able to tell that a safety button was used).
+ */
+export async function refusedAsOwnBooking(req: any, res: any, sc: any, adminId: string, bookingId: unknown): Promise<boolean> {
+  const own = await ownBookingsOr500(req, res, sc, adminId);
+  if (!own) return true;
+  if (!own.has(String(bookingId).toLowerCase())) return false;
+  sendError(res, "not_found", "No settlement case was found for this booking.");
+  return true;
+}
+
+/** Is there another active administrator than this one? Throws when that cannot be read. */
+export async function anotherAdministrator(sc: any, adminId: string): Promise<boolean> {
+  return (await activeAdministrators(sc)).active.some((id) => id !== adminId);
+}
+/**
+ * For the Finance list. Says the same whether or not a case was left out of it: a
+ * line that appears only with a case would tell this administrator, who may read the
+ * log, that somebody held money on their booking. Not awaited, never throws.
+ */
+export async function logIfOnlyAdministrator(log: any, sc: any, adminId: string, own: ReadonlySet<string>): Promise<void> {
+  if (own.size === 0) return;
+  try {
+    if (await anotherAdministrator(sc, adminId)) return;
+    log?.error?.({ adminId }, "the Finance list was opened by the ONLY active administrator, who has bookings of their own: a case on one of those is never shown to them, and nobody else could decide it");
+  } catch (err) {
+    log?.error?.({ err, adminId }, "the Finance list was opened, and it could not be read whether another administrator exists for the cases it leaves out");
+  }
+}
+
 // ── Reports about people and content (`reports` and `moderation_reports`) ─────
 
 const REPORTS = {

@@ -185,9 +185,21 @@ export async function conversationNoLongerWantsIt(db: SupabaseClient, notice: Re
     if (cause === "SAFETY") return null;
     throw new RetryCheckUnreadable("push retry: the recipient's choice for the conversation could not be read");
   }
-  const state = states.states.get(notice.user_id);
+  const state = states.states.get(notice.user_id) ?? await absentPartnersChoice(db, notice);
   if (!state) return LEFT_CONVERSATION;
   return decideThreadNotification({ cause, state, nowMs }).deliver ? null : MUTED_CONVERSATION;
+}
+
+/** The notice went to the other person of a booking who was out of the chat: is it still theirs, and what did they choose for the chat? Null when it is not. */
+async function absentPartnersChoice(db: SupabaseClient, notice: RetryNotice) {
+  const { ABSENT_PARTNER, absentBookingPartner } = await import("../services/telegraph/absentBookingPartner.js");
+  if (notice.metadata?.[ABSENT_PARTNER] !== true || !notice.source_id || !notice.actor_id) return null;
+  const { readThreadNotificationStates } = await import("../services/telegraph/threadNotificationState.js");
+  const absent = await absentBookingPartner(db, notice.source_id, notice.actor_id);
+  if (absent === null || absent !== "unreadable" && absent.userId !== notice.user_id) return null;
+  const choice = absent === "unreadable" ? null : await readThreadNotificationStates(db, notice.source_id, [notice.user_id], "departed");
+  if (!choice?.ok) throw new RetryCheckUnreadable("push retry: the booking of the chat, or the recipient's choice for the chat, could not be read");
+  return choice.states.get(notice.user_id) ?? null;
 }
 
 export const GATE_QUIET_NOW = "the recipient has turned this push off, or it is their quiet time, at the time of the retry";

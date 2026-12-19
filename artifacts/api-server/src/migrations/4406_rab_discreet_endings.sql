@@ -4,9 +4,11 @@
 -- 1. THE NOTICE WAITS. Every ending of a session, and every later closing of a booking that waited
 --    for the traveller, writes one row in rab_ending_notices, in the transaction of the ending. The
 --    server (src/lib/rentBuddyEndingNotices.ts) sends from that row when it is 15 minutes old: the
---    notice, the chat message, the card, the stamp notices and the archiving. The row says which
+--    notice, the stamp notices, the chat message, the card and the archiving. The row says which
 --    status the booking reached. It does not say how, and no ending has a path of its own. The row
---    is deleted when it has been handled. A handoff is excluded: it has never sent any of these.
+--    is deleted when it has been handled. One that keeps failing is tried after 2, 4, 8 … minutes, at
+--    last every 6 hours, and the health page counts it. "told" says that the notices are out and only
+--    the chat is left. A handoff is excluded: it has never sent any of these.
 --
 -- 2. SERVICE PLANS. rab_plan_end_segment() held the money and took the Buddy out of the chat because
 --    of the safety flag alone. After the full booked time only a safety exit did that, so both were a
@@ -18,6 +20,9 @@
 --        whichever server is running. Finance has the case in its queue.
 --      * Finance keeps the full amount: the hold ends and nothing the two people can read changes.
 --      * Finance decides another amount: the case becomes the visible review that exists today.
+--      * The date of the next update that Finance sets is shown to the two people only when there is
+--        something they can see at that moment (a cash report, a bank dispute, a review), or the hold
+--        is over. A date set earlier stays with Finance, whatever happens later (shown_update).
 --    No amount is changed by this file.
 --
 -- ORDER OF RELEASE. This file first, then the server, on the same day. The old server still sends at
@@ -38,6 +43,8 @@ CREATE TABLE IF NOT EXISTS public.rab_ending_notices(
   from_session boolean NOT NULL,
   available_at timestamptz NOT NULL DEFAULT now()+interval '15 minutes',
   lease uuid,
+  attempts smallint NOT NULL DEFAULT 0,
+  told boolean NOT NULL DEFAULT false,
   UNIQUE(booking_id,from_session)
 );
 CREATE INDEX IF NOT EXISTS rab_ending_notices_due ON public.rab_ending_notices(available_at,id);
@@ -52,16 +59,19 @@ CREATE TABLE IF NOT EXISTS public.rab_internal_holds(
   released_by uuid,
   reference text CHECK(length(trim(reference)) BETWEEN 1 AND 500),
   outcome text CHECK(outcome IN ('released','opened')),
+  shown_update timestamptz,
   CHECK((released_at IS NULL)=(outcome IS NULL) AND (released_at IS NULL)=(released_by IS NULL) AND (released_at IS NULL)=(reference IS NULL))
 );
 COMMENT ON TABLE public.rab_internal_holds IS
   'Money that Finance must look at before it is paid out, while the two people of the booking see an ordinary ending. For administrators only: never join it into anything a person of the booking can read.';
+COMMENT ON COLUMN public.rab_internal_holds.shown_update IS
+  'The date of the next update as the two people may read it. Empty until Finance sets one while there is something they can see.';
 
 ALTER TABLE public.rab_ending_notices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rab_internal_holds ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rab_ending_notices,public.rab_internal_holds FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT,DELETE ON public.rab_ending_notices TO service_role;
-GRANT UPDATE(available_at,lease) ON public.rab_ending_notices TO service_role;
+GRANT UPDATE(available_at,lease,attempts,told) ON public.rab_ending_notices TO service_role;
 GRANT SELECT,INSERT ON public.rab_internal_holds TO service_role;
 GRANT UPDATE(released_at,released_by,reference,outcome) ON public.rab_internal_holds TO service_role;
 
@@ -72,7 +82,7 @@ BEGIN
     AND OLD.status IN ('in_progress','completed_pending_traveler_confirmation') AND NEW.status<>OLD.status
     AND NOT (OLD.status='in_progress' AND NEW.rab_assignment_ended_at IS NOT NULL) THEN
     INSERT INTO public.rab_ending_notices(booking_id,ended_status,from_session) VALUES(NEW.id,NEW.status::text,OLD.status='in_progress')
-      ON CONFLICT (booking_id,from_session) DO UPDATE SET ended_status=excluded.ended_status,available_at=excluded.available_at,lease=NULL;
+      ON CONFLICT (booking_id,from_session) DO UPDATE SET ended_status=excluded.ended_status,available_at=excluded.available_at,lease=NULL,attempts=0,told=false;
   END IF;
   RETURN NULL;
 END $$;
@@ -80,13 +90,15 @@ DROP TRIGGER IF EXISTS rab_queue_ending_notice ON public.rent_buddy_bookings;
 CREATE TRIGGER rab_queue_ending_notice AFTER UPDATE OF status ON public.rent_buddy_bookings
   FOR EACH ROW EXECUTE FUNCTION public.rab_queue_ending_notice();
 
--- One page of what is due. Two servers never hold the same row; one that stops half-way gives it back after two minutes.
-CREATE OR REPLACE FUNCTION public.rab_claim_ending_notices() RETURNS TABLE(id uuid,booking_id uuid,ended_status text,from_session boolean,lease uuid)
+-- One page of what is due. Two servers never hold the same row; one that stops half-way gives it back after two
+-- minutes, and each further attempt waits twice as long, at most 6 hours.
+CREATE OR REPLACE FUNCTION public.rab_claim_ending_notices() RETURNS TABLE(id uuid,booking_id uuid,ended_status text,from_session boolean,lease uuid,told boolean,attempts smallint)
 LANGUAGE sql SET search_path=pg_catalog,public AS $$
-  UPDATE public.rab_ending_notices n SET lease=gen_random_uuid(),available_at=now()+interval '2 minutes'
+  UPDATE public.rab_ending_notices n SET lease=gen_random_uuid(),attempts=least(n.attempts+1,30000),
+    available_at=now()+least(interval '2 minutes'*power(2,least(n.attempts,12)),interval '6 hours')
   FROM (SELECT due.id FROM public.rab_ending_notices due WHERE due.available_at<=now()
     ORDER BY due.available_at,due.id LIMIT 20 FOR UPDATE SKIP LOCKED) page
-  WHERE page.id=n.id RETURNING n.id,n.booking_id,n.ended_status,n.from_session,n.lease;
+  WHERE page.id=n.id RETURNING n.id,n.booking_id,n.ended_status,n.from_session,n.lease,n.told,n.attempts;
 $$;
 
 -- A payment under an internal hold cannot be put into a payout.
@@ -101,6 +113,26 @@ END $$;
 DROP TRIGGER IF EXISTS rab_guard_internal_hold ON public.rent_buddy_booking_payments;
 CREATE TRIGGER rab_guard_internal_hold BEFORE UPDATE OF payout_id ON public.rent_buddy_booking_payments
   FOR EACH ROW EXECUTE FUNCTION public.rab_guard_internal_hold();
+
+-- Is there a case that the two people can see? The same question for the Finance list and for the date.
+CREATE OR REPLACE FUNCTION public.rab_case_is_visible(p_booking uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b WHERE b.id=p_booking AND b.rab_settlement_hold)
+    OR EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.state IN ('disputed','reversed'))
+    OR EXISTS(SELECT FROM public.rab_segment_settlements settled WHERE settled.booking_id=p_booking AND public.rab_party_segment_balances(p_booking)->>'currentPaymentState'<>'current');
+$$;
+
+-- A date that Finance sets becomes the date the two people read only while they can see a case, or after the hold.
+CREATE OR REPLACE FUNCTION public.rab_show_followup() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+BEGIN
+  UPDATE public.rab_internal_holds h SET shown_update=NEW.next_update WHERE h.booking_id=NEW.booking_id
+    AND (h.released_at IS NOT NULL OR public.rab_case_is_visible(NEW.booking_id));
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS rab_show_followup ON public.rab_finance_followups;
+CREATE TRIGGER rab_show_followup AFTER INSERT OR UPDATE ON public.rab_finance_followups
+  FOR EACH ROW EXECUTE FUNCTION public.rab_show_followup();
 
 -- Finance decides an amount other than the agreed one. The server may not change a served segment, so this
 -- does exactly that one change, and only for a booking that had an internal hold.
@@ -263,9 +295,9 @@ AS $function$
    'internal_hold',h.booking_id IS NOT NULL)
  FROM public.rent_buddy_bookings b JOIN public.rab_served_segments s ON s.booking_id=b.id LEFT JOIN public.rab_finance_followups f ON f.booking_id=b.id
    LEFT JOIN public.rab_internal_holds h ON h.booking_id=b.id AND h.released_at IS NULL
- WHERE b.rab_settlement_hold OR h.booking_id IS NOT NULL OR EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=b.id AND p.state IN ('disputed','reversed')) OR
-   EXISTS(SELECT FROM public.rab_segment_settlements settled WHERE settled.booking_id=b.id AND public.rab_party_segment_balances(b.id)->>'currentPaymentState'<>'current')
- ORDER BY f.next_update NULLS FIRST,b.booking_date,b.id LIMIT 100;
+ WHERE h.booking_id IS NOT NULL OR public.rab_case_is_visible(b.id)
+ -- The server shows 100. It leaves out the bookings of the person who asks, so it needs some more.
+ ORDER BY f.next_update NULLS FIRST,b.booking_date,b.id LIMIT 250;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.rab_party_segment_status(p_booking uuid)
@@ -274,15 +306,14 @@ CREATE OR REPLACE FUNCTION public.rab_party_segment_status(p_booking uuid)
  STABLE
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
- SELECT public.rab_party_segment_balances(p_booking)||jsonb_build_object('nextUpdate',(SELECT f.next_update FROM public.rab_finance_followups f JOIN public.rent_buddy_bookings b ON b.id=f.booking_id WHERE f.booking_id=p_booking
-   -- A date that Finance sets on an internal hold is for Finance only.
-   AND (b.rab_settlement_hold OR NOT EXISTS(SELECT FROM public.rab_internal_holds h WHERE h.booking_id=p_booking AND h.outcome IS DISTINCT FROM 'opened'))),
+ SELECT public.rab_party_segment_balances(p_booking)||jsonb_build_object('nextUpdate',(SELECT CASE WHEN h.booking_id IS NULL THEN f.next_update ELSE h.shown_update END
+   FROM public.rab_finance_followups f LEFT JOIN public.rab_internal_holds h ON h.booking_id=f.booking_id WHERE f.booking_id=p_booking),
  'confirmedCorrectionCount',(SELECT count(*) FROM public.rab_finance_corrective_links WHERE booking_id=p_booking));
 $function$;
 
 REVOKE ALL ON FUNCTION public.rab_queue_ending_notice(),public.rab_claim_ending_notices(),public.rab_guard_internal_hold(),
-  public.rab_open_held_segment(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_claim_ending_notices(),public.rab_open_held_segment(uuid) TO service_role;
+  public.rab_case_is_visible(uuid),public.rab_show_followup(),public.rab_open_held_segment(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.rab_claim_ending_notices(),public.rab_case_is_visible(uuid),public.rab_open_held_segment(uuid) TO service_role;
 
 DO $post$
 DECLARE bad text;

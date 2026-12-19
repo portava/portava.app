@@ -230,7 +230,7 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     note: "Hidden-gem card written by routes/hiddenGems.ts. The gem is already publicly listable." },
   { literal: "booking_card", column: "msg_type", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy",
     authorizedBy: null,
-    note: "Written by routes/rentABuddy.ts into the booking's OWN thread, whose membership is the booking's two parties — the audience is the grant. Declared so a producer that writes one into any other thread is a change this registry records." },
+    note: "Written by routes/rentABuddy.ts into the booking's OWN thread, whose membership is the booking's two parties — the audience is the grant. Declared so a producer that writes one into any other thread is a change this registry records." }, ...["rent_buddy_pending_confirmation", "rent_buddy_completed"].map((literal): ShareProducerDeclaration => ({ literal, column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy", authorizedBy: null, note: "The line about the end of a booking, written by lib/rentBuddyEndingNotices.ts 15 minutes after every ending into the booking's OWN thread. The same text after every kind of ending: it must not say that a safety exit was used." })),
   { literal: "circle_status_card", column: "msg_type", family: "AUDIENCE_SCOPED", sourceDomain: "circles",
     authorizedBy: null,
     note: "Written by routes/circle.ts into the circle's own thread; circle membership is the audience." },

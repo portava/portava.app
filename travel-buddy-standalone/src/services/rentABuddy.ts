@@ -2237,7 +2237,7 @@ export interface ReviewAppealCase {id:string; review_id:string; reason:string; h
 export interface SegmentCase {id:string; /** Neither person of the booking knows of this hold. */ internal_hold?:boolean; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
 export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-buddy/admin/review-appeals');
 export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
-export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements');
+export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements'); /** Can anybody else decide the cases that are never listed for this administrator, those of their own bookings? */ export const readSegmentCaseReaders=()=>apiFetch<{otherAdministrator:boolean}>('/api/rent-a-buddy/admin/segment-settlements/readers');
 export type SegmentCorrection = { paymentId:string; deliveredMilestones:string[]; taxCreditMinor:number; taxReference:string|null };
 export const decideSegmentCase=(id:string,dueMinor:number,reference:string,correction?:SegmentCorrection)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference,correction})});
 

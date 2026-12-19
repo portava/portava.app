@@ -2,15 +2,16 @@ import React from 'react';
 import {Alert} from 'react-native';
 import {act,fireEvent,render,screen} from '@testing-library/react-native';
 import ServiceCases from '../admin/service-cases';
-import {decideSegmentCase,getPaymentCaseEvidence,listSegmentCases,listServiceAppeals} from '../../../src/services/rentABuddy';
+import {decideSegmentCase,getPaymentCaseEvidence,listSegmentCases,listServiceAppeals,readSegmentCaseReaders} from '../../../src/services/rentABuddy';
 
 // NOTE: intentionally exhaustive — the screen reads only useRequireAdmin; the real hook
 // pulls in expo-router and the Supabase-backed session context.
 jest.mock('../../../src/hooks/useRequireAdmin',()=>({useRequireAdmin:()=>false}));
-// NOTE: intentionally exhaustive — these four calls are the screen's whole service
+// NOTE: intentionally exhaustive — these five calls are the screen's whole service
 // boundary, and each test sets its own response; the real module reaches the API client.
 jest.mock('../../../src/services/rentABuddy',()=>({
   decideSegmentCase:jest.fn(),getPaymentCaseEvidence:jest.fn(),listSegmentCases:jest.fn(),listServiceAppeals:jest.fn(),
+  readSegmentCaseReaders:jest.fn(async()=>({ok:true,data:{otherAdministrator:true}})),
 }));
 // NOTE: intentionally exhaustive — only useSafeAreaInsets is used; the full module
 // needs native init that jest does not have.
@@ -67,4 +68,17 @@ it('says that a hold is confidential, and lets Finance change its amount',async(
   expect(await screen.findAllByText(/Confidential hold\. Neither person can see it/)).toHaveLength(1);
   const [hidden,ordinary]=screen.getAllByLabelText('Service amount due in minor units');
   expect([hidden.props.value,hidden.props.editable,ordinary.props.value,ordinary.props.editable]).toEqual(['6000',true,'5000',false]);
+});
+
+it('tells the only administrator that nobody else decides their own cases, and never whether there is one',async()=>{
+  (listServiceAppeals as jest.Mock).mockResolvedValue({ok:true,data:[]});
+  (listSegmentCases as jest.Mock).mockResolvedValue({ok:true,data:[]});
+  for(const [readers,times] of [[{ok:true,data:{otherAdministrator:false}},1],[{ok:true,data:{otherAdministrator:true}},0],[{ok:false,error:'network_error'},0]] as const){
+    (readSegmentCaseReaders as jest.Mock).mockResolvedValueOnce(readers);
+    const view=await render(<ServiceCases/>);
+    await fireEvent.press(await screen.findByText('Settlement'));
+    expect(await screen.findByText('No open segment settlements')).toBeTruthy();
+    expect(screen.queryAllByText(/You are the only active administrator/)).toHaveLength(times);
+    await view.unmount();
+  }
 });

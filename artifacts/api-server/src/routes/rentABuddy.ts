@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js"; import { openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -106,7 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -4037,8 +4037,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   // out the id alone would show them a chat that refuses them. Nobody comes back
   // after the end of an assignment, or past a removal somebody else made: the
   // function answers assignment_ended.
-  const existing = Boolean((booking as any).telegraph_thread_id);
-
+  const existing = Boolean((booking as any).telegraph_thread_id); const keptOut = existing ? await keptOutByABlock(serviceClient, (booking as any).telegraph_thread_id, auth.user.id, isTraveler ? buddyUserId : (booking as any).traveler_id) : "no";
+  if (keptOut !== "no") return keptOut === "yes" ? sendError(res, "forbidden", "Cannot message this user") : sendError(res, "degraded_unavailable", "Booking thread access could not be checked."); // the words of a direct chat (open-thread in routes/messaging.ts)
   // Lifecycle guard for CREATING a thread. Widened via the shared set: the inline
   // list omitted completed_pending_traveler_confirmation and no_show_pending,
   // both of which the code writes and both of which are moments the parties most
@@ -4604,14 +4604,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/cash-reports",async(req,res)=>{
     p_amount:amountMinor,p_currency:currency,p_direction:direction}));
 });
 router.get("/rent-a-buddy/admin/segment-settlements",async(req,res)=>{
-  const admin=await requireAdmin(req,res); if(!admin)return;
-  return planReply(res,await admin.sc.rpc("rab_finance_queue"));
-});
+  const admin=await requireAdmin(req,res); if(!admin)return; const own=await ownBookingsOr500(req,res,admin.sc,admin.userId); if(!own)return; void logIfOnlyAdministrator(req.log,admin.sc,admin.userId,own);
+  const {data,error}=await admin.sc.rpc("rab_finance_queue"); return planReply(res,{error,data:Array.isArray(data)?data.filter((c:any)=>!own.has(c.id)).slice(0,100):data});
+}); router.get("/rent-a-buddy/admin/segment-settlements/readers",async(req,res)=>{ const admin=await requireAdmin(req,res); if(!admin)return; try{ res.set("Cache-Control","private, no-store").json({otherAdministrator:await anotherAdministrator(admin.sc,admin.userId)}); } catch(err){ req.log.error({err},"the other administrators could not be read"); sendError(res,"degraded_unavailable","The other administrators could not be read."); } }); // the same answer with and without a case
 router.post("/rent-a-buddy/admin/segment-settlements/:id/followup",async(req,res)=>{
   const admin=await requireAdmin(req,res);if(!admin)return;
   const id=String(req.params.id),{nextUpdate,transactionId}=req.body??{};
   if(!UUID_RE.test(id)||(transactionId!=null&&!UUID_RE.test(String(transactionId)))||
-    (transactionId==null&&(typeof nextUpdate!=="string"||!Number.isFinite(Date.parse(nextUpdate)))))return res.status(400).json({error:"invalid_finance_followup"});
+    (transactionId==null&&(typeof nextUpdate!=="string"||!Number.isFinite(Date.parse(nextUpdate)))))return res.status(400).json({error:"invalid_finance_followup"}); if(await refusedAsOwnBooking(req,res,admin.sc,admin.userId,id))return;
   return planReply(res,await admin.sc.rpc("rab_finance_followup",{p_actor:admin.userId,p_booking:id,p_next:transactionId?null:nextUpdate,p_transaction:transactionId??null}));
 });
 router.post("/rent-a-buddy/admin/segment-settlements/:id/payout-responsibility", async (req, res) => {
@@ -4623,7 +4623,7 @@ router.post("/rent-a-buddy/admin/segment-settlements/:id/payout-responsibility",
     reference: z.string().trim().min(1).max(500),
   }).strict().safeParse(req.body);
   if (!input.success || !UUID_RE.test(String(req.params.id))) return res.status(400).json({error: "invalid_decision"});
-  const {paymentId, payoutId, revision, disposition, reference} = input.data;
+  const {paymentId, payoutId, revision, disposition, reference} = input.data; if (await refusedAsOwnBooking(req, res, admin.sc, admin.userId, req.params.id)) return;
   return planReply(res, await admin.sc.rpc("rab_record_payout_responsibility", {
     p_actor: admin.userId, p_booking: req.params.id, p_payment: paymentId, p_payout: payoutId,
     p_revision: revision, p_disposition: disposition, p_reference: reference,
@@ -4632,7 +4632,7 @@ router.post("/rent-a-buddy/admin/segment-settlements/:id/payout-responsibility",
 
 router.get("/rent-a-buddy/admin/segment-settlements/:id/evidence",async(req,res)=>{
   const admin=await requireAdmin(req,res);if(!admin)return;
-  if(!UUID_RE.test(String(req.params.id)))return res.status(400).json({error:"invalid_booking"});
+  if(!UUID_RE.test(String(req.params.id)))return res.status(400).json({error:"invalid_booking"}); if(await refusedAsOwnBooking(req,res,admin.sc,admin.userId,req.params.id))return;
   return planReply(res,await admin.sc.rpc("rab_payment_case_evidence",{p_booking:req.params.id}));
 });
 router.post("/rent-a-buddy/admin/segment-settlements/:id",async(req,res)=>{
@@ -4645,7 +4645,7 @@ router.post("/rent-a-buddy/admin/segment-settlements/:id",async(req,res)=>{
     paymentId:z.string().uuid(), deliveredMilestones:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(32),
     taxCreditMinor:z.number().int().nonnegative().safe(), taxReference:z.string().trim().min(1).max(500).nullable(),
   }).strict().optional().safeParse(req.body?.correction);
-  if (!correction.success) return res.status(400).json({error:"invalid_correction"});
+  if (!correction.success) return res.status(400).json({error:"invalid_correction"}); if(await refusedAsOwnBooking(req,res,admin.sc,admin.userId,id))return;
   const evidence=correction.data;
   const decide=()=>evidence ? admin.sc.rpc("rab_review_segment_correction",{...args,p_payment:evidence.paymentId,
     p_delivered:evidence.deliveredMilestones,p_tax_credit:evidence.taxCreditMinor,p_tax_reference:evidence.taxReference}) :
