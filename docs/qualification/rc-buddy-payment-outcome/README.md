@@ -231,9 +231,11 @@ LOCAL_DB_URL=… SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy
   file of commit `265f5bcc2` (sha256 `d712a14a8713…`), so both can be merged. With that branch the refund process
   covers every payment of a booking. Without it, only the first, and the request for a second one goes to a person.
   `RefundRequest.worker` is declared here with that branch's own words, and is read only there.
-- A trial merge with Finance commit `265f5bcc2` conflicts only in the `test` line of `package.json`. On it the server
-  type-checks, these tests and that branch's 70 payment attempt tests pass, and so does the database suite with
-  migrations 4392 to 4394 installed.
+- **The release must not have this branch without Finance.** Only there is the race with a checkout that is still at work closed.
+- A trial merge with Finance commit `a8208bbc9` conflicts only in the `test` line of `package.json` (keep both sides). On it the
+  server type-checks, 603 tests around Buddy payments pass, and with migrations 4392 to 4396 installed so do both
+  database suites here and Finance's suites for failed refunds, refunds by hand, refund reconciliation, payout claims, reviewed
+  refunds, disputes and disputed payouts. Finance's other database suites were not run on it.
 - `refunds.ts` is edited in two rules. `decideRefund`: a booking that was cancelled before its start. `decideRefund` and
   `refundPermission`: the traveller may ask for `provider_cancelled` when our own record says that the Buddy cancelled, with
   both times. Before, that request was sent in the Buddy's name. `ledgerPostings.ts` and `ledgerAdapter.ts` can also read the
