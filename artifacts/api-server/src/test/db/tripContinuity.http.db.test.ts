@@ -7,6 +7,7 @@ import {it} from 'node:test';
 import express from 'express';
 import {z} from 'zod';
 import {createClient} from '@supabase/supabase-js';
+import {clientRightsAsBefore4399} from './clientRights.js';
 import {pressedPostgresServer} from './pressedPostgres.ts';
 import {asUser,setFlag,command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
 import {_setTestClient} from '../../lib/http.ts';
@@ -17,6 +18,9 @@ import requests from '../../routes/requests.ts';
 import trips from '../../routes/trips.ts';
 import reservations from '../../routes/tripReservations.ts';
 
+// Exercise the message row policy across membership gaps with its historical
+// grants. The helper restores today's grants after this suite.
+clientRightsAsBefore4399("messages");
 const binary=process.env['TRIPS_LOCAL_POSTGREST'];
 it('serves accepted succession, private copies and dated exports over the installed Trips routes', {skip:!LOCAL_DB_URL},async t=>{
   assert.ok(binary, 'Set TRIPS_LOCAL_POSTGREST to the installed local PostgREST executable');
