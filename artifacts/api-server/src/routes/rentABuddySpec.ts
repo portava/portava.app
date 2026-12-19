@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -757,7 +757,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/check-in", asyncHandler(async (re
     .select()
     .single();
 
-  if (error) return sendError(res, "db_error", error.message);
+  if (error) return sendError(res, "db_error", error.message); await alertOnDistress(serviceClient, req.log, { bookingId, booking: b, actorId: auth.user.id, type: checkinType, response: checkinResponse }); // one list of distress words with …/safety/checkin; the answer does not depend on it
   return res.status(201).json({ checkin: data });
 }));
 
@@ -2213,10 +2213,10 @@ router.get("/rent-a-buddy/admin/buddy-reports", asyncHandler(async (req, res) =>
     .order("created_at", { ascending: false })
     .range(Number(offset), Number(offset) + Number(limit) - 1);
 
-  if (status) query = query.eq("status", status as string);
+  if (status) query = query.eq("status", status as string); const own = await ownCasesOr500(req, res, serviceClient, auth.user.id, "rent_buddy_disputes"); if (!own) return;
 
-  const { data, error } = await query;
-  if (error) return sendError(res, "db_error", error.message);
+  const { data, error } = await leaveOutOwnCases(query, own, ["raised_by"]); // older releases stored reports in this table too
+  if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_disputes", "raised_by", (q) => q.in("status", ["open", "reviewing"]));
   return res.json({ reports: data ?? [] });
 }));
 
