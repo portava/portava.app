@@ -5,8 +5,8 @@ This carries out the owner's decisions of 2026-12-18 on lost disputes, unconfirm
 | | |
 |---|---|
 | Branch | `claude/finance-attempts` |
-| Base | `24952fc8b` on `rumazi/master-v2-upgrade`, merged in |
-| Migrations | 4392, 4393, 4394. They need 4344, 4347 and 4386. 4391 and 4395 to 4397 belong to other branches |
+| Base | `9cf0f95f6` on `rumazi/master-v2-upgrade`, merged in |
+| Migrations | 4392, 4393, 4394. They need 4344, 4347 and 4386. They can be installed before or after 4395 and 4396: the schema is the same |
 | Pull request | None yet. Opening one, also as a draft, starts `live-db.yml`, which writes to the shared test project |
 
 Synthetic people and throwaway PostgreSQL databases only. Nothing was deployed, and no live or shared database, real charge or message was touched. Payments are in test mode by constraint (`livemode = false`). **Nothing here was run against Stripe**, not even its test mode: see [Still to check](#still-to-check).
@@ -55,11 +55,20 @@ The old code is the release before this branch (`03b549b62`). Each "before" was 
 
 ## Results
 
-All local, on PostgreSQL 17 with the release's migrations replayed up to 4390 and then 4392 to 4394.
+All local, on the merged code (`a8208bbc9`), on PostgreSQL 17 with the release's migrations replayed up to 4396 and 4392 to 4394 among them.
 
-RESULTS_TABLE
+| What ran | Result |
+|---|---|
+| 57 database suites that touch payments, refunds, payouts, disputes or Buddy bookings | 1,396 of 1,397 cases pass. The other one, `WH` in `rentBuddyBookingsWriteBoundary`, accepts only the hosted CI database |
+| 23 suites without a database | 1,434 of 1,436 cases pass. The other two, in `schemaColumnProductionScan`, name four lines of release's own code and fail on `9cf0f95f6` as well |
+| Type check of the API server | No errors |
+| Rollback of 4394, 4393 and 4392 | Gives exactly release's schema, also when they were installed after 4395 and 4396. Installing them again gives the same schema |
+| 66 repository checks | 45 pass, and `telegraph-inventory` after it was written again. The other 20 fail on `9cf0f95f6` as well. This branch adds something to one of them, `census-freshness`: see [For Codex](#for-codex) |
+| The new refund cases against the code from before the last review | 16 of 17 fail there, as they should. The other one was right before as well |
 
-Some could not run on this computer: the four Buddy suites and the cases that accept only the hosted CI database, one that needs a package which is not installed here (`trailWithdrawalFence`), and the checks that need CI's credentials.
+Three Buddy safety suites, `rentBuddySafetyReportPrivacy` and `eventFailedReads` failed at first, because this checkout lacked files or the computer was overloaded. They passed when they were run again, and are counted by that.
+
+**Not run here:** six database suites that accept only the hosted CI database (`accountDeletionInterruption`, `creatorLedgerErasurePolicy`, `layoverBuddySpecialist`, `layoverPressedRollout`, `layoverProductionPress20261023`, `rabOfferDevices`), four Buddy suites of the same kind without a database of their own, and the checks that need CI's credentials. None of them has run with these migrations yet.
 
 Run one database suite, with `LOCAL_DB_URL` naming a throwaway database that has these migrations:
 
@@ -143,6 +152,7 @@ Decided since, for the other branch: a refund request ends every payment attempt
 
 - **New database suites**, not in `REQUIRED_DB_SUITES` yet: `rabDisputeReconciliation`, `rabDisputedPayouts`, `rabFailedRefunds`, `rabLossFindings`, `rabLossShare`, `rabRefundByHand`, `rabRefundReconciliation`, `rabReplacementFinance`, `rabSinglePayoutPath`. Changed ones: `buddyReviewedRefund`, `paidDayViews`, `rabAppointmentBridge`, `rabLostDisputeReconciliation`, `rabPaymentDisputeEvidence`, `rabPaymentDisputeRecovery`, `rabPayoutReceipts`, `rabRefundPayoutClaims`.
 - **Census acknowledgement.** `check:census-freshness` is red for `census-discovery.md`, `census-trips.md` and `census-trust.md` until Codex accepts these files.
+- **Red on release itself.** `schemaColumnProductionScan` names `rentBuddySafetyAlerts.ts`, `adminOwnCases.ts` and `buddySafetyAlertNotifier.ts`. This branch does not touch them.
 - **`resolve-payout` is replaced.** The route answers 410 and the command points to `reconcile-payout`. Pages that still describe it: `claude-dec18-integration.md`, `codex-completion-roadmap.md`, `migration-crosswalk-dec18/README.md`, `rc-capture-withdrawal/DRAIN.md`, and the migration-crosswalk workflow.
 - **4386's rollback** can be run while 4393 and 4394 are still there. It then removes functions that both use. It needs the refusal that 4393's rollback has now. The file is release's and its digest is in the crosswalk evidence, so it was left alone.
 - **`rab_check_replacement_finance`** (4204) is replaced by 4392: it now counts a failed payment attempt that may still be open at Stripe.
