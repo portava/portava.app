@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {Button, ui} from '../../eventMenu/controls.tsx';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
+import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts';
 
 const id = z.string().uuid();
 const member = z.object({id, name:z.string().nullable()});
@@ -50,7 +51,7 @@ function Parties({option, send, self}: {option:Choice;self:string;send:(body:obj
   </View>;
 }
 
-export function TrailPartyProposal({base,done}:{base:string;done:()=>void}) {
+export function TrailPartyProposal({base,done}:{base:string;done:(previousPayment?:TrailPaymentNotice)=>void}) {
   const [data,setData]=useState<z.infer<typeof choices>|null>(null);
   const [index,setIndex]=useState<number|null>(null);
   const [message,setMessage]=useState('');
@@ -77,7 +78,7 @@ export function TrailPartyProposal({base,done}:{base:string;done:()=>void}) {
       if(!res.ok) throw new Error();
       const receipt=await res.json();
       if(receipt.request!==(body as {id:string}).id || receipt.active!==true) throw new Error();
-      if(current.isCurrent()) done();
+      if(current.isCurrent()) done(trailPaymentNotice(receipt.previous_payment));
     } catch {
       if(current.isCurrent()){
         setIndex(null);setData(null);
@@ -96,6 +97,6 @@ export function TrailPartyProposal({base,done}:{base:string;done:()=>void}) {
       ' · '+c.stops.map(s=>s.name).join(' → ')+' · '+new Date(c.starts_s*1000).toLocaleString()+' · route '+(i+1)}
       onPress={()=>setIndex(i)}/>)}
     {selected && owner.current && <Parties option={selected} self={owner.current.ownerId} send={body=>void submit(body)}/>}
-    <Button label="Back to current reviews" onPress={done}/>
+    <Button label="Back to current reviews" onPress={()=>done()}/>
   </View>;
 }

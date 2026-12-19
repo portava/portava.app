@@ -705,6 +705,30 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(reconcile(who.id), []);
   });
 
+  // Review of 8d950dfe9 (verifier): the recovery pass read only the 20 oldest waiting rows, and a row
+  // whose recipient does not match its notice is withheld and never started. Twenty such rows held
+  // back every notice behind them. Before the repair this case ends with nothing delivered.
+  it("P1 withheld handoff rows do not hold back the notices waiting behind them", async () => {
+    const who = person("behindwithheld");
+    const other = person("withheldowner");
+    const insertNotice = (user: string, at: string) => scalar(`INSERT INTO public.notifications(user_id, category, event_type, title, body, source_type, source_id, created_at)
+      VALUES ('${user}', 'trips', '${EVENT}', 'Synthetic review', 'Synthetic review notice', 'trip', gen_random_uuid(), ${at}) RETURNING id`)!;
+    const wait = (id: string, recipient: string, at: string) => exec(`INSERT INTO public.notification_dispatch_pending(notification_id, recipient_id, is_live_share, queued_at) VALUES ('${id}', ${recipient}, false, ${at})`);
+    // 25 rows another recipient is named on, all queued at the same instant (the key's second part orders them).
+    const withheld: string[] = [];
+    for (let i = 0; i < 25; i++) { const id = insertNotice(other.id, "now() - interval '10 minutes'"); withheld.push(id); wait(id, "gen_random_uuid()", "date_trunc('second', now()) - interval '10 minutes'"); }
+    // Behind them: 22 notices that may be sent, more than one pass hands over.
+    const waiting: string[] = [];
+    for (let i = 0; i < 22; i++) { const id = insertNotice(who.id, "now()"); waiting.push(id); wait(id, `'${who.id}'`, `now() - interval '${60 - i} seconds'`); }
+    const unstarted = (ids: string[]) => count(`SELECT count(*) FROM public.notification_dispatch_pending WHERE started_at IS NULL AND notification_id IN (${ids.map((x) => `'${x}'`).join(",")})`);
+    await control(G1, "recover");
+    assert.deepEqual([deliveredTo(who.id).length, unstarted(waiting)], [20, 2], "one pass reads past the withheld rows and hands over as many as before, oldest first");
+    assert.equal(unstarted(withheld), 25, "a withheld row is never started");
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    assert.deepEqual([deliveredTo(who.id).length, unstarted(waiting), deliveredTo(other.id).length], [22, 0, 0], "the rest follows on the next pass, each once");
+    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (${withheld.map((x) => `'${x}'`).join(",")})`);
+  });
+
   it("D5b a legacy sent row needs review, including after claim retirement", async () => {
     const who = person("legacysent");
     const victim = await startWorker("legacy-cleanup");
@@ -725,6 +749,76 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.notEqual(psql(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'recorded', 'legacy');`).status, 0);
     exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'unknown_no_replay', 'incident-D5b');`);
     assert.equal(candidates(), 1);
+  });
+
+  it("D5c a success without a ticket is never a conclusive record, also beside another final attempt", async () => {
+    // Review of fce629af8: accepted_unconfirmed plus a failed attempt read as 'recorded', and the function accepted it.
+    exec(NO_TICKET_STATUS); // 4400 carries the rule; applying it again changes nothing
+    const who = person("noticketleft");
+    const victim = await startWorker("noticket-cleanup");
+    victim.arm("retire", "die-before");
+    sinkPlan.push("noticket");
+    assert.equal((await send(victim, notice(who.id))).status, 201);
+    await victim.reached("retire");
+    await victim.exited;
+    const audit = readFileSync(join(EVIDENCE, "unverified-push-attempts.sql"), "utf8").trim().replace(/;$/, "");
+    const [left] = reconcile(who.id);
+    assert.equal(pushAttempts(who.id, "accepted_unconfirmed"), 1);
+    assert.equal(left?.disposition, "uncertain");
+    assert.equal(count(`SELECT count(*) FROM (${audit}) r WHERE notification_id='${left!.notification_id}'`), 1, "the operator's list of unverified pushes shows it");
+    const recorded = () => psql(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'recorded', 'noticket');`);
+    assert.notEqual(recorded().status, 0);
+    exec(`INSERT INTO public.notification_delivery_attempts (notification_id, user_id, channel, status, error_message)
+          VALUES ('${left!.notification_id}', '${who.id}', 'push', 'failed', 'a second attempt that failed')`);
+    assert.equal(reconcile(who.id)[0]?.disposition, "uncertain", "another final attempt does not make it conclusive");
+    const refused = recorded();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /no conclusive push record/);
+    await control(G1, "recover");
+    assert.equal(deliveredTo(who.id).length, 1, "never replayed");
+    exec(`SELECT public.resolve_notification_dispatch('${left!.notification_id}', '${left!.claim_id}', 'unknown_no_replay', 'incident-D5c');`);
+    assert.deepEqual(reconcile(who.id), []);
+  });
+
+  it("R1 against the real database: the overdue pass finds a safety row by its stored class, and a later pass reports the alarm a dead worker left owed, once", async () => {
+    const { SWITCH_UNREADABLE_TOO_LONG } = await import("../../lib/pushRetryQueue.ts");
+    // Only these two passes are run, in the suite's worker processes, never a whole worker tick: nothing in
+    // them sends. (This file builds no database client of its own: the workers hold the only ones.)
+    const alarms: Array<{ id: unknown; message: string }> = [];
+    const pass = async (name: "endOverdueSafetyRows" | "reportOwedAlarms", worker: Worker = G1) => {
+      const res = await fetch(`${worker.url}/__control/retry-pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass: name }) });
+      const body = await res.json() as { ok: boolean; alarms?: Array<{ id: unknown; message: string }> };
+      assert.equal(res.status, 200, JSON.stringify(body));
+      alarms.push(...(body.alarms ?? []));
+    };
+    try {
+      const who = person("storedclass");
+      const row = (payload: Record<string, unknown>, rest: string) => scalar(`INSERT INTO public.push_retry_queue
+        (user_id, tokens, payload, attempt_count, ${rest.split("=>")[0]}) VALUES ('${who.id}', ARRAY['${who.tokens[0]}'], '${JSON.stringify({ title: "t", body: "b", ...payload })}'::jsonb, 2, ${rest.split("=>")[1]}) RETURNING id`)!;
+      const OVERDUE = `status, created_at, next_retry_at => 'queued', now() - interval '2 hours', now() - interval '1 hour'`;
+      // Filed under `admin`, safety by its stored class (a Buddy safety alert to administrators).
+      const byClass = row({ data: { category: "admin", eventType: "rent_buddy.safety_alert_open" }, retryClass: "safety" }, OVERDUE);
+      // Stored before the class was: found by its category.
+      const byCategory = row({ data: { category: "safe_return", eventType: "safe_return.missed" } }, OVERDUE);
+      const ordinary = row({ data: { category: "trips", eventType: "trip.updated" }, retryClass: "other" }, OVERDUE);
+      await pass("endOverdueSafetyRows");
+      const state = (id: string) => rows<{ status: string; last_error: string | null; owed: string | null }>(`SELECT status, last_error, payload->>'alarmOwed' AS owed FROM public.push_retry_queue WHERE id='${id}'`)[0];
+      for (const id of [byClass, byCategory]) {
+        assert.deepEqual(state(id), { status: "failed", last_error: SWITCH_UNREADABLE_TOO_LONG, owed: null }, "ended, and the owed mark is off again");
+        assert.equal(alarms.filter((a) => a.id === id).length, 1);
+      }
+      assert.deepEqual([state(ordinary)!.status, alarms.filter((a) => a.id === ordinary).length], ["queued", 0], "an ordinary row is left for the switch to come back");
+
+      // A worker ended a safety push and died before it raised the alarm: the final row carries the mark.
+      const LEFT = `status, last_error, claim_nonce, updated_at => 'failed', 'push provider refused the request (HTTP 403)', gen_random_uuid(), now() - interval '2 minutes'`;
+      const owed = row({ data: { category: "safe_return" }, alarmOwed: true }, LEFT);
+      const finishing = row({ data: { category: "safe_return" }, alarmOwed: true }, LEFT.replace("2 minutes", "5 seconds"));
+      await Promise.all([pass("reportOwedAlarms", G1), pass("reportOwedAlarms", G2)]);
+      await pass("reportOwedAlarms");
+      assert.deepEqual(alarms.filter((a) => a.id === owed).map((a) => /a later pass does/.test(a.message)), [true], "two workers and a third pass: reported once");
+      assert.equal(state(owed)!.owed, null);
+      assert.deepEqual([alarms.filter((a) => a.id === finishing).length, state(finishing)!.owed], [0, "true"], "inside the grace time the row is its own worker's");
+    } finally { exec(`DELETE FROM public.push_retry_queue WHERE payload->>'title'='t' AND payload->>'body'='b'`); }
   });
 
   it("D6 a pending push is 'retrying' only while the retry queue really holds it", async () => {
@@ -1112,6 +1206,81 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(retryRow(late.id), [{ status: "failed", last_error: "queued too long ago to be worth sending" }]);
   });
 
+  it("K1 a server killed during the first dispatch of a directly routed safety alert leaves its started claim, and a worker finishes it", async (t) => {
+    // Review of fce629af8: the real Safe Return producer hands its alert straight to the router.
+    // Killed before the request there was no queue row, no claim and no alarm, and nothing sent it later.
+    const claimRows = (id: string) => rows<{ status: string; last_error: string | null; first: string | null; attempt_count: number }>(
+      `SELECT status, last_error, payload->>'firstDispatch' AS first, attempt_count FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const attempts = (id: string) => rows<{ status: string; died: string | null }>(
+      `SELECT status, metadata->>'firstDispatchDied' AS died FROM public.notification_delivery_attempts WHERE user_id='${id}' AND channel='push' ORDER BY created_at`);
+    const STARTED = "first dispatch started; its outcome is not recorded yet";
+    const traveller = person("k1_traveller");
+    /** One alert from a worker that is killed at `point`. Returns the contact and when the claim was stored. */
+    async function killedAt(label: string, point: string, mode: "die-before" | "die-after", refusals = 0) {
+      const contact = person(label);
+      const victim = await startWorker(`victim-${label}`);
+      victim.arm(point, mode);
+      sinkRefusals = refusals;
+      const at = Date.now();
+      void control(victim, "trusted-circle", { travellerId: traveller.id, contactId: contact.id, sessionId: randomUUID() }).catch(() => {});
+      await victim.reached(point);
+      await victim.exited;
+      sinkRefusals = 0;
+      return { contact, at };
+    }
+    const runAt = (ms: number) => Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const received = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+
+    // 1. Killed before the provider was asked.
+    const before = await killedAt("k1_before", "push", "die-before");
+    assert.deepEqual(claimRows(before.contact.id), [{ status: "processing", last_error: STARTED, first: "true", attempt_count: 1 }]);
+    assert.deepEqual([received(before.contact), attempts(before.contact.id).length], [0, 0]);
+    await runAt(before.at + 100_000);
+    assert.equal(received(before.contact), 0, "inside the stale-claim time the claim is its dispatch's own");
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(before.contact), 1, "sent once by the worker that took the claim");
+    assert.deepEqual(claimRows(before.contact.id).map((r) => [r.status, r.attempt_count]), [["sent", 2]]);
+    assert.deepEqual(attempts(before.contact.id), [{ status: "sent", died: "true" }], "the record the dead dispatch never wrote");
+
+    // 2. The provider refused (503); killed before the retry was stored.
+    const refused = await killedAt("k1_refused", "turned", "die-before", 1);
+    assert.deepEqual(claimRows(refused.contact.id).map((r) => [r.status, r.last_error]), [["processing", STARTED]]);
+    assert.deepEqual(attempts(refused.contact.id).map((a) => a.status), ["pending"]);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(refused.contact), 1);
+    assert.deepEqual(attempts(refused.contact.id), [{ status: "sent", died: null }], "the dispatch's own pending attempt gets the result");
+
+    // 3. The provider accepted; killed before anything was recorded. Whether it arrived cannot be
+    // known from the database, so the safety alert is sent again (owner decision G).
+    const accepted = await killedAt("k1_accepted", "push", "die-after");
+    assert.equal(received(accepted.contact), 1);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(accepted.contact), 2);
+    t.diagnostic("a server killed between the provider's acceptance and the record: the contact's device is sent the alert twice");
+
+    // 4. Delivered and recorded; killed before the claim was removed. Nothing is sent again.
+    const recorded = await killedAt("k1_recorded", "claim-end", "die-before");
+    assert.deepEqual([received(recorded.contact), attempts(recorded.contact.id).map((a) => a.status)], [1, ["sent"]]);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(recorded.contact), 1, "the recorded outcome stands");
+    assert.deepEqual(claimRows(recorded.contact.id).map((r) => [r.status, r.last_error]),
+      [["failed", "the first dispatch recorded its outcome; only its started claim was left"]]);
+    assert.deepEqual(attempts(recorded.contact.id).map((a) => a.status), ["sent"]);
+
+    // 5. Nobody killed: no row is left behind, and an ordinary notice never stores a claim.
+    const fine = person("k1_fine");
+    await control(G1, "trusted-circle", { travellerId: traveller.id, contactId: fine.id, sessionId: randomUUID() });
+    await until("the alert to be delivered and its claim removed", () => received(fine) === 1 && claimRows(fine.id).length === 0 && attempts(fine.id).length === 1);
+    assert.deepEqual([received(fine), claimRows(fine.id).length, attempts(fine.id).map((a) => a.status)], [1, 0, ["sent"]]);
+    const ordinary = person("k1_ordinary");
+    G1.arm("push", "hold");
+    assert.equal((await send(G1, notice(ordinary.id))).status, 201);
+    await G1.reached("push");
+    assert.equal(claimRows(ordinary.id).length, 0, "while its request is under way an ordinary push has no row");
+    G1.release("push");
+    await settled(ordinary.id);
+  });
+
   it("S9 a real trusted-circle alert outlives a provider outage of several minutes, and its retry asks nothing the first dispatch did not", async () => {
     const queueRow = (id: string) => rows<{ status: string; attempt_count: number; last_error: string | null; next_retry_at: string; marker: string | null; category: string | null }>(
       `SELECT status, attempt_count, last_error, next_retry_at, payload->>'audienceChecked' AS marker, payload->'data'->>'category' AS category
@@ -1366,18 +1535,20 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(due).toISOString() })));
     assert.equal(deliveredTo(who.id).length, 1);
 
+    // Review of fce629af8: no row is stored for it any more (a worker of an older server does not
+    // know the "wait too long" mark and sent such a row after five seconds). The first dispatch
+    // ends the push itself.
     const far = person("toolongwait");
+    const farAttempts = () => rows<{ status: string; error_message: string }>(`SELECT a.status, a.error_message FROM public.notification_delivery_attempts a
+      JOIN public.notifications n ON n.id = a.notification_id WHERE n.user_id='${far.id}' AND a.channel='push'`);
     sinkRefusals = 1; sinkRefusalStatus = 429; retryAfter = "21600";
     try {
       assert.equal((await send(G1, notice(far.id))).status, 201);
-      await until("the expiring retry to be queued", () => queued(far.id) === 0
-        && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${far.id}' AND status='queued'`) === 1);
+      await until("the expired push to be recorded", () => queued(far.id) === 0 && farAttempts().length === 1);
     } finally { sinkRefusals = 0; sinkRefusalStatus = 503; retryAfter = null; }
-    const soon = Date.parse(scalar(`SELECT next_retry_at FROM public.push_retry_queue WHERE user_id='${far.id}'`)!);
-    assert.ok(soon <= Date.now() + 10_000, "due at once, to be ended, not held for the limit");
-    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(soon + 1).toISOString() })));
-    assert.deepEqual(rows<{ status: string; last_error: string }>(`SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${far.id}'`),
-      [{ status: "failed", last_error: "expired: the provider asked to wait longer than the limit or than this push stays useful" }]);
+    assert.deepEqual(farAttempts(), [{ status: "failed", error_message: "expired: the provider asked to wait longer than the limit or than this push stays useful" }]);
+    assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${far.id}'`), 0, "nothing is left for any worker to send");
+    await Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(Date.now() + 3_600_000).toISOString() })));
     assert.equal(deliveredTo(far.id).length, 0, "never asked again");
   });
 

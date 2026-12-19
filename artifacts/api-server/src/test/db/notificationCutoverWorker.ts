@@ -38,7 +38,7 @@ import { createClient } from "@supabase/supabase-js";
 import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.ts";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
-import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
+import { PushRetryQueue, _setTestNow, _setTestRetryAlarm, _setTestSendPush } from "../../lib/pushRetryQueue.ts";
 import { startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
 import { runNotificationWorker } from "../../scripts/runNotificationWorker.ts";
 import notifications from "../../routes/notifications.ts";
@@ -114,6 +114,10 @@ function pointOf(method: string, path: string, body: string): string | null {
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
   if (method === "DELETE" && path === "/notification_dispatch_pending") return "retire";
+  // A safety push's first dispatch: its started claim stored, turned into the retry, removed.
+  if (method === "POST" && path === "/push_retry_queue" && body.includes('"firstDispatch":true')) return "started";
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"delivery_attempt_id"')) return "turned";
+  if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
   return null;
@@ -192,6 +196,18 @@ app.post("/__control/retry", async (req, res) => {
   try { await (old ? new MainPushRetryQueue(client) : new PushRetryQueue(client)).processQueue(); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { (old ? _setMainTestNow : _setTestNow)(null); }
+});
+// One named pass of the retry worker and nothing else, never a whole tick. Nothing in these two
+// passes sends: a send here fails the request. The alarms the pass raised are returned.
+app.post("/__control/retry-pass", async (req, res) => {
+  const name = req.body?.pass;
+  if (name !== "endOverdueSafetyRows" && name !== "reportOwedAlarms") { res.status(400).json({ ok: false }); return; }
+  const alarms: Array<{ id: unknown; message: string }> = [];
+  _setTestRetryAlarm((fields, message) => { alarms.push({ id: fields.id, message }); });
+  _setTestSendPush(async () => { throw new Error("this pass must never ask a provider"); });
+  try { await (new PushRetryQueue(client) as unknown as Record<string, () => Promise<void>>)[name]!(); res.json({ ok: true, alarms }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+  finally { _setTestRetryAlarm(null); _setTestSendPush(null); }
 });
 // The real Safe Return producer: it stores the alert and hands it straight to the router, with no
 // audience check, as it does in production. The session is synthetic and exists only in this request.

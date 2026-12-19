@@ -44,7 +44,9 @@
  *                    client role (anon / authenticated / PUBLIC) holds a write
  *                    privilege that no certified migration granted; and no
  *                    policy in the database has either of the two shapes that
- *                    have already shipped here as production defects.
+ *                    have already shipped here as production defects. The four
+ *                    server privileges of owner decision D1 are closed wherever
+ *                    the migration that removes them is recorded.
  *   4. postconditions — the migrations' own POST-apply assertions, re-run AFTER
  *                    the commit, which is the only place they can observe what
  *                    persisted. `$pre$` blocks are held back and counted, not
@@ -110,6 +112,7 @@ import {
   type AmendmentPlan, type PostconditionRerunPlan,
 } from "./lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "./lib/postconditionAmendments.js";
+import { OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(__dir, "../..");
@@ -537,6 +540,13 @@ async function main(): Promise<never> {
   }
   // Policy SHAPE is the existing suite's job, not a second implementation.
   if (!record(STAGES[2] + " (policy shape)", stagePolicyShape())) {
+    return finish(results, failedStage);
+  }
+  // Asked of the database as it is, whatever this run applied.
+  const limits = await query<OpenLimit>(OPEN_LIMITS_SQL).then(limitsVerdict, (err: Error) => ({
+    ok: false, detail: [`could not read the server privileges of owner decision D1: ${err.message}`],
+  }));
+  if (!record(STAGES[2] + " (server limits)", limits)) {
     return finish(results, failedStage);
   }
 

@@ -1,5 +1,6 @@
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
+import { HoldNotice, lapsedHold, partyState } from "../roam/HoldNotice.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
@@ -29,6 +30,10 @@ function refusedReview(link: TripPartyReview) {
 function activeParty(link: TripPartyReview) {
   return ["held", "waitlisted", "pending", "approved", "reconfirm", "checked_in"]
     .includes(link.currentState ?? "");
+}
+
+function withdrawalHold(link: TripPartyReview) {
+  return { state: link.currentState, heldUntil: link.heldUntil };
 }
 
 function canReview(link: TripPartyReview) {
@@ -277,9 +282,12 @@ export function TripRoamPanel({
           ) : l.receipt && (
             <Text>
               Request receipt: {l.receipt.outcome}. Current booking:{" "}
-              {l.currentState ?? "unavailable"}.{" "}
+              {partyState(withdrawalHold(l))}.{" "}
               {l.wholePartyApproved ? "Whole party approved." : ""}
             </Text>
+          )}
+          {["approved", "expired"].includes(l.currentState ?? "") && (
+            <HoldNotice {...withdrawalHold(l)} />
           )}
           {canReview(l) && l.currentState !== "checked_in" &&
             (!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
@@ -303,7 +311,7 @@ export function TripRoamPanel({
             </Text>
           )}
           {viewer === l.booker &&
-            activeParty(l) && (
+            (activeParty(l) || lapsedHold(withdrawalHold(l))) && (
               <Button
                 label="Withdraw this party request"
                 disabled={busy}
@@ -317,9 +325,9 @@ export function TripRoamPanel({
                 }
               />
             )}
-          {l.myConsent && (
+          {(l.myConsent || l.stillCounted) && (
             <Button
-              label="Revoke my consent"
+              label={l.myConsent ? "Revoke my consent" : "Leave this party"}
               disabled={busy}
               run={() =>
                 void refresh(() => tripPartyAction(l.id, { action: "revoke" }))

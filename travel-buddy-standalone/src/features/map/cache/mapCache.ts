@@ -642,6 +642,10 @@ export class MapCache {
   private evictions = 0;
   /** One purge probe per instance per session; see purgeSupersededVersions. */
   private purgedSuperseded = false;
+  /** Writes and removals run in call order, so a purge also catches a write already under way. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** The newest forgetPlaceIntel. Reads wait for it; nothing else holds a read back. */
+  private purging: Promise<unknown> = Promise.resolve();
 
   constructor(options: MapCacheOptions) {
     this.storage = options.storage;
@@ -708,6 +712,7 @@ export class MapCache {
    * `expired: true` — §28's safety exemption.
    */
   async read(cacheClass: MapCacheClass, scope: string): Promise<RehydrateResult | null> {
+    await this.purging;
     const key = cacheKey(cacheClass, scope);
     const now = this.clock();
     let raw: string | null = null;
@@ -763,7 +768,21 @@ export class MapCache {
    * silent — a map that quietly forgets the user's trip is a bug we need to be
    * able to see in telemetry.
    */
-  async write(
+  write(
+    cacheClass: MapCacheClass,
+    scope: string,
+    objects: MapObject[],
+  ): Promise<WriteResult> {
+    return this.inOrder(() => this.store(cacheClass, scope, objects));
+  }
+
+  private inOrder<R>(run: () => Promise<R>): Promise<R> {
+    const next = this.queue.then(run);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  private async store(
     cacheClass: MapCacheClass,
     scope: string,
     objects: MapObject[],
@@ -860,15 +879,41 @@ export class MapCache {
 
   // — remove / sweep / stats —
 
-  async remove(cacheClass: MapCacheClass, scope: string): Promise<void> {
+  remove(cacheClass: MapCacheClass, scope: string): Promise<void> {
     const key = cacheKey(cacheClass, scope);
-    try {
-      await this.storage.removeItem(key);
-    } catch {
-      // silent
-    }
+    return this.inOrder(() => this.dropKeys((k) => k === key, [key]));
+  }
+
+  /**
+   * Drop every `place_intel` viewport one account holds (every account's, when
+   * who is signed in is not known). Called when the viewer blocks, mutes,
+   * unfollows or unfriends someone: an event or gem object does not say whose
+   * it is, so the entries that may show that person cannot be picked out.
+   * Other accounts and every other cache class are left alone.
+   */
+  forgetPlaceIntel(accountId: string | null): Promise<void> {
+    // The same prefix mapProjectionCacheScope writes, through the same normaliser.
+    const prefix = cacheKey('place_intel', accountId ? `account:${accountId}|` : 'account:');
+    const run = this.inOrder(async () => {
+      // The index alone is not enough: a row can be lost while its entry stays.
+      const all = (await this.storage.getAllKeys?.().catch(() => [])) ?? [];
+      await this.dropKeys((k) => k.startsWith(prefix), all.filter((k) => k.startsWith(prefix)));
+    });
+    this.purging = run.catch(() => {});
+    return run;
+  }
+
+  private async dropKeys(matches: (key: string) => boolean, known: readonly string[]): Promise<void> {
     const index = await this.loadIndex();
-    const next = index.rows.filter((r) => r.key !== key);
+    const next = index.rows.filter((r) => !matches(r.key));
+    const doomed = new Set([...known, ...index.rows.filter((r) => matches(r.key)).map((r) => r.key)]);
+    for (const key of doomed) {
+      try {
+        await this.storage.removeItem(key);
+      } catch {
+        // silent
+      }
+    }
     if (next.length !== index.rows.length) {
       await this.saveIndex({ version: MAP_CACHE_VERSION, rows: next });
     }

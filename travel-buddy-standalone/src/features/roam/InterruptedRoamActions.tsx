@@ -12,16 +12,25 @@ import {
   retryRoamSubmission,
   resolveRoamAction,
 } from "../../services/roamOutings.ts";
-export function InterruptedRoamActions() {
+import { partyState } from "./HoldNotice.tsx";
+import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx";
+/** `own` is the viewer's request on the outing this screen shows, if any. */
+export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
-  return userId ? <Recovery key={userId} viewer={userId} /> : null;
+  return userId ? (
+    <React.Fragment key={userId}>
+      <Recovery viewer={userId} />
+      <WithdrawableRoam own={own} />
+    </React.Fragment>
+  ) : null;
 }
 function Recovery({ viewer }: { viewer: string }) {
   const [ids, setIds] = useState<string[]>([]),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const [submissions, setSubmissions] = useState<RoamSubmission[]>([]);
-  const alive = useRef(true);
+  const alive = useRef(true),
+    checking = useRef(false);
   useEffect(() => {
     alive.current = true;
     let version = 0;
@@ -46,6 +55,8 @@ function Recovery({ viewer }: { viewer: string }) {
     };
   }, [viewer]);
   async function check(id: string) {
+    if (checking.current) return;
+    checking.current = true;
     setBusy(true);
     try {
       const { receipt, current } = await resolveRoamAction(viewer, id);
@@ -53,8 +64,13 @@ function Recovery({ viewer }: { viewer: string }) {
         receipt.outcome === "closed_without_effect"
           ? "The interrupted action had no effect."
           : `Recorded result: ${receipt.outcome}.`;
+      if (!current) {
+        if (alive.current)
+          setMessage(`${result} This outing is no longer open to you.`);
+        return;
+      }
       const state = current.mine
-        ? `Your party of ${current.mine.party} is ${current.mine.state}.`
+        ? `Your party of ${current.mine.party} is ${partyState(current.mine)}.`
         : `Current meeting revision ${current.checkpoint}. ${current.active ? "Outing active." : "Outing ended."}`;
       if (alive.current) setMessage(`${current.meeting}. ${result} ${state}`);
     } catch {
@@ -63,6 +79,7 @@ function Recovery({ viewer }: { viewer: string }) {
           "The result is still unavailable. Recheck when connected with access to this outing.",
         );
     } finally {
+      checking.current = false;
       if (alive.current) setBusy(false);
     }
   }

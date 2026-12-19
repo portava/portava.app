@@ -148,7 +148,7 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     await act("place_hold");
     const other = await w.worker(), late = w.stall("getPaymentIntent"), slow = act("capture");
     await late.arrived;
-    assert.deepEqual(await act("withdraw", other), { withdrawn: true });
+    assert.deepEqual(await act("withdraw", other), { withdrawn: true, state: "canceled", hold: "released" });
     late.release();
     assert.equal(await slow, null);
     assert.equal(charges("capturePaymentIntent").length, 0);

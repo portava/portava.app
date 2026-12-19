@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { REPAIR } from './trees.mjs';
 import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows } from './evidence-rows.mjs';
 
 const argv = process.argv.slice(2);
@@ -133,9 +134,9 @@ const betweenOrders = [];
 for (const arm of HYBRIDS.slice(1)) { const A = catalog(HYBRIDS[0], last[HYBRIDS[0]]), B = catalog(arm, last[arm]); for (const k of new Set([...A.keys(), ...B.keys()])) if (A.get(k) !== B.get(k)) betweenOrders.push([HYBRIDS[0], arm, ...k.split('\t'), k.startsWith('grant') ? A.get(k) ?? '(none)' : '', k.startsWith('grant') ? B.get(k) ?? '(none)' : '']); }
 writeFileSync(join(OUT, 'between-orders.csv'), csv([['order A', 'order B', 'kind', 'object', 'grants in A', 'grants in B'], ...betweenOrders]));
 
-// Proposal G: the same shared-CI history finished from one merged tree without 4383.
-// It must end exactly where shared-ci ends, except for the four privileges 4383 grants back.
-const G = 'shared-ci-g', gProblems = [];
+// The control: the same shared CI history with 4383 run anyway. It must end exactly where
+// shared-ci ends, except for the four privileges that 4383 gives back.
+const G = 'shared-ci-4383', gProblems = [];
 if (!existsSync(join(IN, G, 'result.json'))) gProblems.push(`${G} did not run`);
 else {
   const g = json(G, 'result.json'), end = g.stages.at(-1).stage;
@@ -145,29 +146,28 @@ else {
     const A = catalog('shared-ci', last['shared-ci']), B = catalog(G, end);
     const changed = [...new Set([...A.keys(), ...B.keys()])].filter((k) => A.get(k) !== B.get(k)).sort();
     const four = ['creator_rule_versions', 'discovery_admin_audit_events', 'discovery_shadow_serves', 'recommendations'].map((t) => `grant-relation\tpublic.${t} TO service_role`);
-    writeFileSync(join(OUT, 'proposal-g.csv'), csv([['kind', 'object', 'shared-ci with 4383', 'shared-ci with proposal G'], ...changed.map((k) => [...k.split('\t'), A.get(k) ?? '(none)', B.get(k) ?? '(none)'])]));
-    if (JSON.stringify(changed) !== JSON.stringify(four)) gProblems.push(`proposal G changes something other than the four privileges: ${changed.join(', ')}`);
+    writeFileSync(join(OUT, 'control-4383.csv'), csv([['kind', 'object', 'shared-ci', 'shared-ci with 4383 run anyway'], ...changed.map((k) => [...k.split('\t'), A.get(k) ?? '(none)', B.get(k) ?? '(none)'])]));
+    if (JSON.stringify(changed) !== JSON.stringify(four)) gProblems.push(`4383 changes something other than the four privileges: ${changed.join(', ')}`);
     // pg_class enumeration order can differ. Compare every populated table by
     // name and preserve the full sorted array of rows, including duplicates.
     const rowsA = rowsOf('shared-ci'), rowsB = portless(json(G, `data-${end}.json`));
     for (const table of new Set([...Object.keys(rowsA), ...Object.keys(rowsB)])) {
-      if (!isDeepStrictEqual(rowsA[table], rowsB[table])) gProblems.push(`proposal G changes a data row in ${table}`);
+      if (!isDeepStrictEqual(rowsA[table], rowsB[table])) gProblems.push(`4383 changes a data row in ${table}`);
     }
-    const omit = '4383_restore_service_grants.sql';
+    const omit = REPAIR;
     const baseline = result['shared-ci'].stages;
     if (g.stages.length !== baseline.length || g.stages.some((stage, i) =>
-      JSON.stringify(stage.pending) !== JSON.stringify(baseline[i].pending.filter(f => f !== omit)))) {
-      gProblems.push('proposal G must run exactly the shared CI plan except 4383');
+      JSON.stringify(stage.pending.filter(f => f !== omit)) !== JSON.stringify(baseline[i].pending)) || !g.stages.at(-1).pending.includes(omit)) {
+      gProblems.push('the control must run exactly the shared CI plan and 4383');
     }
     const receipts = json(G, `ledger-${end}.json`);
-    const receipt = receipts.find(r => r.filename === omit);
-    if (receipt?.checksum !== 'backfill' || receipt.applied_by !== 'backfill') gProblems.push('proposal G did not leave 4383 recorded as backfill');
+    if (receipts.find(r => r.filename === omit)?.applied_by !== 'ci') gProblems.push('the control has no receipt for 4383');
     // The two runs have different wall clocks and run notes. Compare every other
     // migration's identity, checksum and writer, including pre-existing receipts.
     const ledgerFacts = rows => rows.filter(r => r.filename !== omit)
       .map(r => [r.filename, r.checksum, r.applied_by]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     if (JSON.stringify(ledgerFacts(receipts)) !== JSON.stringify(ledgerFacts(json('shared-ci', `ledger-${last['shared-ci']}.json`)))) {
-      gProblems.push('proposal G changed another migration receipt');
+      gProblems.push('4383 changed another migration receipt');
     }
   }
 }
@@ -187,12 +187,41 @@ const checkRows = answers(() => 'scenarios.json');
 // Each migration's own final check, run again at the end (recheck-postconditions.mjs).
 const finalChecks = Object.fromEntries([...ARMS, G].filter((a) => existsSync(join(IN, a, 'postconditions.json'))).map((a) => [a, json(a, 'postconditions.json')]));
 const MIXED = [...HYBRIDS, G];
+// Decision D1. Wherever a release tree is in the order, 4383 is recorded and never run. Every mixed
+// order keeps the four limits: the final checks of 4059 and 4075 run there and pass. The control has
+// to fail both, or passing them would prove nothing.
+for (const a of ['release', ...HYBRIDS]) {
+  const receipt = json(a, `ledger-${last[a]}.json`).find((r) => r.filename === REPAIR);
+  if (receipt?.checksum !== 'backfill' || receipt.applied_by !== 'backfill') gProblems.push(`${a}: 4383 is not recorded as left out`);
+  if (files[a].some((f) => f.filename === REPAIR)) gProblems.push(`${a}: 4383 ran`);
+}
+for (const a of MIXED) for (const [list, r] of Object.entries(finalChecks[a]?.lists ?? {})) for (const file of ['4059_discovery_request_event_retention.sql', '4075_discovery_shadow_event_retention.sql']) {
+  const ran = r.checks.some((c) => c.startsWith(`${file}:`)), failed = r.failed.some((f) => f.check.startsWith(`${file}:`));
+  if (!ran) gProblems.push(`${a}: the final check of ${file} did not run (${list} list)`);
+  else if (failed !== (a === G)) gProblems.push(`${a}: the final check of ${file} ${failed ? 'fails' : 'passes although 4383 ran'} (${list} list)`);
+}
 const stored = (a, f) => (existsSync(join(IN, a, f)) ? json(a, f) : {});
 // What the target check says at the end of every order, at every step of the shared CI order,
 // and under each planted change.
 const stagesOf = (a) => result[a].stages.map((s) => s.stage);
 const verdicts = [...ARMS, G].filter((a) => result[a]).flatMap((a) => (a.startsWith('shared-ci') ? ['base', ...stagesOf(a)] : stagesOf(a).slice(-1))
   .flatMap((s) => (existsSync(join(IN, a, `verify-${s}.txt`)) ? verifierRows(a, s, read(a, `verify-${s}.txt`)) : [[a, s, 'the target check did not run']])));
+// What the server needs of the four privileges (check-service-boundary.mjs). The control holds all
+// four, so a path that answers differently there depends on them.
+const boundary = Object.fromEntries([...ARMS, G].map((a) => [a, stored(a, 'service-boundary.json')]));
+const pathNames = [...new Set(Object.values(boundary).flatMap((b) => Object.keys(b.answers ?? {})))];
+writeFileSync(join(OUT, 'service-boundary.csv'), csv([['as the server role', ...ARMS, G], ...pathNames.map((n) => [n, ...[...ARMS, G].map((a) => boundary[a].answers?.[n] ?? '(not run)')])]));
+const where = new Map();
+for (const a of [...ARMS, G]) for (const d of boundary[a].dependants ?? []) { const k = d.join('\t'); where.set(k, [...(where.get(k) ?? []), a]); }
+writeFileSync(join(OUT, 'service-dependants.csv'), csv([['kind', 'object', 'table', 'how it runs, or what it does', 'why it needs none of the four', 'orders'],
+  ...[...where].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, orders]) => [...k.split('\t'), orders.length === ARMS.length + 1 ? 'all' : orders.join(' ')]),
+  ...(boundary.release.code ?? []).map(([table, verb, file]) => ['server source', file, table, verb, '', 'release code'])]));
+for (const a of [...ARMS, G]) if (!boundary[a].answers) gProblems.push(`${a}: the server role check did not run`);
+for (const n of pathNames) {
+  const at = (a) => boundary[a].answers?.[n] ?? '(not run)';
+  if (n.startsWith('direct ')) { for (const a of MIXED) if (at(a).startsWith('error 42501') !== (a !== G)) gProblems.push(`${a}: ${n} answered ${at(a)}`); }
+  else for (const a of HYBRIDS) if (at(a) !== at(G)) gProblems.push(`${a}: "${n}" needs one of the four privileges: ${at(a)} without them, ${at(G)} with them`);
+}
 writeFileSync(join(OUT, 'readiness.csv'), csv([['probe', ...ARMS], ...probeRows]));
 writeFileSync(join(OUT, 'behaviour.csv'), csv([['check', ...ARMS], ...checkRows]));
 writeFileSync(join(OUT, 'final-checks.csv'), csv([['order', 'files checked', 'list of replaced checks', 'failing check', 'on clean release', 'on clean PR 827', 'message'], ...finalCheckRows(finalChecks, MIXED)]));
@@ -225,9 +254,11 @@ for (const a of Object.keys(result)) {
 for (const a of MIXED) { const p = stored(a, 'proposals.json'); if (!Object.keys(p).length) problems.push(`${a}: no proposal was tested`); for (const [f, r] of Object.entries(p)) if (r.applies.startsWith('error')) problems.push(`${a}: ${f} does not apply: ${r.applies}`); }
 { const a = Object.entries(stored('release', 'proposals.json')).find(([f]) => f.startsWith('a-'))?.[1];
   if (!a) problems.push('release: proposal A was not tried'); else if (a.applies.startsWith('error') || a.factsChanged.length || Object.keys(a.checksChanged).length) problems.push(`release: proposal A must change nothing there: ${a.applies}, ${a.factsChanged?.length} facts`); }
+// Proposal A repairs a database that already ran 4383. It has nothing to do anywhere else.
+for (const a of MIXED) { const p = Object.entries(stored(a, 'proposals.json')).find(([f]) => f.startsWith('a-'))?.[1], n = a === G ? 4 : 0; if (p && p.factsChanged?.length !== n) problems.push(`${a}: proposal A changed ${p.factsChanged?.length} facts, expected ${n}`); }
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
-if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'proposals.csv', 'data-differences.csv', 'verifier.csv', 'files-release.csv', 'files-pr827.csv', 'proposal-g.csv']) {
+if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'proposals.csv', 'data-differences.csv', 'verifier.csv', 'files-release.csv', 'files-pr827.csv', 'control-4383.csv', 'service-boundary.csv', 'service-dependants.csv']) {
   if (!existsSync(join(recorded, f))) { problems.push(`evidence/${f} is not recorded`); continue; }
   const { added, gone } = differences(readFileSync(join(recorded, f), 'utf8'), existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8') : '');
   for (const l of added) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);

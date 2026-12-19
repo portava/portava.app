@@ -42,13 +42,13 @@ const golden = JSON.parse(readFileSync(join(here, "routerDecisionGolden.main.jso
 
 const INTENDED = new Set(["airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
 
-let decisions: Decision[] = [];
+/** Templates added after main's golden was taken. The golden cannot know them, and a row of theirs would shift every later row's index, so they are kept out of the comparison and reviewed in src/test/p0SafetyCompassRouting.test.ts. */ const SINCE_GOLDEN = ["rent_buddy.safety_alert_open"]; const ON_MAIN = TEMPLATES.filter((t) => !SINCE_GOLDEN.includes(t.eventType)); let decisions: Decision[] = [];
 let comparable: Decision[] = [];
 /** 4387 (2026-12-18) records the provider's ticket on an accepted push. Main's golden predates it: these two
  *  fields are removed for the comparison and checked on their own below. Nothing else is removed. */
 const TICKET = { pushTicketAccepted: true, pushTicketIds: ["r", "r"] };
 before(async () => {
-  decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES);
+  decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, ON_MAIN);
   comparable = decisions.map((d) => ({ ...d, attempts: (d.attempts as any[]).map((a) => {
     if (!a.metadata) return a;
     const { pushTicketAccepted: _a, pushTicketIds: _i, ...metadata } = a.metadata;
@@ -59,7 +59,7 @@ before(async () => {
 describe("LAY-4a regression review: the shared router routes every unrelated type exactly as on main", () => {
   it("the matrix covers every template and every category the router maps", () => {
     const types = new Set(decisions.map((d) => typeOf(d.key)));
-    for (const t of TEMPLATES) assert.ok(types.has(`${t.category}|${t.eventType}`), `${t.category}|${t.eventType} not exercised`);
+    assert.deepEqual(TEMPLATES.slice(-SINCE_GOLDEN.length).map((t) => t.eventType), SINCE_GOLDEN); for (const t of ON_MAIN) assert.ok(types.has(`${t.category}|${t.eventType}`), `${t.category}|${t.eventType} not exercised`);
     for (const c of ["safety", "moderation", "trip", "booking", "message", "social", "compass", "discovery", "airport", "admin"]) {
       assert.ok([...types].some((t) => t.startsWith(`${c}|`)), `category ${c} not exercised`);
     }

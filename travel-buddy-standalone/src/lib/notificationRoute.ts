@@ -13,6 +13,10 @@
  *                               notices; the dashboard is /layover/<id>
  *   /route-plan/<id>            the Compass "leave earlier" nudge; the screen
  *                               is /route/<id>
+ *   /trip/<id>?show=payments    a Trail payment that outlived the trip or the
+ *                               person's place on it. The trip may not open any
+ *                               more; its payments do, on /trip-payments/<id>.
+ *                               An app without that screen opens the trip.
  *
  * The server templates for the first, second and fourth now build the right
  * path; this mapping keeps rows already stored (and layover notices, whose
@@ -22,6 +26,7 @@
 
 const CIRCLE = /^\/circle\/(trip|event)\/([^/?#]+)\/?$/;
 const AIRPORT_SESSION = /^\/airport\/sessions\/([^/?#]+)\/?$/;
+const TRIP_PAYMENTS = /^\/trip\/([a-zA-Z0-9-]+)\/?\?show=payments$/;
 const ROUTE_PLAN = /^\/route-plan\/([^/?#]+)\/?$/;
 
 export function normalizeNotificationRoute(actionUrl: string | null | undefined): string | null {
@@ -43,6 +48,9 @@ export function normalizeNotificationRoute(actionUrl: string | null | undefined)
 
   const session = AIRPORT_SESSION.exec(url);
   if (session) return `/layover/${session[1]}`;
+
+  const payments = TRIP_PAYMENTS.exec(url);
+  if (payments) return `/trip-payments/${payments[1]}`;
 
   const plan = ROUTE_PLAN.exec(url);
   if (plan) return `/route/${plan[1]}`;
