@@ -78,6 +78,16 @@ The original [invite branch CI](https://github.com/portava/portava.app/actions/r
 
 The release through `a47eb7ca9` includes Claude's commits `614e1648a`, `18834f0b1`, `5edf79dce` and `de2725b17`. Migration 4399 limits client access. Migration 4406 delays ordinary and safety ending notices alike and keeps confidential holds out of payouts. Booking chat parity still uses the 4405 opener. The migration hold remains in place. No worker cutover or database deployment was performed.
 
+What people notice after 4399, to be read before it is installed (the app and the API must be of the same release):
+
+* A visitor to somebody else's public trip sees what the host shows visitors, through the API. The app says that a trip is private only when it is, and that it could not be loaded when that is so.
+* A crew member in a block with the host, whichever of the two made it, gets "Trip not found", although they are still on the trip. Before, the app read the trip directly and they kept the page. Whether they should keep it is an open question for the owner. Their own Safe Return timer and the missed check-in question stay on that page, and work without the trip.
+* An event share link stops working when the person who made it is no longer the host or a co-host. Nobody is told; somebody who runs the event has to make a new one.
+* An event invitation gives a seat only with the record the invite route writes. An older one without it has to be sent again. Seats already taken stay.
+* A circle membership without an accepted invitation no longer gives the owner that person's position, availability, messages or place in the circle chat. Removing a member now ends their invitation too, so they have to accept a new one to come back.
+* A banned or suspended account neither adds nor removes files.
+* An older app that reads other tables directly gets a refusal there.
+
 * The [distress timeout failure](https://github.com/portava/portava.app/actions/runs/50474689011/job/155743865484) recorded 1,501 ms after a 1,500 ms lookup timeout. The implementation measures elapsed time with a monotonic clock and charges at least the requested timeout when that timer wins. The focused Buddy run passed 813 tests, including early and late timers and an immediate answer. The database suite still needs hosted confirmation.
 * The [layover comparison](https://github.com/portava/portava.app/actions/runs/50474684421/job/155743841529) used a new departure for every question. The test now holds time and departure constant and compares the entire response. All 67 tests in that file passed.
 * Local checks passed for the migration planner and bootstrap (163), crosswalk units (56), and worker, retry and census format (216). The combined API built and the test type check returned to 852 diagnostics in 111 files without increasing its baseline. These runs cover different integration points and overlap.

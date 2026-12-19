@@ -392,15 +392,14 @@ export async function notifyTripCrew(
     // was true both for "this trip has no other crew" and for "trip_members
     // could not be read", and only the first is a reason to alert nobody.
     // §17.4 (2794): a Safe Return attached to a subgroup execution context
-    // alerts that subgroup's CURRENT members, not the whole crew.
-    const { data: members, error: membersErr } = session.subgroupId
-      ? await db
+    // alerts that subgroup's CURRENT members, not the whole crew (subgroupOnTrip, below).
+    const group = await subgroupOnTrip(db, session.tripId, session.subgroupId, session.id);
+    const ofGroup = group.id === null ? null : await db
           .from("trip_subgroup_members")
-          .select("user_id")
-          .eq("subgroup_id", session.subgroupId)
+          .select("user_id").eq("subgroup_id", group.id)
           .is("left_at", null)
-          .neq("user_id", session.userId)
-      : await db
+          .neq("user_id", session.userId);
+    if (ofGroup?.error) logger.error({ err: ofGroup.error, sessionId: session.id }, "notifyTripCrew: subgroup members unreadable — the whole crew is alerted, without the place"); const groupUnread = !group.readable || Boolean(ofGroup?.error); const { data: members, error: membersErr } = ofGroup && !ofGroup.error ? ofGroup : await db
           .from("trip_members")
           .select("user_id, status")
           .eq("trip_id", session.tripId)
@@ -422,7 +421,7 @@ export async function notifyTripCrew(
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
-    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
+    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread ? () => "an unknown area" : await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
 
     const missedTime = session.timerEndAt
       ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -439,7 +438,7 @@ export async function notifyTripCrew(
     );
 
     const delivered = results.filter(Boolean).length;
-    const outcome = alertOutcome(memberIds.length, delivered);
+    const outcome = alertOutcome(memberIds.length, delivered, groupUnread, groupUnread ? "subgroup unreadable" : undefined);
     if (delivered > 0) {
       await logNotificationEvent(db, session, "crew_notified", { crewCount: delivered, attempted: outcome.attempted });
     }
@@ -497,6 +496,19 @@ async function placeReader(db: SupabaseClient, session: SafeReturnSession, viaTr
   return (recipientId, place) => blocked && onTrip && !blocked.has(recipientId) ? place : "an unknown area";
 }
 
+/**
+ * The session's subgroup, if it is one of the session's own trip. A row written before migration
+ * 4399 can name a subgroup of another trip: that one counts as no subgroup, so the trip's own crew
+ * is told. `readable` is false when it could not be asked.
+ */
+async function subgroupOnTrip(db: SupabaseClient, tripId: string, subgroupId: string | null | undefined, sessionId: string): Promise<{ id: string | null; readable: boolean }> {
+  if (!subgroupId) return { id: null, readable: true };
+  const { data, error } = await db.from("trip_subgroups").select("id").eq("id", subgroupId).eq("trip_id", tripId).maybeSingle();
+  if (error) logger.error({ err: error, sessionId }, "Safe Return: the session's subgroup could not be read");
+  else if (!data) logger.warn({ sessionId }, "Safe Return: the session names a subgroup that is not on its trip; it is ignored");
+  return { id: data ? subgroupId : null, readable: !error };
+}
+
 // Keep diagnostics actionable without recording session IDs or provider text.
 function statusReadFailure(error: { code?: string } | null): string {
   if (!error) return "missing_status";
@@ -546,7 +558,7 @@ interface PlaceRule { tripId: string | null; subgroupId: string | null; trustedC
  *  - a trusted-circle contact (the circle is switched on for the session, and the session lists
  *    the recipient as an in-app contact) is held to the block rule alone (placeReader, viaTrip false);
  *  - anybody else was told as the trip's host or crew (viaTrip true): the traveller must still be
- *    on the trip, and so must the recipient. For a session attached to a subgroup the crew is that
+ *    on the trip, and so must the recipient. For a session attached to a subgroup of its trip the crew is that
  *    subgroup's current members, so the recipient must be one of them, or the trip's host, whom
  *    the first dispatch alerts whatever the subgroup.
  *
@@ -572,8 +584,10 @@ async function placeStillAllowed(db: SupabaseClient, sessionId: string, travelle
       readAcceptedTripMembership(db, how.tripId, recipientId),
     ]);
     if (!(traveller.readable && traveller.member && recipient.readable && recipient.member)) return false;
-    if (!how.subgroupId) return true;
-    const inSubgroup = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", how.subgroupId).eq("user_id", recipientId).is("left_at", null).limit(1);
+    const group = await subgroupOnTrip(db, how.tripId, how.subgroupId, sessionId); // the first dispatch's rule: a subgroup of another trip counts as none
+    if (!group.readable) return false;
+    if (group.id === null) return true;
+    const inSubgroup = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", group.id).eq("user_id", recipientId).is("left_at", null).limit(1);
     if (inSubgroup.error || !Array.isArray(inSubgroup.data)) return unreadable("subgroup members", inSubgroup.error);
     if (inSubgroup.data.length > 0) return true;
     const trip = await db.from("trips").select("owner_id").eq("id", how.tripId).maybeSingle();

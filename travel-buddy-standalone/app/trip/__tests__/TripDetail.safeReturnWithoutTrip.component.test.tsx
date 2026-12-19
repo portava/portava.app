@@ -1,0 +1,337 @@
+/**
+ * Trip Detail (app/trip/[id].tsx): a running Safe Return stays in reach when the trip does not.
+ *
+ * A crew member in a block with the host gets "Trip not found", and this page is the only place in
+ * the app to answer a missed check-in. So whatever the page says instead of the trip, the person's
+ * own timer is there with working buttons. The Safe Return service, card and prompt are the real
+ * ones; only the network below them is played. The other stubs are those of wp10Surfaces.
+ *
+ * Run with: pnpm --dir travel-buddy-standalone run test:component
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+jest.mock('../../../src/services/apiToken.ts', () => ({
+  ...jest.requireActual('../../../src/services/apiToken.ts'), freshToken: async () => mockToken,
+}));
+let mockToken = '';
+
+// ── Safe-area ─────────────────────────────────────────────────────────────────
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+}));
+
+// ── expo-router ───────────────────────────────────────────────────────────────
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: (...args: unknown[]) => mockPush(...args), back: jest.fn() },
+  useLocalSearchParams: () => ({ id: 'trip-abc' }),
+  useFocusEffect: (cb: () => (() => void) | void) => {
+    const React = require('react');
+    React.useEffect(() => {
+      const cleanup = cb();
+      return typeof cleanup === 'function' ? cleanup : undefined;
+    }, []);
+  },
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
+  useNavBarScrollHandler: () => jest.fn(),
+  NAV_BAR_FILLER_HEIGHT: 96,
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/hooks/useBottomInset', () => ({
+  usePlainBottomInset: () => 130,
+  PlainBottomFiller: () => null,
+  BOTTOM_BREATHING_ROOM: 24,
+  useStickyBarInset: () => ({ inset: 130, onBarLayout: () => {} }),
+  useKeyboardVisible: () => false,
+  useBottomInset: () => 130,
+  useLayoverAwareBottomInset: () => 130,
+}));
+
+// NOTE: intentional stub — one signed-in person, the traveller.
+jest.mock('../../../src/context/SessionContext', () => ({
+  useSession: () => ({ isAuthed: true, configured: true, userId: 'u1' }),
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({
+  useRentABuddyFlag: () => ({ enabled: false }),
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
+  useStampToast: () => ({ checkForNewStamps: mockCheckStamps }),
+}));
+
+const mockCheckStamps = jest.fn();
+// ── Backend hooks ─────────────────────────────────────────────────────────────
+let mockTripRead: 'visible' | 'pending' | 'gone' | 'error' = 'gone';
+const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
+// The real useTrip delivers a new read as hook state. The compiled screen skips a
+// re-render with unchanged props, so tests must deliver it the same way.
+const mockTripReaders = new Set<() => void>();
+const deliverTripRead = () => act(async () => { mockTripReaders.forEach(notify => notify()); });
+// NOTE: intentional stub — what the trip read answered is the input of every case here.
+jest.mock('../../../src/hooks/useBackend', () => ({
+  useTrip: () => {
+    const { useEffect, useReducer } = require('react');
+    const [accessRevision, notify] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      mockTripReaders.add(notify);
+      return () => { mockTripReaders.delete(notify); };
+    }, []);
+    return {
+      accessRevision,
+      data: mockTripRead !== 'visible' ? null : {
+        id: 'trip-abc',
+        title: 'Secret Lisbon week',
+        destinationCity: 'Lisbon',
+        destinationCountry: 'Portugal',
+        neighborhoods: [],
+        startDate: '2026-09-01',
+        endDate: '2026-09-10',
+        status: 'planning',
+        visibility: 'public',
+        travelStyle: 'balanced',
+        openToMeet: true,
+        ownerId: 'host',
+        coverUrl: null,
+        coverMediaType: null,
+        progress: 0,
+        tripNotes: null,
+      },
+      loading: mockTripRead === 'pending',
+      error: mockTripRead === 'error' ? 'offline' : null,
+      reload: mockReloadTrip,
+    };
+  },
+  usePendingTripInvites: () => ({ invites: [] }),
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/services/tripIntel', () => ({
+  ...jest.requireActual('../../../src/services/tripIntel'),
+  fetchTripReadiness: jest.fn().mockResolvedValue({ state: 'off' }),
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/services/messaging',  () => ({ openTripChat:      jest.fn() }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/services/memories',   () => ({
+  getTripMemory:    jest.fn().mockResolvedValue({ ok: false }),
+  createTripMemory: jest.fn(),
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/services/events',     () => ({
+  getEventsNearTrip: jest.fn().mockResolvedValue({ ok: false }),
+}));
+// The role read is mutable so the co-host's review queue can be exercised (census-trips §79).
+const mockGetTripMemberRole = jest.fn().mockResolvedValue(null);
+const mockCreateInviteLink = jest.fn();
+// NOTE: intentional stub — not under test here.
+const mockPreview = jest.fn();
+jest.mock('../../../src/services/trips',      () => ({
+  fetchTripPrivatePreview: (id: string) => mockPreview(id),
+  updateTrip:           jest.fn(),
+  createInviteLink:     (...a: unknown[]) => mockCreateInviteLink(...a),
+  getTripMemberRole:    (...a: unknown[]) => mockGetTripMemberRole(...a),
+}));
+
+// NOTE: intentional stub — not under test here.
+jest.mock('@/components/ScreenErrorBoundary', () => ({
+  ScreenErrorBoundary: ({ children }: any) => children,
+}));
+
+// ── Heavy sub-components — null stubs ─────────────────────────────────────────
+// NOTE: intentional stubs — these render null so the "Remind me" action bar
+// (which lives in TripDetail's own JSX, not any of these sub-components) is
+// the only thing under test. Deliberately exhaustive per-name replacements.
+jest.mock('../../../src/components/TripPage', () => ({
+  TripHero:                  () => null,
+  TodayNextUp:               () => null,
+  SavedIdeas:                () => null,
+  TripSavedPlacesSection:    () => null,
+  CompassTripBrief:          () => null,
+  CompassBriefErrorBoundary: ({ children }: any) => children,
+  TripStamps:                () => null,
+  TripPostsSection:          () => null,
+  TripCrewSection:           () => null,
+  TripCircle:                () => null,
+  TripMapPreview:            () => null,
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/safeReturn/SafeReturnSetupSheet',  () => ({ SafeReturnSetupSheet:   () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/features/trips/planning/TripPlanSection',                  () => ({ TripPlanSection:         () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/ReviewsSection',                   () => ({ ReviewsSection:          () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/DailyBriefCard',                   () => ({ DailyBriefCard:          () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/ConciergeCommandBar',              () => ({
+  ConciergeCommandBar: require('react').forwardRef((_p: any, _r: any) => null),
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/MeetupCreationSheet',   () => ({ MeetupCreationSheet:   () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/TripInviteSheet',       () => ({ TripInviteSheet:       () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/TripInviteLinksSheet',  () => ({ TripInviteLinksSheet:  () => null }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: () => null }));
+
+
+// ── WP-10 cards: marker stubs that echo the props the screen passes ─────────
+function mockMarker(id: string) {
+  const { Text } = jest.requireActual('react-native');
+  return (props: Record<string, unknown>) => <Text testID={id}>{JSON.stringify(props, (k, v) => (typeof v === 'function' ? 'fn' : v))}</Text>;
+}
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/planning/TripBallotsCard.tsx', () => ({ TripBallotsCard: mockMarker('wp10-ballots') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/planning/TripTransportPolicyCard.tsx', () => ({ TripTransportPolicyCard: mockMarker('wp10-transport') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/lifecycle/TripLifecycleCard.tsx', () => ({ TripLifecycleCard: mockMarker('wp10-lifecycle') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/joinRequests/JoinRequestsList.tsx', () => ({ JoinRequestsList: mockMarker('wp10-join') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/sharedContent/TripSharedContentSection.tsx', () => ({ TripSharedContentSection: mockMarker('wp10-shared') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/crew/TripGeofenceCard.tsx', () => ({ TripGeofenceCard: mockMarker('wp10-geofence') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: mockMarker('wp10-posttrip') }));
+
+import TripDetail from '../[id].tsx';
+
+type Timer = { status: string; tripId?: string | null };
+const PATH = '/api/me/safe-return/sessions';
+const originalFetch = global.fetch, originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+let timer: Timer | null;
+let refuse: boolean;
+const requests: string[] = [];
+const session = ({ status, tripId = 'trip-abc' }: Timer) => ({
+  id: 'timer', status, escalationLevel: 1, timerStartAt: '2026-12-19T08:00:00Z',
+  timerEndAt: status === 'missed' ? '2026-12-19T09:00:00Z' : new Date(Date.now() + 3_600_000).toISOString(),
+  trustedCircleEnabled: true, liveShareEnabled: false, notifyHostEnabled: true, notifyTripCrewEnabled: true,
+  planItemId: null, tripId, triggerReason: null, emergencyNote: null, closedAt: status === 'safe' || status === 'cancelled' ? '2026-12-19T09:05:00Z' : null,
+  createdAt: '2026-12-19T08:00:00Z', updatedAt: '2026-12-19T08:00:00Z',
+});
+const PROMPT = "We couldn't confirm you're safe";
+const CARD = 'Check-in missed';
+const press = async (text: string) => { await act(async () => { await fireEvent.press(screen.getByText(text)); }); };
+/** Open the page and let the trip, preview and timer answers arrive. */
+async function open(read: typeof mockTripRead, preview: () => Promise<unknown> = async () => null) {
+  mockTripRead = read; mockPreview.mockImplementation(preview);
+  const view = await render(<TripDetail />);
+  await act(async () => {}); await act(async () => {});
+  return view;
+}
+
+const PAGES: Array<[string, () => Promise<unknown>, string | null]> = [
+  ['not found', () => open('gone'), 'Trip not found'],
+  ['private', () => open('gone', async () => ({ isPrivate: true, id: 'trip-abc', title: null })), null],
+  ['the trip could not be read', () => open('error'), "Couldn't load this trip"],
+  ['the preview could not be read', () => open('gone', async () => { throw new Error('offline'); }), "Couldn't load this trip"],
+  ['loading that does not end', () => open('pending'), null],
+  ['a preview that does not answer', () => open('gone', () => new Promise(() => {})), null],
+];
+
+describe('Trip Detail — Safe Return without the trip', () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockToken = observedOwnerAccessToken('u1', 'session-u1');
+    setDiscoveryViewerFromSession('u1'); seedObservedOwnerSession('u1', 'session-u1');
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+    requests.length = 0; mockCheckStamps.mockReset(); mockPreview.mockReset(); refuse = false;
+    timer = { status: 'missed' };
+    global.fetch = jest.fn(async (url: unknown, init: RequestInit = {}) => {
+      const path = new URL(String(url), 'https://api.test').pathname;
+      const answer = (body: unknown, status = 200) => ({ status, ok: status < 300, json: async () => body });
+      if (!path.startsWith(PATH)) return answer({ error: 'not_played' }, 404);
+      requests.push(`${init.method ?? 'GET'} ${path.slice(PATH.length)}`);
+      if (path === `${PATH}/active`) return answer({ session: timer && session(timer) });
+      if (refuse) return answer({ error: 'degraded_unavailable' }, 503);
+      const next = { confirm: 'safe', extend: 'active', cancel: 'cancelled' }[path.split('/').at(-1)!];
+      if (!next || !path.startsWith(`${PATH}/timer/`)) return answer({ error: 'not_found' }, 404);
+      const saved = session({ ...timer!, status: next });
+      timer = next === 'active' ? { ...timer!, status: next } : null;
+      return answer({ ok: true, session: saved });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(async () => {
+    await cleanup(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+    global.fetch = originalFetch;
+    if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
+    jest.restoreAllMocks();
+  });
+
+  it.each(PAGES)('%s: the missed check-in is asked, and "I\'m Safe" ends it', async (_name, show, says) => {
+    await show();
+    if (says) expect(screen.getByText(says)).toBeTruthy();
+    expect(screen.getByText(PROMPT)).toBeTruthy();
+    expect(screen.getByText(CARD)).toBeTruthy();
+    expect(screen.queryByText(/Lisbon/)).toBeNull();
+    await press("✓  I'm Safe");
+    expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
+    if (says) expect(screen.getByText(says)).toBeTruthy();
+    expect(mockCheckStamps).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(PAGES)('%s: with the question closed, the card still extends and ends the timer', async (_name, show) => {
+    await show();
+    await press('Extend 15 minutes');
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.getByText('Active')).toBeTruthy();
+    await press('+15 min');
+    await press('Cancel Safe Return');
+    const confirm = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find((b) => b.style === 'destructive')?.onPress;
+    await act(async () => { await confirm?.(); });
+    expect(screen.queryByText('Cancel Safe Return')).toBeNull();
+    expect(requests).toEqual(['GET /active', 'POST /timer/extend', 'POST /timer/extend', 'POST /timer/cancel']);
+  });
+
+  it('an answer that did not arrive leaves the question and the card', async () => {
+    refuse = true;
+    await open('gone');
+    await press("✓  I'm Safe");
+    expect(screen.getByText(PROMPT)).toBeTruthy();
+    expect(screen.getByText(CARD)).toBeTruthy();
+  });
+
+  it('shows nothing for a timer of another trip, or without a timer', async () => {
+    for (const other of [{ status: 'missed', tripId: 'another-trip' }, null]) {
+      timer = other;
+      const view = await open('gone');
+      expect(screen.getByText('Trip not found')).toBeTruthy();
+      expect(screen.queryByText(PROMPT)).toBeNull();
+      expect(screen.queryByText(CARD)).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it('a trip that arrives neither asks twice nor again, and the card moves to its place on the page', async () => {
+    for (const closed of [false, true]) {
+      const view = await open('pending');
+      if (closed) await press('Dismiss for now');
+      mockTripRead = 'visible';
+      await deliverTripRead();
+      expect(screen.getByTestId('trip-detail-scroll')).toBeTruthy();
+      expect(screen.queryAllByText(PROMPT)).toHaveLength(closed ? 0 : 1);
+      expect(screen.getAllByText(CARD)).toHaveLength(1);
+      await view.unmount();
+    }
+  });
+});

@@ -997,11 +997,49 @@ describe("§17.4 Safe Return attached to a subgroup (2794, TR329)", () => {
   });
 
   it("the crew alert goes to the subgroup's CURRENT members only; without a subgroup, to the whole crew", async () => {
-    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroupMembers });
+    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroups: [{ id: G, trip_id: TRIP_UUID, state: "active" }], subgroupMembers });
     const scoped = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
     assert.equal(scoped.attempted, 1, "bob: alice is the traveller, carol left the subgroup, the owner and dave are not in it");
     const whole = await notifyTripCrew(client as any, session({ subgroupId: null }) as any);
     assert.equal(whole.attempted, 4, "the whole crew minus the traveller");
+  });
+
+  // Who was told, and what about the place. `down` makes one table answer an error.
+  const told = async (over: { group?: Record<string, any>; down?: string }) => {
+    const client = makeFakeClient({ tripMembers: crew, subgroups: [over.group ?? { id: G, trip_id: TRIP_UUID, state: "active" }],
+      subgroupMembers: [...subgroupMembers, { subgroup_id: G, user_id: "user-of-another-trip", left_at: null }], locationState: [{ user_id: USER_ID, city: "Porto", country: null }] });
+    const from = client.from.bind(client);
+    const answers = (value: { data: unknown; error: unknown; count?: number }): any => { // every chain ends in this answer
+      const chain: any = new Proxy({}, { get: (_t, p) => p === "then" ? (ok: any, no: any) => Promise.resolve(value).then(ok, no) : p === "maybeSingle" || p === "single" ? async () => value : () => chain });
+      return chain;
+    };
+    (client as any).from = (table: string) => table === over.down ? answers({ data: null, error: { message: "down" } })
+      : table === "blocks" ? answers({ data: [], error: null, count: 0 }) : from(table);
+    const outcome = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
+    const notices = (client.__inserted["notifications"] ?? []) as any[];
+    return { outcome, who: notices.map((n) => n.user_id).sort(), place: notices.filter((n) => JSON.stringify(n).includes("Porto")).length,
+      events: ((client.__inserted["safe_return_events"] ?? []) as any[]).map((e) => e.event_type) };
+  };
+  const WHOLE_CREW = [BOB, CAROL, DAVE, OTHER_USER_ID].sort();
+
+  it("a subgroup of another trip is ignored: the trip's own crew is told, nobody from there is", async () => {
+    const r = await told({ group: { id: G, trip_id: "aaaaaaaa-0000-4000-8000-0000000000a2", state: "active" } });
+    assert.deepEqual(r.who, WHOLE_CREW);
+    assert.equal(r.place, 4, "this is the crew's ordinary alert, place and all");
+    assert.equal(r.outcome.incomplete, false);
+    assert.deepEqual(r.events, ["crew_notified"]);
+  });
+
+  it("a subgroup that cannot be read does not silence the alert: the trip's crew is told, without the place", async () => {
+    for (const down of ["trip_subgroups", "trip_subgroup_members"]) {
+      const r = await told({ down });
+      assert.deepEqual(r.who, WHOLE_CREW, down);
+      assert.equal(r.place, 0, `${down}: whether they were meant to know the place was not read`);
+      assert.equal(r.outcome.incomplete, true, "the record says that the group could not be read");
+      assert.deepEqual(r.events, ["crew_notified", "crew_alert_incomplete"]);
+    }
+    const r = await told({ down: "trip_members" });
+    assert.deepEqual(r.who, [BOB, "user-of-another-trip"], "CONTROL: a readable group needs no crew list");
   });
 
   it("POST create with subgroupId: needs the operational gate; a non-member is refused; a member's session carries subgroup_id", async () => {

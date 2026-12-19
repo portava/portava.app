@@ -981,6 +981,22 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
   }
   if (!membership) { sendError(res, "not_found", "Membership not found"); return; }
 
+  // The accepted invitation ends with the membership: lib/circleConsent.ts reads it as the member's
+  // consent, so a membership that came back without a new invitation would pass on the old one. It is
+  // ended FIRST: if the delete below fails, the membership alone gives the owner nothing and the owner
+  // can try again. POST /circle-invites turns a cancelled invitation into a new, pending one.
+  const { error: inviteErr } = await sc
+    .from("circle_invites")
+    .update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("owner_id", circleOwnerId)
+    .eq("recipient_id", memberId)
+    .eq("status", "accepted");
+  if (inviteErr) {
+    req.log.error({ err: inviteErr, circleOwnerId, memberId }, "circle member removal: the accepted invitation could not be ended — nothing removed");
+    sendError(res, "db_error", inviteErr.message);
+    return;
+  }
+
   // ── THE REMOVAL ITSELF WAS ASSERTED, NOT OBSERVED ─────────────────────────
   // This delete was awaited into nothing. supabase-js resolves a failed DELETE
   // as `{ error }`, so the row could survive and the response still said

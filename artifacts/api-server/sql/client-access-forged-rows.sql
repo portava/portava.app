@@ -19,6 +19,11 @@
 --   Event invitation without a record: the route kept the record from its first version, but a failed
 --   write was not noticed, so an honest old invitation can count here. It gives no seat until the host
 --   invites again. Seats already taken stay.
+--   Circle member removed, then written back by hand: until the removal ended the accepted invitation
+--   too, such a row has one and is not counted. The API writes the same instant to the membership's
+--   created_at and the invitation's responded_at, but a person could choose created_at, so neither
+--   equal nor different times are proof.
+--   Showcase: a stamp that was revoked after its owner chose it counts too.
 --   Safe Return session: it marks a trip as disrupted only if its owner is on the trip or the server
 --   recorded the trip when the session began. Sessions from before the server kept that record lack
 --   it, so a traveller who was removed from the trip can count here, and must be alerted for. Any
@@ -93,6 +98,10 @@ WITH on_trip AS (
    AND e.event_type='session_created' AND lower(e.metadata->>'tripId')=s.trip_id::text)
  UNION ALL SELECT 24,'crew location session on a trip its owner is not on',s.created_at,false FROM public.trip_crew_location_sessions s
  WHERE NOT EXISTS(SELECT FROM on_trip o WHERE o.trip_id=s.trip_id AND o.user_id=s.user_id)
+ UNION ALL SELECT 15,'safe return session on a subgroup of another trip',s.created_at,true FROM public.safe_return_sessions s JOIN public.trip_subgroups g ON g.id=s.subgroup_id
+ WHERE g.trip_id IS DISTINCT FROM s.trip_id
+ UNION ALL SELECT 24,'crew location session on a subgroup of another trip',s.created_at,false FROM public.trip_crew_location_sessions s JOIN public.trip_subgroups g ON g.id=s.subgroup_id
+ WHERE g.trip_id IS DISTINCT FROM s.trip_id
  UNION ALL SELECT 19,'event post by somebody who never joined',p.created_at,false FROM public.event_posts p
  WHERE NOT EXISTS(SELECT FROM in_event i WHERE i.event_id=p.event_id AND i.user_id=p.author_id)
  UNION ALL SELECT 19,'event photo by somebody who never joined',p.created_at,false FROM public.event_media p
@@ -151,6 +160,14 @@ WITH on_trip AS (
    UNION ALL SELECT c.user_id,coalesce(p.author_id,c.entity_id),c.created_at FROM public.content_stamps c LEFT JOIN public.posts p ON c.entity_type='post' AND p.id=c.entity_id
     WHERE c.entity_type IN ('post','profile') AND c.migrated_from IS NULL) x
  WHERE EXISTS(SELECT FROM blocked b WHERE b.a=x.who AND b.b=x.whose AND x.at>=b.since)
+ UNION ALL SELECT NULL,'saved person across a block that was there',s.created_at,false FROM public.user_saves s
+ WHERE EXISTS(SELECT FROM blocked b WHERE b.a=s.saver_id AND b.b=s.saved_id AND s.created_at>=b.since)
+ UNION ALL SELECT NULL,'stamp of somebody else in a showcase',c.created_at,true FROM public.user_stamp_showcase c JOIN public.user_stamps s ON s.id=c.user_stamp_id
+ WHERE s.user_id<>c.user_id
+ UNION ALL SELECT NULL,'revoked stamp in a showcase',c.created_at,true FROM public.user_stamp_showcase c JOIN public.user_stamps s ON s.id=c.user_stamp_id
+ WHERE s.user_id=c.user_id AND s.is_revoked
+ UNION ALL SELECT NULL,'story tied to a trip its owner is not on',s.created_at,false FROM public.stories s
+ WHERE s.trip_id IS NOT NULL AND NOT EXISTS(SELECT FROM on_trip o WHERE o.trip_id=s.trip_id AND o.user_id=s.owner_id)
  UNION ALL SELECT NULL,'plan check-in by somebody not on the trip',coalesce(c.checked_in_at,c.updated_at),false FROM public.plan_checkins c
    LEFT JOIN public.plan_geofences g ON g.id=coalesce(c.geofence_id,c.plan_geofence_id)
  WHERE coalesce(g.trip_id,c.trip_id) IS NOT NULL AND NOT EXISTS(SELECT FROM on_trip o WHERE o.trip_id=coalesce(g.trip_id,c.trip_id) AND o.user_id=c.user_id)
@@ -234,7 +251,7 @@ WITH on_trip AS (
 SELECT finding,kind,count(*) rows,min(at)::date first,max(at)::date last,api_ignores FROM found GROUP BY finding,kind,api_ignores ORDER BY finding,kind;
 
 -- Kinds with no row do not appear above. The number of kinds looked for (a kind may have several names):
-SELECT 68 AS kinds_checked;
+SELECT 74 AS kinds_checked;
 
 -- Every table that had a rule for writing by its own user (the client database suite compares this
 -- list). The buddy_* views over these tables are left out.
@@ -250,19 +267,21 @@ SELECT seen,why,table_name FROM (VALUES
    'safe_return_sessions','saved_messages','stamp_admires','stories','story_reactions','story_replies','story_views','trip_area_preferences',
    'trip_autopilot_proposals','trip_autopilot_settings','trip_checklist_items','trip_checklists','trip_crew_location_preferences',
    'trip_crew_location_sessions','trip_destinations','trip_documents','trip_invite_links','trip_join_requests','trip_members','trip_notes',
-   'trip_plan_items','trip_reservations','trip_traveler_passports','trips','user_follows','user_locations']),
+   'trip_plan_items','trip_reservations','trip_traveler_passports','trips','user_follows','user_locations','user_saves','user_stamp_showcase']),
  ('cannot be told apart','the API takes the same values from the caller, for oneself, and keeps no other record',ARRAY['compass_conversations','compass_preload_events','user_location_state','user_preference_events',
    'user_preference_profiles']),
  ('cannot be told apart','crew or owner only, as in the API, which keeps no author or record of its own',ARRAY['trip_availability','trip_budget','trip_reminders','trip_saved_places']),
  ('cannot be told apart','only descriptive columns of a row the API made; a change leaves no trace',ARRAY['hidden_gems','local_guide_profiles']),
- ('cannot be told apart','a buddy''s own offer: the API sets no other limits and a change leaves no trace',ARRAY['buddy_availability_exceptions','buddy_services','rent_buddy_addons','rent_buddy_availability','rent_buddy_packages']),
+ ('cannot be told apart','a buddy''s own offer: the API sets no other limits and a change leaves no trace',ARRAY['buddy_availability_exceptions','rent_buddy_addons','rent_buddy_availability','rent_buddy_packages']),
+ ('cannot be told apart','a price changed by hand stayed approved, while the API takes the approval away: review the prices of approved services',ARRAY['buddy_services']),
+ ('cannot be told apart','one of the API''s two ways to save a post asks for no block, so a save across a block can be honest',ARRAY['post_saves']),
  ('nothing to forge','one''s own settings, saved items, opinions, reports and history, for oneself only',ARRAY['blocks','call_preferences','circle_age_settings','circle_context_settings','circle_member_visibility_overrides',
    'circle_visibility_settings','circles','close_friends','collection_items','collections','compass_feedback','compass_recent_context',
    'compass_sense_settings','compass_settings','compass_user_preferences','discovery_place_reports','discovery_place_saves','event_drafts',
    'event_reports','event_saves','hashtag_reports','hidden_gem_reports','hidden_gem_saves','highlight_reports','location_preferences',
    'notification_category_preferences','notification_preferences','passport_travel_dna_prefs','passport_visibility_preferences','place_votes',
-   'post_hides','post_saves','profile_emergency_contacts','profile_privacy_settings','rent_buddy_match_preferences','rent_buddy_saved',
+   'post_hides','profile_emergency_contacts','profile_privacy_settings','rent_buddy_match_preferences','rent_buddy_saved',
    'saved_places','traveler_passports','user_hashtag_follows','user_location_preferences','user_location_privacy','user_message_settings',
-   'user_mutes','user_privacy_settings','user_restrictions','user_saves','user_stamp_showcase','wishlist_places'])
+   'user_mutes','user_privacy_settings','user_restrictions','wishlist_places'])
 ) v(seen,why,tables) CROSS JOIN LATERAL unnest(tables) table_name ORDER BY seen,why,table_name;
 ROLLBACK;

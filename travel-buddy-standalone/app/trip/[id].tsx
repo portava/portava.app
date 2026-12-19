@@ -20,7 +20,7 @@ import {
 import { ActiveSafeReturnCard } from '../../src/components/safeReturn/ActiveSafeReturnCard';
 import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCard';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
-import { MissedCheckinPrompt } from '../../src/components/safeReturn/MissedCheckinPrompt';
+import { SafeReturnFrame } from '../../src/components/safeReturn/SafeReturnFrame';
 import { getActiveSession, type SafeReturnSession } from '../../src/services/safeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
@@ -334,7 +334,7 @@ function TripDetailScreen() {
       setShareLoading(false);
     });
   }
-
+  const endSafeReturn = () => { setShowMissedPrompt(false); setActiveSafeReturnSession(null); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={showMissedPrompt} onAskingClosed={() => setShowMissedPrompt(false)} onUpdated={(s) => { setShowMissedPrompt(false); setActiveSafeReturnSession(s); }} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
   if (!configured) {
     return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
   }
@@ -357,13 +357,13 @@ function TripDetailScreen() {
   }
 
   if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) {
-    return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
+    return withSafeReturn(<View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>);
   }
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
   if (!realTrip && (tripError || previewRead === 'failed')) {
-    return (
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Couldn't load this trip</Text>
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>Check your connection and try again.</Text>
@@ -382,7 +382,7 @@ function TripDetailScreen() {
 
   // Private trip: server returned a minimal preview sentinel instead of full detail.
   if (!realTrip && privateTrip) {
-    return (
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
           <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
@@ -397,7 +397,7 @@ function TripDetailScreen() {
   }
 
   if (!realTrip) {
-    return (
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Trip not found</Text>
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>This trip may have been deleted or you may not have access to it.</Text>
@@ -463,7 +463,7 @@ function TripDetailScreen() {
 
   // todayDate, displayStatus and windowEnded come from useTripClock above.
 
-  return (
+  return withSafeReturn(
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <EventMenuScrollView
         scrollRef={pageScrollRef}
@@ -885,21 +885,21 @@ function TripDetailScreen() {
             </Text>
           </Pressable>
         )}
-        {activeSafeReturnSession && activeSafeReturnSession.status === 'missed' && (
-          <MissedCheckinPrompt
-            visible={showMissedPrompt}
-            session={activeSafeReturnSession}
-            onDismiss={() => setShowMissedPrompt(false)}
-            onSafe={() => {
-              setShowMissedPrompt(false);
-              setActiveSafeReturnSession(null);
-              checkForNewStamps(2000);
-            }}
-            onExtended={(s) => { setShowMissedPrompt(false); setActiveSafeReturnSession(s); }}
-          />
-        )}
+        {/* The missed check-in question is in withSafeReturn above, the same one whatever this page shows. */}
         {live && isAuthed && trip.id ? <TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/> : null}
-        {live && isAuthed ? <TripLifecycleCard tripId={trip.id} isOwner={realTrip.ownerId === userId} storedStatus={realTrip.status} exclude={['complete']} onChanged={(action) => { if (action === 'delete' || action === 'archive') { returnFromTrip(); return; } void reloadTrip(); }} /> : null}{/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
+        {live && isAuthed ? (
+          <TripLifecycleCard
+            tripId={trip.id}
+            isOwner={realTrip.ownerId === userId}
+            storedStatus={realTrip.status}
+            exclude={['complete']}
+            onChanged={(action) => {
+              if (action === 'delete' || action === 'archive') { returnFromTrip(); return; }
+              void reloadTrip();
+            }}
+          />
+        ) : null}
+        {/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable
             style={[styles.markCompleteBtn, completingTrip && { opacity: 0.6 }]}
@@ -983,7 +983,7 @@ function TripDetailScreen() {
         visible={linksSheetOpen}
         onDismiss={() => setLinksSheetOpen(false)}
       />
-    </View>
+    </View>, true
   );
 }
 

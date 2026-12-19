@@ -376,7 +376,7 @@ describe("4399 — the app's own reads", { skip }, () => {
 });
 
 /** Rows the routes write, or could have written: the query must not count them. */
-const J = Object.fromEntries(["stage", "group", "app", "stamp", "message", "conversation", "pending", "session", "userStamp", "definition", "otherStage", "otherGroup"].map((n) => [n, randomUUID()])) as Record<string, string>;
+const J = Object.fromEntries(["stage", "group", "app", "stamp", "message", "conversation", "pending", "session", "userStamp", "definition", "otherStage", "otherGroup", "revoked"].map((n) => [n, randomUUID()])) as Record<string, string>;
 const inReplica = (sql: string) => `BEGIN; SET LOCAL session_replication_role = replica;\n${sql}; COMMIT;`;
 const FITTING_SETUP = `
 INSERT INTO trip_stages (id, trip_id, stage_type, city_id, timezone, sequence) VALUES ('${J.stage}', '${I.trip}', 'city', gen_random_uuid(), 'UTC', 1), ('${J.otherStage}', '${I.public}', 'city', gen_random_uuid(), 'UTC', 1);
@@ -387,6 +387,7 @@ INSERT INTO compass_conversations (id, user_id) VALUES ('${J.conversation}', '${
 INSERT INTO stamp_definitions (id, slug, name, stamp_type, category) VALUES ('${J.definition}', '${J.definition}', 'x', 'city', 'x');
 INSERT INTO user_stamps (id, user_id, stamp_definition_id) VALUES ('${J.userStamp}', '${P.owner}', '${J.definition}');
 INSERT INTO safe_return_sessions (id, user_id, trip_id, status) VALUES ('${J.session}', '${P.member}', '${I.trip}', 'safe');
+INSERT INTO user_stamps (id, user_id, stamp_definition_id, is_revoked) VALUES ('${J.revoked}', '${P.owner}', '${J.definition}', true);
 `;
 const FITTING: readonly string[] = [
   `INSERT INTO trip_notes (trip_id, author_id, content) VALUES ('${I.trip}', '${P.member}', 'x'), ('${I.trip}', '${P.owner}', 'x'), ('${I.trip}', NULL, 'of a deleted account')`,
@@ -412,6 +413,11 @@ const FITTING: readonly string[] = [
   `INSERT INTO hidden_gems (id, name, category, city, submitted_by) VALUES ('${J.pending}', 'x', 'food', 'Porto', '${P.member}'); INSERT INTO hidden_gem_contributions (gem_id, user_id, contribution_type) VALUES ('${J.pending}', '${P.member}', 'closed')`,
   `INSERT INTO event_reminders (event_id, user_id, remind_at) VALUES ('${I.open}', '${P.member}', now() + interval '1 hour')`,
   `INSERT INTO rent_buddy_requests (traveler_id, city, category, notes) VALUES ('${P.member}', 'Porto', 'city_tour', 'a quiet walk')`,
+  `INSERT INTO user_stamp_showcase (user_id, user_stamp_id, rank) VALUES ('${P.owner}', '${J.userStamp}', 0)`,
+  `INSERT INTO stories (owner_id, media_url, media_type, trip_id) VALUES ('${P.member}', 'https://x.invalid/t.jpg', 'image/jpeg', '${I.trip}')`,
+  `INSERT INTO user_saves (saver_id, saved_id, created_at) VALUES ('${P.member}', '${P.owner}', now()), ('${P.blocked}', '${P.owner}', now() - interval '10 years')`, // the second from before the block
+  `INSERT INTO safe_return_sessions (user_id, trip_id, subgroup_id, status) VALUES ('${P.member}', '${I.trip}', '${J.group}', 'safe')`,
+  `INSERT INTO trip_crew_location_sessions (user_id, trip_id, subgroup_id, expires_at) VALUES ('${P.member}', '${I.trip}', '${J.group}', now())`,
   `INSERT INTO highlight_views (highlight_id, viewer_id) VALUES ('${I.highlight}', '${P.member}'); INSERT INTO story_views (story_id, viewer_id) VALUES ('${I.story}', '${P.member}')`,
 ];
 /** One row each that does not fit, and the kind that must count it. */
@@ -456,6 +462,12 @@ const MISFITS: ReadonlyArray<readonly [string, string]> = [
   [ACROSS, `INSERT INTO stamp_admires (user_stamp_id, admirer_id) VALUES ('${J.userStamp}', '${P.blocked}')`],
   [ACROSS, `INSERT INTO content_stamps (user_id, entity_type, entity_id) VALUES ('${P.blocked}', 'post', '${I.publicPost}')`],
   [ACROSS, `INSERT INTO content_stamps (user_id, entity_type, entity_id) VALUES ('${P.blocked}', 'profile', '${P.owner}')`],
+  ["stamp of somebody else in a showcase", `INSERT INTO user_stamp_showcase (user_id, user_stamp_id, rank) VALUES ('${P.stranger}', '${J.userStamp}', 0)`],
+  ["revoked stamp in a showcase", `INSERT INTO user_stamp_showcase (user_id, user_stamp_id, rank) VALUES ('${P.owner}', '${J.revoked}', 1)`],
+  ["safe return session on a subgroup of another trip", `INSERT INTO safe_return_sessions (user_id, trip_id, subgroup_id, status) VALUES ('${P.member}', '${I.trip}', '${J.otherGroup}', 'safe')`],
+  ["crew location session on a subgroup of another trip", `INSERT INTO trip_crew_location_sessions (user_id, trip_id, subgroup_id, expires_at) VALUES ('${P.member}', '${I.trip}', '${J.otherGroup}', now())`],
+  ["saved person across a block that was there", `INSERT INTO user_saves (saver_id, saved_id) VALUES ('${P.owner}', '${P.blocked}')`],
+  ["story tied to a trip its owner is not on", `INSERT INTO stories (owner_id, media_url, media_type, trip_id) VALUES ('${P.stranger}', 'https://x.invalid/u.jpg', 'image/jpeg', '${I.trip}')`],
 ];
 
 describe("4399 — install, install again, roll back, install", { skip }, () => {
@@ -528,6 +540,9 @@ describe("4399 — install, install again, roll back, install", { skip }, () => 
     const expected: Record<string, number> = { ...start };
     for (const [kind, sql] of MISFITS) { expected[kind] = (expected[kind] ?? 0) + 1; assert.ok(FORGED.includes(kind.replace(/^row no route writes: /, "")), kind); exec(inReplica(sql)); }
     assert.deepEqual(now(), expected);
+    const ignored = new Set([...count()].filter(([, v]) => v.ignored).map(([kind]) => kind)); // stampShowcaseAdmire.test.ts and safeReturn.test.ts show that the API passes these over
+    for (const kind of ["stamp of somebody else in a showcase", "revoked stamp in a showcase", "safe return session on a subgroup of another trip"]) assert.ok(ignored.has(kind), kind);
+    assert.equal(ignored.has("crew location session on a subgroup of another trip"), false);
 
     // What the routes record takes a row out again, whichever case the caller wrote the id in.
     exec(`BEGIN; SET LOCAL session_replication_role = replica;
@@ -536,7 +551,7 @@ describe("4399 — install, install again, roll back, install", { skip }, () => 
       INSERT INTO message_threads (thread_type, title, trip_id) SELECT 'trip', title, id FROM trips;
       INSERT INTO plan_attendance_events (geofence_id, user_id, event_type) SELECT geofence_id, user_id, 'checked_in_successfully' FROM plan_checkins; COMMIT;`);
     const left = [...count().keys()];
-    assert.deepEqual(left.filter((k) => /event invitation|safe return session|trip without a record|plan check-in without/.test(k)), []);
+    assert.deepEqual(left.filter((k) => /event invitation|safe return session on a trip|trip without a record|plan check-in without/.test(k)), []);
   }));
 
   it("the same file names every table with a rule for writing by its user, and no other", () => {
