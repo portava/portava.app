@@ -318,9 +318,10 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 | `accountDeletionInterruption.db.test.ts` | 123 pass |
 | `accountDeletionTargetCheck.db.test.ts` | 12 pass, two of them from the release branch |
 | `accountDeletionRecovery.db.test.ts` and `accountRecovery.db.test.ts` | 82 and 58 pass |
-| 791 unit files: those about deletion, media, identity, messages, memories and the admin routes, and those that scan the source | 18,751 pass, 6 fail, 17 skipped. The failures are in five files and name other work: `docCitations`, `frozenDirCheck`, `productionDriftExtraction` and `silentSupabaseWritesGuard` repeat four of the guards below, and `flagSchemaPrerequisites` names `push_notifications_enabled`. Four more files refuse to start without the hosted test database |
+| 791 unit files: those about deletion, media, identity, messages, memories and the admin routes, and those that scan the source | 18,751 pass, 6 fail, 17 skipped. Run before the release branch at `24952fc8b` was merged in. The failures were in five files and named other work, and that release fixed them. Four more files refuse to start without the hosted test database |
+| 273 of those files after that merge: every one that the merge or this code can affect | 7,244 pass, 1 skipped. Two files refuse to start without the hosted test database |
 | 20 component test files of the admin app | 396 pass, and the app typecheck is clean. Run at `7135be97a`; the app has not changed since |
-| `accountDeletionMediaBoundary.native.test.ts`, with PostgreSQL 17.11 | 15 pass. One failed on the release branch, see below |
+| `accountDeletionMediaBoundary.native.test.ts`, with PostgreSQL 17.11 | 15 pass. One failed on the release branch before `24952fc8b`, see below |
 | `schemaColumnProductionScan.test.ts`, the whole file | 22 pass |
 | Source typecheck | Clean |
 | Test typecheck | 860 errors. Two are in `adminProfileActions.test.ts` and were there before |
@@ -332,12 +333,9 @@ Each of the 78 writes of one deletion was also refused once. 39 of those deletio
 
 An earlier version of this page gave 5,054 and 396 passes for the unit files. Those runs used `--test-force-exit`, which can drop tests from the count without saying so. The figures here come from runs without it.
 
-53 of 61 repository guards pass. The other eight:
+59 of 61 repository guards pass, with the release branch at `24952fc8b` merged in. Before that merge it was 53, and the other six named work of the release branch, which fixed them there. The last two:
 
 - `check:census-freshness` names `accountDeletionInterruption.db.test.ts`, `accountDeletionTargetCheck.db.test.ts`, `purgePaths.ts` and `telegraph-phase0-inventory.md`, whose count of migrations includes 4397. All four are from this change, and the acknowledgement is Codex's to renew.
-- `check:doc-citations`: nine citations of `portavaRoutes.ts`, whose lines moved on the release branch.
-- `check:production-drift`: `roam_calendar_links` (4389) is not on its list.
-- `check:frozen-dir`, `check:test-registration`, `check:writerless-reads` and `check:silent-supabase-writes` name files of other work.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
 **Changes to existing tests.** Each one follows a rule that changed, and no threshold moved.
@@ -356,12 +354,12 @@ An earlier version of this page gave 5,054 and 396 passes for the unit files. Th
 - `accountDeletionPagination.test.ts`: one more read of messages, for albums.
 - `accountDeletionCascade.test.ts`: the profile photo in the fixture has the path the app really writes. The old one carried no owner, and a file without one is not removed.
 - `accountDeletionTargetCheck.db.test.ts`: two cases about a missing Buddy read first take that read away, because 4397 grants it.
-- `accountMediaDeletionFixture.ts`: PR 850 made the settlement ask whether the identity is still there, and the fixture of the native media suite did not pass that question on. One of its 15 tests has failed on the release branch since then. Only the fixture was wrong. Its media record now lies in the folder of whoever uploaded it, as a real one does.
+- `accountMediaDeletionFixture.ts`: PR 850 made the settlement ask whether the identity is still there, and the fixture of the native media suite did not pass that question on. One of its 15 tests failed on the release branch until `24952fc8b`, which made the same correction. Only the fixture was wrong. Its media record now lies in the folder of whoever uploaded it, as a real one does.
 - `accountDeletionCascade.test.ts` again: three made-up paths (`p/1.jpg`) now start with the person's id.
 - `accountDeletionMediaDebt.test.ts` and `accountDeletionMediaLifecycle.test.ts`: five cases make one read of `media_assets` fail. They now name the read they mean, because the new hold reads that table earlier.
 - `accountDeletionReconciliation.test.ts`: the sentence about a no-show stands in the text it expects. This file had failed since `7135be97a`, and the earlier list of results on this page missed it.
 
-**Hosted CI.** The [run](https://github.com/portava/portava.app/actions/runs/50398412984) for `c9cc0b6b6` failed. Test by test, its failures are those of the release branch at `03b549b62` ([run](https://github.com/portava/portava.app/actions/runs/50356243129)), and one of our own: `telegraphSharedCardReaders.test.ts` keeps a list of every place that reads message texts, and the deletion's search for album files was not on it. It is now, with its reason. The additions to that file and to `accountDeletionCascade.test.ts` stand on lines that were there before, because other documents cite both files by line. The [run](https://github.com/portava/portava.app/actions/runs/50413172284) for `67688b312` has no failing test that the release branch does not have, and its native media suite passes, which fails on the release branch. The local list of files on this page had missed that test. The part after `c9cc0b6b6` was first pushed to a branch of its own without a pull request, where "CI (live DB)" does not start. Five earlier runs of that workflow were cancelled on PR 855 before any step reached the shared database. The owner has since allowed it to run for that pull request, and runs are left to finish. A pull request run applies no migration there, so 4397 stays off the shared database.
+**Hosted CI.** The [run](https://github.com/portava/portava.app/actions/runs/50398412984) for `c9cc0b6b6` failed. Test by test, its failures are those of the release branch at `03b549b62` ([run](https://github.com/portava/portava.app/actions/runs/50356243129)), and one of our own: `telegraphSharedCardReaders.test.ts` keeps a list of every place that reads message texts, and the deletion's search for album files was not on it. It is now, with its reason. The additions to that file and to `accountDeletionCascade.test.ts` stand on lines that were there before, because other documents cite both files by line. The [run](https://github.com/portava/portava.app/actions/runs/50413172284) for `67688b312` has no failing test that the release branch does not have, and its native media suite passes, which failed on the release branch at that time. The local list of files on this page had missed that test. The part after `c9cc0b6b6` was first pushed to a branch of its own without a pull request, where "CI (live DB)" does not start. Five earlier runs of that workflow were cancelled on PR 855 before any step reached the shared database. The owner has since allowed it to run for that pull request, and runs are left to finish. A pull request run applies no migration there, so 4397 stays off the shared database.
 
 **MSW was not added.** It is not installed, and CI installs from a frozen lockfile. Every worker process installs the same local handlers before it loads the service, and any other host is refused.
 
