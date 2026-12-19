@@ -27,9 +27,9 @@
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
 import { logger } from '../../lib/logger.js';
-import { MORE_MEDIA_RECORDS } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
+import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
-import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js';
+import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 
 export const ERASURE_HELD = 'erasure_held';
@@ -190,21 +190,21 @@ const PATH_LIST = 'media_permanent_purge_paths', LISTS_AT_ONCE = 10;
  * showed a copy whose place was never stored. */
 async function mediaHolds(sc: any, userId: string, hold: (found: MediaHold) => void): Promise<void> {
   const look = async (asset: any) => {
-    if (!namesOwnFiles(asset, userId)) return hold('foreign_media_file');
+    if (!namesOwnFiles(asset, userId) || !removalAccepts(asset)) return hold('foreign_media_file');
     const { data: paths, error } = await sc.rpc('media_permanent_purge_paths', { p_asset: asset.id });
     // Before 4041 there is no such list. Only the report comes this far then: the
     // readiness check stops a deletion first.
     if (['PGRST202', '42883'].includes(error?.code)) return;
     if (error || !Array.isArray(paths)) throw unreadable(PATH_LIST, error);
     const doubtful = paths.filter(path => !goesWithAsset(path, asset.id, userId));
-    if (doubtful.length === 0) return;
+    if (doubtful.length === 0) return (await otherNamesOf(sc, asset, paths, userId, rowsOf)).taken.length > 0 ? hold('foreign_media_file') : undefined;
     const posts = await rowsOf('post_media', sc.from('post_media').select('user_id, thumbnail_storage_path, feed_storage_path')
       .eq('storage_bucket', asset.storage_bucket).eq('storage_path', asset.storage_path));
     const stranger = posts.some(post => post.user_id !== asset.owner_user_id), copies = posts.flatMap(post => [post.thumbnail_storage_path, post.feed_storage_path]);
     for (const path of doubtful) hold(path === null ? (stranger ? 'media_post_conflict' : 'unlocated_media_copy') : copies.includes(path) ? 'media_post_conflict' : 'foreign_media_file');
   };
   for (const by of ['owner_user_id', 'uploader_user_id']) for await (const ids of ownedIds(sc, 'media_assets', by, userId)) {
-    const found = await rowsOf('media_assets', sc.from('media_assets').select('id, owner_user_id, storage_bucket, storage_path, thumbnail_path').in('id', ids));
+    const found = await rowsOf('media_assets', sc.from('media_assets').select('id, owner_user_id, storage_bucket, storage_path, thumbnail_path, size_bytes, version').in('id', ids));
     const assets = by === 'owner_user_id' ? found : found.filter(asset => asset.owner_user_id !== userId); // the others were asked about already
     for (let at = 0; at < assets.length; at += LISTS_AT_ONCE) await Promise.all(assets.slice(at, at + LISTS_AT_ONCE).map(look));
   }
@@ -263,7 +263,7 @@ const REFUSALS: Record<string, string> = {
  * fixes whose record or post it is once the record was taken down or restored, and
  * for every post (4041), so only what can still be corrected is called that. */
 export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: string]> = [
-  ['foreign_media_file', 'A media record of theirs names a file that is not known to be theirs, or names it in a way the removal does not accept. Deleting the record would delete that file. Somebody with database access can correct the record as long as it was never taken down or restored and the person it has to name still has an account. Otherwise, and for a generated cover, no correction exists, and the owner has to decide.'],
+  ['foreign_media_file', 'A media record of theirs names a file that is not known to be theirs, or is written in a way the removal does not accept. Deleting the record would delete that file. Somebody with database access can correct the record as long as it was never taken down or restored and the person it has to name still has an account. Otherwise, and for a generated cover, no correction exists, and the owner has to decide.'],
   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];

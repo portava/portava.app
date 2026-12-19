@@ -1,12 +1,12 @@
 import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
-import { keyInAddress, leavesItsFolder, purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
+import { keyInAddress, leavesItsFolder, otherReadings, purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
 import { eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from '../services/accountDeletion/accountMediaDeletion.js';
 import { erasureHoldRefusal, readErasureHolds } from '../services/accountDeletion/erasureHolds.js';
 import { accountMediaFixture, accountId, otherId, assetId, receiptId, source, translation, dubbing, type Operation, type Row } from './helpers/accountMediaDeletionFixture.js';
-import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js';
+import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js'; import { storedKey } from './helpers/storageAddress.js';
 
 before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
 
@@ -188,6 +188,28 @@ test('exactly as many records as one attempt takes is finished, and an unread re
   const outcome = await execute(fixture);
   assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)!.error, erasureHoldRefusal(outcome)], [false, 'Account Media cleanup unconfirmed; retry required', null]);
 });
+// A removal that is cut off may have happened, and is not sent again. So an attempt
+// that runs short of time ends between two records.
+for (const [what, slow, taken] of [['removals are slow', 'remove_account_media_asset', 5], ['the first look was slow', 'feature_flags', 1]] as const) test(`an attempt stops between two records when ${what}, and says to continue`, async () => {
+  const fixture = accountMediaFixture({ media_assets: inventory(8), feature_flags: [] }); let clock = 0;
+  const time = mock.method(performance, 'now', () => clock);
+  try {
+    fixture.state.before = operation => { if (operation.table === slow) clock += slow === 'feature_flags' ? 50_000 : 10_000; return undefined; };
+    const first = await execute(fixture);
+    assert.deepEqual([first.ok, first.deletedCounts.media_assets, first.steps.find(step => !step.ok)?.error], [false, taken, MORE_MEDIA_RECORDS]);
+    assert.match(erasureHoldRefusal(first)!, /nothing went wrong\. Continue: start the next attempt/);
+    assert.deepEqual(fixture.rows.media_assets, inventory(8).slice(taken), 'the records that are left were not touched');
+    fixture.state.before = () => undefined;
+    assert.equal((await execute(fixture)).ok, true);
+    assert.deepEqual(mediaDeltas(fixture), [['failed', taken], ['prepared', 8 - taken]]);
+  } finally { time.mock.restore(); }
+});
+test('an attempt cut off in the middle of a record does not claim that nothing went wrong', async () => {
+  const fixture = accountMediaFixture({ media_assets: inventory(3), feature_flags: [] }), time = mock.method(performance, 'now', () => 0); let removed = 0;
+  fixture.state.before = operation => (operation.table === 'advance_media_object_purge' && fixture.rows.media_assets!.length < 3 ? new Promise(() => {}) as never : undefined);
+  try { await assert.rejects(eraseAccountMedia(fixture.client, accountId, { timeoutMs: 1500, onVerified: count => { removed = count; } }), /^Error: Account Media cleanup unconfirmed; retry required$/); } finally { time.mock.restore(); }
+  assert.equal(removed, 1);
+});
 test('later page read failure does not clear identity after partial cleanup', async () => {
   const fixture = accountMediaFixture({ media_assets: inventory(26), feature_flags: [] });
   fixture.state.before = operation => operation.table === 'media_assets' && operation.filters.some(filter => filter[0] === 'gt')
@@ -328,6 +350,16 @@ for (const [what, changes] of Object.entries<Row>({
     assert.deepEqual([fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove'), fixture.state.authDeleted], [[foreign()], [], []]);
   });
 }
+test('a name that Storage reads as the file of a record somebody else makes after that check stops it there', async () => {
+  const mine = { ...source(), storage_path: `${accountId}/a%20b.mp4`, thumbnail_path: null }, theirs = { ...source(), id: receiptId, owner_user_id: otherId, uploader_user_id: otherId, storage_path: `${accountId}/a b.mp4`, thumbnail_path: null };
+  const fixture = accountMediaFixture({ media_assets: [mine] });
+  fixture.state.before = operation => {
+    if (operation.table === 'media_assets' && operation.filters.some(([kind]) => kind === 'or') && fixture.rows.media_assets!.length === 1) fixture.rows.media_assets!.push(theirs);
+    return undefined;
+  };
+  const outcome = await execute(fixture);
+  assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)!.error, fixture.operations.filter(operation => operation.action === 'remove')], [false, FOREIGN_MEDIA_FILE, []]);
+});
 test('a record that names only a copy leads to the original', async () => {
   const own = `${accountId}/1729700000000`, removedBy = async (storage_path: string) => {
     const fixture = accountMediaFixture({ media_assets: [{ ...source(), storage_path, thumbnail_path: null }] });
@@ -359,7 +391,7 @@ test('which objects may go with a media record', () => {
     [`_recovered/${at}/objects/${hash}/more`, 'nobody'], [`_retained/${at}/original/more`, 'nobody'], [`_retained/${at}/copy`, 'nobody'], [`manual-captions/${asset}/v0-${hash}.json`, 'nobody'], [`manual-captions/${asset}/v1-${hash}.json/more`, 'nobody'],
     [`manual-captions/${otherId}/v1-${hash}.json`, 'somebody_else'], [`elsewhere/${at}/original.jpg`, 'nobody'], ['generated-visuals/event/1/hero.webp', 'nobody'],
     [null, 'malformed'], ['', 'malformed'], [7, 'malformed'], [`${accountId}//1.jpg`, 'malformed'], [`/${accountId}/1.jpg`, 'malformed'], [`${accountId}/1.jpg/`, 'malformed'], [`${accountId}\\1.jpg`, 'malformed'], [`${accountId}/\u00001.jpg`, 'malformed'],
-    [`${accountId}/./1.jpg`, 'malformed'], [`${accountId}/../${otherId}/1.jpg`, 'malformed'], [`_recovered/${asset}/../../${otherId}/1.jpg`, 'malformed'], [`${accountId}/${'a'.repeat(2048)}`, 'malformed'],
+    [`${accountId}/./1.jpg`, 'malformed'], [`${accountId}/../${otherId}/1.jpg`, 'malformed'], [`_recovered/${asset}/../../${otherId}/1.jpg`, 'malformed'], [`${accountId}/${'a'.repeat(2048)}`, 'malformed'], [`${accountId}/${'😀'.repeat(1005)}`, 'person'], [`${accountId}/${'😀'.repeat(1006)}`, 'malformed'],
     // Escaped the way an address reads them, and names that only contain such signs.
     ...['%2e%2e', '%2E', '.%2e', '%2E.', 'a%2f..%2fb', 'a%2F%2Fb'].map(step => [`${accountId}/${step}/${otherId}/1.jpg`, 'malformed'] as [string, PurgePath]), [`${accountId}/1.jpg%2F`, 'malformed'],
     ...['50%.jpg', '1%2ejpg', 'a%2fb.jpg', '%2e%2e%2e', '1.jpg?v=1', '1#2.jpg', '%252e%252e/1.jpg'].map(name => [`${accountId}/${name}`, 'person'] as [string, PurgePath]),
@@ -373,6 +405,19 @@ test('which objects may go with a media record', () => {
   const lettered = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
   for (const path of [lettered, lettered.toUpperCase()]) for (const person of [lettered, lettered.toUpperCase()]) assert.equal(purgePathOf(`${path}/1.jpg`, asset, person), 'person', 'a uuid is the same in either case');
   for (const [path, record] of [[`_recovered/${at}/original.jpg`, asset], [`_recovered/${at}/objects/${hash}`, asset], [`_retained/${at}/original`, null], [`_recovered/${asset}/../original.jpg`, null], [`_recovered/elsewhere/${receiptId}/original.jpg`, null], [`${accountId}/1.jpg`, null]] as const) assert.equal(restoredRecordOf(path), record, path);
+});
+test('what Storage may call a file instead is the name an address makes of it', () => {
+  const read = (name: string) => otherReadings(`${accountId}/${name}`).map(found => found.slice(accountId.length + 1)).sort();
+  for (const [name, others] of [['1.jpg', []], ['ü b+c.jpg', []], ['50%.jpg', []], ['a%20b.jpg', ['a b.jpg']], ['a%2Bb.jpg', ['a+b.jpg']], ['a?v=1.jpg', ['a']], ['a#1.jpg', ['a']], ['a%3Fb.jpg', ['a?b.jpg']],
+    ['1.jpg ', ['1.jpg']], ['a%20b.jpg?v=2', ['a b.jpg', 'a b.jpg?v=2', 'a%20b.jpg']], ['a%20b%.jpg?v=%20', ['a%20b%.jpg']]] as Array<[string, string[]]>) assert.deepEqual(read(name), others, name);
+  const parts = ['a', '.jpg', ' ', '%20', '%2B', '+', '?', '#', '%', '%25', 'ü', '%C3%BC', '&', "'", '"', '%3F', '%23', '~', '|', '😀']; let seed = 7, compared = 0;
+  const pick = () => parts[(seed = (seed * 1103515245 + 12345) % 2147483648) % parts.length]!;
+  for (let n = 0; n < 5000; n++) {
+    const path = `${accountId}/x${Array.from({ length: 1 + n % 6 }, pick).join('')}`; let stored: string;
+    try { stored = storedKey(path); } catch { continue; } // Storage refuses such an address
+    compared++; assert.ok([path, ...otherReadings(path)].includes(stored), JSON.stringify([path, stored]));
+  }
+  assert.ok(compared > 2000, String(compared));
 });
 // The list is asked for twice: before the claim, and again before the record changes.
 const listing = (answer: (call: number) => { data: unknown; error: unknown } | undefined, media = [source()]) => {

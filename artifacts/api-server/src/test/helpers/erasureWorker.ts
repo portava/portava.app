@@ -84,6 +84,11 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   reconcile: (request, opts) => reconcileAccountDeletion(client, request, opts),
   report: (request, generation) => readDeletionReconciliation(client, request, generation),
   rpc: async (fn, args) => (await client.rpc(fn, args)).data,
+  upload: async path => {
+    const sent = await client.storage.from('post-media').upload(path, 'synthetic');
+    if (sent.error) throw sent.error;
+    return sent.data.fullPath;
+  },
   retryMediaPurges: limit => retryFailedMediaPurges(client, { limit, env: {} }),
 };
 process.on('message', async (message: { run?: number; command?: string; args?: unknown[]; stops?: Stop[]; resume?: true }) => {

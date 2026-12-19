@@ -1,6 +1,6 @@
 import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, writeFile, rm, unlink, symlink, realpath, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { purgeDerivedMedia } from "../services/media/DerivedMediaLifecycleService.js";
 import * as lifecycle from "../services/media/MediaLifecycleService.js";
-import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js";
+import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js"; import { storedKey } from "./helpers/storageAddress.js"; import { runConfiguredMediaCleanup } from "../scripts/runMediaDerivativeCleanup.js"; import { _setTestServiceClient } from "../lib/supabase.js";
 
 const assetId = "11111111-1111-4111-8111-111111111111";
 const ownerId = "22222222-2222-4222-8222-222222222222";
@@ -88,7 +88,7 @@ function fixture(root: string) {
     },
     storage: {
       from(bucket: string) { return {
-        async info(path: string) {
+        async info(given: string) { const path = storedKey(given);
           try {const stat=await lstat(join(root,bucket,path));return {data:{id:assetId,version:"synthetic",bucketId:bucket,name:path,size:stat.size},error:null};}
           catch(error:any) {if(error.code!=="ENOENT")throw error;return {data:null,error:{status:404,statusCode:"NoSuchKey"}};}
         },
@@ -222,17 +222,48 @@ for (const [what, changes, completes] of [
 // only the next attempt go on with it (4041). It stays the oldest until then.
 const queued = (n: number, changes: Record<string, unknown> = {}) => { const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`; return { ...source(), id, storage_path: `${ownerId}/${n}.mp4`, updated_at: "2024-01-01T00:00:00.000Z", ...changes }; };
 for (const [what, before, refusal, expected] of [
-  ["records it may not go on with", Array.from({ length: 60 }, (_, n) => queued(n + 1)), "media_permanent_deletion_requires_admin", { attempted: 1, completed: 1, failed: 0, skipped: 60 }],
+  ["records it may not go on with", Array.from({ length: 60 }, (_, n) => queued(n + 1)), "media_permanent_deletion_requires_admin", { attempted: 1, completed: 1, failed: 0, skipped: 0, refused: 60, pageExhausted: true }],
+  ["more such records than one pass looks at", Array.from({ length: 205 }, (_, n) => queued(n + 1)), "media_permanent_deletion_requires_admin", { attempted: 0, completed: 0, failed: 0, skipped: 0, refused: 200, pageExhausted: false }],
   ["a claim refused for another reason", [queued(1)], "connection lost", /retry claim unconfirmed/],
   ["a record it cannot read", [queued(1, { moderation_status: "approved" })], "", /Invalid media purge retry source/],
-] as const) test(`a retry that meets ${what} ${expected instanceof RegExp ? "stops" : "goes on to the next"}`, async () => withFixture(async input => {
+] as const) test(`a retry that meets ${what} ${expected instanceof RegExp ? "stops" : "passes over them and counts them"}`, async () => withFixture(async input => {
   input.state.schema = false; input.state.assets.unshift(...before);
   if (refusal) for (const { id } of before) input.state.refuseClaim[id] = refusal;
   await mkdir(join(input.root, "post-media", ownerId), { recursive: true });
   await writeFile(join(input.root, "post-media", source().storage_path), "synthetic original");
   const run = lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });
   if (expected instanceof RegExp) await assert.rejects(run, expected); else assert.deepEqual(await run, expected);
-  assert.deepEqual(input.state.removed.length, expected instanceof RegExp ? 0 : 1);
+  assert.deepEqual(input.state.removed.length, expected instanceof RegExp ? 0 : expected.completed);
+}));
+
+for (const [what, others, expected] of [
+  ["nothing else names", [], [0, 1, "failed"]],
+  ["another record names", [queued(7, { storage_path: `${ownerId}/a b.mp4`, deleted_at: null, moderation_status: "approved", purge_status: "not_requested" })], [1, 0, "completed"]],
+] as const) test(`a purge does not call a file gone that Storage keeps under another name and ${what}${others.length ? ", and leaves it to that record" : ""}`, async () => withFixture(async input => {
+  input.state.schema = false; input.state.assets.push(...others);
+  const asset = Object.assign(input.state.assets[0], { storage_path: `${ownerId}/a%20b.mp4`, thumbnail_path: null }), kept = join(input.root, "post-media", ownerId, "a b.mp4");
+  await mkdir(join(kept, ".."), { recursive: true }); await writeFile(kept, "synthetic original");
+  const result = await lifecycle.retryFailedMediaPurges(input.sc, { limit: 1, env: {} });
+  assert.deepEqual([result.completed, result.failed, asset.purge_status, await readFile(kept, "utf8")], [...expected, "synthetic original"]);
+}));
+
+test("the clean-up job says when records are left that it may not take, or that it did not reach", async () => withFixture(async input => {
+  input.state.schema = false; input.state.assets = [];
+  const args = process.argv, exit = process.exitCode, lines: string[] = [];
+  const write = mock.method(process.stdout, "write", (chunk: string) => { lines.push(String(chunk)); return true; });
+  const run = async (assets: ReturnType<typeof queued>[], refused: string[] = []) => {
+    input.state.assets = assets; input.state.refuseClaim = Object.fromEntries(refused.map(id => [id, "media_permanent_deletion_requires_admin"]));
+    lines.length = 0; process.exitCode = undefined; await runConfiguredMediaCleanup({ MEDIA_DERIVATIVE_CLEANUP_ENABLED: "true" });
+    const said = JSON.parse(lines.find(line => line.includes("media_purge_retry"))!); return [said.state, said.refused, said.completed, process.exitCode ?? 0];
+  };
+  _setTestServiceClient(input.sc); process.argv = [...args, "--once"];
+  const many = (count: number) => Array.from({ length: count }, (_, n) => queued(n + 1));
+  try {
+    assert.deepEqual(await run([]), ["ready", 0, 0, 0]);
+    assert.deepEqual(await run(many(1)), ["ready", 0, 1, 0]);
+    assert.deepEqual(await run(many(11)), ["pending", 0, 10, 0]);
+    assert.deepEqual(await run(many(2), [queued(1).id]), ["degraded", 1, 1, 1]);
+  } finally { write.mock.restore(); _setTestServiceClient(null); process.argv = args; process.exitCode = exit; }
 }));
 
 test("failed retry stays withdrawn, cools down, and resumes retained dubbing", async () => withFixture(async input => {
@@ -513,7 +544,7 @@ test("missing original adaptive or image volumes cannot be created empty and ack
 test("an original whose key holds a question mark is measured by its whole key", async () => {
   const path = `${ownerId}/1700000000009?v=1#a.jpg`, generation = randomUUID(), objectId = randomUUID(), asked: string[] = [];
   // Like the Storage client: the path goes into the address as it is given.
-  const name = (what: string, given: string) => { const found = new URL(`https://storage.invalid/${given}`).pathname.slice(1).split("/").map(decodeURIComponent).join("/"); asked.push(`${what} ${found}`); return found; };
+  const name = (what: string, given: string) => { const found = storedKey(given); asked.push(`${what} ${found}`); return found; };
   const answer = (data: unknown) => { const query: any = { select: () => query, eq: () => query, maybeSingle: () => query, abortSignal: () => query, then: (resolve: any, reject: any) => Promise.resolve({ data, error: null }).then(resolve, reject) }; return query; };
   const sc = {
     from: () => answer({ id: assetId, storage_bucket: "post-media", storage_path: path, size_bytes: 10, deleted_at: old, purge_status: "retained", recovery_generation: generation, recovery_snapshot: {} }),

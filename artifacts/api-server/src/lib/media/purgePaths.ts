@@ -26,8 +26,44 @@ export const leavesItsFolder = (path: string): boolean => /(?:^|\/|%2f)(?:\.|%2e
  * the body, where they must stay as they are. */
 export const keyInAddress = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
 
+/** What else Storage may call the file that a record names. An upload that put the
+ * name into its address as it was given made a file without the escapes, and ended
+ * the name at a question mark or a hash. The record may still hold what was given. */
+export function otherReadings(path: string): string[] {
+  const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+  const cut = path.replace(/[?#].*$| +$/s, '');
+  return [...new Set([cut, decoded(cut), decoded(path)])].filter(name => name !== path);
+}
+
+type Query = PromiseLike<{ data: unknown; error: unknown }>;
+async function rowsOrStop(_table: string, query: Query): Promise<any[]> {
+  const { data, error } = await query;
+  if (error || !Array.isArray(data)) throw new Error('Who else names a media file could not be read');
+  return data;
+}
+/** Those other names for the files of one record, by who else has them. `free`: no
+ * other record. `taken`: a record or a post of another person, so it may be their
+ * file. One that another record of the same person has is left to that record. */
+export async function otherNamesOf(sc: any, asset: { id: string; owner_user_id: string; storage_bucket: string }, paths: readonly string[], personId: string, rowsOf = rowsOrStop): Promise<{ free: string[]; taken: string[] }> {
+  const free: string[] = [], taken: string[] = [];
+  const all = (table: string, queries: Query[]) => Promise.all(queries.map(query => rowsOf(table, query))).then(found => found.flat());
+  for (const name of new Set(paths.flatMap(otherReadings))) {
+    if (paths.includes(name)) continue;
+    const records = () => sc.from('media_assets').select('id, owner_user_id, uploader_user_id').eq('storage_bucket', asset.storage_bucket);
+    const posts = () => sc.from('post_media').select('user_id').eq('storage_bucket', asset.storage_bucket);
+    const [named, shown] = await Promise.all([
+      all('media_assets', [records().eq('storage_path', name), records().eq('thumbnail_path', name)]),
+      all('post_media', [posts().eq('storage_path', name), posts().eq('thumbnail_storage_path', name), posts().eq('feed_storage_path', name)])]);
+    const others = named.filter(record => record.id !== asset.id);
+    if (others.some(record => ![record.owner_user_id, record.uploader_user_id].includes(personId))
+      || shown.some(post => ![personId, asset.owner_user_id].includes(post.user_id))) taken.push(name);
+    else if (others.length === 0) free.push(name);
+  }
+  return { free, taken };
+}
+
 export function purgePathOf(path: unknown, assetId: string, personId: string): PurgePath {
-  if (typeof path !== 'string' || Array.from(path).length > 2048 || UNREADABLE.test(path) || EMPTY_PART_OR_STEP.test(path)) return 'malformed';
+  if (typeof path !== 'string' || path.length > 2048 || UNREADABLE.test(path) || EMPTY_PART_OR_STEP.test(path)) return 'malformed';
   const owner = ownerFromPath(path);
   if (owner) return owner.toLowerCase() === personId.toLowerCase() ? 'person' : 'somebody_else';
   const [namespace, id, operation, kind, object, ...extra] = path.split('/');

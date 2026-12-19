@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { boundedMediaQueueOperation } from "../../lib/media/jobs/queue.js";
 import { purgeDerivedMedia, type DerivativeErasureSource } from "./DerivedMediaLifecycleService.js";
 import { withMediaCleanup } from "./MediaCleanupTransport.js";
-import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, purgePathOf } from "../../lib/media/purgePaths.js";
+import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, otherNamesOf, purgePathOf } from "../../lib/media/purgePaths.js";
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
@@ -1239,7 +1239,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
         || generation !== null && (typeof generation !== "string" || !validAssetId(generation)) || !Array.isArray(paths) || !paths.length
         || new Set(paths).size !== paths.length || paths.some(path => !validPurgePath(path))
         || requiredPaths.some(path => !paths.includes(path))) throw new Error("Media purge manifest unavailable");
-      const purgePaths = paths as string[];
+      const purgePaths = paths as string[], everyName = async () => { const other = await otherNamesOf(sc, asset, purgePaths, person); return [...purgePaths, ...other.free, ...other.taken]; }; // Storage may have the file under another name
       const validCompletion = (receipt: any, version: number) => receipt && validAssetId(receipt.id)
         && receipt.purgeProtocol === "verified-objects-v1" && receipt.claimVersion === version && receipt.generation === generation
         && receipt.bucket === asset.storage_bucket && receipt.objectCount === purgePaths.length
@@ -1249,7 +1249,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
         const receipt = manifest.data.completion;
         if (!receipt || !Number.isSafeInteger(receipt.claimVersion) || receipt.claimVersion >= asset.version
           || !validCompletion(receipt, receipt.claimVersion)) throw new Error("Media purge completion unconfirmed");
-        for (const path of purgePaths) {
+        for (const path of await everyName()) {
           if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
         }
         return;
@@ -1283,7 +1283,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
       }
       // Prior receipts are evidence of observations, not eternal absence.
       // Recheck all locators before committing completion and its audit together.
-      for (const path of purgePaths) {
+      for (const path of await everyName()) {
         if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
       }
       const completion = await sc.rpc("advance_media_object_purge", { p_asset: assetId, p_version: claimedVersion, p_phase: "completed" });
@@ -1322,7 +1322,7 @@ export async function retryFailedMediaPurges(client: SupabaseClient, options: Pu
   const limit = options.limit ?? 10;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error("Invalid purge retry bound");
   return withMediaCleanup(client, async (sc, signal) => {
-    const result = { attempted: 0, completed: 0, failed: 0, skipped: 0 };
+    const result = { attempted: 0, completed: 0, failed: 0, skipped: 0, refused: 0, pageExhausted: true };
     const candidates: PurgeSource[] = [];
     for (const status of ["failed", "pending"]) {
       signal.throwIfAborted();
@@ -1331,20 +1331,20 @@ export async function retryFailedMediaPurges(client: SupabaseClient, options: Pu
         .eq("purge_status", status).lte("updated_at", cutoff).not("deleted_at", "is", null)
         .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(PURGE_RETRY_SCAN);
       if (error || !Array.isArray(rows)) throw new Error("Media purge retry state unavailable");
-      candidates.push(...rows as unknown as PurgeSource[]);
+      candidates.push(...rows as unknown as PurgeSource[]); if (rows.length >= PURGE_RETRY_SCAN) result.pageExhausted = false;
     }
     candidates.sort((left, right) => left.updated_at.localeCompare(right.updated_at) || left.id.localeCompare(right.id));
     for (const row of candidates) {
       signal.throwIfAborted();
-      if (result.attempted >= limit) break;
+      if (result.attempted >= limit) { result.pageExhausted = false; break; }
       if (!withdrawnPurgeSource(row)) throw new Error("Invalid media purge retry source");
       const { data: claim, error: claimError } = await sc.from("media_assets")
         .update({ purge_status: "pending", updated_at: new Date(Date.now()).toISOString() })
         .eq("id", row.id).eq("owner_user_id", row.owner_user_id).eq("version", row.version)
         .eq("purge_status", row.purge_status).eq("updated_at", row.updated_at).select("id, version, purge_status").maybeSingle();
-      // Refused: a failed account deletion left it, and only its next attempt may go on (4041). Nobody behind it waits for that.
+      // Refused: a failed account deletion left it, and only its next attempt may go on (4041). Nobody behind it waits for that, and it is counted apart.
       if (claimError && !String(claimError.message).includes("media_permanent_deletion_requires_admin")) throw new Error("Media purge retry claim unconfirmed");
-      if (!claim) { result.skipped++; continue; }
+      if (!claim) { result[claimError ? "refused" : "skipped"]++; continue; }
       if (claim.id !== row.id || !validVersion(claim.version) || claim.version <= row.version || claim.purge_status !== "pending") throw new Error("Invalid media purge retry claim");
       result.attempted++;
       try {

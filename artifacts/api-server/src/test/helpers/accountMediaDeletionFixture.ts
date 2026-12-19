@@ -1,7 +1,7 @@
 import { mediaObjectPurgeFixture, purgePathsFixture } from './mediaObjectPurgeFixture.js';
 import { accountDeletionAuthorizationFixture } from './accountDeletionAuthorizationFixture.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js';
+import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js'; import { storedKey } from './storageAddress.js';
 
 export const accountId = '11111111-1111-4111-8111-111111111111';
 export const otherId = '22222222-2222-4222-8222-222222222222';
@@ -145,7 +145,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
     storage: {
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
-        async info(path: string) { return objects.has(`${bucket}/${path}`) ? { data: { id: receiptId, version: 'synthetic', bucketId: bucket, name: path, size: 128 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
+        async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: receiptId, version: 'synthetic', bucketId: bucket, name: path, size: 128 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
         async remove(paths: string[]) {
           const operation: Operation = { table: `storage:${bucket}`, action: 'remove', filters: [], paths };
           operations.push(operation);
@@ -236,7 +236,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
     storage: {
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
-        async info(path: string) { return objects.has(`${bucket}/${path}`) ? { data: { id: '20000000-0000-4000-a000-000000000099', version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
+        async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: '20000000-0000-4000-a000-000000000099', version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
         async remove(paths: string[]) {
           const operation: Operation = { table: `storage:${bucket}`, action: 'remove', paths, filters: [] };
           operations.push(operation); await state.before(operation);

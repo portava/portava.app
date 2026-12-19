@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
 import { goesWithAsset, namesOwnFiles, unnamedOriginals, uploadSiblings } from './accountFiles.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
+import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
 import { derivativeSchemaStatus } from '../media/DerivedMediaLifecycleService.js';
 import { withMediaCleanup } from '../media/MediaCleanupTransport.js';
@@ -22,10 +23,17 @@ const sourceSchema = z.object({
   purge_status: z.enum(['not_requested', 'retained', 'pending', 'completed', 'failed']),
 });
 type Source = z.infer<typeof sourceSchema>;
+/** What the table itself does not see to. The removal refuses such a record, so it is
+ * asked before the claim as well. Its paths have a rule of their own (purgePaths.ts). */
+const removable = sourceSchema.pick({ storage_bucket: true, size_bytes: true, version: true });
+export const removalAccepts = (asset: unknown): boolean => removable.safeParse(asset).success;
 const SOURCE_COLUMNS = 'id,owner_user_id,uploader_user_id,version,storage_bucket,storage_path,thumbnail_path,media_type,size_bytes,deleted_at,updated_at,moderation_status,processing_status,purge_status';
 const SOURCE_PAGE = 25;
 const SOURCE_PASSES = 4;
 const RETAINED_LIMIT = 100;
+/** A removal that is cut off may have happened, and is not sent again. So no record
+ * is started in the last quarter of an attempt, and the rest is left for the next. */
+const ATTEMPT_MS = 60_000, STARTS_UNTIL = 0.75;
 const RETAINED = [
   { table: 'media_caption_translation_artifacts', marker: 'media_caption_translation_enabled' },
   { table: 'media_dubbing_artifacts', marker: 'media_dubbing_enabled' },
@@ -38,7 +46,7 @@ type EraseOptions = Options & { receipt?: AccountMediaClaim; onVerified?: (remov
 function unavailable(): never { throw new Error('Account Media cleanup unconfirmed; retry required'); }
 /** Trying again does not help here: the record has to be corrected first. */
 export const FOREIGN_MEDIA_FILE = 'A media record of this account names a file that is not known to be theirs. The file was kept, and so was the record';
-/** Not a fault: there are more records than one attempt takes. */
+/** Not a fault: there are more records than one attempt takes, or has the time for. */
 export const MORE_MEDIA_RECORDS = 'This attempt removed as many media records as one attempt takes, and nothing went wrong. Continue: start the next attempt, which goes on with the rest';
 /** A row may name this person and lead to the file of another: a backfill could
  * replace the owner of a row that was already there (scripts/backfill-media-assets).
@@ -118,11 +126,15 @@ function identityFilter<Builder extends { eq(column: string, value: string | num
   return filtered;
 }
 
-/** The upload wrote objects this row does not name. They go while it still names
- * one of them, so an attempt that stops here finds them again. */
+/** The upload wrote objects this row does not name, or wrote one under another name
+ * than the row gives. They go while it still names one of them, so an attempt that
+ * stops here finds them again. The purge checks that no other name is left. */
 async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: Source, listed: string[]): Promise<void> {
-  const copies = [...new Set([...listed.flatMap(path => uploadSiblings(path, userId)), ...unnamedOriginals(listed, userId)])].filter(copy => !listed.includes(copy));
-  if (source.storage_bucket !== 'post-media' || copies.length === 0) return;
+  const { free, taken } = await otherNamesOf(sc, source, listed, userId), names = [...listed, ...free];
+  if (taken.length > 0) throw new Error(FOREIGN_MEDIA_FILE);
+  const beside = source.storage_bucket === 'post-media' ? [...names.flatMap(path => uploadSiblings(path, userId)), ...unnamedOriginals(names, userId)] : [];
+  const copies = [...new Set([...free, ...beside])].filter(copy => !listed.includes(copy));
+  if (copies.length === 0) return;
   const removed = await sc.storage.from(source.storage_bucket).remove(copies);
   if (removed.error) unavailable();
 }
@@ -181,6 +193,7 @@ export async function assertAccountMediaEmpty(client: SupabaseClient, userId: st
 
 export async function eraseAccountMedia(client: SupabaseClient, userId: string, { onVerified, receipt, ...options }: EraseOptions = {}): Promise<number> {
   if (!validAssetId(userId)) unavailable();
+  const timeoutMs = options.timeoutMs ?? ATTEMPT_MS, lastStart = performance.now() + timeoutMs * STARTS_UNTIL;
   return withMediaCleanup(client, async (sc, signal) => {
     const tables = await retainedTables(sc);
     let cursor: string | undefined;
@@ -193,6 +206,7 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
       if (listed.error || !Array.isArray(listed.data) || listed.data.length > SOURCE_PAGE) unavailable();
       for (const raw of listed.data) {
         signal.throwIfAborted();
+        if (deleted > 0 && performance.now() > lastStart) throw new Error(MORE_MEDIA_RECORDS);
         const source = scopedSource(raw, userId);
         if (cursor && source.id <= cursor) unavailable();
         await eraseSource(sc, userId, source, tables, { ...options, signal }, receipt);
@@ -217,5 +231,5 @@ export async function eraseAccountMedia(client: SupabaseClient, userId: string, 
     }
     await assertEmpty(sc, userId);
     return deleted;
-  }, options).catch(error => { if (error instanceof Error && [FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS].includes(error.message)) throw error; return unavailable(); });
+  }, { ...options, timeoutMs }).catch(error => { if (error instanceof Error && [FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS].includes(error.message)) throw error; return unavailable(); });
 }

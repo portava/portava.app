@@ -23,7 +23,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import profileRouter from "../routes/profile.js";
 import { removeClaimedAssetFixture, accountMediaFixture, accountId, otherId, source, translation } from "./helpers/accountMediaDeletionFixture.js";
 
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { storedKey } from "./helpers/storageAddress.js";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -149,7 +149,7 @@ function makeClient(opts: {
     },
     storage: {
       from: (bucket: string) => ({
-        info: async (path: string) => objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}},
+        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}}; },
         remove: async (paths: string[]) => {
           if (opts.storageError) return { data: null, error: { message: opts.storageError } };
           storageRemoved.push({ bucket, paths });

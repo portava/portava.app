@@ -107,9 +107,12 @@ WITH retired AS (
   -- take: an empty one, a malformed one, escaped dots included, or one that carries neither the person's id
   -- nor the key of that record (purgePaths.ts). An older database has no such list,
   -- and the list leaves out an empty thumbnail, over which the worker stops as well.
+  -- It also stops over a bucket name, a size or a version that the removal refuses.
+  -- A sign outside the first 65,536 counts twice in a length, as it does there.
   SELECT (xpath('/row/n/text()',query_to_xml(format($list$SELECT count(DISTINCT m.id) AS n
       FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p CROSS JOIN LATERAL %s AS f(path)
-      WHERE p.person IS NOT NULL AND (f.path IS NULL OR char_length(f.path)>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~* '(^|/|%%2f)([.]|%%2e){0,2}(/|%%2f|$)'
+      WHERE p.person IS NOT NULL AND (m.storage_bucket !~ '^[a-z0-9][a-z0-9-]{0,62}$' OR m.size_bytes NOT BETWEEN 0 AND 9007199254740991 OR m.version<1
+        OR f.path IS NULL OR char_length(f.path)+char_length(regexp_replace(f.path,'[^\U00010000-\U0010ffff]','','g'))>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~* '(^|/|%%2f)([.]|%%2e){0,2}(/|%%2f|$)'
         OR (lower(split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END))<>p.person::text
           AND f.path !~ ('^(_recovered/'||m.id||'/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})|_retained/'||m.id||'/[0-9a-f-]{36}/original|manual-captions/'||m.id||'/v[1-9][0-9]*-[0-9a-f]{64}[.]json)$')))$list$,
     CASE WHEN to_regprocedure('public.media_permanent_purge_paths(uuid)') IS NULL THEN '(SELECT m.storage_path UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path IS NOT NULL)'

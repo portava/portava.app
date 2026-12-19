@@ -983,6 +983,12 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     'a path of their own with a backslash': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, `${s.user}\\1700000000000.jpg`)) },
     'a path of their own with an escaped step out of its folder': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, `${s.user}/.%2E/1700000000000.jpg`)) },
     'their own post, naming a copy by an escaped step out of its folder': { hold: 'media_post_conflict', make: async (s, other) => { const mine = upload(s.user); await keep(s.user, mine); await shows(s.user, mine, { thumbnail_storage_path: `${s.user}/%2e%2e/${copyOf(upload(other), 'thumb')}` }); } },
+    'a path that is too long once every sign in it counts in full': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, `${s.user}/${'😀'.repeat(1100)}.jpg`)) },
+    'a place in Storage that the removal does not accept': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, pathOf(upload(s.user))).replace("'post-media'", "'Post_Media'")) },
+    'a size below zero': { hold: 'foreign_media_file', make: s => unguarded(record(randomUUID(), s.user, s.user, pathOf(upload(s.user))).replace(',100,', ',-1,')) },
+    'a name that Storage reads as the file of a record of somebody else': { hold: 'foreign_media_file', make: async (s, other) => { await unguarded(record(randomUUID(), s.user, s.user, `${s.user}/a%20b.jpg`)); await unguarded(record(randomUUID(), other, other, `${s.user}/a b.jpg`)); } },
+    'a name that Storage reads as a file in a post of somebody else': { hold: 'foreign_media_file', make: async (s, other) => { await unguarded(record(randomUUID(), s.user, s.user, `${s.user}/1.jpg?v=2`)); await shows(other, `post-media/${s.user}/1.jpg`); } },
+    'a name that Storage reads as a step out of its folder': { hold: 'foreign_media_file', make: (s, other) => unguarded(record(randomUUID(), s.user, s.user, `${s.user}/%252e%252e/${other}/1.jpg`)) },
     'a path that leaves the folder of its restored record': { hold: 'foreign_media_file', make: s => { const id = randomUUID(); return unguarded(record(id, s.user, s.user, `_recovered/${id}/../../${s.user}/1700000000000.jpg`)); } },
     'a post they took down, with a copy whose place was never stored': { hold: 'unlocated_media_copy', make: async s => { const mine = upload(s.user); await keep(s.user, mine);
       const { post, media } = await shows(s.user, mine, { thumbnail_url: mine.replace('.jpg', '.thumb.jpg') });
@@ -1015,6 +1021,31 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const theirs = upload(other); await db.exec(NAMED['highlights.media_url']!(s.user, `${theirs}?${s.user}/1.jpg`, other));
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length, (await receipt(s)).status], [[], 3, 'completed']);
+  });
+  /** The real client puts the name into the address as it is given, and Storage reads it there. */
+  async function uploadAs(given: string): Promise<string> {
+    const worker = await take(), key = await worker.run<string>('upload', [given]).result; give(worker); return key!.slice('post-media/'.length);
+  }
+  it('a file that Storage keeps under another name than its record gives goes with the record', async () => {
+    const s = await subject(), other = await stranger(), at = (name: string) => `${s.user}/${name}`;
+    const names = { 'a%20b.jpg': 'a b.jpg', 'c?v=1.jpg': 'c', 'd#1.jpg': 'd', 'e%2Bf.jpg': 'e+f.jpg', '1700000000101.jpg?v=2': '1700000000101.jpg', '1700000000102.thumb.jpg?v=2': '1700000000102.thumb.jpg' };
+    for (const [given, stored] of Object.entries(names)) { assert.equal(await uploadAs(at(given)), at(stored)); await unguarded(record(randomUUID(), s.user, s.user, at(given))); }
+    for (const copy of ['101.thumb.jpg', '101.feed.jpg', '102.png', '102.feed.jpg']) providers.put(`post-media/${at(`1700000000${copy}`)}`);
+    // Really stored under the name in the record, and beside it a file that has a record of its own.
+    for (const exact of ['g%20h.jpg', 'g h.jpg', 'i?v=1.jpg']) { providers.put(`post-media/${at(exact)}`); await unguarded(record(randomUUID(), s.user, s.user, at(exact))); }
+    // Only a post or a story names these.
+    await uploadAs(at('j.jpg?v=2')); await shows(s.user, `post-media/${at('j.jpg?v=2')}`);
+    providers.put(`post-media/${at('k#1.jpg')}`); await db.exec(NAMED['stories.media_url']!(s.user, `post-media/${at('k#1.jpg')}`, s.user));
+    providers.put(`post-media/${other}/a b.jpg`); const theirs = providers.objectsUnder(other);
+    assert.equal(ok(await replay(s)), 1);
+    assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other), (await receipt(s)).status], [[], theirs, 'completed']);
+  });
+  it('a file under another name that could not be removed leaves the deletion unfinished, and the next attempt takes it', async () => {
+    const s = await subject(), stored = await uploadAs(`${s.user}/a%20b.jpg`); await unguarded(record(randomUUID(), s.user, s.user, `${s.user}/a%20b.jpg`));
+    await unguarded(`DELETE FROM media_assets WHERE storage_path='${pathOf(s.canonical)}'`);
+    const worker = await take(), first = (await execute(worker, s, { call: 'storage.remove', nth: 1, at: 'before', then: 'fail' }).result)!; give(worker);
+    assert.deepEqual([first.ok, first.steps.find(step => !step.ok)!.step, providers.objectsUnder(s.user).includes(`post-media/${stored}`)], [false, 'erase_canonical_account_media', true]);
+    assert.equal(ok(await replay(s)), 1); assert.deepEqual([providers.objectsUnder(s.user).includes(`post-media/${stored}`), (await receipt(s)).status], [false, 'completed']);
   });
   it('a media record that names an upload only by its smaller copy takes the upload with it', async () => {
     const s = await subject(), photo = upload(s.user), film = `post-media/${s.user}/${1_700_000_001_000 + ++uploads}`;
@@ -1051,13 +1082,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   it('the clean-up passes over what a failed deletion left, and leaves no file behind for good', async () => {
     const age = (where: string, at = '2025-01-01') => unguarded(`UPDATE media_assets SET updated_at='${at}' WHERE ${where}`);
     const state = async (id: string) => (await db.query<Row>(`SELECT purge_status FROM media_assets WHERE id='${id}'`))[0]?.purge_status;
-    const clean = async () => { const worker = await take(), result = await worker.run<Row>('retryMediaPurges', [1]).result; give(worker); return result; };
+    const clean = async () => { const worker = await take(), { pageExhausted: _, ...result } = (await worker.run<Row>('retryMediaPurges', [1]).result)!; give(worker); return result; };
     // Somebody sent in a photo for another person, and is the one who leaves. The
     // deletion takes records in the order of their ids, so it reaches this one first.
     const s = await subject(), other = await stranger(), mine = upload(s.user), id = '00000000-0000-4000-8000-00000000000a';
     await unguarded(record(id, other, s.user, pathOf(mine)));
     await interrupt(s, { call: 'rpc/advance_media_object_purge:manifest', at: 'before' }); await age(`id='${id}'`);
-    assert.deepEqual([await clean(), await state(id), providers.requests('storage.remove', s.user).filter(entry => entry.target === mine).length], [{ attempted: 1, completed: 0, failed: 1, skipped: 0 }, 'failed', 0], 'it does not know who is leaving, and refuses');
+    assert.deepEqual([await clean(), await state(id), providers.requests('storage.remove', s.user).filter(entry => entry.target === mine).length], [{ attempted: 1, completed: 0, failed: 1, skipped: 0, refused: 0 }, 'failed', 0], 'it does not know who is leaving, and refuses');
     await releaseForTest(s); await age(`id='${id}'`);
     // A file an administrator decided to remove, behind that record in the queue.
     const decided = (await subject()).user, asset = (await db.query<Row>(`SELECT id FROM media_assets WHERE owner_user_id='${decided}'`))[0]!.id as string;
@@ -1065,7 +1096,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const generation = (await db.query<Row>(`SELECT recovery_generation FROM media_assets WHERE id='${asset}'`))[0]!.recovery_generation;
     const allowed = await db.client.rpc('authorize_media_permanent_deletion', { p_actor: admin, p_asset: asset, p_generation: generation, p_reason: 'Synthetic permanent removal' }); assert.equal(allowed.data?.ok, true, JSON.stringify(allowed));
     await age(`id='${asset}'`, '2025-01-02');
-    assert.deepEqual([await clean(), await state(id), await state(asset)], [{ attempted: 1, completed: 1, failed: 0, skipped: 1 }, 'failed', 'completed']);
+    assert.deepEqual([await clean(), await state(id), await state(asset)], [{ attempted: 1, completed: 1, failed: 0, skipped: 0, refused: 1 }, 'failed', 'completed']);
     assert.equal(providers.objectsUnder(decided).includes(`post-media/${decided}/asset.jpg`), false);
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(s.user), await state(id)], [[], undefined], 'the next attempt of the deletion takes it');

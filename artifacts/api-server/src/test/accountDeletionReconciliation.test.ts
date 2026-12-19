@@ -374,7 +374,7 @@ describe('schema holds', () => {
 const receipt = (values: Row = {}): Row => ({ deletion_request_id: REQUEST, user_id: USER, status: 'pending', requested_at: '2026-12-01T00:00:00Z', completed_at: null, failure_code: null,
   retry_count: 0, execution_token: null, execution_started_at: null, execution_subject_id: null, recovery_generation: GENERATION, recovery_verified: true, deleted_counts: null, tombstoned_counts: null, policy_version: null, worker_version: null, ...values });
 const claimed = { status: 'executing', execution_token: TOKEN };
-const dispatched = { ...claimed, execution_subject_id: USER, failure_code: 'auth_delete_dispatched', worker_version: VERSION, deleted_counts: { posts: 2, media_assets: 0, media_events: 1 } };
+const RECORD = { version: 1, size_bytes: 1, storage_bucket: 'post-media' }, dispatched = { ...claimed, execution_subject_id: USER, failure_code: 'auth_delete_dispatched', worker_version: VERSION, deleted_counts: { posts: 2, media_assets: 0, media_events: 1 } };
 const world = (values: Row = {}, rows: Record<string, Row[]> = {}) => ({ user_deletion_requests: [receipt(values)], profiles: [{ id: USER, role: 'user' }, { id: ADMIN, role: 'admin' }], ...rows });
 
 describe('deletion report', () => {
@@ -444,7 +444,7 @@ describe('deletion report', () => {
   it('counts unanswered storage and vendor requests, and gives up rather than guess', async () => {
     const event = (id: string, event_type: string, path: string, media_asset_id = 'm') => ({ id, media_asset_id, event_type, details: { path } });
     const redaction = (reference: string, phase: string) => ({ id: reference + phase, target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference, sequence: 1, phase } });
-    const rows = { ...fence, media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER }, { id: 'u', owner_user_id: ADMIN, uploader_user_id: USER }, { id: 'x', owner_user_id: ADMIN, uploader_user_id: ADMIN }],
+    const rows = { ...fence, media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER, ...RECORD }, { id: 'u', owner_user_id: ADMIN, uploader_user_id: USER, ...RECORD }, { id: 'x', owner_user_id: ADMIN, uploader_user_id: ADMIN, ...RECORD }],
       media_asset_lifecycle_events: [event('1', 'purge_object_started', 'a'), event('2', 'purge_object_absent', 'a'), event('3', 'purge_object_started', 'b'), event('4', 'purge_object_started', 'a', 'u'), event('5', 'purge_object_started', 'a', 'x')],
       moderation_actions: [redaction('vs_1', 'dispatched'), redaction('vs_1', 'accepted'), redaction('vs_2', 'dispatched'),
         redaction('vs_3', 'dispatched'), redaction('vs_3', 'not_performed')] };
@@ -481,7 +481,7 @@ describe('deletion report', () => {
       assert.equal(held, 'review_and_execute', 'a later attempt recorded what it would not ask'); assert.match(named!, vendor); assert.doesNotMatch(named!, unrecorded);
     }
     for (const table of ['media_asset_lifecycle_events', 'moderation_actions']) {
-      const [wait, why] = await told(failed, { media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER }] }, { fail: [table] });
+      const [wait, why] = await told(failed, { media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER, ...RECORD }] }, { fail: [table] });
       assert.equal(wait, 'wait_then_refresh', `${table} unreadable is not zero`); assert.match(why!, /nothing is known either way/);
     }
     const finished = { status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', deleted_counts: { posts: 1 } };
@@ -517,7 +517,7 @@ describe('deletion report', () => {
     assert.deepEqual([notChecked, reasons], [Object.keys(UNCHECKED_RECORDS), ['records_not_checked']]); assert.match(decisionNeeded!, /open fares/);
   });
   it('carries no token, person, path or vendor reference', async () => {
-    const report = await read(world(claimed, { ...fence, media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER }], moderation_actions: [
+    const report = await read(world(claimed, { ...fence, media_assets: [{ id: 'm', owner_user_id: USER, uploader_user_id: USER, ...RECORD }], moderation_actions: [
       { id: '1', target_user_id: USER, action_type: 'account_permanent_deletion_authorized', created_at: '2026-12-02T00:00:00Z', metadata: { deletion_request_id: REQUEST, execution_token: TOKEN } },
       { id: '2', target_user_id: USER, action_type: IDENTITY_REDACTION_ACTION, created_at: '2026-12-02', metadata: { provider: 'stripe', reference: 'vs_private', sequence: 1, phase: 'dispatched' } }],
       media_asset_lifecycle_events: [{ id: '1', media_asset_id: 'm', actor_user_id: USER, event_type: 'purge_object_started', details: { path: 'private/path' } }] }));

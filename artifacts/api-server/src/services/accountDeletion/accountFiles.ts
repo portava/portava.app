@@ -6,7 +6,7 @@
  * account, fails there until it is listed here or given a reason. */
 import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
-import { leavesItsFolder, purgePathOf } from '../../lib/media/purgePaths.js';
+import { leavesItsFolder, otherReadings, purgePathOf } from '../../lib/media/purgePaths.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
 const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
@@ -56,8 +56,8 @@ export function objectsOf(path: string, userId: string, bucket: string): string[
   const owner = ownerOf(path);
   if (owner !== userId) return owner ? 'other' : 'unclear';
   // A link carries its name encoded, and a stored key may contain a percent sign.
-  let decoded = path; try { decoded = decodeURIComponent(path); } catch { /* it is a key, then */ }
-  return [path, ...(decoded !== path && ownerOf(decoded) === userId ? [decoded] : []), ...(bucket === 'post-media' ? uploadSiblings(path, userId) : [])];
+  const names = [path, ...otherReadings(path).filter(name => ownerOf(name) === userId)];
+  return [...new Set([...names, ...(bucket === 'post-media' ? names.flatMap(name => uploadSiblings(name, userId)) : [])])];
 }
 
 /** A reference without an address may hold a key with a question mark in it. The one
@@ -69,8 +69,10 @@ export function keyWithQuestion(value: string, bucket: string, userId: string): 
 }
 
 /** Whether a media asset may take this object with it: it carries this person's id,
- * or is a key of that very asset, which names no person (4041). */
-export const goesWithAsset = (path: unknown, assetId: string, userId: string): boolean => ['person', 'record'].includes(purgePathOf(path, assetId, userId));
+ * or is a key of that very asset, which names no person (4041). The same holds for
+ * every other name Storage may have for it, since that one is removed as well. */
+export const goesWithAsset = (path: unknown, assetId: string, userId: string): boolean =>
+  typeof path === 'string' && [path, ...otherReadings(path)].every(name => ['person', 'record'].includes(purgePathOf(name, assetId, userId)));
 
 /** A media asset can only be let go once its files are gone (4041), so one that
  * names a file not known to be theirs can be neither skipped nor erased. */
