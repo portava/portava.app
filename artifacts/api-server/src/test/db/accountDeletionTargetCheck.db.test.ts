@@ -57,7 +57,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   });
   it('is blocked by the rollback of 4402, which takes its receipt along and keeps a reference, and clear once it is back', () => {
     const file = '4402_account_deletion_owner_rules.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
-    const up = body(`../../migrations/${file}`), down = body('../../../../../docs/qualification/claude-erasure-reconciliation/owner-rules.down.sql');
+    const up = body(`../../migrations/${file}`), down = body('../../../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql');
     const receipt = (name: string) => `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${name}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
     const kept = "INSERT INTO identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_rollback');";
     const expect = (condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: not as expected'; END IF; END $$;`;
@@ -66,7 +66,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       const undone = `${receipt(file)}${before}${down}${gone(file)}${expect(table)}`, back = check(`${undone}${up}${before && expect(table)}`), without = check(undone);
       assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
     }
-    assert.equal(check(`${receipt(read)}${body('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.down.sql')}${gone(read)}`).worker_gate_ready, true, 'the rollback of 4397 takes its receipt along too');
+    assert.equal(check(`${receipt(read)}${body('../../../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql')}${gone(read)}`).worker_gate_ready, true, 'the rollback of 4397 takes its receipt along too');
   });
   it('blocks where a trip would go with its owner', () => {
     const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;

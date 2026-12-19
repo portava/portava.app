@@ -710,7 +710,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const readable = async () => (await db.query<Row>(`SELECT r||'.'||attname AS key FROM pg_attribute, unnest(ARRAY['anon','authenticated','service_role']) r
       WHERE attrelid='rab_rescue_responses'::regclass AND attnum>0 AND NOT attisdropped AND has_column_privilege(r,attrelid,attnum,'SELECT,INSERT,UPDATE,REFERENCES')`)).map(row => row.key);
     const s = await subject(); await db.exec(`INSERT INTO rent_buddy_profiles(user_id,city) VALUES('${s.user}','SYNTHETIC')`);
-    await sql('../../../../../docs/qualification/claude-erasure-reconciliation/rescue-response-read.down.sql');
+    await sql('../../../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql');
     try {
       assert.deepEqual(await readable(), []);
       const before = await snapshot(s);
