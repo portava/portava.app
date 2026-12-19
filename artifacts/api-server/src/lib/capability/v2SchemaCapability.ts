@@ -327,7 +327,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_confirm_reviewed_reservation()",
     "trip_continuity_view()",
     "trip_legacy_invitation_response()",
-    "trip_open_return_invite()",
+    "trip_open_return_invite()", "trail_fare_pending_payers()",
   ],
   rent_buddy_enabled: [
     "rab_accept_team_role()",

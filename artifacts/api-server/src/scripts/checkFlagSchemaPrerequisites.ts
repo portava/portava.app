@@ -366,9 +366,9 @@ export const KNOWN: Record<string, Known> = {
       "trip_confirm_reviewed_reservation()",
       "trip_continuity_view()",
       "trip_legacy_invitation_response()",
-      "trip_open_return_invite()",
+      "trip_open_return_invite()", "trail_fare_pending_payers()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up.",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
