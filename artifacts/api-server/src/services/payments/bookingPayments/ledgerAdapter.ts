@@ -47,6 +47,7 @@ import {
   type PaymentEntryReason,
   type PaymentTransactionKind,
 } from "../PaymentLedger.js";
+import { captureKeys, type FirstCapture } from "./ledgerPostings.js";
 import type { LedgerEntry, LedgerPostResult, LedgerPosting, PaymentLedgerPort } from "./ledgerPostings.js";
 
 export const PLATFORM_PARTY_LABEL = "portava";
@@ -176,6 +177,17 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
           if (!last) break;
         }
         return { ok: true, value: stands };
+      } catch {
+        return { ok: false };
+      }
+    },
+    async firstCapture(payment: { readonly id: string; readonly bookingId: string }): Promise<{ ok: true; value: FirstCapture | null } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("idempotency_key, occurred_at, created_at")
+          .eq("cause_kind", "booking").eq("cause_id", payment.bookingId).eq("scope", scope).eq("kind", KIND.capture).order("occurred_at", { ascending: true });
+        if (error || !Array.isArray(data)) return { ok: false };
+        const first = data.find((r: { idempotency_key: string }) => r.idempotency_key.startsWith(captureKeys(payment.id)));
+        return { ok: true, value: first ? { takenAt: first.occurred_at, bookedAt: first.created_at } : null };
       } catch {
         return { ok: false };
       }

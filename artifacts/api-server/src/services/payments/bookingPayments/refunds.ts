@@ -10,6 +10,7 @@
  *
  * Rules, as implemented:
  *   provider_cancelled        the BUDDY (the service provider) or an admin   → full
+ *                             or the TRAVELLER, when the Buddy's cancellation is on record with its time and the start
  *   service_unavailable       an admin                                       → full
  *   safety_issue_upheld       an admin (a safety report was upheld)          → full
  *   cancelled_before_service  the TRAVELLER, strictly before the start time  → full
@@ -48,13 +49,17 @@ export type RefundDecision =
 
 const REFUNDABLE_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_refunded"];
 
+/** Our own record of the booking says that the Buddy cancelled it. Then its traveller can ask for that refund too. */
+const buddyCancelled = (b: { readonly status?: string }): boolean => b.status === "cancelled_by_buddy";
+const NOT_ON_RECORD = "Only the Buddy or support can record that the Buddy cancelled.";
+
 /**
  * Who may trigger what, and for how much. Pure: no I/O, no clock of its own.
  */
 export function decideRefund(input: {
   readonly trigger: RefundTrigger;
   readonly role: RefundActorRole;
-  readonly booking: Pick<BookingForPayment, "startsAt" | "cancelledAt">;
+  readonly booking: Pick<BookingForPayment, "startsAt" | "cancelledAt"> & { readonly status?: string };
   readonly payment: Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">;
   readonly now: Date;
   /** support_decision only: the amount support decided, minor units. */
@@ -66,7 +71,10 @@ export function decideRefund(input: {
 
   switch (input.trigger) {
     case "provider_cancelled":
-      if (input.role !== "buddy" && input.role !== "admin") return deny(403, "forbidden", "Only the Buddy or support can record that the Buddy cancelled.");
+      if (input.role === "traveler") {
+        if (!buddyCancelled(input.booking)) return deny(403, "forbidden", NOT_ON_RECORD);
+        if (![input.booking.startsAt, input.booking.cancelledAt].every((t) => Number.isFinite(Date.parse(t ?? "")))) return deny(409, "contact_support", "We can't tell whether this booking had started when it was cancelled, so this refund goes through support.");
+      }
       return { ok: true, amount: "full", reason: "provider_cancelled", refundPlatformFee: true };
     case "service_unavailable":
     case "safety_issue_upheld":
@@ -137,6 +145,8 @@ export interface RefundRequest {
   readonly requestKey?: string;
   /** This refund carries out the reviewed settlement of the booking: it returns the fee that review approved. */
   readonly reviewed?: true;
+  /** No person is asking (rentBuddyRequestSweeper.ts): nothing is sent while a person has to decide about one that failed. */
+  readonly worker?: true;
 }
 
 const READ_FAILED = refusal(503, "degraded_unavailable", "We couldn't load this booking's payment. Nothing was refunded. Please try again.");
@@ -162,10 +172,10 @@ const reviewKey = (bookingId: string): string => `segment/${bookingId}`;
 type Denial = { readonly httpStatus: number; readonly error: string; readonly message: string };
 
 /** Who may ask for which refund. Authorization alone: whether anything is left to refund is decided after it. */
-function refundPermission(trigger: RefundTrigger, role: RefundActorRole): Denial | null {
+function refundPermission(trigger: RefundTrigger, role: RefundActorRole, booking: Pick<BookingForPayment, "status">): Denial | null {
   const deny = (message: string): Denial => ({ httpStatus: 403, error: "forbidden", message });
   switch (trigger) {
-    case "provider_cancelled": return role === "buddy" || role === "admin" ? null : deny("Only the Buddy or support can record that the Buddy cancelled.");
+    case "provider_cancelled": return role !== "traveler" || buddyCancelled(booking) ? null : deny(NOT_ON_RECORD);
     case "service_unavailable":
     case "safety_issue_upheld": return role === "admin" ? null : deny("Only support can issue this refund.");
     case "cancelled_before_service": return role === "traveler" || role === "admin" ? null : deny("Only the traveller can cancel their booking for a refund.");
@@ -245,7 +255,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     : null;
   if (!role) return refusal(403, "forbidden", "You are not a party to this booking.");
   // Authorize before anything else: a caller who may not ask for this refund learns nothing about one on file.
-  const denied = refundPermission(req.trigger, role);
+  const denied = refundPermission(req.trigger, role, booking);
   if (denied) return refusal(denied.httpStatus, denied.error, denied.message);
   if (req.trigger === "support_decision" && (typeof req.amountMinor !== "number" || !Number.isSafeInteger(req.amountMinor) || req.amountMinor <= 0)) {
     return refusal(400, "invalid_payload", "A support refund needs a positive amount in minor units.");

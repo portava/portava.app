@@ -14,8 +14,9 @@
  *   S4 the worker is stopped before and after the processor ended the payment: another one's sweep goes on with it
  *   S5 the payer's confirmation wins, with two cancellations and two sweeps at once: refunded once, and nothing is left
  *      in the books
- *   S6 the same after the start: support decides when the traveller cancelled, and the Buddy's cancellation is refunded
- *   S7 paid before it was cancelled: nothing is refunded until the traveller asks
+ *   S6 the same after the start: support decides when the traveller cancelled, and the Buddy's cancellation is refunded.
+ *      Without a start it goes to support, once. A cancellation is looked at for 30 days
+ *   S7 paid before it was cancelled: nothing is refunded until the traveller asks, also when we hear of it only later
  *   S7b every other way a booking is cancelled, each by its own route or database function: release of a quoted booking,
  *      a late booking that is given up or runs out, a plan that is discarded, runs out or ends with another booking, an
  *      assignment that is lost, and a dispute. Rent a Buddy is switched off when the sweep runs
@@ -46,12 +47,14 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
   });
   after(async () => { await w?.close(); });
 
+  /** The processor's clock, which starts in the past and only goes forward: `ms` from now. */
+  const clock = (ms = 0) => w.processor.control.advanceClock(Math.max(0, Date.now() + ms - w.processor.control.nowMs()));
   const sweep = (by = worker): Promise<number> => by.call("stopCancelled");
   const cancel = (b: Buddy, by = worker, who = b.as.actorUserId): Promise<{ status: number; body: Json }> => by.call("http", who, "POST", `/rent-a-buddy/bookings/${b.booking}/cancel`, {});
   /** What the payer reads on the booking. */
   const said = async (b: Buddy, by = worker) => (await by.call("http", b.as.actorUserId, "GET", `/rent-a-buddy/bookings/${b.booking}`)).body.booking.cancelledPayment;
   const inDatabase = (b: Buddy, status: string) => w.db.query("UPDATE public.rent_buddy_bookings SET status=$2, cancelled_at=now() WHERE id=$1", [b.booking, status]);
-  const attempt = async (b: Buddy) => (await w.all<Json>("SELECT intent_ref, charge_model, recipient_ref, state, provider_cancel_owed AS owed, failure_reason AS reason FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no DESC LIMIT 1", [b.booking]))[0]!;
+  const attempt = async (b: Buddy) => (await w.all<Json>("SELECT intent_ref, charge_model, recipient_ref, state, provider_cancel_owed AS owed FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no DESC LIMIT 1", [b.booking]))[0]!;
   /** The processor's own word on the newest attempt. */
   const atProcessor = async (b: Buddy) => {
     const p = await attempt(b), r = await w.processor.getPaymentIntent({ intentRef: p["intent_ref"], chargeModel: p["charge_model"], recipientRef: p["recipient_ref"] });
@@ -60,6 +63,19 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
   };
   const asked = async (b: Buddy) => { const { intent_ref } = await attempt(b); return w.operations.filter((o) => o.method === "cancelPaymentIntent" && o.intent === intent_ref).length; };
   const refunds = (b: Buddy) => w.all<Json>("SELECT r.reason, r.requested_by_role AS by FROM public.rent_buddy_payment_refunds r JOIN public.rent_buddy_booking_payments p ON p.id=r.booking_payment_id WHERE p.booking_id=$1", [b.booking]);
+  /** Seeded past the guards that stand between a booking and a state that is not under test. */
+  async function seeded(text: string, values: unknown[]) {
+    await w.db.query("BEGIN");
+    await w.db.query("SET LOCAL session_replication_role=replica"); await w.db.query(text, values);
+    await w.db.query("COMMIT");
+  }
+  /** One more capture entry for the booking in the books: its key, and when it was taken, from now. */
+  async function moreEntries(b: Buddy, key: string, taken: string) {
+    const columns = (await w.all<{ c: string }>("SELECT column_name AS c FROM information_schema.columns WHERE table_schema='public' AND table_name='payment_transactions' AND is_generated='NEVER' ORDER BY ordinal_position")).map((r) => r.c);
+    const own: Record<string, string> = { id: "gen_random_uuid()", idempotency_key: key, occurred_at: `now()+interval '${taken}'` };
+    await seeded(`INSERT INTO public.payment_transactions(${columns.join()}) SELECT ${columns.map((c) => own[c] ?? `t.${c}`).join()} FROM public.payment_transactions t WHERE t.cause_id::text=$1::text AND t.idempotency_key LIKE '%:captured:%'`, [b.booking]);
+    assert.equal((await w.all("SELECT FROM public.payment_transactions WHERE cause_id::text=$1::text AND idempotency_key LIKE '%:captured:%'", [b.booking])).length, 2);
+  }
   async function opened(name: string): Promise<Buddy> {
     const b = await w.buddyBooking(worker, name, "ana", { service: 4000 });
     assert.equal((await b.checkout(worker, CHARGE)).httpStatus, 201);
@@ -85,7 +101,7 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     assert.equal(await sweep(other), 3);
     for (const b of over) assert.deepEqual([await atProcessor(b), await said(b), (await b.stored()).booking!["payment_status"], await asked(b)], ["canceled", "ended", "failed", 1]);
     assert.equal(await sweep(), 0, "what is over is not asked about again");
-    assert.deepEqual([await atProcessor(stands), await asked(stands), (await attempt(stands))["reason"]], ["requires_confirmation", 0, null]);
+    assert.deepEqual([await atProcessor(stands), await asked(stands), (await attempt(stands))["owed"]], ["requires_confirmation", 0, false]);
     assert.equal((await stands.confirm(worker)).httpStatus, 200, "and it can still be paid");
     await w.deliver(worker);
   });
@@ -96,7 +112,7 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     // The processor did end it. Only its own answer counts, and that was lost.
     assert.deepEqual(await cancel(b), { status: 200, body: { ok: true, payment: "pending" } });
     assert.equal((await b.stored()).booking!["status"], "cancelled_by_traveler");
-    assert.deepEqual([(await attempt(b))["owed"], (await attempt(b))["reason"]], [true, "booking_cancelled"]);
+    assert.equal((await attempt(b))["owed"], true);
     for (const by of [worker, other]) { assert.equal(await sweep(by), 1); assert.equal(await said(b), "pending"); }
     w.distort(null);
     assert.equal(await sweep(), 1);
@@ -127,8 +143,25 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     });
   }
 
+  it("S7 the processor took it before it was cancelled, and we hear of it only after: the traveller asks for that too", async () => {
+    const b = await opened("s7late");
+    clock(-60_000);
+    assert.equal((await b.confirm(worker)).httpStatus, 200);
+    assert.deepEqual(await cancel(b), { status: 200, body: { ok: true, payment: "pending" } });
+    await w.deliver(worker);
+    // One more entry for the same capture, as when the provider reports another fee. The first one tells when it was taken.
+    await moreEntries(b, "t.idempotency_key||'0'", "1 minute");
+    await sweep(); await sweep(other);
+    assert.deepEqual([await said(b), await refunds(b)], ["captured", []]);
+    const r = await worker.call("http", b.as.actorUserId, "POST", `/rent-a-buddy/bookings/${b.booking}/refund-request`, { reason: "cancelled" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await w.deliver(worker);
+    assert.deepEqual([await said(b), await refunds(b)], ["returned", [{ reason: "cancelled_before_service", by: "traveler" }]]);
+  });
+
   it("S5 the payer's confirmation wins: refunded once by the rules, and nothing is left in the books", async () => {
     const b = await opened("s5"), before = await w.buddyBooks();
+    clock();
     assert.equal((await b.confirm(worker)).httpStatus, 200);
     const both = await Promise.all([cancel(b, worker), cancel(b, other, b.user)]);
     assert.equal(both.filter((r) => r.status === 200).length, 1, JSON.stringify(both));
@@ -139,23 +172,52 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     assert.equal(await said(b), "captured");
     await Promise.all([sweep(worker), sweep(other)]);
     assert.equal(await said(b), "captured", "asked for is not returned");
-    assert.deepEqual(await refunds(b), [{ reason: "cancelled_before_service", by: "traveler" }]);
+    assert.deepEqual(await refunds(b), [{ reason: "cancelled_before_service", by: "admin" }], "the system asked, once");
     await w.deliver(other); await Promise.all([sweep(worker), sweep(other)]);
     assert.deepEqual([await said(b), (await refunds(b)).length, (await b.stored()).payments.map((p: Json) => [p["captured"], p["refunded"]])], ["returned", 1, [[CHARGE, CHARGE]]]);
     const left = await w.buddyBooks();
     for (const k of new Set([...Object.keys(before), ...Object.keys(left)])) assert.equal(left[k] ?? 0, before[k] ?? 0, k);
   });
 
-  for (const [status, want, rows] of [["cancelled_by_traveler", "captured", []], ["cancelled_by_buddy", "returned", [{ reason: "provider_cancelled", by: "buddy" }]]] as const) {
+  for (const [status, want, rows] of [["cancelled_by_traveler", "captured", []], ["cancelled_by_buddy", "returned", [{ reason: "provider_cancelled", by: "admin" }]]] as const) {
     it(`S6 cancelled after the start and taken all the same, ${status}: ${want}`, async () => {
       const b = await opened(`s6${status.slice(-5)}`);
+      clock();
       assert.equal((await b.confirm(worker)).httpStatus, 200);
       await w.db.query("UPDATE public.rent_buddy_bookings SET booking_date=current_date-2 WHERE id=$1", [b.booking]);
       await inDatabase(b, status);
-      await sweep(); await w.deliver(worker); await sweep(other); await w.deliver(worker); await sweep();
+      await sweep(); await w.deliver(worker);
+      await moreEntries(b, "'rabpay:another-payment:captured:1:fee:0/'||t.idempotency_key", "-1 hour"); // of another payment for this booking, from before
+      await sweep(other); await w.deliver(worker); await sweep();
       assert.deepEqual([await said(b), await refunds(b)], [want, rows]);
     });
   }
+
+  it("S6 without a start no rule says what is due: it goes to support, once, and the traveller reads that", async () => {
+    const b = await opened("s6none"), page = async () => (await worker.call("http", b.as.actorUserId, "GET", `/rent-a-buddy/bookings/${b.booking}/refund-request`)).body as Json;
+    await w.db.query("UPDATE public.rent_buddy_bookings SET start_time=NULL WHERE id=$1", [b.booking]);
+    clock(); await b.confirm(worker); await inDatabase(b, "cancelled_by_buddy"); await w.deliver(worker);
+    for (const by of [worker, other, worker]) await sweep(by);
+    const queue = await w.all<Json>("SELECT reporter_id=$2 AS theirs, category, status, details, admin_notes AS notes FROM public.rent_buddy_support_reports WHERE booking_id=$1", [b.booking, b.as.actorUserId]);
+    assert.deepEqual(queue.map((q) => [q["theirs"], q["category"], q["status"], q["details"]]), [[true, "refund_request", "open", "Added by Portava: this booking was cancelled, and money was taken for it."]]);
+    assert.match(queue[0]!["notes"], /^Needs a decision: the time of the start of the booking is not known\. The Buddy cancelled it\./);
+    assert.deepEqual([await said(b), await refunds(b), (await page())["request"]["progress"]], ["captured", [], "support"]);
+  });
+
+  it("S6 a payment is looked at for 30 days, also when the time of the cancellation is missing", async () => {
+    const b = await opened("s6old"); clock();
+    await b.confirm(worker); await inDatabase(b, "cancelled"); await w.deliver(worker);
+    const written = (days: number) => seeded("UPDATE public.rent_buddy_booking_payments SET updated_at=now()-make_interval(days=>$2) WHERE booking_id=$1", [b.booking, days]);
+    const reports = async () => (await w.all<Json>("SELECT count(*)::int AS n FROM public.rent_buddy_support_reports WHERE booking_id=$1", [b.booking]))[0]!["n"];
+    await w.db.query("UPDATE public.rent_buddy_bookings SET cancelled_at=now()-interval '40 days' WHERE id=$1", [b.booking]);
+    await written(31); await sweep();
+    assert.deepEqual(await refunds(b), []);
+    await w.db.query("UPDATE public.rent_buddy_bookings SET cancelled_at=NULL, booking_date=current_date-2 WHERE id=$1", [b.booking]);
+    await sweep();
+    assert.equal(await reports(), 0);
+    await written(29); await sweep(); await sweep(other);
+    assert.deepEqual([await refunds(b), await reports()], [[], 1], "support is told once");
+  });
 
   it("S7 paid before it was cancelled: the traveller asks for the money, as ever", async () => {
     const b = await opened("s7");
@@ -171,12 +233,6 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
 
   describe("S7b every other way a booking is cancelled", () => {
     const http = (by: Worker, who: string, path: string, body: Json) => by.call("http", who, "POST", `/rent-a-buddy${path}`, body) as Promise<{ status: number; body: Json }>;
-    /** Seeded past the guards that stand between a booking and these states, which are not under test. */
-    async function seeded(text: string, values: unknown[]) {
-      await w.db.query("BEGIN");
-      await w.db.query("SET LOCAL session_replication_role=replica"); await w.db.query(text, values);
-      await w.db.query("COMMIT");
-    }
     const rescue = (b: Buddy, cutoff: string) => w.db.query("INSERT INTO public.rab_late_rescues(offer_id,generation,reported_at,cutoff,policy_version,hard_return_at) SELECT id,rab_generation,now(),now()+$2::interval,1,now()+interval '3 days' FROM public.rent_buddy_bookings WHERE id=$1", [b.booking, cutoff]);
     const revision = async (b: Buddy) => (await w.all<Json>("SELECT generation, revision FROM public.rab_late_rescues WHERE offer_id=$1", [b.booking]))[0]!;
     async function plan(kind: string, state: string, members: Array<[Buddy, string]>) {

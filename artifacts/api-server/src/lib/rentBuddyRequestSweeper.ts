@@ -726,7 +726,7 @@ export async function stopPaymentsOfCancelledBookings(
   db: NonNullable<ReturnType<typeof getServiceClient>>,
   deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
 ): Promise<number> {
-  const { stopCancelledPayments, supabaseCancelledPayments } = await import("../services/payments/bookingPayments/cancelledBookingStop.js");
-  deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
-  return stopCancelledPayments(deps, supabaseCancelledPayments(db));
+  const [{ stopCancelledPayments, supabaseCancelledPayments }, { handToSupport, supabaseRefundRequestStore }] = await Promise.all([import("../services/payments/bookingPayments/cancelledBookingStop.js"), import("../services/payments/bookingPayments/refundRequests.js")]);
+  const d = deps ?? (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+  return stopCancelledPayments(d, supabaseCancelledPayments(db), (b) => handToSupport(d, supabaseRefundRequestStore(db), b));
 }

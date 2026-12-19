@@ -134,7 +134,7 @@ describe("a refund request from the booking", { skip: !HAVE_DB }, () => {
   it("Q5 after the start a person decides, and takes the request over", async () => {
     const b = await opened("q5"), admin = randomUUID();
     await b.confirm(worker); await w.deliver(worker);
-    await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler', booking_date=current_date-2 WHERE id=$1", [b.booking]);
+    await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler', cancelled_at=now(), booking_date=current_date-2 WHERE id=$1", [b.booking]);
     assert.deepEqual(told(await ask(b, worker, { reason: "no_show", details: "Nobody came." })), [201, "captured", "support"]);
     await w.db.query("INSERT INTO auth.users(id,email) VALUES($1,'support-q5@local.test')", [admin]);
     await w.db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,'support_q5','Support','admin')", [admin]);
