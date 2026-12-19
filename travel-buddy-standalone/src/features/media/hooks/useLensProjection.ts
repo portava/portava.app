@@ -17,7 +17,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   lensStateWithSwr,
   type LensLoadState,
-} from '../state/worldState.ts';
+} from '../state/worldState.ts'; import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import type { ProjectionResult } from '../types/media.ts';
 
 type Action<T> = { scope: readonly unknown[] } & (
@@ -42,8 +42,11 @@ export interface UseLensProjectionResult<T> {
 export function useLensProjection<T>(
   fetcher: (opts: { signal: AbortSignal }) => Promise<ProjectionResult<T>>,
   isEmpty: (data: T) => boolean,
-  deps: readonly unknown[] = [],
+  inputs: readonly unknown[] = [],
 ): UseLensProjectionResult<T> {
+  // Who may be shown is an input too. Without it a block left the person on
+  // screen, and the stale-while-revalidate rule kept them there offline.
+  const deps = [...inputs, useInputAccountEpoch()];
   const initial: LensLoadState<T> = { status: 'idle', data: null, loadedAt: null, errorKind: null };
 
   const [scopedState, dispatch] = useReducer((current: ScopedLensState<T>, action: Action<T>): ScopedLensState<T> => {
