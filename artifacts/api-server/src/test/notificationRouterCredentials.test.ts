@@ -1449,6 +1449,25 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     assert.deepEqual([stored.data.category, stored.data.eventType, stored.data.priority], ["best_video", "flight_delay", "urgent"]);
   });
 
+  it("records an unexpected device read exception and alarms only for safety events, even in admin", async () => {
+    const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
+    const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
+    const safety = Object.values(TEMPLATES).find(t => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
+    for (const eventType of ["ordinary_admin", safety]) {
+      const db = makeFakeDb({ onlyPushSwitchOn: true });
+      const from = db.client.from.bind(db.client);
+      db.client.from = (table: string) => {
+        if (table === "notification_devices") throw new Error("device read interrupted");
+        return from(table);
+      };
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, category: "admin", eventType, priority: "urgent" } as NotificationRow);
+      const attempts = db.deliveryAttempts.filter(a => a.channel === "push");
+      assert.deepEqual(attempts.map(a => a.status), ["failed"]);
+      assert.match(String(attempts[0]?.error_message), /device read interrupted/);
+      assert.equal(alarms.length, eventType === safety ? 1 : 0);
+    }
+  });
+
   it("an event of the safety band filed under another category is a safety push on its first dispatch too", async () => {
     // The Buddy safety alert to administrators (category admin, band P0_SAFETY) got the ordinary rules.
     const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");

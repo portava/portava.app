@@ -1086,6 +1086,20 @@ const EXEMPT = [
       'this file must import the guard.',
   },
   {
+    file: 'src/test/db/notificationCutover.db.test.ts',
+    pinnedTestEnv: true,
+    reason: 'The suite creates a disposable local PostgreSQL copy, starts its own PostgREST on 127.0.0.1 ' +
+      'and signs a synthetic service key. Its client checks the gateway origin and refuses redirects. ' +
+      'This exemption depends on the local database check and the injected loopback transport.',
+  },
+  {
+    file: 'src/test/notificationWorkerOnly.test.ts',
+    pinnedTestEnv: true,
+    reason: 'The child gets an explicit environment with a dummy key and the HTTP server this test starts on ' +
+      '127.0.0.1, or empty settings for the startup refusal. No inherited database credentials. ' +
+      'This exemption depends on that explicit environment and the fixed loopback host.',
+  },
+  {
     file: 'src/test/db/notificationCutoverWorker.ts',
     reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
       'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +

@@ -761,7 +761,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const { PushRetryQueue, _setTestRetryAlarm, _setTestSendPush, SWITCH_UNREADABLE_TOO_LONG } = await import("../../lib/pushRetryQueue.ts");
     // The suite's PostgREST serves at the root, so the client's "/rest/v1/" is taken off, as the workers do.
     const client = createClient(gatewayUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false },
-      global: { fetch: ((input: RequestInfo | URL, init?: RequestInit) => fetch(String(input instanceof Request ? input.url : input).replace("/rest/v1/", "/"), init)) as typeof fetch } });
+      global: { fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        assert.equal(url.origin, gatewayUrl);
+        url.pathname = url.pathname.replace(/^\/rest\/v1\//, "/");
+        return fetch(url, { ...init, redirect: "error" });
+      }) as typeof fetch } });
     const alarms: Array<{ id: unknown; message: string }> = [];
     _setTestRetryAlarm((fields, message) => { alarms.push({ id: fields.id, message }); });
     _setTestSendPush(async () => { throw new Error("this case must never ask a provider"); });

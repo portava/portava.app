@@ -181,13 +181,13 @@ export class NotificationRouter {
   }
 
   private async sendPush(notification: NotificationRow, userId: string, audienceChecked = false): Promise<void> {
+    const safetyPush = retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety"; // the notice's own fields: one place decides the class
     try {
       // ── Admin kill switch ──────────────────────────────────────────────────
       // push_notifications_enabled is a CAPABILITY gate: true = push on. Off suppresses the
       // push. A switch that cannot be read is not recorded as off: the attempt is recorded as
       // suppressed with its own reason, and a safety push goes to the retry queue instead of the
       // provider (`deferred`); the retry worker reads the switch again before it sends anything.
-      const safetyPush = retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety"; // the notice's own fields: one place decides the class
       const pushSwitch = await pushSwitchState(this.db);
       let deferred: string | null = pushSwitch === "unreadable" && safetyPush ? SWITCH_UNREADABLE : null;
       if (pushSwitch !== "on" && !deferred) {
@@ -496,7 +496,7 @@ export class NotificationRouter {
         throw err;
       }
       logger.warn({ err, notificationId: notification.id }, 'NotificationRouter: push failed');
-      if (pushRetryClass({ title: "", body: "", data: { category: notification.category } }) === "safety") {
+      if (safetyPush) {
         routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push failed on its first dispatch with an error and is not retried');
       }
       await this.logAttempt(notification.id, userId, 'push', 'failed', String(err));

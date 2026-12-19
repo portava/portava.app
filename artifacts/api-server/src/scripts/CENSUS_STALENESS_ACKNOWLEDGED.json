@@ -965,7 +965,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "c7a8d711d36569de1295bd69eb1ea6d018ebca36",
+        "artifacts/api-server/package.json": "c5802928918b211455955042a78d06f71af1d3a4",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
@@ -1047,7 +1047,8 @@
       "review20261218CiRepairs": "package.json registers roamUpcomingPlans.test.ts, which no CI job ran. The ecosystem report suite picks its request-log source with the production probe, because 4059 is not in this chain. The three PR 827 SQL copies are renamed with unchanged bytes. No Discovery behavior changes.",
       "review20261219RoamAndSafety": "The package test command adds Roam withdrawal and Buddy report privacy tests without changing Discovery test selection.",
       "review20261219TrailAndInvites": "Test registration now includes Trail payment notices and invite-link authority without changing Discovery behavior.",
-      "review20261219MediaFiles": "The test script registers mediaFileOwnership and storageAddressGuard tests. No change to Discovery ranking."
+      "review20261219MediaFiles": "The test script registers mediaFileOwnership and storageAddressGuard tests. No change to Discovery ranking.",
+      "review20261219Notification": "The API package adds a worker-only command and a process test. Discovery test registration, ranking and serving remain unchanged."
     },
     {
       "census": "census-telegraph.md",
@@ -1932,11 +1933,11 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "cacf3cdf1d4c63f7c84d83ee9c3752f764fdc65e",
+        "docs/architecture/telegraph-phase0-inventory.md": "aa9ceef5cbed30229132e58b54ba45b0ef28d614",
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
-        "artifacts/api-server/src/routes/notifications.ts": "c314fb382e3a7549de47e4d7f7c2a3158ca01f43",
+        "artifacts/api-server/src/routes/notifications.ts": "9e3128df0ab8f8998379e1b5c675f46d6de6900b",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "7c57b56d7f580f14bb7c9044cfbced47818ac553",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
         "artifacts/api-server/src/routes/events.ts": "fe71661042e94ca06fb678fc91077d78a569cdd9",
@@ -1998,7 +1999,8 @@
       "review20261219RoamAndSafety": "The admin list excludes the operator\u2019s own Buddy alerts. The alert notifier adds a generic notice, not a conversation. The inventory counts 64 messaging migrations among 1091.",
       "review20261219TrailAndInvites": "4395 and 4396 increase the inventory to 1093 migrations. The same 64 migrations reference messaging tables.",
       "review20261219MediaFiles": "Event cover changes require ownership or a retained cover and record a co-host edit. This adds no new conversation or delivery channel.",
-      "review20261219BuddyChat": "4405 creates the booking thread, both memberships and booking link in one transaction. The inventory now records 65 messaging migrations of 1094 and the route delegates thread creation to the RPC. Context handling now distinguishes a booking from a group."
+      "review20261219BuddyChat": "4405 creates the booking thread, both memberships and booking link in one transaction. The inventory now records 65 messaging migrations of 1094 and the route delegates thread creation to the RPC. Context handling now distinguishes a booking from a group.",
+      "review20261219Notification": "4400 increases the inventory to 1095 migrations, 65 referencing messaging. The audience reader rechecks retry eligibility. Admin delivery health separates unconfirmed pushes from confirmed sends. These changes do not create a new inbox surface."
     },
     {
       "census": "census-compass.md",
@@ -4594,7 +4596,7 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "57608ebdfe9a884b2c2d42105a99e0930efaa5a6",
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "a3ead4f80d3491919e69846da5266312c1fd15f3",
         "artifacts/api-server/src/test/db/notificationDispatch.db.test.ts": "6ce67fb039fa6779a032f87af1a821172fe6ac8a",
-        "artifacts/api-server/src/lib/pushWithRetry.ts": "6f73eecadebcfca0d5a87d35a47de3d8617eee67",
+        "artifacts/api-server/src/lib/pushWithRetry.ts": "9fcda5b4b1595a72efba696519e57be044249499",
         "travel-buddy-standalone/app/trip/[id].tsx": "45e460f84b83e8f1e9e859a0c9ed4d1623136c4d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "61898096b395b0cf00fafd07a6c1bdb6c484b453",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
@@ -4612,8 +4614,8 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "bb52619ad13af72d1d2ed86fdf72fe4e97ee5a0b",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "93c9381b1ddd13ea1cd5988ee9d3d30c578f9839",
-        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "b22913efcf13d30658b5fee91a8a92825cc2aef1",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "5f59c868b8d2ba758fdb4e9106fac20707f92050",
+        "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "87bae8c89b48ca8695ef939e3f65cec7bdb59955",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
         "artifacts/api-server/src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql": "4b428285553e0bc4901f3eb956b98bf0ea3cecd8",
@@ -4747,7 +4749,8 @@
       "review20261219RoamAndSafety": "4391 promotes the withdrawal proposal into the release with a paired rollback. Rehearsal removes it before 4363 and restores it last. Updated booking and mixed fixtures exercise that order, withdrawal and consent. The fallback on trip detail keeps withdrawal reachable. Three Buddy SQL suites check who reads alerts, repeat safety exits and report delivery. These checks do not establish deployment.",
       "review20261218TripInvites": "The invite-link routes ask whether the link's creator may invite, with the create route's own canEditTrip rule and the trip's event log (inviteLinkAuthority.ts). Migration 4396 leaves trip_invite_links to the API, drops trips_insert_test and cancels the links that exist. Accept names an ended trip with preview's reason, trip_inactive. TR104 (who may invite) and TR112 (client writes denied by default) stay C: both rules now also cover invite links, and nobody gains access. The two tripInviteAccess suites and their copy helper run on disposable local databases. No deployment.",
       "review20261219TrailAndInvites": "The payment tests cover cancellation against capture, release of holds, shared fare recovery, stale notices and order-dependent postconditions. The payer alone receives the pending notice. Its push respects quiet hours and is independent of the ordinary trip notification budget. The cancelled trip still routes to outstanding payment follow-up. The invite-link policy and SQL fixtures are reviewed separately. No live processor result is inferred.",
-      "review20261219BuddyChat": "The Buddy booking chat SQL suite checks concurrent accept and open, partial failure, retry, membership and inbox delivery. It does not change trip planning or assert the combined database already passed."
+      "review20261219BuddyChat": "The Buddy booking chat SQL suite checks concurrent accept and open, partial failure, retry, membership and inbox delivery. It does not change trip planning or assert the combined database already passed.",
+      "review20261219Notification": "The shared push helper now retains the retry class and retries only affected tokens. Cutover tests and the local worker exercise claims and delivery recovery. No provider or physical device result follows from those fixtures."
     },
     {
       "census": "census-map.md",
@@ -6985,7 +6988,7 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "1a7f24281c8b0fec5c69a635a77eea666cf6839d",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "c314fb382e3a7549de47e4d7f7c2a3158ca01f43",
+        "artifacts/api-server/src/routes/notifications.ts": "9e3128df0ab8f8998379e1b5c675f46d6de6900b",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "7269453fd9154462d0c805fbe8d1f9b0e754a37f",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "2db12a7f1e84b955ee262937dff2fcd1bcb0d9ad",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
@@ -7018,7 +7021,8 @@
       "review20261218DecisionWindow": "L217 still compares stored computation rows and counts incompatible versions as refusals. The separate decision window now distinguishes engine mismatch from read failure and preserves truncation. All five decision metrics are withheld for an incompatible window. This changes report availability without changing replay arithmetic or providing the historical production rows still needed for qualification.",
       "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
       "review20261219RoamAndSafety": "Trip detail keeps Roam withdrawal reachable while the full Roam panel is off. Admin notices filter the operator\u2019s own Buddy cases. No change to Layover entry, eligibility or ranking.",
-      "review20261219TrailAndInvites": "The cancelled trip view retains Trail payment follow-up. No change to Layover access or itinerary matching."
+      "review20261219TrailAndInvites": "The cancelled trip view retains Trail payment follow-up. No change to Layover access or itinerary matching.",
+      "review20261219Notification": "The admin health response counts provider acceptances without a ticket separately. It does not change Layover alerts or entry."
     }
   ],
   "retired": [

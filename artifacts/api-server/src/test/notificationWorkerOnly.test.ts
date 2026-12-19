@@ -4,6 +4,8 @@
  * stops without cutting a pass off, and can end by itself once nothing is waiting.
  */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -162,13 +164,37 @@ describe("worker-only mode", () => {
       child.stderr.on("data", (c) => { err += c; });
       return { child, text: () => out, errors: () => err, exited: new Promise<number | null>((r) => child.once("exit", (code) => r(code))) };
     };
-    // Port 9 is closed: every pass fails at once and nothing leaves this machine.
-    const worker = run({ SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy" });
-    for (let i = 0; i < 600 && !worker.text().includes("worker-only: started"); i++) await tick(100);
-    assert.match(worker.text(), /worker-only: started/, worker.errors());
-    worker.child.kill("SIGTERM");
-    assert.equal(await worker.exited, 0, worker.text() + worker.errors());
-    assert.match(worker.text(), /\{"state":"ended","pass":"drained"\}/);
+    // A closed port causes the client to back off longer than the shutdown
+    // deadline. Hold a real request open instead, then finish it after SIGTERM.
+    const gateOpen = gate();
+    let received = false;
+    const server = createServer(async (_req, res) => {
+      received = true;
+      await gateOpen.wait;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("[]");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const worker = run({ SUPABASE_URL: "http://127.0.0.1:" + address.port, SUPABASE_SERVICE_ROLE_KEY: "dummy" });
+    try {
+      for (let i = 0; i < 600 && (!received || !worker.text().includes("worker-only: started")); i++) await tick(100);
+      assert.match(worker.text(), /worker-only: started/, worker.errors());
+      assert.ok(received, "worker has an in-flight request");
+      assert.ok(worker.child.kill("SIGTERM"));
+      await tick(100);
+      assert.equal(worker.child.exitCode, null);
+      gateOpen.open();
+      assert.equal(await worker.exited, 0, worker.text() + worker.errors());
+      assert.match(worker.text(), /\{"state":"ended","pass":"drained"\}/);
+    } finally {
+      gateOpen.open();
+      if (worker.child.exitCode === null) worker.child.kill("SIGKILL");
+      server.close();
+      server.closeAllConnections();
+    }
 
     const unconfigured = run({ SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" });
     assert.equal(await unconfigured.exited, 1);
