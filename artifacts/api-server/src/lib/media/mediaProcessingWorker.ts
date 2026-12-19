@@ -151,7 +151,7 @@ export async function processStoredMediaAsset(sc: any, asset: ClaimedAssetRow): 
   const kind = asset.media_type === "image" || asset.media_type === "video" ? asset.media_type : null;
   if (!kind) return { ok: false, permanent: true, message: `Unknown media_type "${String(asset.media_type)}"` };
 
-  let bytes: Buffer;
+  if (!isExactObjectPath(asset.storage_bucket, asset.storage_path)) return { ok: false, permanent: true, message: "The stored path does not name one file" }; let bytes: Buffer;
   try {
     const { data, error } = await sc.storage.from(asset.storage_bucket).download(asset.storage_path);
     if (error || !data) return { ok: false, permanent: false, message: "The stored object could not be read" };
@@ -527,3 +527,5 @@ async function withMeasuredSize(
   if (!recorded) return { ok: false, permanent: false, message: "The measured size could not be recorded" };
   return outcome;
 }
+
+import { isExactObjectPath } from "../mediaUrl.js";

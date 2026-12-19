@@ -42,7 +42,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { logger } from "./logger.js";
-import { appStorageUrlInfo } from "./mediaUrl.js";
+import { appStorageUrlInfo } from "./mediaUrl.js"; import { classifyMemoryMediaUrl } from "../services/memory/memoryMediaOrigin.js";
 import { exifFactsFrom } from "./exifFacts.js";
 import {
   initProvenance,
@@ -837,7 +837,7 @@ export async function recordEntityMedia(
     if (!(await isFlagEnabled(sc, "media_canonical_enabled"))) return NONE;
 
     const ref = appStorageUrlInfo(input.publicUrl);
-    if (!ref) return NONE; // external / unresolvable URL — never fabricated
+    if (!ref) return NONE; const whose = classifyMemoryMediaUrl(`${ref.bucket}/${ref.path}`, input.ownerUserId).verdict; if (whose === "foreign_storage") return NONE; // external / unresolvable URL — never fabricated; another person's file is not this caller's to record or attach
 
     let assetId: string | null = null;
     const { data: existing, error: existingErr } = await sc
@@ -856,7 +856,7 @@ export async function recordEntityMedia(
       // the Wall's quick-media loader), and the writer now refuses to create it.
       if ((existing as any).owner_user_id !== input.ownerUserId) return NONE;
       assetId = (existing as any).id as string;
-    } else {
+    } else if (whose === "own_storage") { // a path that names nobody has no owner to record
       const mediaType: "image" | "video" = /\.(mp4|mov|m4v|webm)(\?|$)/i.test(input.publicUrl)
         ? "video"
         : "image";
@@ -870,7 +870,7 @@ export async function recordEntityMedia(
         // Size/dimensions are unknown at entity-creation time (the upload path
         // measured them); honest zero, staged 'processing' so it is not served
         // as ready until a dimension sweep fills it in. That sweep is the dimension sweep in lib/media/mediaProcessingWorker (census-media §32), behind media_processing_worker_enabled: it measures the stored object and completes this row with its size and dimensions, or fails it.
-        sizeBytes: 0,
+        sizeBytes: 0, preserveExisting: true, // a record made in the meantime keeps its owner
         sourceType: input.sourceType,
         processingStatus: "processing",
       });

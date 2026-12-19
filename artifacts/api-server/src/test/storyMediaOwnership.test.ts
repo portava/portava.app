@@ -389,24 +389,38 @@ describe("mediaAccess 3d — a story only authorizes media its owner owns", () =
     );
   });
 
-  it("attributes ownership from media_assets when that layer is lit", async () => {
-    // §1 prefers the canonical owner over the path owner. A story owned by the
-    // canonical owner authorizes even though the path segment says otherwise,
-    // so the check follows the same source of truth the rest of decide() does.
+  it("a media_assets record does not outrank the owner the path names", async () => {
+    // A file belongs to the person its path names. A record in another name does
+    // not move it, so that person's story still does not publish these bytes.
     const sc = makeRelayClient({
-      stories: [publicStory(VICTIM, bare(ATTACKER))],
+      stories: [publicStory(ATTACKER, bare(VICTIM))],
       mediaAssets: [{
         storage_bucket: "post-media",
-        storage_path: keyFor(ATTACKER),
-        owner_user_id: VICTIM,
+        storage_path: keyFor(VICTIM),
+        owner_user_id: ATTACKER,
         moderation_status: "active", deleted_at: null,
       }],
     });
 
     assert.equal(
-      await authorizeMediaAccess(sc, VIEWER, "post-media", keyFor(ATTACKER)),
-      true,
+      await authorizeMediaAccess(sc, VIEWER, "post-media", keyFor(VICTIM)),
+      false,
     );
+  });
+
+  it("attributes ownership from media_assets when the path names nobody", async () => {
+    const path = "legacy/photo.jpg";
+    const sc = makeRelayClient({
+      stories: [publicStory(VICTIM, `post-media/${path}`)],
+      mediaAssets: [{
+        storage_bucket: "post-media",
+        storage_path: path,
+        owner_user_id: VICTIM,
+        moderation_status: "active", deleted_at: null,
+      }],
+    });
+
+    assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });
 
   it("denies when the object owner cannot be determined at all", async () => {

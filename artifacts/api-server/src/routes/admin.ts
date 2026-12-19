@@ -23,7 +23,7 @@ import { commitSourceReview, readSourceReview, publishVisitReview } from "../lib
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { sendError } from "../lib/http";
+import { sendError } from "../lib/http"; import { isOwnStoredFile } from "../lib/mediaPathOwnership.js";
 import {
   tripKernelClient,
   readCommandEnvelope,
@@ -1994,8 +1994,8 @@ async function removeProfileMediaObject(
           `value or delete the object manually.`,
       };
 
-    case "path": {
-      const { error } = await sc.storage.from(PROFILE_MEDIA_BUCKET).remove([ref.path]);
+    case "path": { // Only the file of the profile in question: the path names its owner. Another file stays where it is; the column is still cleared.
+      if (!isOwnStoredFile(PROFILE_MEDIA_BUCKET, ref.path, targetUserId)) { req?.log?.warn?.({ field }, "admin media delete: the stored file does not carry this profile's owner in its path, kept"); return { ok: true, outcome: "object_kept" }; } const { error } = await sc.storage.from(PROFILE_MEDIA_BUCKET).remove([ref.path]);
       if (error) {
         req?.log?.error?.(
           { field, targetUserId, path: ref.path, err: error },

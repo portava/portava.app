@@ -245,7 +245,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const prior = await sc.from('composer_upload_intents').select('storage_paths').eq('id', operation).eq('owner_id', user.id).maybeSingle();
       if (prior.error) { sendError(res, 'db_error', 'Draft upload could not be verified.'); return; }
       const previousPath = prior.data?.storage_paths?.[0];
-      if (typeof previousPath === 'string' && previousPath.startsWith(`${user.id}/`) && previousPath.endsWith(`.${uploadExt}`) && !previousPath.includes('..')) {
+      if (typeof previousPath === 'string' && previousPath.startsWith(`${user.id}/`) && previousPath.endsWith(`.${uploadExt}`) && isExactObjectPath(STORAGE_BUCKET, previousPath)) {
         path=previousPath; basePath=path.slice(0,-uploadExt.length-1);
       }
     }
@@ -3968,3 +3968,5 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
 }
 
 import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";

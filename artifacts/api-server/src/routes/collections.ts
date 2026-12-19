@@ -31,7 +31,7 @@ import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { r
 import { collectionPlacePreviews } from "../lib/savedPlaceLibrary.js";
 
 import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
-import { savedGemPreviews } from '../lib/savedGemPreviews.js';
+import { savedGemPreviews } from '../lib/savedGemPreviews.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from '../lib/mediaPathOwnership.js';
 
 const router = Router();
 
@@ -184,7 +184,7 @@ router.post("/users/me/collections", async (req, res) => {
   if (typeof name !== "string" || name.trim().length === 0 || name.trim().length > 120) {
     sendError(res, "invalid_payload", "name is required (max 120 chars)");
     return;
-  }
+  } if (typeof coverUrl === "string" && namesAnotherPersonsFile(coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
@@ -260,7 +260,7 @@ router.patch("/users/me/collections/:id", async (req, res) => {
   // Verify ownership
   const { data: col } = await sc
     .from("collections")
-    .select("id, is_default")
+    .select("id, is_default, cover_url")
     .eq("id", colId)
     .eq("owner_id", user.id)
     .maybeSingle();
@@ -282,7 +282,7 @@ router.patch("/users/me/collections/:id", async (req, res) => {
   }
 
   if (coverUrl !== undefined) {
-    patch.cover_url = typeof coverUrl === "string" && coverUrl ? coverUrl : null;
+    if (typeof coverUrl === "string" && namesAnotherPersonsFile(coverUrl, user.id, (col as any).cover_url)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } patch.cover_url = typeof coverUrl === "string" && coverUrl ? coverUrl : null;
   }
 
   if (position !== undefined) {

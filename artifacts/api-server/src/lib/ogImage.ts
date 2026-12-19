@@ -30,8 +30,8 @@
  * --------
  * Resolution is storage-only and goes through the service client, never an
  * outbound HTTP fetch. `cover_url` is written from a client-supplied field
- * (`b.coverUrl` in routes/events.ts and routes/trips.ts) and is NOT validated
- * against our buckets on write, so treating it as a fetchable URL would turn
+ * (`b.coverUrl` in routes/events.ts and routes/trips.ts) that also accepts an
+ * outside address, so treating it as a fetchable URL would turn
  * this endpoint into an SSRF gadget pointed at anything an event host typed.
  * `appStorageUrlInfo` accepts only `post-media` / `profile-media`, rejects
  * traversal, and rejects any absolute URL that is not on our own origin;
@@ -64,7 +64,7 @@ function escapeXml(s: string): string {
  * variant — because `appStorageUrlInfo` already normalises all of them to
  * `{ bucket, path }`. Private buckets are fine: the service client reads them
  * directly, which is the entire point of resolving server-side.
- *
+ * It does not ask whose file it is: the caller does (lib/sharedCover.ts).
  * Returns null for anything not in our storage (external avatar hosts left by
  * seed data, or a `cover_url` someone typed by hand). Null is not an error —
  * it means "render the branded card", which is a working preview rather than a

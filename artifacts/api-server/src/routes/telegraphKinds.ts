@@ -274,7 +274,7 @@ router.post(
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
-    }
+    } if (mediaRefsOf(validated.envelope).some((ref) => namesAnotherPersonsFile(ref, user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the rule of POST /threads/:threadId/media; after the guard, so a non-member learns nothing about a file
 
     // §13.1 — the ONE writer this route and the command bus share.
     const written = await writeThreadEnvelope(client, {
@@ -448,3 +448,13 @@ router.get(
 );
 
 export default router;
+
+/** Every file address an album or a GIF message carries. */
+function mediaRefsOf(envelope: { kind: string; payload?: unknown }): Array<string | null | undefined> {
+  type Part = { url?: string; thumbnailUrl?: string | null; stillUrl?: string | null };
+  const payload = (envelope.payload ?? {}) as Part & { assets?: Part[] };
+  const parts = envelope.kind === "MEDIA_ALBUM" ? payload.assets ?? [] : envelope.kind === "GIF" ? [payload] : [];
+  return parts.flatMap((part) => [part.url, part.thumbnailUrl, part.stillUrl]);
+}
+
+import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";

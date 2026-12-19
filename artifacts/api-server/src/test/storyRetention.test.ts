@@ -862,6 +862,62 @@ describe("the reference guard", () => {
   });
 });
 
+describe("a file belongs to the person its path names", () => {
+  const SOMEONE_ELSE = "22222222-2222-2222-2222-222222222222";
+  let db: FakeDb; let sc: any;
+  beforeEach(() => { db = freshDb(); sc = makeClient(db); });
+
+  it("keeps a file whose path names another person, with its copies, and settles the entry for good", async () => {
+    for (const [id, bucket, path] of [
+      ["a", "post-media", `${SOMEONE_ELSE}/photo.jpg`],
+      ["b", "post-media", `stories/${SOMEONE_ELSE}/photo.jpg`],
+      ["c", "profile-media", `avatars/${SOMEONE_ELSE}/photo.jpg`],
+      ["d", "post-media", "covers/no-owner.jpg"],
+    ] as const) {
+      seedStory(db, id, { media_url: `${bucket}/${path}` });
+      db.objects(bucket).add(path);
+      db.objects(bucket).add(path.replace(".jpg", ".feed.jpg"));
+    }
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+
+    const out = await processPurgeQueue(sc, NOW, 100);
+
+    for (const [bucket, path] of [["post-media", `${SOMEONE_ELSE}/photo`], ["post-media", `stories/${SOMEONE_ELSE}/photo`], ["profile-media", `avatars/${SOMEONE_ELSE}/photo`], ["post-media", "covers/no-owner"]] as const) {
+      assert.ok(db.objects(bucket).has(`${path}.jpg`), `${path} must stay`);
+      assert.ok(db.objects(bucket).has(`${path}.feed.jpg`), `${path} feed copy must stay`);
+    }
+    assert.equal(out.objectsDeleted, 0);
+    assert.equal(out.retained, 4, "counted as kept, not as deleted");
+    assert.equal(out.completed, 4);
+    assert.deepEqual(out.failures, [], "keeping the file is the outcome, not a failure");
+    assert.equal(db.rows("stories").length, 0, "the Story itself still ends");
+    assert.equal(db.rows("story_purge_queue").length, 0, "and nothing is left to try again");
+    const again = await processPurgeQueue(sc, NOW + DAY, 100);
+    assert.equal(again.completed + again.deferred, 0);
+  });
+
+  it("settles that entry even while the reference tables cannot be read, because nothing is removed", async () => {
+    seedStory(db, "a", { media_url: `post-media/${SOMEONE_ELSE}/photo.jpg` });
+    db.objects("post-media").add(`${SOMEONE_ELSE}/photo.jpg`);
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+    db.readErrors.highlights = { code: "57014", message: "timeout" };
+    const out = await processPurgeQueue(sc, NOW, 100);
+    assert.equal(out.retained, 1);
+    assert.ok(db.objects("post-media").has(`${SOMEONE_ELSE}/photo.jpg`));
+    assert.equal(db.rows("story_purge_queue").length, 0);
+  });
+
+  it("removes the owner's own file in the flat form too", async () => {
+    seedStory(db, "a", { media_url: `post-media/${OWNER}/a.jpg` });
+    db.objects("post-media").add(`${OWNER}/a.jpg`);
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+    const out = await processPurgeQueue(sc, NOW, 100);
+    assert.equal(out.completed, 1);
+    assert.equal(out.retained, 0);
+    assert.ok(!db.objects("post-media").has(`${OWNER}/a.jpg`));
+  });
+});
+
 describe("engagement purge", () => {
   let db: FakeDb; let sc: any;
   beforeEach(() => { db = freshDb(); sc = makeClient(db); });

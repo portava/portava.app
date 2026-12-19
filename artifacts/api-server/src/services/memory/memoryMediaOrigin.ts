@@ -101,7 +101,7 @@ export function storageRefOf(mediaUrl: string): { bucket: string; path: string }
   const raw = String(mediaUrl ?? "");
   if (raw.length === 0) return null;
 
-  for (const marker of ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) {
+  for (const marker of OUR_STORAGE_BUCKETS.some((b) => raw.startsWith(`${b}/`)) ? [] : ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) { // a bare key is read as it is, whatever its folders are called
     const idx = raw.indexOf(marker);
     if (idx === -1) continue;
     let rest = raw.slice(idx + marker.length);

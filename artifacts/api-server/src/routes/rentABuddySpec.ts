@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -2047,7 +2047,7 @@ router.post("/rent-a-buddy/me/profile", asyncHandler(async (req, res) => {
   } = req.body ?? {};
   if (!displayName || !city || !country) {
     return res.status(400).json({ error: "invalid_payload", message: "displayName, city, country are required." });
-  }
+  } if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [coverPhotoUrl, galleryUrls])) return;
   const { data, error } = await serviceClient
     .from("rent_buddy_profiles")
     .upsert(

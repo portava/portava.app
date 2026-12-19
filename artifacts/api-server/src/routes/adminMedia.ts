@@ -520,7 +520,7 @@ router.post("/admin/media/backfill-dimensions", asyncHandler(async (req, res) =>
       const bucket = row.storage_bucket ?? "post-media";
       const ref = resolveStoragePath(row.storage_path, bucket);
 
-      if (ref.kind !== "path") {
+      if (ref.kind !== "path" || !isExactObjectPath(bucket, ref.path)) {
         results.push({
           id:     row.id,
           status: "skip",
@@ -1014,3 +1014,5 @@ async function retryModerationCas(
   }
   return { updated: [], error: null, before: null, conflict: true };
 }
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";

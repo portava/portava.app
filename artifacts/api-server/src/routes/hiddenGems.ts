@@ -87,7 +87,7 @@ import {
   batchDeriveGemProjections,
   deriveGemProjection,
 } from "../services/hiddenGems/HiddenGemContributionService.js";
-import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
+import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
 import { isAdmin } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
@@ -284,7 +284,7 @@ router.post("/hidden-gems", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const submission = await openGemSubmission(req, res, sc, user.id, parsed.data); if (!submission) return; // Idempotency-Key: a retry gets the gem it already made
+  const submission = await openGemSubmission(req, res, sc, user.id, parsed.data); if (!submission) return; if (namesAnotherPersonsFile(parsed.data.imageUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // Idempotency-Key: a retry gets the gem it already made; a new gem takes no photo that names another person
   // ── Dedicated "Add a Gem" flow validation ─────────────────────────────────
   // When canonicalPlaceId OR sourceConfirmation is present in the payload (i.e.
   // the request came from the dedicated gem-creation UI, not a legacy path),
