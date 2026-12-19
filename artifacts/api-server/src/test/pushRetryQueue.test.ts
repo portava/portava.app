@@ -4762,6 +4762,11 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
     assert.equal(pushLifetimeMs(stored as never) / 60_000, 10, "stored by the router at queueing");
     assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { eventType: "flight_delay" } } as never, true, "layover.return.get_help") / 60_000, 10, "an older row: from the notice the worker read");
     assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { eventType: "flight_delay" } } as never) / 60_000, 15, "nothing else known: the data's");
+    // Release 9cf0f95f6: a Buddy safety alert travels as category `admin`, band P0_SAFETY. Its class
+    // goes by the band, also when only the notice's own kind says so (the data sent to the phone does not).
+    assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { category: "admin" } } as never, true, "rent_buddy.safety_alert_open") / 60_000, 30);
+    assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { category: "admin", eventType: "rent_buddy.safety_alert_open" } } as never) / 60_000, 30);
+    assert.equal(pushLifetimeMs({ ...BASE_PAYLOAD, data: { category: "admin" } } as never, true, "admin.broadcast") / 60_000, 15);
   });
 
   it("E: a push that names an event or a trip has something behind it (15 minutes); one that names nothing has 5", () => {

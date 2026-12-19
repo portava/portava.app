@@ -383,7 +383,7 @@ export default function RentABuddyActive() {
       if (r.ok) {
         Alert.alert('Session ended', 'The session has been ended and our safety team can see why.');
         router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
-      } else {
+      } else if (r.error === 'report_not_stored') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert('Session ended, report not sent', bookingErrorCopy(r.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: 'Send it again', onPress: () => { void choosePhraseOption(id); } }]); } else {
         Alert.alert('Could not end the session', 'Please call emergency services if you are in danger.', [
           { text: 'OK' },
           { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },

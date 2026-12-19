@@ -1,7 +1,7 @@
 check,release,pr827,pr827-first,shared-ci,release-first,merged
 "service role access to ranking_debug_samples (select, insert) and its purge flag",t|t|t,f|f|f,f|f|f,f|f|f,f|f|f,f|f|f
-"the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f,t|t|t|t,t|t|t|t,f|f|f|f,t|t|t|t
-the release admin console reads Trail audit history as the service role,"{""to"": ""archived"", ""from"": ""active"", ""request"": {""to"": ""archived""}}",error 42501: permission denied for table discovery_admin_audit_events,"{""outcome"": ""archived""}","{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events,"{""outcome"": ""archived""}"
+"the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f,f|f|f|f,f|f|f|f,f|f|f|f,f|f|f|f
+a direct read of Trail audit history as the service role (the release admin console before 59b39c6f3),"{""to"": ""archived"", ""from"": ""active"", ""request"": {""to"": ""archived""}}",error 42501: permission denied for table discovery_admin_audit_events,error 42501: permission denied for table discovery_admin_audit_events,error 42501: permission denied for table discovery_admin_audit_events,error 42501: permission denied for table discovery_admin_audit_events,error 42501: permission denied for table discovery_admin_audit_events
 a new Trail audit row keeps its detail and key,"{""to"": ""archived"", ""from"": ""active"", ""request"": {""to"": ""archived""}}|cw-new-key","{""outcome"": ""archived""}|","{""outcome"": ""archived""}|","{""outcome"": ""archived""}|","{""outcome"": ""archived""}|","{""outcome"": ""archived""}|"
 release shadow insert without observed_at has a source time,t|(no column),t|false,t|false,t|false,t|false,t|false
 rows kept from a release shadow insert once the observed_at clock is selected,1,0,0,0,0,0

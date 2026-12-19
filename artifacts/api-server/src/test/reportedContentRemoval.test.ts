@@ -20,6 +20,7 @@ let roleError: unknown = null;
 let reply: { data: unknown; error: unknown };
 let calls: { name: string; args: Record<string, unknown>; signal?: AbortSignal }[];
 let forbiddenWrites: string[];
+let reported: { data: unknown; error: unknown };
 let cacheReads: number;
 let transport: (() => Promise<unknown>) | undefined;
 let rpcReplies: Record<string, {data: unknown; error: unknown}>;
@@ -31,6 +32,7 @@ beforeEach(() => {
   calls = [];
   forbiddenWrites = [];
   cacheReads = 0;
+  reported = { data: [], error: null };
   transport = undefined;
   rpcReplies = {};
   reply = { data: receipt, error: null };
@@ -40,11 +42,12 @@ beforeEach(() => {
     auth: { getUser: async () => ({ data: { user: { id: adminId } }, error: null }) },
     from(table: string) {
       if (table === "discovery_places") cacheReads += 1;
-      assert.ok(["profiles", "discovery_places", "post_media"].includes(table), `Unexpected table access: ${table}`);
+      // The last three answer whether the report concerns this administrator (lib/adminOwnCases.ts).
+      assert.ok(["profiles", "discovery_places", "post_media", "moderation_reports", "rent_buddy_profiles", "rent_buddy_bookings"].includes(table), `Unexpected table access: ${table}`);
       const query = {
-        select() { return query; }, eq() { return query; }, limit() { return query; },
+        select() { return query; }, eq() { return query; }, limit() { return query; }, neq() { return query; }, is() { return query; }, in() { return query; }, order() { return query; },
         abortSignal() { return query; },
-        then(resolve: any, reject: any) { return Promise.resolve({data: [],error:null}).then(resolve,reject); },
+        then(resolve: any, reject: any) { return Promise.resolve(table === "moderation_reports" ? reported : {data: [],error:null}).then(resolve,reject); },
         update() { forbiddenWrites.push(table); return query; }, insert() { forbiddenWrites.push(table); return query; },
         delete() { forbiddenWrites.push(table); return query; },
         async maybeSingle() { return { data: table === "profiles" ? { id: adminId, role, account_status: "active" } : null, error: roleError }; },
@@ -147,3 +150,11 @@ for(const patch of [{subjectType:'post'},{operationId:subjectId},{auditId:null},
     reply.data={...receipt,...patch}; assert.equal((await invoke()).status,503);
   });
 }
+
+test("a report about the administrator does not exist for them, and an unreadable one is refused: the command is never sent", async () => {
+  reported = { data: [{ id: reportId, reporter_id: subjectId, subject_type: "comment", subject_id: subjectId, subject_user_id: adminId }], error: null };
+  for (const method of ["get", "post"]) assert.equal((await invoke(method)).status, 404, method);
+  reported = { data: null, error: { message: "down" } };
+  for (const method of ["get", "post"]) assert.equal((await invoke(method)).status, 503, method);
+  assert.deepEqual(calls, []);
+});

@@ -1,6 +1,7 @@
-# A confirmed withdrawal of a Trail payment against a claimed capture of it: the
-# revision before migration 4385, the candidate, and the candidate's database with a
-# real worker of that earlier revision. One throwaway PostgreSQL cluster per run,
+# A confirmed withdrawal of a Trail payment against a claimed capture of it (4385), and
+# cancelling a payment and releasing its hold (4395): the revision before 4385, the
+# candidate, and the candidate's database with a real worker of that earlier revision.
+# Both migrations, their rollbacks and the order between them. One throwaway PostgreSQL cluster per run,
 # synthetic people and a synthetic card processor. No secrets, no shared database.
 # Evidence and method: docs/qualification/rc-capture-withdrawal/README.md
 name: Capture and withdrawal
@@ -17,18 +18,21 @@ on:
         default: '120'
         type: string
   push:
-    branches: ['claude/rc-capture-withdrawal', 'rumazi/master-v2-upgrade']
+    branches: ['claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'claude/rc-capture-decisions-r2', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/rc-capture-withdrawal.yml'
       - 'artifacts/api-server/src/migrations/4385_*'
+      - 'artifacts/api-server/src/migrations/4395_*'
       - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
       - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
       - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
+      - 'artifacts/api-server/src/lib/trailFareReleaseSweep.ts'
       - 'artifacts/api-server/src/services/payments/trailFareAuthority.ts'
       - 'artifacts/api-server/src/services/payments/FakePaymentProvider.ts'
       - 'artifacts/api-server/src/test/db/**'
       - 'artifacts/api-server/src/test/helpers/**'
       - 'db/rollback/*4385*'
+      - 'db/rollback/*4395*'
       - 'docs/qualification/rc-capture-withdrawal/*.sh'
       - 'docs/qualification/rc-capture-withdrawal/*.sql'
 
@@ -53,7 +57,7 @@ jobs:
   fence:
     name: before, after and mixed on PostgreSQL 16
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,16 +100,28 @@ jobs:
         run: |
           bash docs/qualification/rc-capture-withdrawal/suite.sh before "$GITHUB_WORKSPACE/before/artifacts/api-server" \
             "$PG/fence_before" "$GITHUB_WORKSPACE/evidence"
+      - name: Install what comes between 4385 and 4395
+        run: |
+          set -euo pipefail
+          psql -Xq -v ON_ERROR_STOP=1 "$PG/postgres" -c 'CREATE DATABASE cancel_before TEMPLATE fence_after'
+          for file in artifacts/api-server/src/migrations/*.sql; do
+            name=$(basename "$file")
+            if [[ "$name" > 4386 && "$name" < 4395 ]]; then
+              echo "$name"; psql -Xq -v ON_ERROR_STOP=1 "$PG/cancel_before" -f "$file"
+            fi
+          done 2>&1 | tee evidence/between.log
+      - name: The same for 4395, and the order of the two rollbacks
+        run: bash docs/qualification/rc-capture-withdrawal/roundtrip-4395.sh "$PG" "$GITHUB_WORKSPACE/evidence" cancel_before
       - name: After. Every case on the candidate
         run: |
           bash docs/qualification/rc-capture-withdrawal/suite.sh after "$GITHUB_WORKSPACE/artifacts/api-server" \
-            "$PG/fence_after" "$GITHUB_WORKSPACE/evidence"
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
       - name: Mixed. A worker of the earlier revision on the candidate's database
         env:
           PAID_CHANGE_OLDER_WORKER: ${{ github.workspace }}/before/artifacts/api-server/src/test/db/paidChangeWorker.ts
         run: |
           bash docs/qualification/rc-capture-withdrawal/suite.sh mixed "$GITHUB_WORKSPACE/artifacts/api-server" \
-            "$PG/fence_after" "$GITHUB_WORKSPACE/evidence"
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
       - name: More generated schedules
         env:
           TRAIL_SCHEDULE_SEED: ${{ inputs.seed || github.run_number }}
@@ -113,7 +129,7 @@ jobs:
         run: |
           echo "seed $TRAIL_SCHEDULE_SEED, $TRAIL_SCHEDULE_RUNS schedules"
           bash docs/qualification/rc-capture-withdrawal/suite.sh schedules "$GITHUB_WORKSPACE/artifacts/api-server" \
-            "$PG/fence_after" "$GITHUB_WORKSPACE/evidence"
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

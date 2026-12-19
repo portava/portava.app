@@ -96,7 +96,7 @@ export async function roamWorld(w: World) {
     for (const p of people) assert.equal((await action(p, "consent", { checkpoint: 1 })).myConsent, true);
 
     /** The booker reviews the current scope and hands it to the coordinator. */
-    async function enqueue(key = link) {
+    async function enqueue(key: string = link) {
       const scope = await service.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [booker, key]);
       if (scope.error) return scope;
       return service.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v", [booker, key, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })]);
@@ -109,7 +109,7 @@ export async function roamWorld(w: World) {
       service.one<Json>("SELECT public.roam_admission_command($1,$2,$3,$4) v", [outing, host, key, JSON.stringify({ action: op, checkpoint: 1, ...body })]);
 
     /** Everything durable about this link, in one row: what a restarted worker would find. */
-    async function durable(key = link) {
+    async function durable(key: string = link) {
       const row = (await w.root.all<Json>(`SELECT
         (SELECT jsonb_agg(jsonb_build_object('operation',j.operation,'review',j.review,'state',j.state,'leased',j.lease IS NOT NULL,'receipt',j.receipt) ORDER BY j.operation) FROM public.roam_core_jobs j WHERE j.link=l.id) jobs,
         (SELECT jsonb_agg(jsonb_build_object('operation',z.operation,'state',z.state,'receipt',z.receipt) ORDER BY z.operation) FROM public.roam_coord_operations z WHERE z.link=l.id) native,
@@ -127,7 +127,7 @@ export async function roamWorld(w: World) {
         consented: row.consented as string[], requests: (row.requests ?? []) as Json[], parties: (row.parties ?? []) as Json[], seats: row.seats as number, calendars };
     }
     /** The one request this link may ever have made, or null. Fails on a second. */
-    async function request(key = link) {
+    async function request(key: string = link) {
       const d = await durable(key);
       const made = d.requests.filter((r) => r.action === "request" && r.key === key);
       assert.ok(made.length <= 1, "one admission request per link");

@@ -36,7 +36,7 @@ export function RabAdminScaffold({
           onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin' as any))}
           style={({ pressed }) => [s.back, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityLabel="Back" accessibilityRole="button"
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
@@ -47,7 +47,7 @@ export function RabAdminScaffold({
         </View>
       </View>
       {tabs && tabs.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} style={{ flexGrow: 0 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} style={{ flexGrow: 0 }} accessibilityRole="tablist">
           {tabs.map((tab) => {
             const on = tab.key === activeTab;
             return (
@@ -55,7 +55,7 @@ export function RabAdminScaffold({
                 key={tab.key}
                 onPress={() => onTab?.(tab.key)}
                 style={[s.tab, on && s.tabOn]}
-                testID={`tab-${tab.key}`}
+                testID={`tab-${tab.key}`} accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
               >
                 <Text style={[s.tabText, on && s.tabTextOn]}>{tab.label}</Text>

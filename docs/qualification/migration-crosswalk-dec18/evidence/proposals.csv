@@ -1,12 +1,6 @@
 order,proposal,what it changes,"before, or the object",after
 release,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
 pr827-first,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
-pr827-first,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
-pr827-first,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
-pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
-pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
-pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
-pr827-first,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
 pr827-first,b-restore-release-access.sql,applies,"applies, and applies again",
 pr827-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 pr827-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
@@ -32,12 +26,6 @@ pr827-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock
 pr827-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
 pr827-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
 shared-ci,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
-shared-ci,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
-shared-ci,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
-shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
-shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
-shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
-shared-ci,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
 shared-ci,b-restore-release-access.sql,applies,"applies, and applies again",
 shared-ci,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 shared-ci,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
@@ -88,12 +76,6 @@ release-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clo
 release-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
 release-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
 merged,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
-merged,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
-merged,a-keep-pr827-boundaries.sql,check: the release admin console reads Trail audit history as the service role,"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
-merged,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
-merged,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
-merged,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
-merged,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
 merged,b-restore-release-access.sql,applies,"applies, and applies again",
 merged,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
 merged,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
@@ -118,28 +100,34 @@ merged,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
 merged,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
 merged,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
 merged,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
-shared-ci-g,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
-shared-ci-g,b-restore-release-access.sql,applies,"applies, and applies again",
-shared-ci-g,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
-shared-ci-g,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
-shared-ci-g,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
-shared-ci-g,d-erase-mention-author.sql,applies,"applies, and applies again",
-shared-ci-g,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
-shared-ci-g,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
-shared-ci-g,e-refuse-held-payout.sql,applies,"applies, and applies again",
-shared-ci-g,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
-shared-ci-g,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
-shared-ci-g,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
-shared-ci-g,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
-shared-ci-g,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
-shared-ci-g,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
-shared-ci-g,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
-shared-ci-g,f-one-payout-clock.sql,applies,"applies, and applies again",
-shared-ci-g,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
-shared-ci-g,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
-shared-ci-g,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
-shared-ci-g,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
-shared-ci-g,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
-shared-ci-g,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
-shared-ci-g,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
-shared-ci-g,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-4383,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+shared-ci-4383,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
+shared-ci-4383,a-keep-pr827-boundaries.sql,check: a direct read of Trail audit history as the service role (the release admin console before 59b39c6f3),"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
+shared-ci-4383,b-restore-release-access.sql,applies,"applies, and applies again",
+shared-ci-4383,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+shared-ci-4383,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+shared-ci-4383,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+shared-ci-4383,d-erase-mention-author.sql,applies,"applies, and applies again",
+shared-ci-4383,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+shared-ci-4383,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+shared-ci-4383,e-refuse-held-payout.sql,applies,"applies, and applies again",
+shared-ci-4383,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+shared-ci-4383,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+shared-ci-4383,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-4383,f-one-payout-clock.sql,applies,"applies, and applies again",
+shared-ci-4383,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,dispatch_window_expired
+shared-ci-4383,f-one-payout-clock.sql,check: release marks for sending a payout PR 827 sent three days ago without an answer,error P0001: payout balance changed,
+shared-ci-4383,f-one-payout-clock.sql,check: release may hold a payout PR 827 has just sent without an answer,first / yes: it reads as never sent,first / no: it reads as possibly sent
+shared-ci-4383,f-one-payout-clock.sql,"check: release corrects the amount of a payout whose 23 hours have started, as it does since 4386 just before sending",error 23514: Dispatched payout terms and retry clock are immutable,
+shared-ci-4383,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+shared-ci-4383,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+shared-ci-4383,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-4383,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,

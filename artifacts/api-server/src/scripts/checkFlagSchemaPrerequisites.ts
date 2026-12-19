@@ -366,9 +366,9 @@ export const KNOWN: Record<string, Known> = {
       "trip_confirm_reviewed_reservation()",
       "trip_continuity_view()",
       "trip_legacy_invitation_response()",
-      "trip_open_return_invite()",
+      "trip_open_return_invite()", "trail_fare_pending_payers()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up.",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
@@ -403,7 +403,7 @@ export const KNOWN: Record<string, Known> = {
   rent_buddy_enabled: {
     classification: "guarded",
     objects: [
-      "rab_accept_team_role()", "rab_answer_open_request()",
+      "notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", "rab_accept_team_role()", "rab_answer_open_request()",
       "rab_appointment_notices",
       "rab_appointment_notices.id",
       "rab_appointment_notices.lease",
@@ -481,7 +481,7 @@ export const KNOWN: Record<string, Known> = {
       "rent_buddy_earnings_ledger.platform_fee_basis_points",
       "rent_buddy_offers.rab_gap_plan",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates.",
+    note: "notification_dispatch_*: 4362 is in the tree, not in the production capture. The service client checks its migration receipt first; without it the notice that tells administrators of a Buddy safety alert is not stored, which is logged as an error and repeated while the alert is open (services/notifications/buddySafetyAlertNotifier.ts), and the alert itself and the person's request are unaffected. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates.",
   },
   trip_operational_projections_enabled: {
     classification: "guarded",

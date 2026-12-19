@@ -3109,7 +3109,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal(payment.state,'pending',JSON.stringify(payment));
             assert.equal(payment.intent,undefined);
             await post(fares,'host',{action:'withdraw',instruction:grant},409);
-            await post(fares,'admin',{action:'withdraw',instruction:grant});
+            // A withdrawal releases what it can at once. Here the processor does not answer, so the payment stays open.
+            payments.control.script.failNextOperation('cancelPaymentIntent','provider_unreachable');
+            assert.deepEqual(await post(fares,'admin',{action:'withdraw',instruction:grant}),{withdrawn:true,state:'reconciling',hold:'releasing'});
             await post(fares,'admin',command,409);
             assert.equal(await openTrailFareIntent(scope,1,command.token,grant,price,owners),'refused');
             assert.equal((await myInstructions())[0].withdrawn,true);
@@ -3918,8 +3920,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               await post(fare,member,collect,409);
               assert.equal((await compass(member)).departure_ready,false);
               publishing=true;
-              await db.exec('SAVEPOINT fare_withdrawn');
-              await post(fare,member,{action:'withdraw',instruction});
+              // This withdrawal is undone below, in the database alone. It would release the hold at once, so the processor does not answer.
+              await db.exec('SAVEPOINT fare_withdrawn');payments.control.script.failNextOperation('cancelPaymentIntent','provider_unreachable');
+              assert.deepEqual(await post(fare,member,{action:'withdraw',instruction}),{withdrawn:true,state:'reconciling',hold:'releasing'});
               await post(fare,member,collect,409);
               await db.exec('ROLLBACK TO SAVEPOINT fare_withdrawn');
               app.locals.trailFareOwners={...owners,payments:{...payments,getPaymentIntent:async(handle:Parameters<typeof payments.getPaymentIntent>[0])=>{

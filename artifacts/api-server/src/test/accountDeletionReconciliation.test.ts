@@ -12,6 +12,7 @@ import router from '../routes/adminDeletionReconciliation.js';
 import { caveatWarnings, earlierCounts, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
 import { IDENTITY_REDACTION_ACTION, identityRedactionJournal, provesNotPerformed, redactionStates } from '../services/accountDeletion/identityRedactionJournal.js';
 import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../services/accountDeletion/erasureHolds.js';
+import { LEDGER_READS, OWNED_READS, PRESENCE_READS, REFERENCE_READS } from '../services/accountDeletion/erasureHoldReads.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { mustKeepReferences, requestProviderDeletionForUser, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
 import { PaymentsLiveModeRefusedError } from '../lib/paymentsMode.js';
@@ -246,6 +247,14 @@ describe('schema holds', () => {
     for (const table of ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries']) {
       assert.equal(await accountErasureHold(store({ [table]: [{ id: '1', beneficiary_user_id: USER }] }).client, USER), 'erasure_held:ledger_records', table);
     }
+  });
+  it('reads each table and column under its own name', () => {
+    const asked = (read: (sc: any) => any) => { const seen: string[] = [], query: any = { select: (list: string) => { seen.push(list); return query; }, limit: () => query }; read({ from: (table: string) => { seen.push(table); return query; } }); return seen; };
+    for (const reads of [OWNED_READS, LEDGER_READS]) for (const [table, read] of Object.entries(reads)) assert.deepEqual(asked(read), [table, 'id']);
+    for (const [table, read] of Object.entries(PRESENCE_READS)) assert.deepEqual(asked(read), [table, '*']);
+    for (const [table, columns] of Object.entries(REFERENCE_READS)) for (const [column, read] of Object.entries(columns)) assert.deepEqual(asked(read), [table, column]);
+    const listed = new Set(REFUSING_REFERENCES.flatMap(({ references }) => references.map(([table, column]) => `${table}.${column}`)));
+    assert.deepEqual(new Set(Object.entries(REFERENCE_READS).flatMap(([table, columns]) => Object.keys(columns).map(column => `${table}.${column}`))), listed);
   });
   it('reads past the first page of owned rows', async () => {
     const reports = Array.from({ length: 450 }, (_, index) => ({ id: `r${String(index).padStart(4, '0')}`, reporter_id: USER }));
