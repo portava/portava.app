@@ -4554,7 +4554,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "c64763dc90a8e67d703512c7d97296400c470194",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "f0c73e21039bc5319e4b7624292b9040291d71e1",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "78cb544bfd5f18bce5acc32986e6dbefe9cf8e96",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "bf99b2d8291f730667b67f3c2f45e360959a3c56",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "6d69419cee95b6bf74e8f46da7ad0d2b953bd146",
@@ -4817,7 +4817,8 @@
       "review20261219ClientAndEndings": "Safe Return retains the validated trip reference. Trip detail distinguishes public preview and failed reads. Earlier policy suites restore their historical grants temporarily. Buddy safety parity exercises booking chat via 4405 and compares immediate and delayed outcomes for ordinary and safety endings with service plans.",
       "review20261219AccessFixtures": "VisitorTripView names the limited trip preview. Tests cover host switches, anonymous views, server-recorded Safe Return after leaving, the direct client access list and restoration of prior grants when exercising subgroup and transport policies.",
       "review20261219WorkerProcess": "The notification cutover database fixtures exercise process shutdown before claims, missing migration receipts, and drain exit codes. No trip data model, route or decision changed.",
-      "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices."
+      "review20261219ParityCallback": "The fixture discards the SQL output after updating its synthetic booking. The assertion still waits for the change and compares all delayed notices.",
+      "review20261219HistoricalGrants": "Account deletion interruption recreates pre-4399 post and media grants inside its snapshot lease to exercise a legacy client update during deletion. This fixture changes no trip behavior or deployed rights."
     },
     {
       "census": "census-map.md",
