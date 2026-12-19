@@ -10,6 +10,8 @@
  * visitor can read, or be refused, is compared: the routes are taken from the
  * API's own route table, so a new one is compared the day it is added. Only ids,
  * names and points in time are evened out; whether a time is there at all is not.
+ * The chat is the booking's own (4405), as accept creates it. What the person who
+ * pressed the button sees of it is compared as well: the two share that screen.
  *
  * The routes, supabase-js and PostgreSQL (with the triggers of the release
  * schema) are real; PostgREST is postgrestSqlBridge. All data is synthetic, and
@@ -29,7 +31,7 @@ import express from "express";
 import pg from "pg";
 import { specAliasRewrite } from "../../lib/specAliasRewrite.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
-import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, exec, rows, scalar, seedUser } from "./localDb.js";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -135,6 +137,9 @@ function forget(w: World): void {
   ].join("\n"), { single: true });
 }
 
+/** The answers about chats: lists, messages, capabilities, context. */
+const ABOUT_CHATS = /\/threads|telegraph|conversation/;
+
 interface World { traveler: string; buddy: string; stranger: string; profile: string; booking: string; thread: string; city: string; names: Array<[string, string]> }
 
 async function call(who: string | null, method: string, path: string, body?: unknown) {
@@ -148,14 +153,13 @@ async function call(who: string | null, method: string, path: string, body?: unk
 
 async function makeWorld(): Promise<World> {
   const traveler = seedUser("exittraveler"), buddy = seedUser("exitbuddy"), stranger = seedUser("exitstranger");
-  const profile = randomUUID(), booking = randomUUID(), thread = randomUUID(), city = `Testville${booking.slice(0, 8)}`;
+  const profile = randomUUID(), booking = randomUUID(), city = `Testville${booking.slice(0, 8)}`;
   for (const id of [traveler, buddy, stranger]) people[id] = id;
   exec(`SET LOCAL session_replication_role = replica;
     INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,status,admin_status,completed_count) VALUES('${profile}','${buddy}','Synthetic Buddy','${city}','active','active',4);
-    INSERT INTO public.message_threads(id,thread_type,created_by) VALUES('${thread}','direct','${buddy}');
-    INSERT INTO public.message_thread_members(thread_id,user_id) VALUES('${thread}','${traveler}'),('${thread}','${buddy}');
-    INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,start_time,duration_h,group_size,city,category,total_usd,cash_balance_usd,payment_mode,status,telegraph_thread_id,started_at,created_at,updated_at)
-    VALUES('${booking}','${profile}','${traveler}',CURRENT_DATE,'10:00',3,1,'${city}','food',60,40,'deposit_plus_cash','in_progress','${thread}',now()-interval '1 hour',now()-interval '1 day',now()-interval '1 hour');`, { single: true });
+    INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,start_time,duration_h,group_size,city,category,total_usd,cash_balance_usd,payment_mode,status,started_at,created_at,updated_at)
+    VALUES('${booking}','${profile}','${traveler}',CURRENT_DATE,'10:00',3,1,'${city}','food',60,40,'deposit_plus_cash','in_progress',now()-interval '1 hour',now()-interval '1 day',now()-interval '1 hour');`, { single: true });
+  const thread = scalar(`SELECT public.rab_open_booking_chat('${booking}','${buddy}')->>'threadId'`)!;
   const handles = rows<Row>(`SELECT id, handle FROM public.profiles WHERE id IN ('${traveler}','${buddy}','${stranger}')`);
   const handle = (id: string) => handles.find((r) => r.id === id)!.handle as string;
   const world: World = {
@@ -259,11 +263,21 @@ async function story(ender: Person, signals: string[], ending: "complete" | "saf
   assert.equal(ended.status, 200, ended.text);
   await quiet();
   const both = [w.traveler, w.buddy];
+  const own = async () => Object.fromEntries(Object.entries(await everythingReadBy(w, me, [other])).filter(([path]) => ABOUT_CHATS.test(path)));
   const seen: Record<string, unknown> = { "the other person": await everythingReadBy(w, other, [me]) };
+  seen["the chat of the person who ended it"] = await own();
   seen["a stranger"] = await everythingReadBy(w, w.stranger, both);
   seen["a signed-out visitor"] = await everythingReadBy(w, null, both);
   seen["the other person's buttons"] = await everyButton(w, other, me);
   seen["the other person, afterwards"] = await everythingReadBy(w, other, [me]);
+  seen["the chat of the person who ended it, afterwards"] = await own();
+  // 'Delete for me', and back through the booking.
+  const back: string[] = [];
+  for (const who of [other, me]) for (const path of [`/api/threads/${w.thread}/leave`, on("thread"), `/api/threads/${w.thread}/messages`, "/api/me/threads"]) {
+    const r = await call(who, /messages$|me\/threads$/.test(path) ? "GET" : "POST", path);
+    back.push(even(w, `${who === me ? "ender" : "other"} ${path} ${r.status} ${r.text}`));
+  }
+  seen["leaving the chat and coming back"] = { ...back };
   forget(w);
   return seen as Record<string, Record<string, string>>;
 }
@@ -292,6 +306,10 @@ describe("a session ended through the safety exit, and one completed normally", 
         assert.match(theirs["/api/threads/<thread>/messages"]!, ender === "traveler" ? /Booking completed/ : /Session finished!/);
         assert.match(theirs["/api/threads/<thread>/messages"]!, /booking_card/);
         assert.match(theirs["/api/me/notifications"]!, ender === "traveler" ? /rent_buddy\.booking_completed/ : /rent_buddy\.booking_pending_confirmation/);
+        const chat = ordinary["the chat of the person who ended it"]!;
+        assert.match(chat["/api/me/threads"]!, /"threadType":"rent_buddy_booking"/);
+        for (const path of ["messages", "capabilities"]) assert.match(chat[`/api/threads/<thread>/${path}`]!, /^200 /);
+        assert.equal(Object.values(ordinary["leaving the chat and coming back"]!).filter((r) => / 200 /.test(r)).length, 8);
         for (const who of ["a stranger", "a signed-out visitor"]) assert.match(ordinary[who]!["/api/rent-a-buddy/buddies/<profile>"]!, /"completedBookings":5/);
         for (const route of ["/rent-a-buddy/bookings/:bookingId/events", "/rent-a-buddy/bookings/:bookingId/segment-settlement", "/me/buddy-requests", "/me/buddy-bookings",
           "/rent-a-buddy/dashboard", "/me/threads", "/users/:username/passport", "/stamps/user/:userId", "/compass/me/context"]) assert.ok(driven.has(route), route);

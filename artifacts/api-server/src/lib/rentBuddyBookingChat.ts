@@ -4,7 +4,8 @@
  * rab_open_booking_chat (4405) locks the booking, returns the chat it already
  * has, or creates the chat, both members and the link in one transaction. There
  * is deliberately no fallback that writes the three rows one by one: a failure
- * between them would leave a chat with one person, or one nobody can find.
+ * between them would leave a chat with one person, or one nobody can find. Opening
+ * an existing chat brings back a person who had left it by his own choice.
  *
  * Before 4405 is applied the call answers `failed`. The caller decides what that
  * means: accept logs it and goes on, the chat route tells the person to retry.

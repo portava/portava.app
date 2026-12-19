@@ -4023,28 +4023,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
 
   if ((booking as any).rab_assignment_ended_at) return res.status(409).json({error:'assignment_ended'});
 
-  // An existing thread is returned BEFORE the lifecycle guard.
+  // An existing thread is never subject to the lifecycle guard below.
   //
-  // These two blocks used to be the other way round, so a booking whose thread
-  // already existed still had to satisfy the guard — and 409'd if its status had
-  // moved on. Accept auto-creates the thread, so that was the common path: the
-  // parties would be told "the chat thread opens once the Buddy confirms" about a
-  // thread they were already using. Fetching something that exists cannot depend
-  // on whether you would be allowed to create it now.
-  if ((booking as any).telegraph_thread_id) {
-    return res.json({
-      threadId: (booking as any).telegraph_thread_id,
-      bookingId,
-      isNew: false,
-    });
-  }
+  // The guard used to come first, so a booking whose thread already existed still
+  // had to satisfy it — and 409'd if its status had moved on. Accept auto-creates
+  // the thread, so that was the common path: the parties would be told "the chat
+  // thread opens once the Buddy confirms" about a thread they were already using.
+  // Fetching something that exists cannot depend on whether you would be allowed
+  // to create it now.
+  //
+  // It still goes through the database function: a person who used 'Delete for me'
+  // comes back by opening the chat, and this address is their only way in. Handing
+  // out the id alone would show them a chat that refuses them. Nobody comes back
+  // after the end of an assignment, or past a removal somebody else made: the
+  // function answers assignment_ended.
+  const existing = Boolean((booking as any).telegraph_thread_id);
 
   // Lifecycle guard for CREATING a thread. Widened via the shared set: the inline
   // list omitted completed_pending_traveler_confirmation and no_show_pending,
   // both of which the code writes and both of which are moments the parties most
   // need to talk. This path is now only reached when the auto-create at accept
   // failed, so refusing it there left them with no recovery at all.
-  if (!isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
+  if (!existing && !isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
     return res.status(409).json({
       error: "thread_not_available",
       message: "The chat thread opens once the Buddy accepts the booking.",

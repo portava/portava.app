@@ -1374,4 +1374,24 @@ describe("a Buddy booking chat in the context kernel", () => {
       assert.equal(kDecide(kFacts({ conversationType: "rent_buddy_booking", relationship: reading(state) })).inputs.proximity.revealed, shown, state);
     }
   });
+
+  it("a block that lands after §14.1's read is the stranger's answer here too, gathered no further", async () => {
+    const rows = kBase({
+      meetups: [{ id: K_MEETUP, creator_id: CARL, title: "Dinner", starts_at: new Date(K_NOW - 30 * 60_000).toISOString(), ends_at: new Date(K_NOW + 60 * 60_000).toISOString(), status: "active", updated_at: new Date(K_NOW - 60 * 60_000).toISOString() }],
+      meetup_invites: [{ meetup_id: K_MEETUP, user_id: ALICE, status: "going" }, { meetup_id: K_MEETUP, user_id: CARL, status: "going" }],
+      blocks: [],
+    });
+    rows.message_threads = rows.message_threads.map((t: any) => (t.id === DM_BLOCKED ? { ...t, thread_type: "rent_buddy_booking" } : t));
+    const base = kClient({ rows });
+    let n = 0; // the second read of `blocks` is the gatherer's own
+    const late = { ...base, from: (table: string) => (table === "blocks" && ++n === 2 ? { select: () => ({ or: () => ({ limit: async () => ({ data: [{ blocker_id: CARL }], error: null }) }) }) } : base.from(table)) };
+    const open = await kAssemble(kClient({ rows }), { viewerId: ALICE, conversationId: DM_BLOCKED, nowMs: K_NOW });
+    assert.ok(open.ok && open.kernel.inputs.sharedObjects.revealed, "control: without a block the shared meetup is shown");
+    const r = await kAssemble(late as any, { viewerId: ALICE, conversationId: DM_BLOCKED, nowMs: K_NOW });
+    const outsider = await kAssemble(kClient({ rows }), { viewerId: BOB, conversationId: DM_BLOCKED, nowMs: K_NOW });
+    assert.ok(r.ok && outsider.ok);
+    assert.ok(n >= 2, "the gatherer did not read the pair");
+    assert.equal(JSON.stringify(kWire(r.kernel, kRedact)), JSON.stringify(kWire(outsider.kernel, kRedact)));
+    for (const t of ["meetups", "meetup_invites"]) assert.ok(!base.reads.includes(t), `${t} was read across a block`);
+  });
 });

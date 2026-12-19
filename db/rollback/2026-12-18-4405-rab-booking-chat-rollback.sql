@@ -9,8 +9,16 @@
 -- have one direct conversation (guard_direct_conversation_pair). What becomes of
 -- the chats has to be decided first. 3660's rollback does the same for groups.
 --
--- To stop only the creation of new chats, go back to an older server; leave 4405
--- in place. An older server lists and reads the chats and can send in them.
+-- To stop only the creation of new chats, go back to an older server and leave
+-- 4405 in place. An older server cannot create a booking chat: it inserts the
+-- chat before the booking names it, and the trigger of 4405 refuses that with
+-- 23514, as the older checks did. Its accept still answers 200, its chat route
+-- 500 thread_creation_failed. It lists the chats that exist and can send in them.
+-- It does not bring back a person who used 'Delete for me', and a new chat that
+-- is missing is created when the new server runs again and somebody opens it.
+--
+-- ORDER. Forward: the new server on every machine, then 4405. Back: this file
+-- while the new server still runs, then the older server; or only the server.
 --
 -- Safe to run twice.
 BEGIN;
@@ -40,5 +48,7 @@ ALTER TABLE public.message_threads
 COMMENT ON CONSTRAINT message_threads_thread_type_check ON public.message_threads IS
   'direct | trip | circle | group. group (3660): a conversation formed by adding people to a DM (Telegraph §14.3); its roster is owned by the conversation, written only by services/telegraph/groupFormation.ts behind telegraph_dm_group_formation_enabled.';
 DROP FUNCTION IF EXISTS public.rab_open_booking_chat(uuid, uuid);
+DROP TRIGGER IF EXISTS rab_booking_chat_needs_booking ON public.message_threads;
+DROP FUNCTION IF EXISTS public.rab_booking_chat_needs_booking();
 DELETE FROM public.schema_migration_ledger WHERE filename = '4405_rab_booking_chat.sql';
 COMMIT;

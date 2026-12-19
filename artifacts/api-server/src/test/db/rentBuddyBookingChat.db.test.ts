@@ -275,6 +275,7 @@ describe("the chat of a Buddy booking", { skip }, () => {
       errors.length = 0;
       const accepted = await accept(id); // answered while nobody can write a chat
       assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+      assert.equal(errors.length, 0, "accept answered only after the attempt had given up");
       assert.equal(linkOf(id), "none");
       const start = Date.now();
       while (!errors.length && Date.now() - start < 20_000) await new Promise((ok) => setTimeout(ok, 50));
@@ -380,7 +381,165 @@ describe("the chat of a Buddy booking", { skip }, () => {
     assert.deepEqual(membersOf(thread), [w.traveler], "opening it put the Buddy back");
   });
 
-  it("the safety exit changes nothing in the chat; an ordinary completion files it away for both", async () => {
+  // ── 'Delete for me' ───────────────────────────────────────────────────────
+  const say = async (who: string, thread: string, text: string) => { assert.equal((await call(who, "POST", `/threads/${thread}/messages`, { body: text })).status, 201); await quiet(); };
+  const readBy = async (who: string, thread: string) => {
+    const r = await call(who, "GET", `/threads/${thread}/messages`);
+    return r.status === 200 ? (r.body.messages as Row[]).filter((m) => m.msgType === "text").map((m) => m.body as string).reverse() : r.status; // oldest first
+  };
+  const leave = async (who: string, thread: string) => { assert.equal((await call(who, "POST", `/threads/${thread}/leave`)).status, 200); await quiet(); };
+  const toldAbout = (who: string, thread: string) => rows<Row>(`SELECT action_url, body FROM public.notifications WHERE user_id='${who}' AND event_type='telegraph.message' AND source_id='${thread}' ORDER BY created_at`);
+  const historyBound = (on: boolean) => exec(`INSERT INTO public.feature_flags(flag,enabled) VALUES('telegraph_history_bound_enabled',${on}) ON CONFLICT (flag) DO UPDATE SET enabled=EXCLUDED.enabled`);
+
+  it("who deleted the chat for himself is told about a message, comes back through the booking, and reads it", async () => {
+    const before = scalar("SELECT enabled FROM public.feature_flags WHERE flag='telegraph_history_bound_enabled'") === "t";
+    try {
+      for (const bound of [false, true]) for (const [gone, stays] of [[w.traveler, w.buddy], [w.buddy, w.traveler]] as const) {
+        historyBound(bound);
+        const id = booking("scheduled");
+        const thread = (await open(stays, id)).body.threadId as string;
+        await say(stays, thread, "first");
+        exec(`DELETE FROM public.notifications WHERE user_id='${gone}' AND source_id='${thread}'`); // the ordinary notice of "first"
+        await leave(gone, thread);
+        assert.equal(await inbox(gone, thread), undefined);
+        assert.equal(await readBy(gone, thread), 403);
+
+        await say(stays, thread, "meanwhile");
+        assert.deepEqual(toldAbout(gone, thread), [{ action_url: `/rent-a-buddy/bookings/${id}`, body: "New message" }], "the message was lost without a sign");
+        // Opening it brings back the person who opens it, nobody else.
+        assert.equal((await open(stays, id)).status, 200);
+        assert.deepEqual(membersOf(thread), [stays]);
+
+        const back = await open(gone, id);
+        assert.deepEqual([back.status, back.body], [200, { threadId: thread, bookingId: id, isNew: false }]);
+        const row = await inbox(gone, thread);
+        assert.equal(row?.lastMessagePreview.body, "meanwhile");
+        assert.ok(row!.unreadCount > 0);
+        assert.deepEqual(await readBy(gone, thread), bound ? ["meanwhile"] : ["first", "meanwhile"]);
+        await say(gone, thread, "I am back");
+        assert.ok((await readBy(stays, thread) as string[]).includes("I am back"));
+        // A second press while inside changes nothing, so it cannot hide what is there.
+        await open(gone, id);
+        assert.deepEqual(await readBy(gone, thread), bound ? ["meanwhile", "I am back"] : ["first", "meanwhile", "I am back"]);
+        whole(id);
+      }
+    } finally { historyBound(before); }
+  });
+
+  it("for comparison, a direct chat: the same without the history bound; with it, the message written meanwhile is hidden", async () => {
+    const before = scalar("SELECT enabled FROM public.feature_flags WHERE flag='telegraph_history_bound_enabled'") === "t";
+    exec(`INSERT INTO public.user_friendships(user_a,user_b) VALUES(LEAST('${w.traveler}'::uuid,'${w.buddy}'),GREATEST('${w.traveler}'::uuid,'${w.buddy}')) ON CONFLICT DO NOTHING`);
+    try {
+      for (const [bound, shown] of [[false, ["first", "meanwhile"]], [true, []]] as const) {
+        historyBound(bound);
+        const opened = await call(w.traveler, "POST", `/users/${w.buddy}/open-thread`);
+        assert.ok(opened.status === 201 || opened.status === 200, JSON.stringify(opened.body));
+        const thread = opened.body.threadId as string;
+        exec(`DELETE FROM public.messages WHERE thread_id='${thread}'`);
+        await say(w.buddy, thread, "first");
+        await leave(w.traveler, thread);
+        await say(w.buddy, thread, "meanwhile");
+        await call(w.traveler, "POST", `/users/${w.buddy}/open-thread`);
+        assert.deepEqual(await readBy(w.traveler, thread), shown);
+      }
+    } finally {
+      historyBound(before);
+      exec(`DELETE FROM public.user_friendships WHERE user_a IN ('${w.traveler}','${w.buddy}')`);
+    }
+  });
+
+  it("nobody comes back past a removal, also when he had deleted the chat himself before", async () => {
+    const retired = (id: string) => `UPDATE public.rent_buddy_bookings SET status='cancelled_by_buddy',rab_quote_retired=true WHERE id='${id}'`;
+    const rescue = (outcome: string, withdrawn: boolean) => (id: string) => `${withdrawn || outcome !== "waiting" ? `UPDATE public.rent_buddy_bookings SET status='cancelled' WHERE id='${id}';` : ""} INSERT INTO public.rab_late_rescues(offer_id,generation,reported_at,cutoff,policy_version,hard_return_at,withdrawn,outcome) VALUES('${id}',1,now(),now(),1,now(),${withdrawn},'${outcome}')`;
+    // The states are those the rab_* functions leave behind.
+    const ended: Array<[string, (id: string, thread: string) => string]> = [
+      ["handed over or ended", (id) => `UPDATE public.rent_buddy_bookings SET status='completed',rab_assignment_ended_at=now() WHERE id='${id}'`],
+      ["withdrawn or released", retired],
+      ["reported withdrawn", rescue("waiting", true)],
+      ["replaced", rescue("replaced", false)],
+      ["closed", rescue("closed", false)],
+      ["removed by somebody else", (_id, thread) => `UPDATE public.message_thread_members SET removed_at=now() WHERE thread_id='${thread}' AND user_id='${w.buddy}'`],
+    ];
+    for (const [what, end] of ended) {
+      const id = booking("scheduled");
+      const thread = (await open(w.traveler, id)).body.threadId as string;
+      await leave(w.buddy, thread);
+      exec(`SET LOCAL session_replication_role=replica; ${end(id, thread)};`, { single: true });
+      const refused = await open(w.buddy, id);
+      assert.deepEqual([refused.status, refused.body.error], [409, "assignment_ended"], what);
+      assert.deepEqual(membersOf(thread), [w.traveler], what);
+      const told = toldAbout(w.buddy, thread).length;
+      await say(w.traveler, thread, "hello?");
+      assert.equal(toldAbout(w.buddy, thread).length, told, `${what}: told about a chat he cannot enter`);
+    }
+    // A waiting rescue of somebody still assigned is no removal.
+    const id = booking("scheduled");
+    const thread = (await open(w.traveler, id)).body.threadId as string;
+    await leave(w.buddy, thread);
+    exec(`SET LOCAL session_replication_role=replica; ${rescue("waiting", false)(id)};`, { single: true });
+    assert.equal((await open(w.buddy, id)).status, 200);
+    whole(id);
+    // A stranger, and a former Buddy whose place somebody else took, are not asked about the chat at all.
+    assert.equal((await open(w.stranger, id)).status, 403);
+  });
+
+  it("no notice to the absent person after the end, after a mute, or across a block", async () => {
+    const cases: Array<[string, (id: string, thread: string) => string]> = [
+      ["completed", (id) => `UPDATE public.rent_buddy_bookings SET status='completed' WHERE id='${id}'`],
+      ["cancelled", (id) => `UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler' WHERE id='${id}'`],
+      ["muted", (_id, thread) => `UPDATE public.message_thread_members SET muted_at=now() WHERE thread_id='${thread}' AND user_id='${w.buddy}'`],
+      ["blocked", () => `INSERT INTO public.blocks(blocker_id,blocked_id) VALUES('${w.buddy}','${w.traveler}')`],
+    ];
+    for (const [what, change] of cases) {
+      const id = booking("scheduled");
+      const thread = (await open(w.traveler, id)).body.threadId as string;
+      await leave(w.buddy, thread);
+      exec(`SET LOCAL session_replication_role=replica; ${change(id, thread)};`, { single: true });
+      try { await call(w.traveler, "POST", `/threads/${thread}/messages`, { body: "hello?" }); await quiet(); }
+      finally { exec(`DELETE FROM public.blocks WHERE blocker_id='${w.buddy}'`); }
+      assert.deepEqual(toldAbout(w.buddy, thread), [], what);
+    }
+  });
+
+  it("a new chat stands at the top of the inbox, and every notice about the booking leads to it", async () => {
+    const older = booking("requested"), newer = booking("requested");
+    await accept(older); await quiet();
+    await accept(newer); await quiet();
+    for (const who of [w.traveler, w.buddy]) {
+      const list = ((await call(who, "GET", "/me/threads")).body.threads as Row[]).map((t) => t.bookingId);
+      assert.deepEqual(list.slice(0, 2), [newer, older]);
+    }
+    assert.equal((await call(w.traveler, "POST", `/rent-a-buddy/bookings/${newer}/cancel`, {})).status, 200);
+    await quiet();
+    const links = rows<Row>(`SELECT event_type, action_url FROM public.notifications WHERE source_id='${newer}' ORDER BY event_type`);
+    assert.ok(links.length >= 2, JSON.stringify(links));
+    for (const l of links) assert.equal(l.action_url, `/rent-a-buddy/bookings/${newer}`, l.event_type);
+  });
+
+  it("every notice about a booking carries its link, and none says 'undefined'", async () => {
+    const { TEMPLATES } = await import("../../services/notifications/NotificationTemplateService.js");
+    const { notifyBookingParty } = await import("../../lib/bookingNotify.js");
+    const types = TEMPLATES.filter((t) => t.actionUrl?.({ bookingId: "B" }) === "/rent-a-buddy/bookings/B").map((t) => t.eventType);
+    assert.ok(types.length >= 12, String(types));
+    for (const type of types) {
+      const id = booking("scheduled"); // one each: two notices about one booking may be told as one
+      await notifyBookingParty(bridge.client as any, w.traveler, type, id);
+      assert.deepEqual(rows(`SELECT action_url FROM public.notifications WHERE source_id='${id}'`), [{ action_url: `/rent-a-buddy/bookings/${id}` }], type);
+    }
+  });
+
+  it("a photo from somebody one is not connected with stays covered, as in a direct chat", async () => {
+    const id = booking("scheduled");
+    const thread = (await open(w.traveler, id)).body.threadId as string;
+    await say(w.buddy, thread, "hello");
+    const connected = async () => ((await call(w.traveler, "GET", `/threads/${thread}/messages`)).body.messages as Row[]).find((m) => m.body === "hello")!.senderConnected;
+    assert.equal(await connected(), false);
+    exec(`INSERT INTO public.user_follows(follower_id,following_id) VALUES('${w.traveler}','${w.buddy}')`);
+    try { assert.equal(await connected(), true); } finally { exec(`DELETE FROM public.user_follows WHERE follower_id='${w.traveler}'`); }
+  });
+
+  // Everything else the two people can see is compared in rentBuddySafetyExitParity.db.test.ts.
+  it("the safety exit files the chat away for both, exactly as an ordinary completion does", async () => {
     const exit = booking("in_progress", { started_at: "now()-interval '1 hour'" });
     const first = (await open(w.traveler, exit)).body.threadId as string;
     const left = await call(w.traveler, "POST", `/rent-a-buddy/bookings/${exit}/safety/end-early`, {});
@@ -388,7 +547,6 @@ describe("the chat of a Buddy booking", { skip }, () => {
     await quiet();
     assert.equal(whole(exit), first);
     assert.equal((await open(w.traveler, exit)).body.threadId, first);
-    assert.equal((await inbox(w.buddy, first))?.archivedAt, null);
 
     const done = booking("in_progress", { started_at: "now()-interval '1 hour'" });
     const second = (await open(w.buddy, done)).body.threadId as string;
@@ -396,7 +554,9 @@ describe("the chat of a Buddy booking", { skip }, () => {
     const confirmed = await call(w.traveler, "POST", `/rent-a-buddy/bookings/${done}/traveler-confirm`, {});
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
     await quiet();
-    assert.equal(rows(`SELECT 1 FROM public.message_thread_members WHERE thread_id='${second}' AND archived_at IS NOT NULL`).length, 2);
+    for (const thread of [first, second]) {
+      assert.equal(rows(`SELECT 1 FROM public.message_thread_members WHERE thread_id='${thread}' AND archived_at IS NOT NULL AND left_at IS NULL`).length, 2);
+    }
     assert.equal((await open(w.traveler, done)).body.threadId, second);
   });
 
@@ -434,11 +594,20 @@ describe("the chat of a Buddy booking", { skip }, () => {
       assert.equal(scalar(`SELECT has_function_privilege('${role}','public.rab_open_booking_chat(uuid,uuid)','EXECUTE')`), "f", role);
     }
     const sees = (who: string) => asUser(who, `SELECT (SELECT count(*) FROM public.message_threads WHERE id='${thread}')||'/'||(SELECT count(*) FROM public.message_thread_members WHERE thread_id='${thread}')||'/'||(SELECT count(*) FROM public.messages WHERE thread_id='${thread}');`).at(-1);
-    assert.equal(sees(w.traveler), "1/2/1");
-    assert.equal(sees(w.stranger), "0/0/0");
+    // 4399 takes the direct read of chats away from clients. Both are right; a row for the stranger is not.
+    const only = (who: string, counts: string) => {
+      let got: string | undefined;
+      try { got = sees(who); } catch (e) { assert.match(String(e), /permission denied for table message/); return; }
+      assert.equal(got, counts);
+    };
+    only(w.traveler, "1/2/1");
+    only(w.stranger, "0/0/0");
+    const named = randomUUID();
+    booking("scheduled", { telegraph_thread_id: `'${named}'` });
     for (const write of [
       `SELECT public.rab_open_booking_chat('${id}','${w.traveler}');`,
-      `INSERT INTO public.message_threads(thread_type,created_by) VALUES('rent_buddy_booking','${w.traveler}');`,
+      // Also with the one id the trigger of 4405 would let through.
+      `INSERT INTO public.message_threads(id,thread_type,created_by) VALUES('${named}','rent_buddy_booking','${w.traveler}');`,
       `INSERT INTO public.message_thread_members(thread_id,user_id) VALUES('${thread}','${w.stranger}');`,
       `UPDATE public.rent_buddy_bookings SET telegraph_thread_id=NULL WHERE id='${id}';`,
     ]) assert.throws(() => asUser(w.traveler, write), /permission denied|row-level security/, write);
@@ -458,6 +627,13 @@ describe("migration 4405 and its rollback", { skip }, () => {
   const down = body("../../../../../db/rollback/2026-12-18-4405-rab-booking-chat-rollback.sql");
   const undone = (script: string) => psql(`BEGIN;\n${script}\nROLLBACK;`);
   const defs = `SELECT conname||'|'||convalidated||'|'||pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.message_threads'::regclass AND conname IN ('message_threads_thread_type_check','chk_thread_context') ORDER BY 1;`;
+  /** A chat as the function writes it: the booking names it first. */
+  const chat = (cols = "", vals = "") => {
+    const id = randomUUID();
+    return `SET LOCAL session_replication_role=replica;
+      INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,group_size,city,category,total_usd,status,telegraph_thread_id) VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),CURRENT_DATE,3,1,'Testville','food',60,'scheduled','${id}');
+      SET LOCAL session_replication_role=origin; INSERT INTO public.message_threads(id,thread_type${cols}) VALUES('${id}','rent_buddy_booking'${vals});`;
+  };
   const people = () => { const a = randomUUID(); return { a, sql: `INSERT INTO auth.users(id,email) VALUES('${a}','${a}@local.test'); INSERT INTO public.profiles(id,handle,name) VALUES('${a}','h${a.slice(0, 8)}','x');` }; };
   const noChats = "SET LOCAL session_replication_role=replica; DELETE FROM public.message_threads WHERE thread_type='rent_buddy_booking'; SET LOCAL session_replication_role=origin;";
 
@@ -467,12 +643,19 @@ describe("migration 4405 and its rollback", { skip }, () => {
     for (const d of now) { assert.match(d, /\|true\|/); assert.match(d, /'rent_buddy_booking'::text/); }
     const p = people();
     for (const [cols, vals] of [["circle_owner_id", `'${p.a}'`]] as const) {
-      const r = undone(`${p.sql} INSERT INTO public.message_threads(thread_type,${cols}) VALUES('rent_buddy_booking',${vals});`);
+      const r = undone(`${p.sql} ${chat(`,${cols}`, `,${vals}`)}`);
       assert.match(r.stderr, /chk_thread_context/);
     }
     assert.match(undone("INSERT INTO public.message_threads(thread_type) VALUES('something');").stderr, /violates check constraint/);
     assert.match(undone("INSERT INTO public.message_threads(thread_type) VALUES('trip');").stderr, /chk_thread_context/, "an older arm was loosened");
-    assert.equal(undone("INSERT INTO public.message_threads(thread_type) VALUES('rent_buddy_booking'),('direct'),('group');").status, 0);
+    assert.equal(undone("INSERT INTO public.message_threads(thread_type) VALUES('direct'),('group');").status, 0);
+    assert.equal(undone(chat()).stderr, "");
+  });
+
+  it("an older server cannot leave a second chat: the insert it makes is refused, as it always was", () => {
+    // It writes the chat first and the booking's link afterwards (routes/rentABuddy.ts before 4405).
+    const old = undone("\\set VERBOSITY verbose\nINSERT INTO public.message_threads(thread_type) VALUES('rent_buddy_booking');");
+    assert.match(old.stderr, /23514.*A booking chat is created by rab_open_booking_chat\(\) only/);
   });
 
   it("runs twice, and back and forth, to the same definitions", () => {
@@ -491,7 +674,7 @@ describe("migration 4405 and its rollback", { skip }, () => {
   });
 
   it("the rollback refuses while a booking chat exists, and names no statement that could delete a message", () => {
-    assert.match(undone(`INSERT INTO public.message_threads(thread_type) VALUES('rent_buddy_booking'); ${down}`).stderr, /ROLLBACK REFUSED: \d+ booking chat/);
+    assert.match(undone(`${chat()} ${down}`).stderr, /ROLLBACK REFUSED: \d+ booking chat/);
     const code = down.replace(/--.*$/gm, "");
     assert.deepEqual([...code.matchAll(/\b(DELETE FROM|UPDATE|TRUNCATE)\s+(\S+)/g)].map((m) => m[2]), ["public.schema_migration_ledger"]);
   });
