@@ -721,6 +721,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const waiting: string[] = [];
     for (let i = 0; i < 22; i++) { const id = insertNotice(who.id, "now()"); waiting.push(id); wait(id, `'${who.id}'`, `now() - interval '${60 - i} seconds'`); }
     const unstarted = (ids: string[]) => count(`SELECT count(*) FROM public.notification_dispatch_pending WHERE started_at IS NULL AND notification_id IN (${ids.map((x) => `'${x}'`).join(",")})`);
+    // The inserts above are synchronous psql calls and take about as long as a worker keeps an idle connection
+    // open. Without this pause the next request can go out on a connection the worker has just closed ("fetch failed").
+    await sleep(300);
     await control(G1, "recover");
     assert.deepEqual([deliveredTo(who.id).length, unstarted(waiting)], [20, 2], "one pass reads past the withheld rows and hands over as many as before, oldest first");
     assert.equal(unstarted(withheld), 25, "a withheld row is never started");
@@ -1643,33 +1646,43 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${retried.id}' AND status='sent'`), 1);
   });
 
-  // Review of d688d2632: the entry as a real process. A stop while a first send is still with the provider must wait
-  // for it and for its record; beyond the limit it must end with exit code 1, not 0.
+  // The entry as a real process (review of d688d2632 and of 8d950dfe9).
+  type EntryLeft = { unstarted: number; retries: number; retriesAsked: number; startedUnconfirmed: number };
+  interface EntryEnd { pass?: string; emptied?: boolean; signal?: string; left?: EntryLeft; startedUnconfirmed?: number }
+  const entry = (label: string, env: Record<string, string>, o: { hold?: string[]; now?: string } = {}) => {
+    const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer: "guarded", inbox: "cursor", retry: "current", entry: true, now: o.now };
+    const child = spawn(process.execPath, ["--import", "tsx/esm", WORKER, JSON.stringify(cfg)], {
+      env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "test", LOG_LEVEL: "silent", INTERNAL_API_SECRET: SECRET, ...env },
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    });
+    children.push(child);
+    let out = "", err = "";
+    child.stdout!.on("data", (chunk) => { out += chunk; });
+    child.stderr!.on("data", (chunk) => { err += chunk; });
+    const reached = new Map<string, () => void>();
+    const at = new Map((o.hold ?? ["push"]).map((point) => [point, new Promise<void>((resolve) => reached.set(point, resolve))]));
+    child.on("message", (m: { at?: string }) => { if (m.at) reached.get(m.at)?.(); });
+    // An entry that does not end is ended here after two minutes and reported, so that the suite cannot hang on it.
+    const exited = Promise.race([
+      new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code))),
+      sleep(120_000).then(() => { child.kill("SIGKILL"); return "did not end" as const; }),
+    ]);
+    for (const point of at.keys()) child.send({ arm: point, mode: "hold" }); // held until released
+    /** The last line the entry printed: how it ended and what is left. */
+    const ended = (): EntryEnd => JSON.parse(out.trim().split("\n").filter((l) => l.includes('"state":"ended"')).at(-1) ?? "{}") as EntryEnd;
+    return { child, at: (point: string) => at.get(point)!, atProvider: at.get("push")!, exited, out: () => out, err: () => err, ended };
+  };
+  const leftWaiting = async (name: string): Promise<string> => {
+    const who = person(name);
+    G1.arm("guarded-store", "lose-reply");
+    assert.equal((await send(G1, notice(who.id))).status, 503);
+    await G1.reached("guarded-store");
+    assert.equal(queued(who.id, false), 1);
+    return who.id;
+  };
+
   it("B2 the worker-only entry, stopped while a first send is with a slow provider, waits for it; beyond the stop limit it exits 1", async () => {
     await ready();
-    const entry = (label: string, env: Record<string, string>) => {
-      const cfg = { label, gateway: gatewayUrl, serviceKey, sink: sinkUrl, sessions: sessionsFile, writer: "guarded", inbox: "cursor", retry: "current", entry: true };
-      const child = spawn(process.execPath, ["--import", "tsx/esm", WORKER, JSON.stringify(cfg)], {
-        env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: "test", LOG_LEVEL: "silent", INTERNAL_API_SECRET: SECRET, ...env },
-        stdio: ["ignore", "pipe", "pipe", "ipc"],
-      });
-      children.push(child);
-      let out = "";
-      child.stdout!.on("data", (chunk) => { out += chunk; });
-      const atProvider = new Promise<void>((resolve) => child.on("message", (m: { at?: string }) => { if (m.at === "push") resolve(); }));
-      const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-      child.send({ arm: "push", mode: "hold" }); // the slow provider: the request is held until released
-      return { child, atProvider, exited, out: () => out };
-    };
-    const leftWaiting = async (name: string): Promise<string> => {
-      const who = person(name);
-      G1.arm("guarded-store", "lose-reply");
-      assert.equal((await send(G1, notice(who.id))).status, 503);
-      await G1.reached("guarded-store");
-      assert.equal(queued(who.id, false), 1);
-      return who.id;
-    };
-
     // Inside the limit: SIGTERM while the send is held. The process stays, the send completes, its record is written.
     const first = await leftWaiting("wo_stop_waits");
     const patient = entry("worker-only-entry", {});
@@ -1679,8 +1692,10 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(early, "still running", "the stop waits for the first send");
     assert.equal(deliveredTo(first).length, 0);
     patient.child.send({ release: "push" });
-    assert.equal(await patient.exited, 0, patient.out());
-    assert.match(patient.out(), /"pass":"drained"/);
+    // D4 left two started sends nobody confirmed: nothing is waiting, and the entry says so with exit code 2.
+    assert.equal(await patient.exited, 2, patient.out() + patient.err());
+    assert.deepEqual([patient.ended().pass, patient.ended().signal, patient.ended().emptied, patient.ended().left], ["drained", "SIGTERM", false,
+      { unstarted: 0, retries: 0, retriesAsked: 0, startedUnconfirmed: uncertain.length }]);
     assert.equal(deliveredTo(first).length, 1);
     assert.deepEqual([queued(first), pushAttempts(first, "sent")], [0, 1], "the handoff is retired and the attempt recorded before the process ended");
 
@@ -1689,13 +1704,81 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const hurried = entry("worker-only-entry-limit", { NOTIFICATION_WORKER_STOP_LIMIT_MS: "400" });
     await hurried.atProvider;
     hurried.child.kill("SIGTERM");
-    assert.equal(await hurried.exited, 1, hurried.out());
-    assert.match(hurried.out(), /"pass":"unfinished"/);
+    assert.equal(await hurried.exited, 1, hurried.out() + hurried.err());
+    assert.equal(hurried.ended().pass, "unfinished");
+    assert.equal(hurried.ended().left?.startedUnconfirmed, uncertain.length + 1, "the last line counts the send that was cut off");
     assert.deepEqual([deliveredTo(second).length, queued(second, true)], [0, 1], "started, not sent, not confirmed");
     // Reconciled here as an operator would, so that the rollback cases below start from what D4 left.
     const [row] = reconcile(second);
     assert.equal(scalar(`SELECT public.resolve_notification_dispatch('${row!.notification_id}', '${row!.claim_id}', 'unknown_no_replay', 'incident-B2')`), "t");
     assert.equal(queued(second), 0);
+  });
+
+  // Review of 8d950dfe9. A stop must reach a pass that is already running: no claim and no send after the signal.
+  // The same signal twice must not end the process (one Ctrl-C through `pnpm run` arrives twice). And a stop with
+  // work left must not look like a finished drain.
+  it("B3 a signal, sent twice, while both passes are about to claim: nothing is claimed for a send, nothing is sent, exit 3; a drain then delivers both", async () => {
+    await ready();
+    const waiting = await leftWaiting("wo_stop_before_claim");
+    const retried = person("wo_stop_before_send");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(retried.id))).status, 201);
+    await settled(retried.id);
+    const retryRow = () => rows<{ status: string; attempt_count: number; last_error: string | null }>(
+      `SELECT status, attempt_count, last_error FROM public.push_retry_queue WHERE user_id='${retried.id}'`)[0]!;
+    const before = retryRow();
+    assert.equal(before.status, "queued");
+    const now = new Date(Date.now() + 60_000).toISOString();
+
+    const stopped = entry("worker-only-entry-stop", {}, { hold: ["pending-read", "retry-claim"], now });
+    await Promise.all([stopped.at("pending-read"), stopped.at("retry-claim")]);
+    stopped.child.kill("SIGTERM");
+    await sleep(300);
+    stopped.child.kill("SIGTERM");
+    stopped.child.kill("SIGHUP");
+    const early = await Promise.race([stopped.exited, sleep(1_500).then(() => "still running" as const)]);
+    assert.equal(early, "still running", "a second signal does not end the process");
+    stopped.child.send({ release: "pending-read" });
+    stopped.child.send({ release: "retry-claim" });
+    assert.equal(await stopped.exited, 3, stopped.out() + stopped.err());
+    assert.deepEqual([stopped.ended().pass, stopped.ended().emptied, stopped.ended().left?.unstarted, stopped.ended().left?.retries, stopped.ended().left?.retriesAsked],
+      ["drained", false, 1, 1, 0]);
+    assert.match(stopped.err(), /"signal":"SIGTERM","ignored"/);
+    assert.match(stopped.err(), /"signal":"SIGHUP","ignored"/);
+    assert.deepEqual([deliveredTo(waiting).length, deliveredTo(retried.id).length], [0, 0], "nothing was sent after the signal");
+    assert.equal(queued(waiting, false), 1, "the waiting notice was not claimed");
+    assert.deepEqual(retryRow(), before, "the retry is back as it was: queued, no attempt counted, its last error kept");
+
+    // The same two rows, drained by the entry with the switch. D4's two unconfirmed sends are still there: exit 2.
+    const drained = entry("worker-only-entry-drain", { NOTIFICATION_WORKER_EXIT_WHEN_EMPTY: "true" }, { hold: [], now });
+    assert.equal(await drained.exited, 2, drained.out() + drained.err());
+    assert.deepEqual([drained.ended().pass, drained.ended().emptied, drained.ended().startedUnconfirmed, drained.ended().left?.unstarted, drained.ended().left?.retries],
+      ["drained", true, uncertain.length, 0, 0]);
+    assert.deepEqual([deliveredTo(waiting).length, deliveredTo(retried.id).length], [1, 1]);
+  });
+
+  // Owner decision A: no worker against a database behind the boundary of 4362 and 4387.
+  it("B4 the entry refuses to start when the receipt of 4387 or of 4362 is missing, and claims nothing", async () => {
+    await ready();
+    const waiting = await leftWaiting("wo_no_receipt");
+    for (const file of ["4387_notification_cutover.sql", FILE]) {
+      const [kept] = rows<{ checksum: string; applied_by: string }>(`SELECT checksum, applied_by FROM public.schema_migration_ledger WHERE filename='${file}'`);
+      assert.ok(kept, `${file} has a receipt in this database`);
+      exec(`DELETE FROM public.schema_migration_ledger WHERE filename='${file}';`);
+      try {
+        const refused = entry(`worker-only-entry-no-${file.slice(0, 4)}`, {}, { hold: [] });
+        assert.equal(await refused.exited, 1, refused.out() + refused.err());
+        assert.match(refused.err(), /"errorCode":"worker_schema_missing"/);
+        assert.doesNotMatch(refused.out(), /"state":"started"/);
+      } finally {
+        exec(`INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ('${file}','${kept!.checksum}','${kept!.applied_by}');`);
+      }
+    }
+    assert.deepEqual([queued(waiting, false), deliveredTo(waiting).length], [1, 0]);
+    // With the receipts back, the waiting notice is delivered by a drain.
+    const drained = entry("worker-only-entry-receipts-back", { NOTIFICATION_WORKER_EXIT_WHEN_EMPTY: "true" }, { hold: [] });
+    assert.equal(await drained.exited, 2, drained.out() + drained.err());
+    assert.equal(deliveredTo(waiting).length, 1);
   });
 
   // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════

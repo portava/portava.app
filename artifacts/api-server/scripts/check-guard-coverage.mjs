@@ -1088,8 +1088,9 @@ const EXEMPT = [
   {
     file: 'src/test/notificationWorkerOnly.test.ts',
     pinnedTestEnv: true,
-    reason: 'The child gets an explicit environment with a dummy key and the HTTP server this test starts on ' +
-      '127.0.0.1, or empty settings for the startup refusal. No inherited database credentials. ' +
+    reason: 'Each child gets an explicit environment with a dummy key and an HTTP server this test starts on ' +
+      '127.0.0.1, the closed port 9 of 127.0.0.1, or empty settings, the last two for the startup refusals. ' +
+      'No inherited database credentials. ' +
       'This exemption depends on that explicit environment and the fixed loopback host.',
   },
   {

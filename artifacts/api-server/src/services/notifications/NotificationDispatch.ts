@@ -19,7 +19,7 @@ async function stillAllowed(db: SupabaseClient, notice: NotificationRow, context
 /** Internal /send only. Both immediate and recovered sends use the original
  * router and the same durable claim. A retry of a lost claim response is safe
  * only inside this invocation, before any delivery side effect. */
-export async function dispatchStoredNotice(db: SupabaseClient, notice: NotificationRow, context: Context): Promise<void> {
+export async function dispatchStoredNotice(db: SupabaseClient, notice: NotificationRow, context: Context, stopping: () => boolean = () => false): Promise<void> {
   const claim = randomUUID();
   let started = false;
   try {
@@ -42,6 +42,8 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
           return null;
         }
       };
+      // A worker told to stop makes no new claim: the row stays unstarted for the next worker.
+      if (stopping()) return false;
       const claimed = (await claimOnce()) ?? (await claimOnce());
       if (claimed === null) throw new Error("Unconfirmed dispatch claim");
       if (!claimed || !allowed || safe.blocked) return false;
@@ -68,7 +70,7 @@ export const RECOVERY_PASS_SENDS = 20;
 /** Waiting rows one recovery pass reads at most while it looks past rows it may not send. */
 export const RECOVERY_PASS_READS = 500;
 
-export async function recoverNotificationDispatches(db: SupabaseClient): Promise<void> {
+export async function recoverNotificationDispatches(db: SupabaseClient, stopping: () => boolean = () => false): Promise<void> {
   // One bounded join per page. In-flight sends can race this read without duplicating
   // a push. Never infer send intent from the absence of delivery receipts.
   //
@@ -80,7 +82,7 @@ export async function recoverNotificationDispatches(db: SupabaseClient): Promise
   // ends the pass as before.
   let after: { queuedAt: string; id: string } | null = null;
   let handed = 0, read = 0, withheld = 0;
-  while (handed < RECOVERY_PASS_SENDS && read < RECOVERY_PASS_READS) {
+  while (handed < RECOVERY_PASS_SENDS && read < RECOVERY_PASS_READS && !stopping()) {
     let query = db.from("notification_dispatch_pending")
       .select("notification_id,recipient_id,sender_id,trip_id,is_live_share,queued_at,notice:notifications!inner(*)")
       .is("started_at", null);
@@ -104,7 +106,7 @@ export async function recoverNotificationDispatches(db: SupabaseClient): Promise
     handed += take.length;
     await Promise.all(take.map(({ entry, notice }) => dispatchStoredNotice(db, notice, {
       senderId: entry.sender_id ?? undefined, tripId: entry.trip_id ?? undefined, isLiveShare: entry.is_live_share,
-    })));
+    }, stopping)));
     const last = page[page.length - 1]!;
     if (page.length < RECOVERY_PASS_SENDS || sendable.length === page.length
       || typeof last.queued_at !== "string" || typeof last.notification_id !== "string") break;

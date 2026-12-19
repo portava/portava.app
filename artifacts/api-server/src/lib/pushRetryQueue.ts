@@ -543,7 +543,12 @@ export async function registeredTokenOwners(db: SupabaseClient, original: string
 }
 
 export class PushRetryQueue {
-  constructor(private readonly db: SupabaseClient) {}
+  /**
+   * `stopping`: asked just before each claim and once more just before a send. A worker that was
+   * told to stop takes no further row, and a row it already holds goes back as it was, with no
+   * attempt counted (worker-only mode, lib/notificationWorkerOnly.ts). Never true by default.
+   */
+  constructor(private readonly db: SupabaseClient, private readonly stopping: () => boolean = () => false) {}
 
   /**
    * Persist a failed push attempt for later retry.
@@ -735,6 +740,7 @@ export class PushRetryQueue {
     // Recover rows stranded by a previous crash/restart before claiming new ones
     await this.recoverStaleProcessing();
 
+    if (this.stopping()) return;
     const now = getNow();
 
     const claim = randomUUID();
@@ -775,6 +781,7 @@ export class PushRetryQueue {
     const claim = randomUUID();
     for (const row of due.data as Array<{ id: string; payload: PushPayload | undefined; created_at: unknown }>) {
       if (pushRetryClass(row.payload) !== "safety" || stillUseful(row.payload, lifetimeStart(storedEventTime(row.payload), row.created_at), now)) continue;
+      if (this.stopping()) return;
       const taken = await this.db.from("push_retry_queue")
         .update({ status: "processing", updated_at: now, claim_nonce: claim })
         .eq("id", row.id).eq("status", "queued").select();
@@ -991,6 +998,12 @@ export class PushRetryQueue {
       if (notice && (payload?.data as { notificationId?: unknown } | undefined)?.notificationId != null) {
         const refused = await (_testGateFn ?? gateRefusesNow)(this.db, userId, notice, { ...payload, ...(textNow ?? {}) });
         if (refused) { await end("failed", prevAttemptCount, refused); return; }
+      }
+      // Told to stop since this row was taken: nothing is sent. The row goes back due at once, with
+      // its attempt not counted and its last error kept, for the next worker.
+      if (this.stopping()) {
+        await putBack(0, 0, typeof item.last_error === "string" && item.last_error ? item.last_error : "the worker was stopping; nothing sent");
+        return;
       }
       // The reads above take time. A worker that stalled past the stale threshold has lost its
       // claim to another worker, which will send; this one must not. The write also renews the
