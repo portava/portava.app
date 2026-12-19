@@ -106,7 +106,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       : thread.threadType === 'circle' && thread.circleOwnerId && !thread.tripId ? thread.circleOwnerId : undefined;
     setNotice('Message forwarded.');
     router.replace({ pathname: '/messages/[id]', params: { id: thread.id, threadType: thread.threadType, title: thread.title ?? undefined,
-      otherUserId: thread.threadType === 'direct' ? thread.otherMembers[0]?.id : undefined,
+      otherUserId: thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking' ? thread.otherMembers[0]?.id : undefined,
       ...(contextId ? { contextId } : {}), ...(thread.mutedAt ? { muted: '1' } : {}) } } as never);
   }
   const text = { color: p.recvText };

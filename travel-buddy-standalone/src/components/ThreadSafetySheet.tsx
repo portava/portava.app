@@ -145,8 +145,8 @@ export function ThreadSafetySheet({
     );
   }
 
-  // For DM threads with a known user: report via unified ReportSheet
-  const canUseReportSheet = threadType === 'direct' && !!otherUserId;
+  // Two people (a DM, or the chat of a Buddy booking): report or block that person
+  const canUseReportSheet = (threadType === 'direct' || threadType === 'rent_buddy_booking') && !!otherUserId;
 
   return (
     <>
@@ -236,8 +236,8 @@ export function ThreadSafetySheet({
             <Text style={sh.rowLabel}>Report conversation</Text>
           </Pressable>
 
-          {/* Block — DM only */}
-          {threadType === 'direct' && otherUserId && (
+          {/* Block — DM or Buddy booking */}
+          {canUseReportSheet && (
             <Pressable style={sh.row} onPress={handleBlock}>
               <UserX size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Block user</Text>

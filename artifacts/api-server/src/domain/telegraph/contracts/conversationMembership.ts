@@ -44,12 +44,12 @@ import { withinWindow } from "../../../services/groupChatHistoryBound.js";
 /**
  * The types `message_threads_thread_type_check` permits. "direct" | "trip" |
  * "circle" are the baseline's; "group" is migration 3660's — a conversation
- * formed by adding people to a DM (§14.3), whose roster the conversation owns.
+ * formed by adding people to a DM (§14.3), whose roster the conversation owns;
+ * "rent_buddy_booking" is migration 4405's — the two people of a Buddy booking.
  * `thread_type_enum` in src/lib/database.types.ts is a Postgres type no column
- * uses and is NOT the source of truth. §12 calls the aggregate
- * `conversations`; the table is `message_threads`.
+ * uses, not the source of truth. §12's `conversations` is `message_threads`.
  */
-export const CONVERSATION_TYPES = ["direct", "trip", "circle", "group"] as const;
+export const CONVERSATION_TYPES = ["direct", "trip", "circle", "group", "rent_buddy_booking"] as const;
 export type ConversationType = (typeof CONVERSATION_TYPES)[number];
 
 export function isConversationType(value: unknown): value is ConversationType {

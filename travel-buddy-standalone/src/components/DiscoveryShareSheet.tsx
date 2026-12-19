@@ -65,7 +65,7 @@ function ThreadRow({
   selected: boolean;
   onPress: () => void;
 }) {
-  const isDirect = thread.threadType === 'direct';
+  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const other = thread.otherMembers[0];
   const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const avatarUrl = isDirect && other ? other.avatarUrl : null;

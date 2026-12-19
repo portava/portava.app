@@ -1364,3 +1364,14 @@ describe("wave 5 — the kernel gatherer reads the pair's block itself, and refu
     for (const t of ["meetups", "meetup_invites", "messages"]) assert.ok(!c.reads.includes(t), `${t} was read across a block`);
   });
 });
+
+// The chat of a Buddy booking (4405) is two people, so it has the DM's gate and not a group's.
+describe("a Buddy booking chat in the context kernel", () => {
+  it("shows no proximity unless the relationship of the two admits it", () => {
+    const reading = (state: "ACTIVE" | "REQUEST_ONLY") => ({ status: "read", value: { state, origins: [], expiredOrigins: [] } }) as const;
+    for (const [state, shown] of [["ACTIVE", true], ["REQUEST_ONLY", false]] as const) {
+      assert.equal(kMayReadProximity("rent_buddy_booking", reading(state)), shown, state);
+      assert.equal(kDecide(kFacts({ conversationType: "rent_buddy_booking", relationship: reading(state) })).inputs.proximity.revealed, shown, state);
+    }
+  });
+});
