@@ -884,7 +884,7 @@ export const FOR_ALL_WITHOUT_WITH_CHECK_BASELINE: ReadonlyArray<string> = [
   "trip_crew_location_preferences::crew_prefs_self_write",
   "trip_crew_location_sessions::crew_sessions_self",
   "trip_destinations::trip_destinations_manage",
-  "trip_invite_links::trip_invite_links_owner",
+  // trip_invite_links::trip_invite_links_owner is GONE: 4396 drops it with every client right on the table.
   "trip_traveler_passports::trip_traveler_passports_own",
   "user_mutes::Users can manage their own mutes",
   "user_privacy_settings::Users can manage their own privacy settings",
