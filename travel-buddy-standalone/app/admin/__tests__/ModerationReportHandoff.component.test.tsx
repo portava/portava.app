@@ -665,3 +665,15 @@ describe('admin recovery of deactivated profiles', () => {
     expect(screen.getByTestId('action-reactivate-profile')).toBeTruthy();
   });
 });
+
+describe('the administrator reads their own account', () => {
+  it('says that reports about them are not shown, and neither "None" nor a number', async () => {
+    respond = (call) => call.url.pathname === `/api/admin/users/${USER_ONE}/summary` ? { status: 200, body: { ...summary(USER_ONE), ownAccount: true } } : defaultReply(call);
+    await render(<UserModerationScreen />);
+    await searchUser('first');
+    expect(await screen.findByText(/reports about you is only shown to other administrators/)).toBeTruthy();
+    expect(screen.queryByText(/Reports about this user \(/)).toBeNull();
+    await searchUser('second');
+    expect(await screen.findByText('Reports about this user (0)')).toBeTruthy();
+  });
+});

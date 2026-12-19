@@ -326,7 +326,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_legacy_invitation_response()",
     "trip_open_return_invite()",
   ],
-  rent_buddy_enabled: [
+  rent_buddy_enabled: ["notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", // the safety alert's notice to administrators
     "rab_accept_team_role()",
     "rab_answer_open_request()",
     "rab_appointment_notices",

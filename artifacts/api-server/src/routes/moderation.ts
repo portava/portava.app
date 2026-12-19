@@ -16,7 +16,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { addToOpenReport } from "../lib/openReportAddition.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { moderationReportRateLimit } from "../lib/rateLimit.js";
 import { refuseUnlessReporterSees } from "../lib/reportTargetAccess.js";  // a message report needs a reporter who can see the message (PR #537 rule)
@@ -121,11 +121,11 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   // duplicate open reports has a visible cause.
   const { data: existing, error: existingErr } = await sc
     .from("moderation_reports")
-    .select("id")
+    .select("id, category, details, image_url")
     .eq("reporter_id", user.id)
     .eq("subject_type", subjectType)
     .eq("subject_id", subjectId)
-    .eq("status", "open")
+    .eq("status", "open").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1) // a full report gets a second open one beside it: the newest takes the next words
     .maybeSingle();
 
   if (existingErr) {
@@ -135,7 +135,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     );
   }
 
-  if (existing) {
+  if (existing && await addToOpenReport(sc, req.log, existing as any, { category, details, imageUrl })) { // new words join the open report; if they cannot, they are filed below
     res.status(200).json({
       reportId: (existing as any).id,
       message:  "Thanks — our team will review this.",
