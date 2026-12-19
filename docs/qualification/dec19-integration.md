@@ -49,3 +49,9 @@ The original [invite branch CI](https://github.com/portava/portava.app/actions/r
 
 * At `b406ff13b` production type checking passed and API test diagnostics matched the baseline of 852 across 111 files. [Hosted CI](https://github.com/portava/portava.app/actions/runs/50472510675) was queued when the next batch began.
 * At `9b250ae3c` notification lifetimes, provider alarms and Need Help status handling passed 551 targeted API tests and 62 mobile component tests. The trip invitation fixture now waits for the child process output streams to close. Hosted SQL and end-to-end delivery remain unverified.
+
+### Buddy payment outcomes
+
+* Integrated `091db1706` alongside Trail payments and safety alerts. The API mounts the traveller refund routes and the mobile registry includes the refund form. Cancellation recovery and explicit refund requests both have required database suites.
+* At `24aff614c` the focused API run passed 598 tests without skips. At `83972d0c6` the booking, rescue and refund mobile tests passed 81 cases. The route check covered 270 screens and nine layouts. Registration and guard coverage passed. The reviewed SQL runner differs only in the two added suite names (45 total). The serial discovery and TAP skip checks remain intact.
+* Pending evidence includes actual SQL execution, recovery after interruption and simultaneous payment confirmation on the integrated release. No hosted payment operation was attempted.
