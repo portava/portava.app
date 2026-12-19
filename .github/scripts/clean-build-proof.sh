@@ -16,7 +16,7 @@
 # ---------------------------------------------------------------------------
 #
 # SAFETY CHAIN — every check aborts (exit 1) BEFORE a single destructive
-# statement. Two independent gates, because they cover two different targets:
+# statement. Two gates cover two different targets; GATE 3, below, the release:
 #
 #   GATE 1  assert-nonprod-supabase.sh
 #           Guards the SUPABASE_URL / env-var path: SUPABASE_URL must resolve to
@@ -113,6 +113,36 @@ fi
 if [ -n "$SERVER_REF" ] && [ "$SERVER_REF" = "$KNOWN_PROD_PROJECT_REF" ]; then
   refuse "the live server reports it is the PRODUCTION project ($SERVER_REF) — refusing"
 fi
+
+# =============================================================================
+# GATE 3 — the release hold, and PR 827's history
+# =============================================================================
+# This script does not ask the migration planner. The DROP would erase PR 827's
+# tables and receipts, which no file in the release tree can bring back, and
+# STEP 4 applies files in plain byte order without ORDER_OVERRIDES.json, so it
+# would also run 4383, which owner decision D1 of 2026-12-18 leaves out.
+# See docs/qualification/migration-crosswalk-dec18/README.md, "Rollback".
+log "GATE 3: release hold and PR 827's history"
+APPLIER="$REPO_ROOT/scripts/src/apply-migrations.ts"
+[ -f "$APPLIER" ] || refuse "cannot read $APPLIER, so it is unknown whether the release hold is in place"
+if grep -q 'export function releaseHold(' "$APPLIER"; then
+  refuse "the release hold in scripts/src/apply-migrations.ts is in place, and a rebuild would go around it"
+fi
+PR827_FOUND="$("${PSQL[@]}" -tA -c "select coalesce(string_agg(rel, ', '), '') from unnest(array['rent_buddy_package_itineraries','discovery_admin_replay_receipts','recommendations_visible','discovery_shadow_serves_visible','creator_rate_authorities']) rel where to_regclass('public.' || rel) is not null")" \
+  || refuse "could not read whether this database holds PR 827's tables"
+HAS_LEDGER="$("${PSQL[@]}" -tA -c "select to_regclass('public.schema_migration_ledger') is not null")" \
+  || refuse "could not read whether this database has a migration ledger"
+case "$HAS_LEDGER" in
+  f) ;;
+  t)
+    PR827_RECEIPTS="$("${PSQL[@]}" -tA -c "select coalesce(string_agg(filename, ', '), '') from public.schema_migration_ledger where filename in ('4044_rent_buddy_package_itineraries.sql','4053_trail_audit_minimization.sql','4059_discovery_request_event_retention.sql','4075_discovery_shadow_event_retention.sql','4076_creator_booking_rate_publication.sql')")" \
+      || refuse "could not read the migration ledger"
+    PR827_FOUND="$PR827_FOUND${PR827_RECEIPTS:+${PR827_FOUND:+, }receipt $PR827_RECEIPTS}"
+    ;;
+  *) refuse "unexpected answer about the migration ledger: '$HAS_LEDGER'" ;;
+esac
+[ -z "$PR827_FOUND" ] || refuse "this database holds PR 827's history ($PR827_FOUND), and a rebuild would erase it"
+printf '\033[32m✔ no release hold, and nothing of PR 827 on this database\033[0m\n'
 
 # =============================================================================
 # REBUILD  (all gates passed — this is the sanctioned CI project)

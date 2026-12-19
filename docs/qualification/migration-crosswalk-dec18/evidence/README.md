@@ -1,32 +1,57 @@
 # Evidence provenance
 
-The latest local replay used PostgreSQL 16.15 with pg_cron, the release migrations through 4390 (`9d4f743c2`), PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. The earlier PostgreSQL 17.11 run through 4387 used a scheduler stand-in. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. Hosted confirmation through 4390 is pending.
+The latest local replay follows [decision D1](#decision-d1-through-4390). It used PostgreSQL 17.11 with a scheduler stand-in, the release migrations through 4390 at `4981b4ecf` with 4383 left out, PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. Before that decision the same orders ran on PostgreSQL 16.15 with pg_cron, through 4390 and with 4383 included. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. [GitHub Actions passed that earlier set](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17. The set recorded here has not run there yet.
 
 | File | What it holds | Also confirmed on |
 | --- | --- | --- |
 | `files-release.csv`, `files-pr827.csv`, `overlaps.csv`, `between-orders.csv`, `shared-tables.csv`, `indirect-tables.csv`, `readiness.csv`, `behaviour.csv` | What each file did, and where the two histories meet | PostgreSQL 16.15 locally, without the newest rows of `behaviour.csv`. Through 4384 or 4385 also in GitHub Actions on 16 and 17 |
 | `final-checks.csv` | Every migration's final check, run again at the end | PostgreSQL 16.15 locally |
 | `rollback.csv` | One row per pending file: did its rollback script run, and what did not come back | PostgreSQL 16.15 locally |
-| `proposals.csv`, `data-differences.csv`, `verifier.csv` | What the proposals change, which tables' rows differ, and what the target check prints | PostgreSQL 16.15, previously 17.11 through 4387 |
-| `proposal-g.csv` | Written before its replay: the only differences proposal G may cause | Both versions, locally |
+| `proposals.csv`, `data-differences.csv`, `verifier.csv` | What the proposals change, which tables' rows differ, and what the target check prints | PostgreSQL 16.15 through 4390, before D1 |
+| `control-4383.csv` | The only facts that running 4383 may change. The control order `shared-ci-4383` has to show exactly these | Both versions, locally, before D1. It was called `proposal-g.csv` then |
+| `service-boundary.csv`, `service-dependants.csv` | What the server role can and cannot do on every order, and the code that uses the limited tables (decision D1) | PostgreSQL 17.11 only so far |
 | `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
 | `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |
 
-The comparison captures disagreements. It does not approve deployment. In particular, `between-orders.csv` shows four service role grants that depend on order. Keep 4383 on hold wherever the PR 827 withdrawals apply.
+The comparison captures disagreements. It does not approve deployment. `between-orders.csv` now shows only two tables whose columns stand in a different order. The four service role grants that used to depend on the order are settled by [decision D1](../README.md#decision-d1-the-four-server-permissions).
+
+## Decision D1 through 4390
+
+I ran this on December 18 on local PostgreSQL 17.11 servers. Every order leaves 4383 out, except the control.
+
+| Order | Receipts | Final checks, failed / checked | Last apply, failed / checked | Target check |
+| --- | --- | --- | --- | --- |
+| `release` | 1,090 | 1 / 869 | 0 / 29 | 0 stop |
+| `pr827` | 954 | 2 / 843 | 0 / 3 | 1 stop |
+| `pr827-first` | 1,143 | 1 / 873 | 0 / 29 | 1 stop |
+| `shared-ci` | 1,143 | 1 / 873 | 0 / 29 | 1 stop |
+| `release-first` | 1,143 | 1 / 873 | 0 / 3 | 1 stop |
+| `merged` | 1,143 | 1 / 873 | 0 / 28 | 1 stop |
+| `shared-ci-4383`, the control | 1,143 | 3 / 873 | 0 / 29 | 5 stop |
+
+- The final checks use both branches' lists of replaced checks. The one failure on every order is 3675, which meets a synthetic row. Checks 4059 and 4075 pass on all four mixed orders. On the control both fail, and no other check does.
+- The one stop is the pair of synthetic payouts that the two servers read differently. The other four on the control are the four privileges of D1, and each names proposal A.
+- Running 4383 changes exactly the four rows in [control-4383.csv](control-4383.csv), no data row and no other receipt.
+- [service-boundary.csv](service-boundary.csv): the server's own paths answer the same with and without the four privileges. Only the four direct accesses differ.
+- All 18 drift controls and 12 Roam controls rejected their change on `pr827-first`.
+- All 69 rollback scripts ran on `shared-ci` and none refused. 272 facts did not return and 41 receipts stayed. The restored backup matched all 25,504 facts, 36 populated tables and 1,072 receipts. I started it without the real pg_cron library, which this machine does not have.
+- The suite results are [in the report](../README.md#release-tests-that-fail-on-a-mixed-database).
 
 ## Final checks, behaviour and release suites on mixed databases
 
-I ran these on the same local PostgreSQL 17.11 servers.
+These notes describe the files. The numbers in the last two entries belong to the set they name.
 
-- [final-checks.csv](final-checks.csv) comes from [recheck-postconditions.mjs](../recheck-postconditions.mjs) on all seven orders. It ran between 841 and 873 final checks on each order, once with each branch's list of replaced checks and once with both. The database refused none of them. With release's list one check fails on a clean release, because of a fixture row, and up to three on a mixed database. For the two clean orders the file names every failing check. For the mixed orders it lists each check that passes on at least one clean order, and two columns say what it does there. A check that fails on both clean orders is left out, so one that fails there for one reason and on a mixed database for another would not show. The columns for the clean orders give only pass or fail, not the message. The `last apply` rows repeat the run that certification makes after an apply, which covers only the files just applied, and name how many checks ran.
+- [final-checks.csv](final-checks.csv) comes from [recheck-postconditions.mjs](../recheck-postconditions.mjs) on all seven orders. It ran between 841 and 873 final checks on each order, once with each branch's list of replaced checks and once with both. The database refused none of them. With release's list one check fails on a clean release, because of a fixture row. It is the only one on the mixed databases too, and the control fails two more. For the two clean orders the file names every failing check. For the mixed orders it lists each check that passes on at least one clean order, and two columns say what it does there. A check that fails on both clean orders is left out, so one that fails there for one reason and on a mixed database for another would not show. The columns for the clean orders give only pass or fail, not the message. The `last apply` rows repeat the run that certification makes after an apply, which covers only the files just applied, and name how many checks ran.
 - [proposals.csv](proposals.csv) records what each SQL proposal changed on each order, from the transaction that was rolled back afterwards.
 - [data-differences.csv](data-differences.csv) records every table whose rows differ between a mixed order and a clean release. Its third column, rows written by a branch and lost, counts versions of rows, so a row changed twice can count twice. The two in `rank_events` are `trail_open` rows that 4055 deletes.
-- [verifier.csv](verifier.csv) records the target check's STOP, REVIEW and RESULT lines for the end of every order, for every stage of `shared-ci` and `shared-ci-g`, and for each controlled change. Times are left out. For the role that cannot read the receipts, the lines about triggers, functions, privileges and readiness are left out too, because they all follow from that.
+- [verifier.csv](verifier.csv) records the target check's STOP, REVIEW and RESULT lines for the end of every order, for every stage of `shared-ci` and `shared-ci-4383`, and for each controlled change. Times are left out. For the role that cannot read the receipts, the lines about triggers, functions, privileges and readiness are left out too, because they all follow from that.
 - [behaviour.csv](behaviour.csv) has rows for allocation, lost disputes, held commission, older servers' notices and push claims, and a payout whose amount changes after its clock has started.
-- The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from eight release suites run on copies of six databases: 119 tests pass on `release`, and 118 pass and one fails on each mixed copy. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
-- [rollback.csv](rollback.csv): all 67 scripts ran and none refused, 261 facts did not return and 41 receipts stayed. The table is identical to the one from PostgreSQL 16.15. The restored backup matched all 25,504 facts, 36 populated tables and 1,072 receipts. I started the restored copy without the real pg_cron library, which this machine does not have.
+- The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from release suites run on copies of `shared-ci`, `pr827-first`, the control, and `shared-ci` with proposals C to F. Nothing fails on `release`. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
+- [rollback.csv](rollback.csv) has one row for each of the 70 files. Apart from the row for 4383, which is gone, it is identical to the one from PostgreSQL 16.15.
 
 ## Roam through 4390
+
+This and the next section were recorded on PostgreSQL 16.15 before decision D1, with 4383 still in the chain.
 
 The first release replay exposed an obsolete 4350 assertion after 4390 replaced two delivery functions. The [updated planner](../../../../artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts) requires the recorded successor and reviewed migration bytes. On the proposal G database all 12 [Roam controls](../check-successors.mjs) rejected changed definitions or grants, alongside 18 existing controls. The target verifier checks six Roam functions.
 
@@ -36,7 +61,7 @@ The clean release passed 867 of 867 release assertions and 29 of 29 last-apply c
 
 ## Recheck after integrating the mixed history
 
-The updated [final checks](final-checks.csv) use PostgreSQL 16.15 with the reference data from `047fbd3dc`, the release migrations through 4390 and PR 827 at `6417cb3cc`. The CSV records each branch's failures on its own database. Mixed rows show only failures of checks that passed on at least one single-branch database. A mixed entry of `none` therefore excludes the 3675 failure common to both datasets.
+These final checks used PostgreSQL 16.15 with the reference data from `047fbd3dc`, the release migrations through 4390 and PR 827 at `6417cb3cc`. [The CSV](final-checks.csv) records each branch's failures on its own database. Mixed rows show only failures of checks that passed on at least one single-branch database. A mixed entry of `none` therefore excludes the 3675 failure common to both datasets.
 
 | Replay order | Release list, failed / checked | Last apply, failed / checked |
 | --- | --- | --- |
@@ -78,15 +103,15 @@ The verifier at 5f6f48c21 checks the new receipt and four payment and review fun
 
 The local PostgreSQL 16.15 shared CI replay through 4385 applied 118 release files, 53 from PR 827 and another 66 from the release with zero checksum drift. With the dispatchers paused on this disposable copy, the rehearsal from b6756fc15 ran 57 scripts, none refused and nine were absent. The 66 individual outcomes matched the rehearsal JSON. Reverse scripts left 48 receipts and 282 catalog differences. Restoring the backup matched 25,505 catalog facts, 35 populated tables and 1,071 receipts. A shared deployment still requires a verified backup and a separate drain.
 
-### Proposal G
+### Proposal G, now the rule
 
-proposal-g.csv is the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.
+Decision D1 adopted this proposal. Its file is called `control-4383.csv` now, and the order `shared-ci-g` has become the normal `shared-ci`. proposal-g.csv was the one file here that was written before its replay ran. It states the expected difference between the `shared-ci` order and the same order finished with proposal G: the four privileges that 4383 grants back, and nothing else. The replay workflow compares its own result with it, and also fails if any data row differs or if 4383 is not recorded as `backfill`.
 
 ### Seven-order comparison through 4385
 
 At 13a4015f4, two fresh PostgreSQL 16.15 copies ran the shared CI order with and without 4383. They applied 237 and 236 files respectively. Both used the planner's backfill record for 3974. The backup now contains 1,072 receipts, one more than the earlier rehearsal. All matched on restore, along with the same 25,505 catalog facts and 35 populated tables. Two base and twelve pending synthetic row checks all increased their expected counts.
 
-The [four grant differences](proposal-g.csv) were the only changes to the final catalog. All 37 populated tables had identical normalized rows. The order in which the database listed three tables differed, which caused the initial comparison to fail. Comparing by table name and keeping all row occurrences fixed that error. The final ledgers had 1,138 entries each. Only 4383 changed from an applied migration to an explicit backfill. Both verifiers still stopped on the ambiguous synthetic payout.
+The [four grant differences](control-4383.csv) were the only changes to the final catalog. All 37 populated tables had identical normalized rows. The order in which the database listed three tables differed, which caused the initial comparison to fail. Comparing by table name and keeping all row occurrences fixed that error. The final ledgers had 1,138 entries each. Only 4383 changed from an applied migration to an explicit backfill. Both verifiers still stopped on the ambiguous synthetic payout.
 
 The comparison used the other five local histories from the earlier 4385 rehearsal. All nine comparison CSVs matched the committed evidence, as did rollback.csv. A separate copy with a duplicate payment party, a missing rank_events table, reordered pending files, the wrong 4383 writer, another changed checksum and a short apply count produced six errors. No shared database or deployment override changed.
 

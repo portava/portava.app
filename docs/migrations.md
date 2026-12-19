@@ -2336,7 +2336,7 @@ Getting to that proof took an extra CI round for a reason nothing warns about,
 and it will catch the next surgery migration too.
 
 `certify:migrations` **stage 4 re-runs every `DO` block** of the migrations that
-run applied (`stagePostconditions`, `certifyMigrations.ts:805#stagePostconditions`). Its model is
+run applied (`stagePostconditions`, `certifyMigrations.ts:815#stagePostconditions`). Its model is
 that every `DO` block in a migration is a *postcondition*. A surgery-pattern
 migration breaks that model twice over:
 
@@ -4842,7 +4842,7 @@ telegraph inventory, `check:frozen-dir`'s `MIGRATION_SHAPED_RE`) filters on `.sq
 below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-local-db`), chain from
 2093 onto the 2026-08-19 baseline.
 
-**The entries (four).**
+**The entries (five).**
 
 1. **`2136_profiles_auth_users_convergence.sql` AFTER `2139_shared_content_tombstones.sql`.** 2136 has
    two preconditions that only later-sorting files satisfy. Its second refuses while any FK to
@@ -4922,6 +4922,27 @@ below is CI's `postgis/postgis:16-3.4` service container (ci.yml `api-server-loc
    - End state unchanged: the same kernel definition (md5 equal) whether 3974 or 3979 installed the
      command; in byte order (the auditors) 3979 runs after 3974 and is a verified no-op.
 
+5. **SKIP `4383_restore_service_grants.sql`, superseded by 2093, 2920, 3376 and 3486.** The only entry that
+   rests on an owner decision as well as a measurement. On 2026-12-18 the owner kept PR 827's limits on four
+   `service_role` privileges (decision D1): SELECT on `discovery_admin_audit_events`, `recommendations` and
+   `discovery_shadow_serves`, and INSERT on `creator_rule_versions`.
+   - 4383 only repeats the four grants those earlier files make. After the release history alone it changes no
+     catalog fact. After PR 827's 4053, 4059, 4075 and 4076 it gives back exactly the four privileges they
+     took away, and the final checks of 4059 and 4075 then fail.
+   - Provenance: portava-ci holds receipts for those four PR 827 files and lists 4383 as pending
+     (run 50255175040). The first real planner run there records 4383 as `backfill` and runs none of it. The
+     row's note gives the owner decision as the reason.
+   - Where 4383 already ran, the entry undoes nothing. The planner says so, and warns when the four files are
+     recorded too. `certify:migrations` fails in stage 3 while one of the four privileges is open.
+   - The planner still refuses a batch that would run 4383 beside any of the four files. That guard stays, in
+     case this entry is ever removed. It cannot fire while the entry is here, so `releaseHold()` now says openly
+     what that refusal did by accident: no pending file reaches a database with PR 827's history until a person
+     lifts the hold. A merged tree is held everywhere, beta included. Steps 7 and 11 under "Rollback" in the README
+     below say when and how to lift it. The commit that lifts it must also update this paragraph.
+   - Do not remove the entry to get a privilege back. 4383 would not become pending again. Get a new owner
+     decision and write a forward migration with its own number.
+   - Evidence: `docs/qualification/migration-crosswalk-dec18/README.md`.
+
 **Measured with all three in place:** run 37450105833 (job 112224419923, head `fff4e5bf6`) — 411 files
 applied in order, 2 known-unreplayable of 413, 0 applied on the post-chain retry, database suites
 580/580 with 0 skipped. `KNOWN_UNREPLAYABLE.json` now holds only `2490_destructive_privilege_boundary.sql`
@@ -4942,7 +4963,8 @@ until you do.
 **Not yet honoured:** `.github/scripts/clean-build-proof.sh` (workflow_dispatch only, destructive,
 targets portava-ci) still replays `>= "2100"` in plain byte order. It would run 2136, 2137 and 2140
 exactly as the harness did before these entries; it was left untouched here, and is the third replayer
-that should read `resolve-order.mjs`.
+that should read `resolve-order.mjs`. It would run 4383 too. Since 2026-12-18 it refuses before its DROP
+while `releaseHold()` exists, and on any database with a table or receipt of PR 827 (GATE 3).
 
 ## 2026-10-07 — `3670_memory_deletion_dead_letters.sql`, written and NOT applied anywhere (lane H)
 

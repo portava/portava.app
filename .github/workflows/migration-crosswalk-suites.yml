@@ -27,7 +27,7 @@ jobs:
   suites:
     name: ${{ matrix.tree }} suites on ${{ matrix.arm }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180 # at 90 the release suites were cut off with 29 of 257 files still to run
+    timeout-minutes: 180 # run-suites.sh limits each file, so one that hangs cannot use this up
     strategy:
       fail-fast: false
       matrix:
@@ -35,12 +35,16 @@ jobs:
           - { tree: release, arm: release }
           - { tree: release, arm: shared-ci }
           - { tree: release, arm: pr827-first }
+          # shared-ci again, with 4383 run anyway: the four privileges of decision D1 are back. A test
+          # that passes here and fails on shared-ci needs one of them.
+          - { tree: release, arm: shared-ci-4383 }
           - { tree: pr827, arm: pr827 }
           - { tree: pr827, arm: shared-ci }
           - { tree: pr827, arm: pr827-first }
-          # The same databases with the reconciliation proposals applied.
-          - { tree: release, arm: shared-ci+acdef }
-          - { tree: pr827, arm: shared-ci+acdef }
+          # The same databases with the open reconciliation proposals applied. Proposal A is not one
+          # of them: since decision D1 no order runs 4383, so A has nothing to repair.
+          - { tree: release, arm: shared-ci+cdef }
+          - { tree: pr827, arm: shared-ci+cdef }
     env:
       OUT: ${{ github.workspace }}/crosswalk-out
     steps:
@@ -55,6 +59,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # Linux also gives these ports to outgoing connections. One that is still closing stops a server from starting.
+      - name: Keep the ports of the disposable servers free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54330-54399
       - name: Install PostgreSQL 16, PostgREST and the API workspace
         shell: bash
         env:
