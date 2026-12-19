@@ -128,6 +128,7 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     app.use(express.json());
     app.use((r: any, _s, next) => { r.log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
     for (const m of [import("../../routes/safeReturn.js"), import("../../routes/location.js"), import("../../routes/notifications.js"),
+      import("../../routes/trips.js"), import("../../routes/trips-expansion.js"),
       import("../../server/trips/readRoutes/tripMapProjection.js")]) app.use("/api", ((await m) as any).default);
     server = createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -139,6 +140,7 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     if (!pool) return;
     if (users.length) {
       const ids = users.map((u) => `'${u}'`).join(",");
+      await sql(`DELETE FROM public.message_threads WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id IN (${ids}))`); // a removal starts the crew chat
       await sql(`DELETE FROM public.trips WHERE owner_id IN (${ids})`);
       await sql(`DELETE FROM public.profiles WHERE id IN (${ids})`);
       await sql(`DELETE FROM auth.users WHERE id IN (${ids})`);
@@ -400,6 +402,12 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     for (const m of members) await sql(`INSERT INTO public.trip_members (trip_id,user_id,role,status) VALUES ('${t!.id}','${m}','member','accepted')`);
     return t!.id;
   }
+  async function withKernel(on: boolean, run: () => Promise<void>) {
+    const [was] = await sql<{ enabled: boolean }>(`SELECT enabled FROM public.feature_flags WHERE flag='trip_kernel_enabled'`);
+    const set = (v: boolean) => sql(`INSERT INTO public.feature_flags (flag,enabled) VALUES ('trip_kernel_enabled',${v}) ON CONFLICT (flag) DO UPDATE SET enabled=${v}`);
+    await set(on);
+    try { await run(); } finally { await (was ? set(was.enabled) : sql(`DELETE FROM public.feature_flags WHERE flag='trip_kernel_enabled'`)); }
+  }
   const left = (t: string, u: string) => sql(`UPDATE public.trip_members SET status='left' WHERE trip_id='${t}' AND user_id='${u}'`);
   const overdue = (id: string) => sql(`UPDATE public.safe_return_sessions SET timer_end_at=now()-interval '1 second' WHERE id='${id}'`);
 
@@ -468,4 +476,68 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     await sql(`DELETE FROM public.blocks WHERE blocker_id='${owner}'`); assert.deepEqual(await points(), [id]);
     await left(t, owner); assert.deepEqual(await points(), []);
   });
+
+  it("a trip stays disrupted when the traveller who needs help is removed; a timer by somebody who was never on it changes nothing", async () => {
+    const host = await user("srlchost"), who = await user("srlcgone"), stranger = await user("srlcstranger");
+    const t = await trip([who], host); await here(who);
+    const state = async () => { const r = await call("GET", `/trips/${t}/lifecycle`, host); assert.equal(r.status, 200, r.raw); assert.deepEqual(r.body.unread, []); return r.body.lifecycle; };
+    const calm = await state(); assert.notEqual(calm, "DISRUPTED");
+    await sql(`INSERT INTO public.safe_return_sessions (user_id,trip_id,status,escalation_level,notify_trip_crew_enabled,timer_end_at) VALUES ('${stranger}','${t}','missed',3,true,now()-interval '1 hour')`);
+    assert.equal(await state(), calm);
+    const id = await timer(who, { tripId: t, escalationLevel: 3, notifyTripCrewEnabled: true });
+    await overdue(id); await processExpiredSessions(bridge.client);
+    assert.equal(await state(), "DISRUPTED", "CONTROL: while the traveller is on the trip");
+    assert.equal((await call("DELETE", `/trips/${t}/members/${who}`, host)).status, 200);
+    assert.equal((await sql(`SELECT 1 FROM public.trip_members WHERE trip_id='${t}' AND user_id='${who}'`)).length, 0);
+    assert.equal(await state(), "DISRUPTED");
+    assert.equal((await call("POST", `/me/safe-return/sessions/${id}/confirm`, who)).status, 200);
+    assert.equal(await state(), calm, "the traveller is safe");
+  });
+
+  // A removal deletes the membership, so a missing one says nothing about whether the timer is real.
+  for (const [path, kernelOn] of [["the direct delete", false], ["the trip kernel", true]] as const) {
+    it(`a traveler the host removes while the timer runs is still reported missing: ${path}`, async () => {
+      const host = await user("srhost"), mate = await user("srmate");
+      const t = await trip([mate], host);
+      const missing = async () => {
+        const who = await user("srremoved"); await here(who);
+        await sql(`INSERT INTO public.trip_members (trip_id,user_id,role,status) VALUES ('${t}','${who}','member','accepted')`);
+        const id = await timer(who, { tripId: t, escalationLevel: 3, notifyHostEnabled: true, notifyTripCrewEnabled: true });
+        const removed = await call("DELETE", `/trips/${t}/members/${who}`, host);
+        assert.equal(removed.status, 200, removed.raw);
+        assert.equal((await sql(`SELECT 1 FROM public.trip_members WHERE trip_id='${t}' AND user_id='${who}'`)).length, 0);
+        assert.equal((await sql(`SELECT 1 FROM public.trip_events WHERE trip_id='${t}' AND payload_json::text LIKE '%${who}%'`)).length > 0, kernelOn, "CONTROL: the path under test");
+        await overdue(id); return id;
+      };
+      await withKernel(kernelOn, async () => {
+        const id = await missing(); await processExpiredSessions(bridge.client);
+        for (const to of [host, mate]) {
+          const told = await alerts(to);
+          assert.ok(told.length > 0, "the host and the crewmate are told");
+          for (const a of told) assert.doesNotMatch(a.body, /Newtown|Fixtureland/);
+        }
+        assert.ok(await eventsOf(id, "host_notified") > 0 && await eventsOf(id, "crew_notified") > 0);
+
+        // The crew cannot be read: the host is still told, and the missing crew alert is written down.
+        const before = { host: (await alerts(host)).length, mate: (await alerts(mate)).length };
+        const second = await missing();
+        bridge.faults.push(({ target }) => target === "trip_members" ? { status: 500, body: { code: "57P01", message: "outage" } } : null);
+        try { await processExpiredSessions(bridge.client); } finally { bridge.faults.length = 0; }
+        assert.ok((await alerts(host)).length > before.host, "a failed membership read does not stop the host alert");
+        assert.equal((await alerts(mate)).length, before.mate);
+        assert.ok(await eventsOf(second, "crew_alert_incomplete") > 0 && await eventsOf(second, "crew_notified") === 0);
+
+        // The trip itself cannot be read: the crew is still told, and the missing host alert is written down.
+        const third = await missing();
+        bridge.faults.push(({ target }) => target === "trips" ? { status: 500, body: { code: "57P01", message: "outage" } } : null);
+        try { await processExpiredSessions(bridge.client); } finally { bridge.faults.length = 0; }
+        assert.ok((await alerts(mate)).length > before.mate, "a failed trip read does not stop the crew alert");
+        assert.ok(await eventsOf(third, "host_alert_incomplete") > 0 && await eventsOf(third, "host_notified") === 0);
+      });
+    });
+  }
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("safe_return_live_shares", "user_location_state");

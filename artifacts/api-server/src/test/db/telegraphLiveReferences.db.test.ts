@@ -202,3 +202,7 @@ describe("2802 / messages — a live reference on a real database", { skip: SKIP
     assert.deepEqual(parseLiveReference(body), reference);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("messages", "feature_flags");

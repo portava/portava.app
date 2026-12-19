@@ -28,6 +28,7 @@ import { readFileSync, readdirSync } from "node:fs";
 // caught the earlier version of this file naming credential env vars.
 import { functionClaimKey, relationClaimKey, isMissing, type LiveSchema } from "../scripts/lib/schemaClaimResolution.js";
 import { FOR_ALL_WITHOUT_WITH_CHECK_BASELINE } from "../scripts/rlsDispositions.js";
+import { CLIENT_GRANTS_CLOSED_BY_4399 } from "../scripts/lib/clientGrantsClosedBy4399.js";
 
 /** A LiveSchema with nothing in it but the function sets under test. */
 function schema(pub: string[], authz: string[], extra: Partial<LiveSchema> = {}): LiveSchema {
@@ -579,5 +580,36 @@ describe("audit:schema — private indexes and Realtime policies retain their na
       assert.equal(isMissing(claim, schema([], [], { policies: new Set([other]) })), true);
     assert.equal(isMissing(claim, schema([], [], { policies: new Set([key]) })), false);
     assert.equal(isMissing(claim, schema([], [])), true);
+  });
+});
+
+/**
+ * 4399 closed every table the app does not read itself, so each older "GRANT ... TO anon /
+ * authenticated" on those tables is a claim the live database no longer meets. The entries are held
+ * to both sides: an old file still grants it, and 4399 still closes it.
+ */
+describe("audit:schema ALLOWLIST — the grants 4399 took back are exactly the ones it lists", () => {
+  const MIGRATIONS = new URL("../migrations/", import.meta.url);
+  const FILE = "4399_client_database_access.sql";
+  const read = (f: string) => readFileSync(new URL(f, MIGRATIONS), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  const closed = new Set([...read(FILE).split("END LOOP;")[0]!.split("FOREACH t IN ARRAY ARRAY[")[1]!.matchAll(/'([a-z_0-9]+)'/g)].map((m) => m[1]!));
+  closed.add("rent_buddy_packages"); // columns only, which a table grant does not show
+  /** The auditor's own reading of a GRANT on a table. */
+  const claims = (f: string) => [...read(f).matchAll(
+    /grant\s+([a-z, ]+?)\s+on\s+(?!function|schema|sequence|all)(?:table\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?\s+to\s+([a-z_][a-z0-9_]*)/gi)]
+    .filter((m) => closed.has(m[2]!.toLowerCase()) && /^(anon|authenticated)$/i.test(m[3]!) && !/\ball\b/i.test(m[1]!))
+    .flatMap((m) => m[1]!.split(",").map((p) => `grant:${m[2]}.${m[3]}.${p.trim()}`.toLowerCase()));
+  const files = readdirSync(MIGRATIONS).filter((f) => /^\d{4}_.*\.sql$/.test(f));
+  const auditor = readFileSync(new URL("../scripts/auditMigrationsVsLive.ts", import.meta.url), "utf8");
+
+  it("every entry is still granted by an older file, and every such grant has an entry", () => {
+    assert.ok(closed.size > 300, "4399's list was not read");
+    assert.match(auditor, /^ {2}\.\.\.CLIENT_GRANTS_CLOSED_BY_4399,/m);
+    const granted = new Set(files.filter((f) => f < FILE).flatMap(claims).filter((k) => !auditor.includes(`"${k}"`)));
+    assert.deepEqual([...CLIENT_GRANTS_CLOSED_BY_4399].sort(), [...granted].sort());
+  });
+
+  it("no later file opens one of these tables again", () => {
+    assert.deepEqual(files.filter((f) => f > FILE).flatMap((f) => claims(f).map((c) => `${f}: ${c}`)), []);
   });
 });

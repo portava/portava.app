@@ -442,3 +442,7 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
     assert.equal(membership(),"invited/accepted");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("messages", "trip_members");

@@ -240,7 +240,7 @@ export async function canMessage(
       .select('user_id')
       .or(`and(user_id.eq.${recipientId},other_id.eq.${senderId}),and(user_id.eq.${senderId},other_id.eq.${recipientId})`)
       .limit(1)
-      .maybeSingle(),
+      .maybeSingle().then((r) => circleWithConsent(sc, senderId, recipientId, r)),
   ]);
 
   // The recipient's own privacy setting decides this. An unreadable
@@ -348,4 +348,19 @@ export async function canMessage(
   if (settings.allow_message_requests) return mark(requiresRequest(ctx));
 
   return mark(deny('privacy_setting', ctx));
+}
+
+import { confirmedCircleMembers } from './circleConsent.js';
+
+/** The recipient's own circle always counts. The sender's counts only if the recipient accepted. */
+export async function circleWithConsent(
+  sc: SupabaseClient, senderId: string, recipientId: string, found: { data: { user_id: string } | null; error: unknown },
+): Promise<{ data: boolean; error: unknown }> {
+  if (found.error || !found.data) return { data: false, error: found.error };
+  if (found.data.user_id !== senderId) return { data: true, error: null };
+  const consent = await confirmedCircleMembers(sc, senderId, [recipientId]);
+  if (!consent.ok) return { data: false, error: { message: consent.message } };
+  if (consent.ids.has(recipientId)) return { data: true, error: null };
+  const own = await sc.from('circle_memberships').select('user_id').eq('user_id', recipientId).eq('other_id', senderId).maybeSingle();
+  return { data: own.data !== null, error: own.error };
 }

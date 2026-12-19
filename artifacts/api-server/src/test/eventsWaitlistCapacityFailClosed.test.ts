@@ -34,7 +34,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
-import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js";
+import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 const HOST   = "22222222-2222-4222-8222-222222222222";
 const VIEWER = "11111111-1111-4111-8111-111111111111";
@@ -405,7 +405,7 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
     ["ban",         { rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => ban()],
     ["status",      { ev: { state: "open" } },                                       () => req("t-host", "PATCH", `/events/${EVENT}/attendees/${W1}/status`, { status: "going" })],
     ["remove",      { ev: { state: "open" }, rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => req("t-host", "DELETE", `/events/${EVENT}/attendees/${W1}`)],
-    ["invite",      { ev: { state: "open" }, extra: { event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: W1, inviter_id: HOST, status: "pending" }] } },
+    ["invite",      { ev: { state: "open" }, extra: { event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: W1, inviter_id: HOST, status: "pending" }], event_activity_log: [invitationRecord({ id: INVITE, event_id: EVENT, inviter_id: HOST, invitee_id: W1 })] } },
                     () => req("t-w1", "POST", `/events/${EVENT}/invites/${INVITE}/accept`, {})],
     ["block-user",  { rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => blockUser()],
   ];

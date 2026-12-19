@@ -953,6 +953,18 @@ describe("Flow: Test booking exclusion from metrics", () => {
   });
 });
 
+describe("Flow: the city's check-ins are those of the two people on a booking", () => {
+  it("a check-in by somebody who is not on the booking is not counted", async () => {
+    state.bookings["real-1"] = { id: "real-1", city: "Bangkok", status: "completed", total_usd: 100, traveler_id: USER_ID, is_test_booking: false };
+    const booking = { traveler_id: USER_ID, buddy: { user_id: "the-buddy" } };
+    state.safetyCheckins = [USER_ID, "the-buddy", "an-outsider", null].map((user_id, i) => ({ id: `c${i}`, user_id, booking }));
+    setupClient(ADMIN_ID, "admin");
+    const r = await req("GET", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/metrics`, undefined, ADMIN_TOKEN);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.safety.safetyCheckins, 2);
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 16. MVP graduation checklist in metrics
 // ─────────────────────────────────────────────────────────────────────────────

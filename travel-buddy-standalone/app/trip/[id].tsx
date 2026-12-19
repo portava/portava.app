@@ -182,7 +182,7 @@ function TripDetailScreen() {
   const memberRole = roleRead && roleRead.tripId === id && roleRead.viewer === userId &&
     roleRead.revision === accessRevision ? roleRead.role : null;
   /** Set when the trip is private and the API returns a minimal preview sentinel. */
-  const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null);
+  const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null); const [previewRead, setPreviewRead] = useState<'reading' | 'answered' | 'failed'>('reading');
 
   // useTrip withdraws the trip on reload. The header outlives the card and
   // must not show the old assessment while a replacement read is pending.
@@ -242,18 +242,18 @@ function TripDetailScreen() {
     return () => { current = false; };
   }, [visibleTripId, userId, accessRevision]);
 
-  // When the trip fails to load (access denied / private), check whether the
-  // server returns a private-trip sentinel so we can render PrivateTripCard
-  // instead of the generic "trip not found" message.
+  // No row for this viewer: the server says whether the trip is open to visitors,
+  // private, or not there at all. Until it answered, and when it did not, none
+  // of the three may be claimed.
   useEffect(() => {
     if (!live || loading || tripError || !!realTrip || !id) {
-      setPrivateTrip(null);
+      setPrivateTrip(null); setPreviewRead('reading');
       return;
     }
     let cancelled = false;
     fetchTripPrivatePreview(id).then((preview) => {
-      if (!cancelled && preview) setPrivateTrip(preview);
-    }).catch(() => {});
+      if (!cancelled) { setPrivateTrip(preview); setPreviewRead('answered'); }
+    }).catch(() => { if (!cancelled) setPreviewRead('failed'); });
     return () => { cancelled = true; };
   }, [id, live, loading, realTrip, tripError]);
 
@@ -356,13 +356,13 @@ function TripDetailScreen() {
     );
   }
 
-  if (loading) {
+  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) {
     return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
   }
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
-  if (!realTrip && tripError) {
+  if (!realTrip && (tripError || previewRead === 'failed')) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Couldn't load this trip</Text>

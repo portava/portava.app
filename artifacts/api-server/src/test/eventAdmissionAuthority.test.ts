@@ -28,7 +28,7 @@ import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
 import { PushRetryQueue } from "../lib/pushRetryQueue.js";
 import eventsRouter, { pushOfferWithdrawals as push } from "../routes/events.js";
-import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js"; import { liveColumns } from "./helpers/liveColumns.js";
+import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js"; import { liveColumns } from "./helpers/liveColumns.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── people, event, tokens ─────────────────────────────────────────────────────
 const HOST   = "f1111111-1111-4111-8111-111111111101";
@@ -71,7 +71,7 @@ function world(o: WorldOpts = {}): Seed {
     event_join_requests: o.joinRequest ? [{ id: JR, event_id: EV, user_id: W1, status: o.joinRequest, message: null, created_at: at(20) }] : [],
     event_invites: o.invite ? [{ id: INV, event_id: EV, inviter_id: HOST, invitee_id: W1, status: o.invite, created_at: at(21), updated_at: at(21) }] : [],
     event_attendee_states: o.attendance ?? [],
-    event_attendees: going.map((u) => ({ event_id: EV, user_id: u })), event_activity_log: [], event_reports: [],
+    event_attendees: going.map((u) => ({ event_id: EV, user_id: u })), event_activity_log: o.invite ? [invitationRecord({ id: INV, event_id: EV, inviter_id: HOST, invitee_id: W1 })] : [], event_reports: [],
   };
 }
 

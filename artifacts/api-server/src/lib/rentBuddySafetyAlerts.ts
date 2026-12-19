@@ -11,9 +11,9 @@
  *    is not an authorized reader of it. It is left out of their list, totals,
  *    counts and cursors (lib/adminOwnCases.ts): nothing says that it exists.
  *  - Who handled an alert, and their note, are rows of rent_buddy_admin_actions.
- *    They are NOT written to rent_buddy_safety_events.admin_notes: the row policy
- *    rb_safety_evt_own lets the reporter and the person reported read that row
- *    directly from the database.
+ *    They are NOT written to rent_buddy_safety_events.admin_notes: that row is
+ *    also read by the route that answers the person who reported. No client
+ *    reads the table itself (migration 4399).
  */
 
 import { UnreadableError, leaveOutOwnCases, readOwnCases, type OwnCases } from "./adminOwnCases.js";

@@ -158,3 +158,7 @@ describe("3770 trips_refuse_delete_with_thread — on the replayed chain", { ski
     svc(`DELETE FROM public.message_threads WHERE id = '${threadId}';\nDELETE FROM public.trips WHERE id = '${tripId}';`);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trips");

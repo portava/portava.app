@@ -1,0 +1,70 @@
+/**
+ * Who can see me — the trips and events come from the API. The screen used to read them from the
+ * database by columns that do not exist (trips.destination, events.name), so it always showed
+ * "No one can see you right now", to people who were visible.
+ *
+ * Run with: pnpm test:component
+ */
+import React from 'react';
+import { render, screen } from '@testing-library/react-native';
+import WhoCanSeeMeScreen from '../who-can-see-me.tsx';
+
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn() } }));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: () => jest.fn() }));
+// NOTE: intentional stub — not under test here.
+jest.mock('../../../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: () => null }));
+// NOTE: intentional stub — a signed-in person.
+jest.mock('../../../../src/context/SessionContext', () => ({ useSession: () => ({ isAuthed: true, configured: true, userId: 'me' }) }));
+
+const mockTrips = jest.fn(); const mockEventPage = jest.fn(); const mockWatchers = jest.fn();
+jest.mock('../../../../src/lib/supabase', () => ({ ...jest.requireActual('../../../../src/lib/supabase'), isSupabaseConfigured: true }));
+jest.mock('../../../../src/services/trips', () => ({ ...jest.requireActual('../../../../src/services/trips'), listMyTrips: () => mockTrips() }));
+jest.mock('../../../../src/services/apiToken', () => ({ ...jest.requireActual('../../../../src/services/apiToken'), freshToken: async () => 'tok' }));
+jest.mock('../../../../src/services/circle', () => ({
+  ...jest.requireActual('../../../../src/services/circle'),
+  getCircleSettings: async () => ({ ok: true, data: { globalEnabled: true } }),
+  getWhoCanSeeMe: (...a: unknown[]) => mockWatchers(...a),
+}));
+
+const realFetch = global.fetch;
+afterEach(() => { global.fetch = realFetch; });
+beforeEach(() => {
+  mockTrips.mockReset().mockResolvedValue([
+    { id: 't1', title: 'Da Nang weekend', destinationCity: 'Da Nang', endDate: null }, { id: 't2', title: 'Over', endDate: '2020-01-01' },
+  ]);
+  mockEventPage.mockReset().mockReturnValue([{ id: 'e1', title: 'Beach walk', endsAt: null }, { id: 'e2', title: 'Past walk', endsAt: '2020-01-01T00:00:00Z' }]);
+  mockWatchers.mockReset().mockResolvedValue({ ok: true, data: { members: [{ userId: 'w1', displayName: 'Ana', username: 'ana', avatarUrl: null }] } });
+  global.fetch = jest.fn(async (url: string) => {
+    const events = mockEventPage(new URL(url, 'http://api').searchParams.get('page'));
+    return { ok: events !== null, status: events === null ? 503 : 200, json: async () => ({ events }) };
+  }) as any;
+});
+
+it('asks about the current trips and events, by their names', async () => {
+  await render(<WhoCanSeeMeScreen />);
+  expect(await screen.findByText('Da Nang weekend')).toBeTruthy();
+  expect(screen.getByText('Beach walk')).toBeTruthy();
+  expect(mockWatchers.mock.calls).toEqual([['trip', 't1'], ['event', 'e1']]);
+});
+
+it('reads every page of events', async () => {
+  mockEventPage.mockImplementation((page: string) => (page === '1'
+    ? Array.from({ length: 50 }, (_, i) => ({ id: `old${i}`, title: 'Past', endsAt: '2020-01-01T00:00:00Z' })) : [{ id: 'e51', title: 'Page two', endsAt: null }]));
+  await render(<WhoCanSeeMeScreen />);
+  expect(await screen.findByText('Page two')).toBeTruthy();
+});
+
+it.each([
+  ['trips', () => mockTrips.mockRejectedValue(new Error('down'))],
+  ['events', () => mockEventPage.mockReturnValue(null)],
+])('%s that cannot be read are an error, never "no one can see you"', async (_name, fail) => {
+  fail();
+  await render(<WhoCanSeeMeScreen />);
+  expect(await screen.findByText('Failed to load. Check your connection.')).toBeTruthy();
+  expect(screen.queryByText('No one can see you right now')).toBeNull();
+});

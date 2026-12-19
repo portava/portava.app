@@ -272,3 +272,7 @@ describe("3941 — a member's private state is no client role's to read, on a re
     assert.equal(afterRb.get("authenticated.delivered_sequence"), "false", "a cursor withheld by 3940 stays withheld");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("message_thread_members");

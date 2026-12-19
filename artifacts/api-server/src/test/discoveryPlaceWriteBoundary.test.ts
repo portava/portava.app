@@ -110,12 +110,11 @@ describe("discovery_places client-write boundary", { skip: !CREDS_AVAILABLE }, (
       .upsert({ name: "upsert", place_type: "restaurant", submitted_by: ownerId, verified: true, status: "active" });
     assertDenied(error, "upsert");
   });
-  it("anon cannot write, but the authorized public read still works", async () => {
+  it("anon neither writes nor reads: places are read through the API (4399)", async () => {
     const { error: wErr } = await anonClient().from(TABLE).insert({ name: "anon", place_type: "restaurant", verified: true, status: "active" });
     assertDenied(wErr, "anon-insert");
-    const { data, error: rErr } = await anonClient().from(TABLE).select("id").eq("id", placeId).eq("status", "active");
-    assert.ifError(rErr);
-    assert.equal((data ?? []).length, 1, "anon must still read the active place");
+    const { error: rErr } = await anonClient().from(TABLE).select("id").eq("id", placeId).eq("status", "active");
+    assertDenied(rErr, "anon-select");
   });
   it("the service role can still create and verify places", async () => {
     const { data, error } = await adminClient().from(TABLE)

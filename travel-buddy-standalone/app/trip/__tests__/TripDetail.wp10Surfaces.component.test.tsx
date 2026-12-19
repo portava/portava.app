@@ -148,8 +148,9 @@ jest.mock('../../../src/services/events',     () => ({
 const mockGetTripMemberRole = jest.fn().mockResolvedValue(null);
 const mockCreateInviteLink = jest.fn();
 // NOTE: intentional stub — not under test here.
+const mockPreview = jest.fn();
 jest.mock('../../../src/services/trips',      () => ({
-  fetchTripPrivatePreview: async (id: string) => ({ isPrivate: true, id, title: null }),
+  fetchTripPrivatePreview: (id: string) => mockPreview(id),
   updateTrip:           jest.fn(),
   createInviteLink:     (...a: unknown[]) => mockCreateInviteLink(...a),
   getTripMemberRole:    (...a: unknown[]) => mockGetTripMemberRole(...a),
@@ -242,6 +243,29 @@ describe('Trip Detail — WP-10 surfaces', () => {
     mockActiveSession.mockReset().mockResolvedValue({ session: null });
     mockGetTripMemberRole.mockReset().mockResolvedValue(null);
     mockCreateInviteLink.mockReset();
+    mockPreview.mockReset().mockImplementation(async (id: string) => ({ isPrivate: true, id, title: null }));
+  });
+
+  it('a trip this person is not on: open, not there, not readable — and nothing claimed before the answer', async () => {
+    mockTripRead = 'private';
+    let answer!: (value: unknown) => void;
+    mockPreview.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+    const waiting = await render(<TripDetail />);
+    expect(screen.queryByText('Trip not found')).toBeNull();
+    await act(async () => { answer({ isPrivate: false, id: 'trip-abc', title: 'Da Nang weekend', visitor: { destination: 'Da Nang', startDate: null, endDate: null, openToMeet: false, allowJoinRequests: true } }); });
+    expect(screen.getByText('Da Nang weekend')).toBeTruthy();
+    expect(screen.queryByText(/private/i)).toBeNull();
+    await waiting.unmount();
+
+    mockPreview.mockResolvedValueOnce(null);
+    const missing = await render(<TripDetail />);
+    expect(screen.getByText('Trip not found')).toBeTruthy();
+    await missing.unmount();
+
+    mockPreview.mockRejectedValueOnce(new Error('offline'));
+    await render(<TripDetail />);
+    expect(screen.getByText("Couldn't load this trip")).toBeTruthy();
+    expect(screen.queryByText('Trip not found')).toBeNull();
   });
 
   it('keeps the active Safe Return card through both kinds of read failure until a confirmed empty read', async () => {

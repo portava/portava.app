@@ -365,8 +365,8 @@ export async function syncCircleChatMembers(
     ? null
     : new Set(((priorCircleMembers ?? []) as any[]).map((m) => m.user_id as string));
 
-  // Upsert all current members as active.
-  const upsertRows = [...memberIds].map((userId) => ({
+  const mayJoin = await maySitInCircleChat(sc, circleOwnerId, [...memberIds], priorCircleIds ?? new Set()); if (!mayJoin.ok) throw new Error(`syncCircleChatMembers: invitation read failed for circle ${circleOwnerId}: ${mayJoin.message}`); // a newcomer must have accepted (lib/circleConsent.ts)
+  const upsertRows = [...mayJoin.ids].map((userId) => ({
     thread_id: threadId,
     user_id: userId,
     role: 'member',
@@ -381,7 +381,7 @@ export async function syncCircleChatMembers(
   if (upsertErr) throw new Error(`syncCircleChatMembers: member upsert failed for circle ${circleOwnerId}: ${upsertErr.message}`);
 
   if (priorCircleIds !== null) {
-    const newcomers = [...memberIds].filter((id) => !priorCircleIds.has(id));
+    const newcomers = [...mayJoin.ids].filter((id) => !priorCircleIds.has(id));
     for (const userId of newcomers) {
       void publishToThread(sc, threadId, {
         type: 'member.joined',
@@ -421,3 +421,4 @@ export async function syncCircleChatMembers(
   return threadId;
 }
 import { isAcceptedTripRow, tripChatThreadRole, withTripOwner } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
+import { maySitInCircleChat } from '../lib/circleConsent.js';

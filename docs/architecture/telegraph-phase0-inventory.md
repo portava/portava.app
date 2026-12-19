@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-64 of 1093 migration files reference at least one messaging table.
+65 of 1094 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -112,6 +112,7 @@ touch no messaging table.
 - `src/migrations/4329_trip_chat_departure.sql`
 - `src/migrations/4352_telegraph_direct_conversations.sql`
 - `src/migrations/4373_rab_quote_write_deadline.sql`
+- `src/migrations/4399_client_database_access.sql`
 
 ### 3. Server routes that read or write a messaging table
 

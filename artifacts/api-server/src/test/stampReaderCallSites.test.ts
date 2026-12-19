@@ -306,7 +306,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "routes/stamps.ts": 12,
   "routes/wellKnownShare.ts": 1,
   "scripts/fix-demo-stamps.ts": 1,
-  "scripts/rlsDispositions.ts": 1,
+  "scripts/lib/postconditionAmendments.ts": 2, "scripts/rlsDispositions.ts": 1,
   "scripts/seed-demo-profile.ts": 1,
   "services/passport/PassportJourneyService.ts": 1,
   "services/passport/PassportMapService.ts": 2,
@@ -324,7 +324,7 @@ const LITERAL_ONLY_WHY: Readonly<Record<string, string>> = {
   "lib/locationPurposes.ts": "location-purpose registry", "lib/personalDataExport.ts": "the person's own data export (GET /api/me/export): their stored rows, revoked and unevidenced ones included, returned only to them and labelled as stored records; a copy of the record like admin_raw, not a display that places anybody",
   "lib/stamps/xxCatalogRepair.ts": "XX-country catalog repair: updates catalog_id/country on ownership rows (operator)",
   "scripts/fix-demo-stamps.ts": "one-time demo data patch (operator script)",
-  "scripts/rlsDispositions.ts": "RLS disposition registry",
+  "scripts/lib/postconditionAmendments.ts": "migration register: which postconditions 4399 supersedes", "scripts/rlsDispositions.ts": "RLS disposition registry",
   "scripts/seed-demo-profile.ts": "demo seed writer (operator script)",
 };
 

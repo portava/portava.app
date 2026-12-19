@@ -333,6 +333,46 @@ describe("TR35 — GET /trips/:tripId/lifecycle, ungated, over tables production
     assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "member-token")).body.lifecycle, "DISRUPTED");
   });
 
+  const record = (over: Row = {}) => ({ session_id: "s1", user_id: STRANGER_ID, event_type: "session_created", metadata: { tripId: TRIP_ID }, ...over });
+  it("a traveller who left or was removed while the timer runs still marks the trip, because the server recorded its start", async () => {
+    const session = { id: "s1", trip_id: TRIP_ID, user_id: STRANGER_ID, status: "missed", escalation_level: 2, closed_at: null, notify_trip_crew_enabled: true };
+    for (const status of [null, "removed", "left"]) {
+      const t: Record<string, Row[]> = { ...tables({ sessions: [session] }), safe_return_events: [record()] };
+      if (status) t.trip_members!.push({ trip_id: TRIP_ID, user_id: STRANGER_ID, role: "member", status });
+      install(t);
+      assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "DISRUPTED", String(status));
+    }
+    // The choice to tell the crew holds here too.
+    install({ ...tables({ sessions: [{ ...session, notify_trip_crew_enabled: false }] }), safe_return_events: [record()] });
+    assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION");
+    // A record that cannot be read is not "nobody needs help".
+    install(tables({ sessions: [session] }), new Set(["safe_return_events"]));
+    const unread = await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token");
+    assert.ok(unread.body.unread.includes("activeDisruptions"), JSON.stringify(unread.body));
+  });
+
+  it("a session without a record of its start on this trip changes nothing, and an unread crew leaves the fact unread", async () => {
+    const session = { id: "s1", trip_id: TRIP_ID, user_id: STRANGER_ID, status: "missed", escalation_level: 2, closed_at: null, notify_trip_crew_enabled: true };
+    install(tables({ sessions: [session] }));
+    assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION");
+    // …nor with the record of another trip, of no trip, of another session, person or kind.
+    for (const other of [{ metadata: { tripId: OWNER_ID } }, { metadata: { tripId: null } }, { metadata: {} }, { session_id: "s2" }, { user_id: MEMBER_ID }, { event_type: "session_started" }]) {
+      install({ ...tables({ sessions: [session] }), safe_return_events: [record(other)] });
+      assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION", JSON.stringify(other));
+    }
+    // …nor does one of somebody whose membership ended or never began.
+    for (const status of ["removed", "pending"]) {
+      const t = tables({ sessions: [session] });
+      t.trip_members!.push({ trip_id: TRIP_ID, user_id: STRANGER_ID, role: "member", status });
+      install(t);
+      assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION", status);
+    }
+    install(tables({ sessions: [{ ...session, user_id: MEMBER_ID }] }), new Set(["trip_members"]));
+    const unread = await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token");
+    assert.notEqual(unread.body.lifecycle, "DISRUPTED");
+    assert.ok(unread.body.unread.includes("activeDisruptions"), JSON.stringify(unread.body));
+  });
+
   it("a failed reservations read leaves the fact unread and the answer falls back to the calendar rather than refusing", async () => {
     install(tables({ start: day(-10), end: day(-5) }), new Set(["trip_reservations"]));
     const r = await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token");

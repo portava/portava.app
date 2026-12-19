@@ -122,6 +122,7 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     assert.equal((await call(`/sessions/${id}/start`,u)).status,200);
     assert.equal((await call(`/sessions/${id}/extend`,u,{minutes:30})).status,403);
     assert.equal((await call(`/sessions/${id}/confirm`,u)).status,403);
+    await db.exec("GRANT SELECT, UPDATE ON public.safe_return_sessions TO authenticated"); // the guard behind the rights 4399 took
     await assert.rejects(db.asUser(u.id, `UPDATE public.safe_return_sessions SET timer_end_at=timer_end_at+interval '1 hour' WHERE id='${id}' RETURNING id`),/layover_safe_return_server_authoritative/);
     const back=await app.call("POST",`/api/airport/sessions/${s.id}/checkpoints`,u,{type:"AIRPORT_REENTRY",operationId:"back"}); assert.equal(back.status,201,back.raw);
     assert.equal((await db.query<any>(`SELECT status FROM public.safe_return_sessions WHERE id='${id}'`))[0].status,"safe");

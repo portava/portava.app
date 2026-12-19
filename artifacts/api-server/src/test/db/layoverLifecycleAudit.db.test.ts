@@ -106,7 +106,7 @@ describe("§85 — the Layover lifecycle audit under production's 2026-10-23 fla
       ["layover_crew_members", `crew_id = '${crewId}'`], ["layover_checkpoints", `session_id = '${a.sid}'`],
       ["layover_certified_computations", `session_id = '${a.sid}'`], ["layover_crew_location_grants", `crew_id = '${crewId}'`],
       ["layover_constraints", `session_id = '${a.sid}'`], ["layover_return_plans", `session_id = '${a.sid}'`],
-    ];
+    ]; await db.exec("GRANT SELECT ON public.layover_sessions, public.layover_certified_computations TO authenticated"); // the row policy behind the rights 4399 took
     for (const viewer of [b, stranger]) {
       for (const [table, where] of reads) {
         let rows: unknown[] = [];

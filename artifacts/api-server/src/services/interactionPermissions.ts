@@ -657,7 +657,7 @@ export async function resolveInteractionPermissions(
         .select("user_id")
         .or(`and(user_id.eq.${targetUserId},other_id.eq.${viewerId}),and(user_id.eq.${viewerId},other_id.eq.${targetUserId})`)
         .limit(1)
-        .maybeSingle(),
+        .maybeSingle().then((r) => circleWithConsent(sc, viewerId, targetUserId, r)),
     ).then((r: any) => {
       if (r?.error) { noteContextFailure("circle_memberships", r.error); return false; }
       return Boolean(r?.data);
@@ -920,3 +920,5 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   out["reasonCodes"] = [...v.reasonCodes, "restriction_state_unreadable"];
   return out as unknown as InteractionPermissions;
 }
+
+import { circleWithConsent } from "../lib/messagingPermissions.js";

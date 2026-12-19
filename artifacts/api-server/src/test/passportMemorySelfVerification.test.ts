@@ -91,26 +91,14 @@ describe("passport_memories verification boundary", { skip: !CREDS_AVAILABLE }, 
     assert.equal((await readMem(memId))?.suggestion_reason, "sys-reason");
   });
 
-  // The self-service semantics the owner requires to STAY OPEN.
-  it("owner CAN accept a suggested memory (status -> active)", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ status: "active" }).eq("id", memId);
-    assert.ifError(error);
-    assert.equal((await readMem(memId))?.status, "active");
-  });
-  it("owner CAN dismiss a suggested memory (status -> dismissed)", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ status: "dismissed" }).eq("id", memId);
-    assert.ifError(error);
-    assert.equal((await readMem(memId))?.status, "dismissed");
-  });
-  it("owner CAN change visibility", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ visibility: "public" }).eq("id", memId);
-    assert.ifError(error);
-    assert.equal((await readMem(memId))?.visibility, "public");
-  });
-  it("owner CAN edit memory content", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "mine", description: "d", city: "Cebu" }).eq("id", memId);
-    assert.ifError(error);
-    assert.equal((await readMem(memId))?.title, "mine");
+  // Accept, dismiss and edit stay open to the owner in the API (routes/passport), no longer here.
+  it("owner cannot accept, dismiss, publish or edit a memory directly: the API does (4399)", async () => {
+    const before = await readMem(memId);
+    for (const change of [{ status: "active" }, { status: "dismissed" }, { visibility: "public" }, { title: "mine", description: "d", city: "Cebu" }]) {
+      const { error } = await userClient(ownerToken).from(TABLE).update(change).eq("id", memId);
+      assertDenied(error, Object.keys(change).join("+"));
+    }
+    assert.deepEqual(await readMem(memId), before);
   });
 
   it("a mixed content+verification UPDATE fails atomically", async () => {
@@ -121,11 +109,9 @@ describe("passport_memories verification boundary", { skip: !CREDS_AVAILABLE }, 
     assert.equal(m?.verification_level, "unverified");
     assert.equal(m?.title, before?.title, "content change must not apply either");
   });
-  it("owner CAN create own memory, but it is unverified", async () => {
-    const { data, error } = await userClient(ownerToken).from(TABLE).insert({ user_id: ownerId, title: "new", status: "active", visibility: "public" }).select("id, verification_level").single();
-    assert.ifError(error);
-    assert.equal((data as any)?.verification_level, "unverified");
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
+  it("owner cannot create a memory directly (4399)", async () => {
+    const { error } = await userClient(ownerToken).from(TABLE).insert({ user_id: ownerId, title: "new", status: "active", visibility: "public" });
+    assertDenied(error, "insert");
   });
   it("owner cannot mutate a stranger's memory", async () => {
     const { data: other } = await adminClient().from(TABLE).insert({ user_id: strangerId, title: "theirs" }).select("id").single();

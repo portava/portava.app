@@ -2011,7 +2011,7 @@ router.get("/events/invites", async (req, res) => {
   }
 
   res.json({
-    invites: inviteRows.map((inv: any) => ({
+    invites: (await authorizedInvites(sc, inviteRows)).map((inv: any) => ({
       id:        inv.id,
       eventId:   inv.event_id,
       status:    inv.status,
@@ -2383,7 +2383,7 @@ router.get("/events/share-link/:token/preview", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: link, error: linkErr } = await sc.from("event_share_links").select("*").eq("token", token).maybeSingle(); if (linkErr) throw new EventAccessUnavailableError("event_share_links", linkErr); // wave 5 (event reads): was 404
-  if (!link) { sendError(res, "not_found", "Share link not found or expired"); return; }
+  if (!link || !await isHostOrCoHost(sc, (link as any).event_id, (link as any).creator_id)) { sendError(res, "not_found", "Share link not found or expired"); return; } // a link is worth what its creator may do now
 
   if ((link as any).expires_at && new Date((link as any).expires_at) < new Date()) {
     sendError(res, "not_found", "Share link has expired"); return;
@@ -3390,8 +3390,8 @@ async function hasInviteOnlyAdmission(sc: any, eventId: string, userId: string):
   if ((req_ as any)?.status === "approved") return true;
   const { data: inv, error: invErr } = await sc
     .from("event_invites")
-    .select("status").eq("event_id", eventId).eq("invitee_id", userId).maybeSingle(); if (invErr) throw new EventAccessUnavailableError("event_invites", invErr);
-  return (inv as any)?.status === "accepted";
+    .select("status, event_id, inviter_id, invitee_id").eq("event_id", eventId).eq("invitee_id", userId).maybeSingle(); if (invErr) throw new EventAccessUnavailableError("event_invites", invErr);
+  return (inv as any)?.status === "accepted" && await inviterHadAuthority(sc, inv);
 }
 
 router.post("/events/:id/waitlist", async (req, res) => {
@@ -4880,8 +4880,8 @@ async function logEventActivity(
   actorId: string | null,
   action: string,
   metadata: Record<string, unknown> = {},
-): Promise<void> {
-  // non-fatal — activity log failures never block the main operation
+): Promise<boolean> {
+  // non-fatal unless the caller needs the record: only an invitation asks whether it was written
   try {
     const { error } = await sc.from("event_activity_log").insert({
       event_id: eventId,
@@ -4889,10 +4889,10 @@ async function logEventActivity(
       action,
       metadata,
     });
-    if (error) console.warn("logEventActivity insert failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("logEventActivity insert failed (non-fatal):", error.message ?? error); return !error;
   } catch (err) {
     // partial/fake clients may throw on missing methods
-    console.warn("logEventActivity threw (non-fatal):", err);
+    console.warn("logEventActivity threw (non-fatal):", err); return false;
   }
 }
 
@@ -5644,7 +5644,7 @@ router.post("/events/:id/invite", async (req, res) => {
     sendError(res, "forbidden", "Only host or co-host can invite users"); return;
   }
 
-  const inviteeId = z.string().uuid().parse(req.body.userId);
+  const inviteeId = z.string().uuid().toLowerCase().parse(req.body.userId); // as the database writes an id: compared and recorded the same way below
 
   if (inviteeId === user.id) { sendError(res, "invalid_payload", "Cannot invite yourself"); return; }
 
@@ -5658,7 +5658,7 @@ router.post("/events/:id/invite", async (req, res) => {
     .select("id, status").single();
 
   if (error) { req.log.error({ err: error }, "invite user"); sendError(res, "db_error", error.message); return; }
-
+  if (!await logEventActivity(sc, id, user.id, "user_invited", { inviteeId })) { sendError(res, "degraded_unavailable", "The invitation was not finished. Please invite this person again."); return; } // without its record the invitation does not count (inviterHadAuthority)
   void (async () => {
     try {
       const [evData, inviteeProfile, inviterProfile] = await Promise.all([
@@ -5695,7 +5695,7 @@ router.post("/events/:id/invite", async (req, res) => {
     } catch {}
   })();
 
-  await logEventActivity(sc, id, user.id, "user_invited", { inviteeId });
+
 
   res.status(201).json({ inviteId: (invite as any).id, status: "pending" });
 });
@@ -5721,7 +5721,7 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
   // Check eligibility BEFORE marking the invite as accepted — rejected users must
   // not receive an "accepted" outcome even if a previous invite exists.
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) { req.log?.error({ err: evErr, eventId: id }, "invite accept: event read failed — refusing"); sendError(res, "degraded_unavailable", "We could not check this event right now. Please try again shortly."); return; }  // census-trust §30: a failed read skipped the eligibility gate below and still marked the invite accepted
-  if (ev && ["open","full","waitlist"].includes((ev as any).state)) {
+  if (!await inviterHadAuthority(sc, invite)) { sendError(res, "not_found", "Invite not found"); return; } if (ev && ["open","full","waitlist"].includes((ev as any).state)) {
     const elig = await checkEventEligibility(sc, ev as any, user.id);
     if (!elig.ok) {
       sendError(res, elig.errorCode as any, `Cannot accept invite: ${elig.message}`);
@@ -7965,4 +7965,24 @@ async function readViewerEventRsvps(
     rsvps.set(row.event_id, row.status);
   }
   return rsvps;
+}
+
+/**
+ * Was this invitation made by somebody who may invite? Only POST /events/:id/invite asks that, and it
+ * records each invitation in event_activity_log, which only the API writes. So that record decides,
+ * for a host as well, not the inviter named on the row. The route has written it since it exists
+ * (2026-07-02) but used to ignore a failed write, so an honest old invitation can lack one. It then
+ * no longer counts until the host invites again; a seat already taken stays.
+ * sql/client-access-forged-rows.sql counts the invitations without a record.
+ */
+async function inviterHadAuthority(sc: any, invite: any): Promise<boolean> {
+  const { data, error } = await sc.from("event_activity_log").select("id").eq("event_id", invite.event_id)
+    .eq("actor_id", invite.inviter_id).eq("action", "user_invited").ilike("metadata->>inviteeId", invite.invitee_id).limit(1); // ilike: older records hold the id as the caller wrote it
+  if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("event_activity_log", error ?? "no answer");
+  return data.length > 0;
+}
+
+async function authorizedInvites(sc: any, invites: any[]): Promise<any[]> {
+  const allowed = await Promise.all(invites.map((invite) => inviterHadAuthority(sc, invite)));
+  return invites.filter((_, i) => allowed[i]);
 }

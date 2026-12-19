@@ -248,3 +248,7 @@ describe("census-layover L236/L295 — the layover client boundary on a real dat
     exec(`DELETE FROM public.layover_events WHERE id = '${E}';`);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("layover_sessions", "layover_plan_stops", "layover_events", "airport_profiles");

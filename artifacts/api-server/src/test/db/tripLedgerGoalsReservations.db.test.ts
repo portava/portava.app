@@ -129,3 +129,7 @@ describe("2781 decisions, 2783 goal scope / permissions_version, 2784 reservatio
     assert.equal(missing.reason, "TRIP_BOOKING_NOT_FOUND");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_decisions", "trip_goals", "trip_reservation_events");

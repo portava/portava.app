@@ -90,7 +90,7 @@ import { scanSource } from "../scripts/checkUncheckedSupabaseReads.js";
 import { sanitize } from "../scripts/lib/supabaseCallScan.js";
 import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js";
 import { orPredicate } from "./helpers/postgrestOrFilter.js";
-import { projectionKeys, projectRow } from "./helpers/selectProjection.js";
+import { projectionKeys, projectRow } from "./helpers/selectProjection.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
@@ -150,7 +150,7 @@ function world(): Seed {
     event_share_links: [{ id: LINK, event_id: EV, creator_id: HOST, token: "share-token-1234", use_count: 0, max_uses: null, expires_at: null, created_at: at(9) }],
     event_drafts: [{ id: DRAFT, host_id: HOST, data: { title: "Draft night" }, last_saved_at: at(9), created_at: at(9) }],
     event_reminders: [{ id: REM, event_id: EV, user_id: VIEWER, remind_at: FUTURE, note: null, sent: false, created_at: at(9) }],
-    event_reviews: [], event_posts: [], event_media: [], event_updates: [], event_activity_log: [], event_reports: [], event_attendees: [], event_agenda_items: [],
+    event_reviews: [], event_posts: [], event_media: [], event_updates: [], event_activity_log: [invitationRecord({ id: INV, event_id: EV, inviter_id: HOST, invitee_id: VIEWER })], event_reports: [], event_attendees: [], event_agenda_items: [],
     collections: [{ id: COL, owner_id: VIEWER, name: "Saved", is_default: true, created_at: at(1), updated_at: at(1) }],
     collection_items: [{ id: "c3333333-3333-4333-8333-333333333309", collection_id: COL, entity_type: "event", entity_id: EV, saved_at: at(9) }],
     circle_memberships: [],
@@ -4906,3 +4906,94 @@ it('publishes from the four HTTP owners and reads both event menus through the s
   }
 });
 }
+
+describe("an invitation or share link counts only if somebody who may invite made it", () => {
+  // The log answers here, and only to the whole question.
+  const log = (rows: Row[], inviter = OTHER) => ({ event_activity_log: (calls: Call[]) => {
+    for (const want of [["eq", "event_id", EV], ["eq", "actor_id", inviter], ["eq", "action", "user_invited"], ["ilike", "metadata->>inviteeId", VIEWER]]) assert.ok(calls.some(([m, a]) => m === want[0] && a[0] === want[1] && a[1] === want[2]), want[1]);
+    return { data: rows, error: null };
+  } });
+  const recorded = (by = OTHER) => ({ overrides: log([{ id: "x" }], by) }), unrecorded = (by = OTHER) => ({ overrides: log([], by) });
+  const invited = (over: Row = {}) => { const s = world(); Object.assign(s.event_invites![0]!, { inviter_id: OTHER, ...over }); return s; };
+  const accept = () => call("POST", `/events/${EV}/invites/${INV}/accept`, "viewer");
+
+  it("an invitation without a record is neither listed nor accepted, whoever it names: the host too", async () => {
+    for (const inviter of [OTHER, COHOST, HOST]) {
+      const d = install(invited({ inviter_id: inviter }), unrecorded(inviter));
+      const list = await call("GET", "/events/invites", "viewer");
+      assert.equal(list.status, 200); assert.deepEqual(list.body.invites, []);
+      const r = await accept();
+      assert.equal(r.status, 404, r.raw); assert.equal(d.seed.event_invites![0]!.status, "pending"); assert.equal(writesTo(d, "event_rsvps").length, 0);
+    }
+  });
+
+  it("an unreadable record is an error for the list and the acceptance, never a yes and never an empty list", async () => {
+    for (const request of [() => call("GET", "/events/invites", "viewer"), accept]) {
+      const d = install(invited({ inviter_id: HOST }), { faults: [{ table: "event_activity_log" }] });
+      assertRefused(await request(), /event_activity_log/);
+      assert.equal(d.seed.event_invites![0]!.status, "pending"); assert.equal(writesTo(d, "event_rsvps").length, 0);
+    }
+  });
+
+  it("inviting writes the record, and an invitation whose record was not written says so and tells nobody", async () => {
+    const invite = () => call("POST", `/events/${EV}/invite`, "host", { userId: OTHER });
+    const d = install(world()); const r = await invite();
+    assert.equal(r.status, 201, r.raw);
+    const [row] = d.seed.event_activity_log!.filter((l) => l.id !== `log-${INV}`);
+    assert.deepEqual([row!.event_id, row!.actor_id, row!.metadata], [EV, HOST, { inviteeId: OTHER }]);
+    const failing = install(world(), { overrides: { event_activity_log: () => ({ data: null, error: FAIL }) } }); const refused = await invite();
+    assert.equal(refused.status, 503, refused.raw);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(writesTo(failing, "notifications").length, 0);
+  });
+
+  it("the invited person's id is stored, recorded and compared as the database writes it, whichever case the caller used", async () => {
+    const invite = (userId: string) => call("POST", `/events/${EV}/invite`, "host", { userId });
+    const d = install(world()); const r = await invite(OTHER.toUpperCase());
+    assert.equal(r.status, 201, r.raw);
+    assert.deepEqual(d.seed.event_invites!.filter((i) => i.id !== INV).map((i) => i.invitee_id), [OTHER]);
+    assert.deepEqual(d.seed.event_activity_log!.filter((l) => l.id !== `log-${INV}`).map((l) => l.metadata), [{ inviteeId: OTHER }]);
+    const own = install(world()); assert.equal((await invite(HOST.toUpperCase())).status, 400, "one's own id, in capitals, is still one's own");
+    const blocked = world(); blocked.blocks = [{ blocker_id: OTHER, blocked_id: HOST }]; const b = install(blocked);
+    assert.equal((await invite(OTHER.toUpperCase())).status, 403, "a block holds for the same person in capitals");
+    for (const x of [own, b]) assert.equal(writesTo(x, "event_invites").length, 0);
+  });
+
+  it("a record that holds the id in capitals counts, and one for somebody else does not", async () => {
+    // Answers the question as the database would: eq by value, ilike without regard to case.
+    const answering = (inviteeId: string) => { const row: Row = { id: "x", event_id: EV, actor_id: OTHER, action: "user_invited", "metadata->>inviteeId": inviteeId };
+      return { overrides: { event_activity_log: (calls: Call[]) => ({ error: null, data: calls.every(([m, a]) => m === "eq" ? row[a[0] as string] === a[1]
+        : m === "ilike" ? String(row[a[0] as string]).toLowerCase() === String(a[1]).toLowerCase() : true) ? [row] : [] }) } }; };
+    for (const [id, listed, accepted] of [[VIEWER.toUpperCase(), 1, 200], [VIEWER, 1, 200], [HOST, 0, 404]] as const) {
+      install(invited(), answering(id));
+      assert.equal((await call("GET", "/events/invites", "viewer")).body.invites.length, listed);
+      assert.equal((await accept()).status, accepted);
+    }
+  });
+
+  it("host, co-host, and a former co-host count when their invitation was recorded", async () => {
+    for (const inviter of [HOST, COHOST, OTHER]) {
+      const d = install(invited({ inviter_id: inviter }), recorded(inviter));
+      assert.equal((await call("GET", "/events/invites", "viewer")).body.invites.length, 1);
+      const r = await accept();
+      assert.equal(r.status, 200, r.raw); assert.equal(d.seed.event_invites![0]!.status, "accepted");
+    }
+  });
+
+  it("an accepted invitation without a record does not open an invite_only event, and an unread record is 503", async () => {
+    const closed = (over: Row = {}) => { const s = invited({ status: "accepted", ...over }); Object.assign(ev(s), { visibility: "invite_only" }); s.event_join_requests = []; return s; };
+    const rsvp = () => call("POST", `/events/${EV}/rsvp`, "viewer", { status: "going" });
+    install(closed(), unrecorded()); assert.equal((await rsvp()).status, 403);
+    install(closed({ inviter_id: HOST }), unrecorded(HOST)); assert.equal((await rsvp()).status, 403);
+    install(closed({ inviter_id: HOST }), recorded(HOST)); assert.notEqual((await rsvp()).status, 403, "CONTROL: the host's invitation");
+    install(closed(), { faults: [{ table: "event_activity_log" }] }); assertRefused(await rsvp(), /event_activity_log/);
+  });
+
+  it("a share link shows the event only while its creator may invite", async () => {
+    const link = (creator: string) => { const s = world(); s.event_share_links![0]!.creator_id = creator; return install(s); };
+    const open = () => call("GET", "/events/share-link/share-token-1234/preview", "viewer");
+    const d = link(OTHER); const r = await open();
+    assert.equal(r.status, 404); assert.doesNotMatch(r.raw, /Night market/); assert.equal(d.seed.event_share_links![0]!.use_count, 0);
+    for (const c of [HOST, COHOST]) { link(c); assert.equal((await open()).status, 200); }
+  });
+});

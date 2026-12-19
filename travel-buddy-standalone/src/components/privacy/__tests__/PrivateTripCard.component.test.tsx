@@ -208,3 +208,30 @@ describe('PrivateTripCard', () => {
     });
   });
 });
+
+describe('PrivateTripCard — an open trip', () => {
+  const OPEN_TRIP: PrivateTripPreview = {
+    ...BASE_TRIP,
+    isPrivate: false,
+    title: 'Da Nang weekend',
+    visitor: { destination: 'Da Nang, Vietnam', startDate: '2026-12-20', endDate: '2026-12-27', openToMeet: true, allowJoinRequests: true },
+  };
+
+  it('never says private; shows where, when and the request button', async () => {
+    await mountCard(OPEN_TRIP);
+    expect(screen.queryByText(/private/i)).toBeNull();
+    expect(screen.getByText('Da Nang, Vietnam')).toBeTruthy();
+    expect(screen.getByText(/20.*27/)).toBeTruthy();
+    expect(screen.getByText('Open to meeting other travelers')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Ask to join this trip'));
+    await waitFor(() => expect(screen.getByText('You asked to join. The host decides who comes along.')).toBeTruthy());
+  });
+
+  it('leaves out what the host hides, and offers no request the host does not take', async () => {
+    await mountCard({ ...OPEN_TRIP, title: null, visitor: { destination: null, startDate: null, endDate: null, openToMeet: false, allowJoinRequests: false } });
+    expect(screen.queryByTestId('open-trip-facts')).toBeNull();
+    expect(screen.queryByText(/private/i)).toBeNull();
+    expect(screen.queryByLabelText('Ask to join this trip')).toBeNull();
+    expect(screen.getByText('Only people on this trip see its plans, and the host is not taking requests to join.')).toBeTruthy();
+  });
+});

@@ -79,7 +79,8 @@ export function objectTokens(text: string): Set<string> {
 /**
  * The objects a dropped span depends on: those it names, plus those named by
  * the block's statements that assign a variable the span reads (`d :=
- * pg_get_functiondef(...)`, `SELECT ... INTO ins FROM ... WHERE table_name = ...`).
+ * pg_get_functiondef(...)`, `SELECT ... INTO ins FROM ... WHERE table_name = ...`),
+ * and the names a loop around the span walks (`FOREACH t IN ARRAY ARRAY['a', 'b'] LOOP`).
  */
 export function dependencyTokens(blockText: string, span: string): Set<string> {
   const tokens = objectTokens(span);
@@ -89,6 +90,22 @@ export function dependencyTokens(blockText: string, span: string): Set<string> {
     const into = /\binto\s+([a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*)/i.exec(st)?.[1]?.split(",").map((x) => x.trim().toLowerCase()) ?? [];
     if ([...assigned, ...into].some((v) => vars.has(v))) for (const t of objectTokens(st)) tokens.add(t);
   }
+  if (tokens.size > 0) return tokens;
+  // Named at one remove: an IN list, the loop around the span, or the DECLARE section.
+  const body = stripComments(blockText);
+  for (const st of body.split(";")) {
+    const into = /\binto\s+([a-z_][a-z0-9_]*)/i.exec(st)?.[1]?.toLowerCase();
+    if (!into || !vars.has(into)) continue;
+    for (const m of st.matchAll(/\b(?:table_name|tablename|relname)\s+in\s*\(([^)]*)\)/gi)) for (const n of m[1]!.matchAll(/'([a-z0-9_]+)'/gi)) tokens.add(n[1]!.toLowerCase());
+  }
+  if (tokens.size > 0) return tokens;
+  const before = body.slice(0, Math.max(0, body.indexOf(stripComments(span))));
+  const loop = [...before.matchAll(/\bFOR(?:EACH)?\s+([a-z_]+)\s+IN\b((?:(?!\bLOOP\b)[\s\S])*)\bLOOP\b/gi)].at(-1);
+  if (loop && vars.has(loop[1]!.toLowerCase())) for (const m of loop[2]!.matchAll(/'([a-z][a-z0-9]*_[a-z0-9_]+)'/g)) tokens.add(m[1]!);
+  if (tokens.size > 0) return tokens;
+  const declared = body.slice(0, Math.max(0, body.search(/\bBEGIN\b/i)));
+  for (const t of objectTokens(declared)) tokens.add(t);
+  for (const m of declared.matchAll(/"([a-z0-9_]+)"\s*:\s*\[/g)) tokens.add(m[1]!);
   return tokens;
 }
 
@@ -289,9 +306,9 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 38 blocks and 58 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 38);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 58);
+  it("anti-vacuity: the 76 blocks and 119 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329, + the client rights 4399 took away)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 76);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 119);
   });
 
   it("2401 keeps the original checks until their specific successors are recorded", () => {
