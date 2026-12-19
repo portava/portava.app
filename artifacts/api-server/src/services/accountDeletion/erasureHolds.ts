@@ -31,7 +31,7 @@ import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; 
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
-import { LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, type OwnedTable, type Reference } from './erasureHoldReads.js';
+import { isServiceReference, LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, SERVICE_READS, type OwnedTable, type Reference } from './erasureHoldReads.js';
 
 export const ERASURE_HELD = 'erasure_held';
 /** A read failed. It may work later. */
@@ -124,6 +124,12 @@ export async function* ownedIds(sc: any, table: OwnedTable, by: string, userId: 
 async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number]): Promise<boolean> {
   for await (const ids of ownedIds(sc, owned, by, userId)) {
     for (const reference of references) {
+      if (isServiceReference(reference)) {
+        const [table, column] = reference, answer = await SERVICE_READS[table][column](sc, ids);
+        if (answer.state === 'ok') { if (answer.cited) return true; }
+        else if (!isAbsentTable(answer)) throw unreadable(table, answer);
+        continue;
+      }
       const [table, column] = reference;
       let query = readReference(sc, reference).in(column, ids);
       // A booking with oneself goes with the account; only another person's stays.
