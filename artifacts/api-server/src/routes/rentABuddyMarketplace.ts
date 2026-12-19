@@ -3205,7 +3205,7 @@ export default router;
 // OD-PAY-10 (second half): a buddy publishes an offer, a package or "available
 // now" only while their payment-provider verification holds. Imported at the
 // foot so every cited line above keeps its number.
-import { requireBuddyPaymentReadyToPublish } from "../services/payments/bookingPayments/recipientReadiness.js";
+import { requireBuddyPaymentReadyToPublish } from "../services/payments/bookingPayments/recipientReadiness.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const rescueRouteSeconds = z.number().int().min(0).max(86400);
 const rescueRoute = z.object({
@@ -3230,7 +3230,7 @@ router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
   }else if(req.params.event==="assignment-unavailable"){
     const loss=z.object({generation:z.number().int().positive()}).strict().safeParse(req.body);
     if(!loss.success)return res.status(400).json({error:"invalid_publication"});
-    result=await db.rpc("rab_assignment_unavailable",{actor:auth.user.id,booking:booking.data,generation:loss.data.generation});
+    result=await db.rpc("rab_assignment_unavailable",{actor:auth.user.id,booking:booking.data,generation:loss.data.generation}); if(!result.error) void stopPaymentsOf(db,[booking.data]); // it cancels the booking
   }else return res.status(404).json({error:"not_found"});
   if(result.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
   if(result.error?.message==="rescue_changed")return res.status(409).json({error:"rescue_changed"});

@@ -134,13 +134,13 @@ describe("a refund request from the booking", { skip: !HAVE_DB }, () => {
   it("Q5 after the start a person decides, and takes the request over", async () => {
     const b = await opened("q5"), admin = randomUUID();
     await b.confirm(worker); await w.deliver(worker);
-    await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_buddy', booking_date=current_date-2 WHERE id=$1", [b.booking]);
+    await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler', booking_date=current_date-2 WHERE id=$1", [b.booking]);
     assert.deepEqual(told(await ask(b, worker, { reason: "no_show", details: "Nobody came." })), [201, "captured", "support"]);
     await w.db.query("INSERT INTO auth.users(id,email) VALUES($1,'support-q5@local.test')", [admin]);
     await w.db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,'support_q5','Support','admin')", [admin]);
     const listed = await http(worker, admin, "GET", "/rent-a-buddy/admin/support/reports?status=open");
     const mine = (listed.body["reports"] as Json[]).find((r) => r["booking_id"] === b.booking)!;
-    assert.equal(mine["admin_notes"], "Needs a decision: the booking had already started when the refund was asked for. The Buddy cancelled it, which is a full refund by the rules.");
+    assert.equal(mine["admin_notes"], "Needs a decision: the booking had already started when the refund was asked for.");
     assert.equal(mine["details"], "Reason: The Buddy did not come\nNobody came.");
     assert.equal((await http(worker, admin, "PATCH", `/rent-a-buddy/admin/support/reports/${mine["id"]}`, { status: "in_review", adminNotes: "Automatic? No: I look at it." })).status, 200);
     assert.equal(await sweep(), 0);

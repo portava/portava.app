@@ -21,11 +21,11 @@
 import { createHash } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { CANCELLABLE_STATUSES } from "../../../lib/rentBuddyBookingStatus.js";
-import { CANCELLED_STATUSES, readPaymentOutcome, type BookingPaymentOutcome } from "./cancelledBookingPayment.js";
+import { readPaymentOutcome, type BookingPaymentOutcome } from "./cancelledBookingPayment.js";
+import { cancelledInTime, isCancelled, nothingIsTaken, refundByTheRules, refundReason } from "./cancelledBookingStop.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, Write } from "./model.js";
 import { CHECKOUT_LEASE_MS, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
-import { requestBookingRefund } from "./refunds.js";
 
 export const REFUND_REASONS = {
   cancelled: "The booking was cancelled",
@@ -89,7 +89,7 @@ const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.ge
 const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
 const SETTLED: readonly BookingPaymentOutcome[] = ["none", "ended", "returned"];
-const isCancelled = (b: BookingForPayment) => CANCELLED_STATUSES.includes(b.status);
+const settledNote = (o: BookingPaymentOutcome) => `${AUTOMATIC}: ${o === "ended" ? "the payment provider ended the payment. Nothing was taken." : "the money was returned."}`;
 
 /**
  * Which attempts this request is about. A booking that still stands can be paid again after the request, and that
@@ -98,13 +98,11 @@ const isCancelled = (b: BookingForPayment) => CANCELLED_STATUSES.includes(b.stat
 const covers = (b: BookingForPayment, r: Pick<RefundRequestRow, "createdAt">) => (p: BookingPaymentRecord) =>
   isCancelled(b) || Date.parse(p.createdAt) <= Date.parse(r.createdAt);
 
-/** The booking is over, and it was over before its start: the time of the cancellation is the server's own record. */
-const cancelledInTime = (b: BookingForPayment) => isCancelled(b) && !!b.cancelledAt && !!b.startsAt && Date.parse(b.cancelledAt) < Date.parse(b.startsAt);
 /** It can still be cancelled before its start, and then its money goes back by itself. */
 const mayStillCancel = (b: BookingForPayment, now: Date) =>
   (CANCELLABLE_STATUSES as readonly string[]).includes(b.status) && !!b.startsAt && now.getTime() < Date.parse(b.startsAt);
 
-const FAILED_BEFORE = "refund_failed_before", STILL_HELD = "still_held";
+const STILL_HELD = "still_held";
 /** Why a person has to decide, in words for support. */
 function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown): string {
   const facts = [
@@ -120,7 +118,7 @@ function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown): s
     : error === STILL_HELD ? "money for this booking is held that no refund is on its way for, such as a second payment"
     : error === "refund_given_up" ? "Finance decided that the refund is not asked for again"
     : error === "refunded_by_hand" ? "money went back on this payment by hand, and Finance says whether that was this refund"
-    : error === FAILED_BEFORE ? "the payment provider could not complete the refund"
+    : error === "failed_before" ? "the payment provider could not complete the refund"
     : `the automatic refund was refused (${String(error)})`;
   return `needs a decision: ${why}.${facts ? ` ${facts}` : ""}`;
 }
@@ -129,34 +127,20 @@ function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown): s
 const asksAgain = (r: SliceOutcome) => r.httpStatus < 300 || r.httpStatus >= 500 || ["refund_in_progress", "payment_reconciling", "cancel_failed"].includes(String(r.body["error"]));
 
 /**
- * A refund that the provider gave up on would be sent again as a new one by every request. Once is for the traveller
- * to ask; whether it goes out again is for a person to say.
- */
-async function failedBefore(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[]): Promise<boolean> {
-  for (const p of payments.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor)) {
-    const rows = await deps.store.listRefundsForPayment(p.id);
-    if (!rows.ok) continue; // the refund process reads them again, and refuses when it cannot
-    const own = rows.value.filter((x) => x.reason === "cancelled_before_service");
-    if (own.length > 0 && own.every((x) => x.state === "failed" || x.state === "canceled")) return true;
-  }
-  return false;
-}
-
-/**
  * What became of the refund of each payment that held money when it was asked for. Null: it is on its way.
  *   "unanswered"  another refund, one that support made, was never answered by the provider. Nothing else is refunded
  *                 before Finance has settled it, because it may have gone out.
  *   STILL_HELD    the refund process did what it does, and nothing is on its way for this money
  */
-async function notComing(deps: PaymentSliceDeps, asked: readonly BookingPaymentRecord[], bookingId: string, done: boolean): Promise<"unanswered" | typeof STILL_HELD | null> {
-  const payments = await deps.store.listPaymentsForBooking(bookingId);
+async function notComing(deps: PaymentSliceDeps, asked: readonly BookingPaymentRecord[], b: BookingForPayment, done: boolean): Promise<"unanswered" | typeof STILL_HELD | null> {
+  const payments = await deps.store.listPaymentsForBooking(b.bookingId);
   if (!payments.ok) return null;
   let held = false;
   for (const p of payments.value.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor && x.state !== "reversed" && asked.some((a) => a.id === x.id && a.amountCapturedMinor > 0))) {
     const rows = await deps.store.listRefundsForPayment(p.id);
     if (!rows.ok) return null;
     const under = rows.value.filter((x) => x.state === "requested" || x.state === "pending");
-    if (under.some((x) => x.refundRef === null && x.reason !== "cancelled_before_service")) return "unanswered";
+    if (under.some((x) => x.refundRef === null && x.reason !== refundReason(b))) return "unanswered";
     // One that the provider has finished is booked by its own report, which can be late.
     const sent = rows.value.reduce((sum, x) => sum + (x.state === "succeeded" ? x.amountMinor ?? p.amountCapturedMinor : 0), 0);
     if (!under.length && sent <= p.amountRefundedMinor) held = true;
@@ -188,6 +172,9 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
   if (held.notes === null) {
     // Nothing that can be ended or given back: what the traveller means is for a person to find out.
     if (SETTLED.includes(before)) {
+      const sent = await deps.store.listPaymentsForBooking(b.bookingId);
+      // It was settled only after it was asked for: the cancellation of the booking ends payments by itself.
+      if (before !== "none" && sent.ok && sent.value.some((p) => mine(p) && Date.parse(p.updatedAt) >= Date.parse(r.createdAt))) { await note(settledNote(before), "resolved"); return; }
       await note(`Needs a decision: our records show ${before === "none" ? "no payment in the app" : before === "ended" ? "a payment that ended without money taken" : "that all the money was returned already"}.`);
       return;
     }
@@ -200,18 +187,17 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
   let decide: string | null = null, missing: "unanswered" | typeof STILL_HELD | null = null;
   const between = await read();
   if (between === "captured" || between === "captured_and_pending") {
-    const failed = await failedBefore(deps, payments.value);
-    const asked = isCancelled(b) && !failed ? await requestBookingRefund(deps, { bookingId: b.bookingId, actorUserId: b.travelerId, actorIsAdmin: false, trigger: "cancelled_before_service" }) : null;
-    if (!asked || !asksAgain(asked)) decide = whyPerson(b, r, failed ? FAILED_BEFORE : asked?.body["error"]);
+    const asked = isCancelled(b) ? await refundByTheRules(deps, b, payments.value) : null;
+    if (asked === null || asked === "failed_before" || !asksAgain(asked)) decide = whyPerson(b, r, typeof asked === "string" ? asked : asked?.body["error"]);
     else {
-      missing = await notComing(deps, payments.value, b.bookingId, asked.httpStatus < 300);
+      missing = await notComing(deps, payments.value, b, asked.httpStatus < 300);
       if (missing === STILL_HELD) decide = whyPerson(b, r, STILL_HELD);
     }
   }
   const after = await read(), now = await deps.store.listPaymentsForBooking(b.bookingId), all = now.ok ? now.value : payments.value;
   if (SETTLED.includes(after)) {
-    if (after === "ended" && now.ok && all.every((p) => p.amountCapturedMinor === 0 && !mayStillBeTaken(p))) await deps.store.setBookingPaymentStatus(b.bookingId, "failed", "pending");
-    await note(`${AUTOMATIC}: ${after === "ended" ? "the payment provider ended the payment. Nothing was taken." : "the money was returned."}`, "resolved");
+    if (after === "ended" && now.ok) await nothingIsTaken(deps, b.bookingId, all);
+    await note(settledNote(after), "resolved");
     return;
   }
   if (decide) {

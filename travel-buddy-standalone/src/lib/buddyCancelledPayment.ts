@@ -1,7 +1,7 @@
 /**
  * What the payer of a Buddy booking is told about its payment, on every cancelled booking and on the refund
- * request. Cancelling the booking does not cancel the payment, so a payment is called cancelled or returned
- * only for the words that say the payment provider confirmed it.
+ * request. Cancelling the booking only asks the payment provider to end the payment, so one is called cancelled
+ * or returned only for the words that say the payment provider confirmed it.
  *
  *   none                  no payment was started in the app.
  *   ended                 the provider ended every attempt and nothing was taken.

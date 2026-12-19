@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import { paymentOutcome } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
+import { _setTestStopDeps, paymentOutcome } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import { BOOKING_PAYMENT_STATES } from "../services/payments/bookingPayments/model.js";
 
 const BUDDY = "aaaaaaaa-0000-4000-8000-000000000001", PAYER = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -28,9 +28,9 @@ const attempt = (over: Row = {}): Row => ({
   buyer_market: "VN", seller_market: "VN", amount_captured_minor: 0, amount_refunded_minor: 0, platform_fee_collected_minor: 0, platform_fee_refunded_minor: 0, settlement: null, disputes: {},
   last_snapshot: null, failure_reason: null, provider_cancel_owed: false, payout_id: null, created_at: "2099-07-01T00:00:00Z", updated_at: "2099-07-01T00:00:00Z", ...over });
 const CAPTURED = { state: "succeeded", intent_state: "succeeded", amount_captured_minor: 10000 };
-const ENDED = { state: "canceled", intent_state: "canceled" };
+const ENDED = { state: "canceled", intent_state: "canceled", provider_cancel_owed: false };
 
-let rows: Record<string, Row[]>, broken: Record<string, object>, silent: string | null, stopped: string[], onRead: (table: string) => void;
+let rows: Record<string, Row[]>, broken: Record<string, object>, silent: string | null, stopped: string[], onRead: (table: string) => void, onRpc: (fn: string, args: Row) => { data: unknown; error: object | null };
 const booking = () => rows["rent_buddy_bookings"]![0]!;
 
 /** Only what these routes ask: equality, membership, order and limit over the rows above. */
@@ -59,7 +59,7 @@ function query(table: string) {
 }
 const client = (user: string) => ({
   auth: { getUser: async () => ({ data: { user: { id: user } }, error: null }) },
-  from: query, rpc: async () => ({ data: null, error: null }), channel: () => ({ send: async () => "ok", subscribe: () => {} }), removeChannel: async () => {},
+  from: query, rpc: async (fn: string, args: Row) => onRpc(fn, args), channel: () => ({ send: async () => "ok", subscribe: () => {} }), removeChannel: async () => {},
 });
 
 describe("what is said about a payment", () => {
@@ -110,7 +110,7 @@ describe("cancelling a Buddy booking", () => {
   });
   after(async () => { await new Promise((r) => setTimeout(r, 250)); await new Promise((r) => server.close(r)); _setTestClient(null as any, true); });
   beforeEach(() => {
-    broken = {}; silent = null; stopped = []; onRead = () => {};
+    broken = {}; silent = null; stopped = []; onRead = () => {}; onRpc = () => ({ data: null, error: null });
     rows = {
       feature_flags: [{ enabled: true }],
       rent_buddy_profiles: [{ id: PROFILE, user_id: BUDDY, status: "active", admin_status: "active", cancel_count: 0 }],
@@ -228,6 +228,69 @@ describe("cancelling a Buddy booking", () => {
     assert.deepEqual(await cancel(BUDDY), { status: 200, body: { ok: true } });
     assert.equal(await shown(BUDDY), undefined);
     assert.equal(await shown(PAYER), "pending");
+  });
+
+  describe("asks the processor to end the payment, whoever cancels", () => {
+    const PLAN = "ffffffff-0000-4000-8000-000000000006", OTHER = "ffffffff-0000-4000-8000-000000000007";
+    let asked: string[];
+    beforeEach(() => { asked = []; _setTestStopDeps(() => ({ store: { listPaymentsForBooking: async (id: string) => { asked.push(`${id} ${booking().status}`); return { ok: true, value: [] }; } } }) as any); });
+    after(() => _setTestStopDeps(null));
+    /** The routes that answer a Buddy do not wait for it. */
+    const settled = async () => { for (let i = 0; i < 50 && !asked.length; i++) await new Promise((r) => setTimeout(r, 5)); await new Promise((r) => setTimeout(r, 20)); return asked; };
+    const post = async (who: string, path: string, body: Row) => {
+      _setTestClient(client(who) as any, true);
+      return (await fetch(base.replace(/\/bookings\/.*/, path), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t" }, body: JSON.stringify(body) })).status;
+    };
+    /** The database function that cancels, as a route calls it. */
+    const cancels = (name: string, status: string) => { onRpc = (fn) => { if (fn === name) booking().status = status; return { data: fn === name ? { ok: true } : null, error: null }; }; };
+
+    it("the traveller and the Buddy", async () => {
+      assert.equal((await cancel()).status, 200);
+      assert.deepEqual(await settled(), [`${BOOKING} cancelled_by_traveler`], "once, and after the cancellation was stored");
+      asked = []; booking().status = "scheduled";
+      assert.equal((await cancel(BUDDY)).status, 200);
+      assert.deepEqual(await settled(), [`${BOOKING} cancelled_by_buddy`]);
+    });
+
+    it("a Buddy who gives a quoted booking up, and not one whose release was refused", async () => {
+      booking().rab_quote_version = 1;
+      const release = { action: "release", buddyId: PROFILE, quoteVersion: 1, generation: 0, actionKey: OTHER };
+      cancels("rab_quote_action", "cancelled_by_buddy");
+      assert.equal(await post(BUDDY, `/bookings/${BOOKING}/appointment-actions`, release), 200);
+      assert.deepEqual(await settled(), [`${BOOKING} cancelled_by_buddy`]);
+      asked = []; booking().status = "scheduled";
+      onRpc = (fn) => fn === "rab_quote_action" ? { data: null, error: { code: "P0001", message: "quote_changed" } } : { data: null, error: null };
+      assert.equal(await post(BUDDY, `/bookings/${BOOKING}/appointment-actions`, release), 409);
+      assert.deepEqual(await settled(), []);
+    });
+
+    for (const [action, fn] of [["withdraw", "rab_withdraw_unserved"], ["close", "rab_close_late_rescue"]] as const) {
+      it(`a late booking that is given up: ${action}`, async () => {
+        cancels(fn, "cancelled");
+        assert.equal(await post(PAYER, `/bookings/${BOOKING}/late-rescue`, { action, generation: 0, revision: 0 }), 200);
+        assert.deepEqual(await settled(), [`${BOOKING} cancelled`]);
+      });
+    }
+
+    it("a service plan that is discarded: each of its bookings, and none when it was refused", async () => {
+      rows["rab_service_members"] = [{ plan_id: PLAN, booking_id: BOOKING }, { plan_id: PLAN, booking_id: OTHER }, { plan_id: OTHER, booking_id: PLAN }];
+      const discard = { action: "discard", token: "a".repeat(64) };
+      cancels("rab_plan_discard", "cancelled");
+      assert.equal(await post(PAYER, `/service-plans/${PLAN}/decisions`, discard), 200);
+      assert.deepEqual(await settled(), [`${BOOKING} cancelled`, `${OTHER} cancelled`]);
+      asked = []; onRpc = () => ({ data: null, error: { code: "P0001", message: "plan_changed" } });
+      assert.notEqual(await post(PAYER, `/service-plans/${PLAN}/decisions`, discard), 200);
+      assert.deepEqual(await settled(), []);
+    });
+
+    it("a processor that fails, or a store that cannot be read, does not undo the cancellation", async () => {
+      _setTestStopDeps(() => { throw new Error("not configured"); });
+      assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "pending" } });
+      booking().status = "scheduled";
+      _setTestStopDeps(() => ({ store: { listPaymentsForBooking: async () => ({ ok: false, detail: "down" }) } }) as any);
+      assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "pending" } });
+      assert.equal(booking().status, "cancelled_by_traveler");
+    });
   });
 
   it("cancelling twice is refused the second time, and the booking still shows the payment", async () => {

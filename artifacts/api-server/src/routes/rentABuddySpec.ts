@@ -18,7 +18,7 @@ import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
-import { affectedRows } from "../lib/affectedRows.js";
+import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
 
@@ -1992,7 +1992,7 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
       message: "The booking left 'disputed' before this resolution was applied. Refresh and try again.",
     });
   }
-
+  if (newBookingStatus === "cancelled") void stopPaymentsOf(serviceClient, [String(bookingId)]); // what is still open with the payment provider
   // ── B2: completed_count compensation ────────────────────────────────────────
   // completed_count is incremented once, at buddy-mark-complete time
   // (rentABuddy.ts), which moves the booking to

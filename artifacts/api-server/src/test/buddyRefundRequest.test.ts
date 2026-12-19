@@ -21,6 +21,8 @@ import { createFakePaymentProvider, type FakePaymentProvider } from "../services
 import { guardPaymentProvider } from "../services/payments/PaymentProvider.js";
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
+import { _setTestStopDeps, PAYMENT_STOP_LIMIT_MS, readPaymentOutcome, stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
+import { stopCancelledPayments, STOP_ORDERED, type CancelledPayments } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
@@ -141,13 +143,24 @@ const ask = async (method = "GET", body?: unknown, token: string | null = "t-tra
 const submit = (body: unknown = { reason: "cancelled" }, token?: string) => ask("POST", body, token);
 const told = (r: { status: number; body: Record<string, any> }) => [r.status, r.body["payment"], r.body["request"]?.progress];
 const sweep = () => retryRefundRequests(deps, requests);
+/** Every payment, as many to a page as asked: which of them are due is decided by what it does with each (the real query is in the database suite). */
+const inPages = (size: number): CancelledPayments => async (after) => {
+  const all = attempts().filter((p) => after === null || p.id > after).sort((a, b) => a.id < b.id ? -1 : 1);
+  return { ok: true, value: { last: all.length <= size, rows: all.slice(0, size).map((p) => ({ paymentId: p.id, bookingId: p.bookingId, due: true })) } };
+};
+/** The sweep over the payments of cancelled bookings. */
+const stops = (until?: number) => stopCancelledPayments(deps, inPages(200), until);
+const said = () => readPaymentOutcome(store, BOOKING);
+/** Cancelled the way a route does it: stored first, and then the processor is asked at once. */
+const cancel = async (status = "cancelled_by_traveler") => { seed({ status, cancelledAt: now.toISOString() }); await stopPaymentsOf(null, [BOOKING]); };
+const silentProcessor = () => { deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async () => ({ status: "unavailable", reason: "provider_unreachable", retriable: true }) as any } }; };
 
 before(async () => {
   const app = express().use(express.json()).use("/api", createRefundRequestsRouter(() => deps, () => requests));
   await new Promise<void>((r) => { server = app.listen(0, "127.0.0.1", () => r()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/rent-a-buddy/bookings`;
 });
-after(async () => { await new Promise((r) => setTimeout(r, 250)); await new Promise((r) => server.close(r)); _setTestClient(null as any, true); _setTestServiceClient(null as any); });
+after(async () => { _setTestStopDeps(null); await new Promise((r) => setTimeout(r, 250)); await new Promise((r) => server.close(r)); _setTestClient(null as any, true); _setTestServiceClient(null as any); });
 beforeEach(async () => {
   fake = createFakePaymentProvider({ env: LOCAL }); store = createMemoryStore(); now = BEFORE; flag = true; queue = []; queueDown = {}; meet = null;
   const tax = createFakeTaxProvider({ env: LOCAL });
@@ -156,7 +169,7 @@ beforeEach(async () => {
     provider: enforcePaymentPolicy(guardPaymentProvider(fake, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }), tax, store, ledger: createMemoryLedger(),
     paymentsOperational: () => ({ operational: true, reason: "ok" }), bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: () => `id-${++n}`, now: () => now,
   };
-  _setTestClient(client as any, true); _setTestServiceClient(client as any);
+  _setTestClient(client as any, true); _setTestServiceClient(client as any); _setTestStopDeps(() => deps);
   seed();
   const r = await startRecipientOnboarding(deps, { userId: BUDDY, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
   fake.control.setRecipientOnboarding(String(r.body["recipientRef"]), "verified");
@@ -257,12 +270,12 @@ describe("money was taken", () => {
 
   it("the same while the processor does not answer: a person decides, and the open attempt is still being ended", async () => {
     await twoAttempts(); await takenLate(); await heard();
-    seed({ status: "cancelled_by_buddy" }); now = AFTER;
+    seed({ status: "cancelled_by_traveler" }); now = AFTER;
     const answering = deps;
     deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async () => ({ status: "unavailable", reason: "provider_unreachable" }) as any } };
     assert.deepEqual(told(await submit()), [201, "captured_and_pending", "support"]);
     deps = answering;
-    assert.match(noted()!, /^Automatic, and needs a decision: .*The Buddy cancelled it, which is a full refund by the rules\. Another payment attempt is still being ended\.$/);
+    assert.match(noted()!, /^Automatic, and needs a decision: the booking had already started when the refund was asked for\. Another payment attempt is still being ended\.$/);
     assert.equal(await sweep(), 1);
     assert.deepEqual([await atProcessor(1), await sweep()], ["canceled", 0]);
     assert.match(queue[0]!.notes!, /^Needs a decision: /);
@@ -616,6 +629,210 @@ describe("the request itself", () => {
   });
 });
 
+describe("cancelling the booking ends its payment, without a refund request", () => {
+  for (const [status, reason] of [["cancelled_by_traveler", "requested_by_payer"], ["cancelled_by_buddy", "requested_by_recipient"], ["cancelled", "service_unavailable"]] as const) {
+    it(`${status}: every attempt that is still open is ended at the processor, also one that failed at the bank`, async () => {
+      await twoAttempts();
+      const real = deps.provider.cancelPaymentIntent, reasons: string[] = [];
+      deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: (r) => { reasons.push(r.reason); return real(r); } } };
+      await cancel(status);
+      assert.deepEqual([await atProcessor(0), await atProcessor(1), reasons], ["canceled", "canceled", [reason, reason]]);
+      assert.deepEqual([await said(), store.bookings.get(BOOKING)!.paymentStatus, queue.length], ["ended", "failed", 0]);
+      assert.notEqual((await confirm()).httpStatus, 200, "a late confirmation takes nothing");
+      await stops(); await heard();
+      assert.deepEqual([taken(), reasons.length], [0, 2], "and it is not asked again");
+    });
+  }
+
+  it("the processor is down: the cancellation stands, the payment reads pending, and it is asked again until it is confirmed", async () => {
+    await checkout();
+    const answering = deps;
+    silentProcessor();
+    await cancel();
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual([store.bookings.get(BOOKING)!.status, await said(), await atProcessor()], ["cancelled_by_traveler", "pending", "requires_confirmation"]);
+      assert.deepEqual([attempts()[0]!.providerCancelOwed, attempts()[0]!.failureReason], [true, STOP_ORDERED], "the order is on record, and the owner's report names it");
+      later(HOUR); assert.equal(await stops(), 1);
+    }
+    deps = answering;
+    later(HOUR); await stops();
+    assert.deepEqual([await said(), await atProcessor(), store.bookings.get(BOOKING)!.paymentStatus], ["ended", "canceled", "failed"]);
+  });
+
+  it("the processor does not answer at all: the cancellation does not wait for it, and it is ended when the answer comes", async () => {
+    await checkout();
+    const real = deps.provider.cancelPaymentIntent;
+    let answer!: () => void; const slow = new Promise<void>((r) => { answer = r; });
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async (r) => { await slow; return real(r); } } };
+    const began = Date.now();
+    await cancel();
+    const waited = Date.now() - began;
+    assert.ok(waited >= PAYMENT_STOP_LIMIT_MS - 50 && waited < PAYMENT_STOP_LIMIT_MS + 5000, `${waited} ms`);
+    assert.equal(await said(), "pending");
+    answer();
+    for (let i = 0; i < 100 && await said() !== "ended"; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual([await said(), await atProcessor()], ["ended", "canceled"]);
+  });
+
+  it("stopped between the cancellation and the question to the processor: the sweep asks, with nothing else on record", async () => {
+    await checkout(); seed({ status: "cancelled", cancelledAt: now.toISOString() });
+    assert.equal(await stops(), 1);
+    assert.deepEqual([await said(), await atProcessor()], ["ended", "canceled"]);
+  });
+
+  it("the payer's confirmation arrives first: pending until the capture is on record, then refunded in full once", async () => {
+    await checkout(); assert.equal((await confirm()).httpStatus, 200);
+    await cancel();
+    assert.deepEqual([await said(), await atProcessor(), refunds().length], ["pending", "succeeded", 0]);
+    await stops();
+    assert.deepEqual([await said(), refunds().length], ["pending", 0], "the processor's word alone is not the capture on our books");
+    later(HOUR); await heard();
+    assert.deepEqual([await said(), taken(), refunds().length], ["captured", 4400, 0]);
+    await stops(); await stops();
+    assert.deepEqual(refunds().map((r) => [r.reason, r.requestedByRole]), [["cancelled_before_service", "traveler"]]);
+    assert.equal(await said(), "captured", "asked for is not returned");
+    await heard(); await stops();
+    assert.deepEqual([await said(), refunds().length], ["returned", 1]);
+  });
+
+  it("the capture is recorded only after the start: the time of the cancellation decides", async () => {
+    await checkout(); await confirm(); await cancel();
+    now = AFTER; await heard(); await stops(); await heard();
+    assert.deepEqual([await said(), refunds().length], ["returned", 1]);
+  });
+
+  for (const [status, want, why] of [["cancelled_by_traveler", "captured", "the rules leave it to support"], ["cancelled_by_buddy", "returned", "the Buddy cancelled, which is a full refund"], ["cancelled", "captured", "the rules leave it to support"]] as const) {
+    it(`cancelled after the start and taken all the same, ${status}: ${why}`, async () => {
+      await checkout(); await confirm(); now = AFTER;
+      await cancel(status); await heard(); await stops(); await stops(); await heard();
+      assert.deepEqual([await said(), refunds().length], [want, want === "returned" ? 1 : 0]);
+      if (want === "returned") assert.deepEqual([refunds()[0]!.reason, refunds()[0]!.requestedByRole], ["provider_cancelled", "buddy"]);
+    });
+  }
+
+  it("taken and recorded before the processor was asked for the first time: the processor's own time tells", async () => {
+    fake.control.advanceClock(now.getTime() - fake.control.nowMs() + 30_000);
+    await checkout(); seed({ status: "cancelled", cancelledAt: now.toISOString() });
+    await takenLate(); later(60_000); await heard();
+    assert.deepEqual([attempts()[0]!.state, attempts()[0]!.failureReason], ["succeeded", null]);
+    await stops(); await heard();
+    assert.deepEqual([await said(), refunds().length], ["returned", 1]);
+  });
+
+  it("paid before it was cancelled: nothing is refunded by itself, also when its record is written again later", async () => {
+    fake.control.advanceClock(now.getTime() - fake.control.nowMs());
+    await paid(); later(HOUR); await cancel();
+    store.payments.set(attempts()[0]!.id, { ...attempts()[0]!, updatedAt: new Date(now.getTime() + HOUR).toISOString() });
+    later(2 * HOUR); await stops();
+    assert.deepEqual([await said(), refunds().length], ["captured", 0]);
+    assert.equal((await submit()).status, 201);
+    assert.equal(refunds().length, 1, "the traveller asks for it");
+  });
+
+  it("a refund request for what the Buddy cancelled after the start goes on by itself too, and is the same refund", async () => {
+    await paid(); now = AFTER; await cancel("cancelled_by_buddy");
+    assert.equal(refunds().length, 0, "it was paid before, so the traveller asks");
+    assert.deepEqual(told(await submit()), [201, "captured", "waiting"]);
+    await sweep(); await stops();
+    assert.deepEqual(refunds().map((r) => [r.reason, r.requestedByRole]), [["provider_cancelled", "buddy"]]);
+    await heard(); await sweep();
+    assert.deepEqual(told(await ask()), [200, "returned", "finished"]);
+  });
+
+  it("two attempts that are both taken after it: all of it is returned, each once", async () => {
+    await twoAttempts();
+    await Promise.all([cancel(), takenLate()]); // the processor takes the first before it is asked to end it
+    await heard();
+    for (let i = 0; i < 4; i++) { later(HOUR); await stops(); await heard(); }
+    const all = attempts();
+    assert.ok(taken() > 0);
+    assert.deepEqual(all.map((p) => p.amountCapturedMinor - p.amountRefundedMinor), all.map(() => 0));
+    assert.equal(refunds().length, all.filter((p) => p.amountCapturedMinor > 0).length);
+    assert.match(await said(), /^returned$/);
+  });
+
+  it("a refund that the provider gave up on is not sent again by every sweep", async () => {
+    await checkout(); await confirm(); await cancel(); await heard(); await stops();
+    const r = refunds()[0]!;
+    store.refunds.set(r.id, { ...r, state: "failed" });
+    for (let i = 0; i < 3; i++) { later(HOUR); await stops(); }
+    assert.equal(refunds().length, 1);
+  });
+
+  it("a booking that stands is left alone, and one whose payment cannot be read waits for the next sweep", async () => {
+    await checkout();
+    await stopPaymentsOf(null, [BOOKING]); await stops();
+    assert.deepEqual([await atProcessor(), attempts()[0]!.failureReason, attempts()[0]!.providerCancelOwed], ["requires_confirmation", null, false]);
+    seed({ status: "cancelled", cancelledAt: now.toISOString() });
+    store.failNext("listPaymentsForBooking"); await stops();
+    assert.equal(await atProcessor(), "requires_confirmation");
+    store.failNext("loadBooking"); await stopPaymentsOf(null, [BOOKING]);
+    assert.equal(await atProcessor(), "requires_confirmation", "and asking at once does not throw");
+    await stops();
+    assert.equal(await atProcessor(), "canceled");
+  });
+
+  it("a checkout was still at work: its payment is found under its key and ended, and is never handed to the payer", async () => {
+    const tax = deps.tax!, answers = new Map<string, ReturnType<typeof tax.computeTax>>();
+    deps = { ...deps, tax: { ...tax, computeTax: (q) => { const k = JSON.stringify(q); if (!answers.has(k)) answers.set(k, tax.computeTax(q)); return answers.get(k)!; } } };
+    const real = deps.provider.createPaymentIntent;
+    let made!: { intentRef: string; chargeModel: any; recipientRef: string | null };
+    const working = { ...deps, provider: { ...deps.provider, createPaymentIntent: async (r: Parameters<typeof real>[0]) => {
+      const answer = await real(r); made = (answer as any).value;
+      await cancel(); // while the processor's answer is on its way
+      return answer;
+    } } };
+    const r = await startBookingCheckout(working, { bookingId: BOOKING, actorUserId: TRAVELER });
+    assert.ok(r.httpStatus >= 400 && !JSON.stringify(r.body).includes("clientSecret"), JSON.stringify(r));
+    const answered = async () => [await said(), (await fake.getPaymentIntent(made) as any).value.state];
+    // The Finance branch's checkout ends it by itself. This one leaves it to the sweep.
+    if (await said() !== "ended") assert.deepEqual(await answered(), ["pending", "requires_confirmation"]);
+    later(61_000); await stops();
+    assert.deepEqual(await answered(), ["ended", "canceled"]);
+  });
+
+  it("with a refund request under way at the same time: one answer for the traveller, and no work for support", async () => {
+    await checkout();
+    const real = deps.provider.cancelPaymentIntent; let first = true;
+    // The request is stored, and before it is worked on the cancellation has ended the payment.
+    const lists = store.listPaymentsForBooking.bind(store);
+    seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    deps = { ...deps, store: { ...store, listPaymentsForBooking: async (id) => { if (first && queue.length) { first = false; later(1000); await stopPaymentsOf(null, [BOOKING]); } return lists(id); } }, provider: { ...deps.provider, cancelPaymentIntent: real } };
+    assert.deepEqual(told(await submit()), [201, "ended", "finished"]);
+    assert.deepEqual([queue[0]!.status, noted()], ["resolved", "Automatic: the payment provider ended the payment. Nothing was taken."]);
+  });
+
+  describe("the sweep over many", () => {
+    /** `n` more cancelled bookings with an open attempt, whose ids come before the real one's. */
+    async function crowd(n: number) {
+      await checkout(); seed({ status: "cancelled", cancelledAt: now.toISOString() });
+      const p = attempts()[0]!, b = store.bookings.get(BOOKING)!;
+      store.payments.delete(p.id);
+      for (let i = 0; i < n; i++) {
+        const id = `0-${String(i).padStart(4, "0")}`;
+        store.bookings.set(`b-${id}`, { ...b, bookingId: `b-${id}` }); store.payments.set(id, { ...p, id, bookingId: `b-${id}`, intentRef: `nowhere-${i}`, idempotencyKey: id });
+      }
+      store.payments.set("9-real", { ...p, id: "9-real" });
+      return async () => (await fake.getPaymentIntent({ intentRef: p.intentRef!, chargeModel: p.chargeModel, recipientRef: p.recipientRef }) as any).value.state;
+    }
+
+    it("payments that never end do not stand in front of the others, and each has its turn before any has a second", async () => {
+      const state = await crowd(230), real = deps.provider.cancelPaymentIntent, turns: string[] = [];
+      deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async (r) => { turns.push(r.intent.intentRef); return real(r); } } };
+      let sweeps = 0;
+      while (await state() !== "canceled" && sweeps < 9) { sweeps++; assert.ok(await stopCancelledPayments(deps, inPages(60)) <= 50); later(HOUR); }
+      assert.deepEqual([await state(), sweeps, new Set(turns.slice(0, 231)).size], ["canceled", 5, 231]);
+    });
+
+    it("a slow processor does not hold the other work up: a sweep ends in time and the next goes on from there", async () => {
+      const state = await crowd(3);
+      assert.equal(await stops(Date.now() - 1), 0);
+      assert.equal(await stops(), 4);
+      assert.equal(await state(), "canceled");
+    });
+  });
+});
+
 describe("the sweep", () => {
   const OTHER = "dddddddd-0000-4000-8000-000000000005";
   const row = (id: string, over: Partial<RefundRequestRow> = {}): RefundRequestRow => ({ id, bookingId: BOOKING, reporterId: TRAVELER, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString(), ...over });
@@ -674,9 +891,11 @@ describe("where it runs", () => {
       startBuddyRequestSweeper();
       assert.ok(tick, "a pass is planned");
       tick();
-      for (let i = 0; i < 100 && !asked.includes("rent_buddy_support_reports.like(admin_notes,Automatic%(auto ________))"); i++) await new Promise((r) => real(r, 10));
+      for (let i = 0; i < 100 && !asked.some((a) => a.startsWith("rent_buddy_booking_payments.limit(")); i++) await new Promise((r) => real(r, 10));
     } finally { stopBuddyRequestSweeper(); globalThis.setTimeout = real; }
     const mine = asked.filter((a) => a.startsWith("rent_buddy_support_reports."));
     for (const part of ["eq(category,refund_request)", "eq(status,open)", "is(admin_notes,)", "like(admin_notes,Automatic%(auto ________))"]) assert.ok(mine.some((a) => a.endsWith(part)), `${part} in ${mine.join(" ")}`);
+    assert.ok(asked.includes("rent_buddy_booking_payments.in(rent_buddy_bookings.status,cancelled,cancelled_by_traveler,cancelled_by_buddy)"), "and with the payments of cancelled bookings");
+    assert.ok(asked.includes("rent_buddy_booking_payments.order(id,[object Object])"), "page by page, so in one order");
   });
 });

@@ -120,7 +120,7 @@ let served: Promise<string> | undefined;
 const serve = () => served ??= (async () => {
   const app = express();
   app.use(express.json());
-  for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy"]) app.use((await import(`../../routes/${name}.ts`)).default);
+  for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy", "rentABuddySpec"]) app.use((await import(`../../routes/${name}.ts`)).default);
   const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
   app.use(createRentABuddyPaymentsRouter(() => buddyDeps)); app.use((await import("../../routes/rentABuddyRefundRequests.ts")).createRefundRequestsRouter(() => buddyDeps));
   // As routes/trips.ts mounts it.
@@ -164,6 +164,9 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
     return { status: r.status, body: await r.json().catch(() => null) };
   },
   recover: (apply: boolean) => fares.recoverFareChargebacks(ledger, apply), refundRequests: async () => (await import("../../lib/rentBuddyRequestSweeper.ts")).retryTravellerRefundRequests(bridge.client as never, buddyDeps),
+  /** From here on a cancellation reaches the fake processor at once. Without it payments are not configured, as in production today. */
+  stopAtOnce: async () => (await import("../../services/payments/bookingPayments/cancelledBookingPayment.ts"))._setTestStopDeps(() => buddyDeps),
+  stopCancelled: async () => (await import("../../lib/rentBuddyRequestSweeper.ts")).stopPaymentsOfCancelledBookings(bridge.client as never, buddyDeps),
   // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
   bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
 };
