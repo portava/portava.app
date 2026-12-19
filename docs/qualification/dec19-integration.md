@@ -27,3 +27,9 @@ At `164a924d9`, Buddy report privacy and the administrator alert queue joined Ro
 ## Trail cancellation and shared fares
 
 Integrated the [Trail payment decisions](rc-capture-withdrawal/README.md#decisions) at `7cd1196e3`. The branch had passed [capture and withdrawal](https://github.com/portava/portava.app/actions/runs/50445046843) and [CI](https://github.com/portava/portava.app/actions/runs/50445046833) before integration. The merged route registry retains the payment and safety screens, and capability tests now require the 4391 and 4395 contracts. The mobile selection passed 187 component and 28 Node tests. The [drain and rollback procedure](rc-capture-withdrawal/DRAIN.md) applies before any deployment. The test processor cannot certify actual payment cancellations, delayed webhooks or release of real holds.
+
+## Trip invite rollout
+
+**First installation cancels existing invite links.** The [4396 migration](../../artifacts/api-server/src/migrations/4396_trip_invite_access.sql) moves link access to the API. Hosts will need to issue replacements. The [rollback](../../db/rollback/2026-12-18-4396-trip-invite-access-rollback.sql) removes the migration receipt only. It leaves old links cancelled and keeps direct access closed. No hosted migration was applied during integration.
+
+The original [invite branch CI](https://github.com/portava/portava.app/actions/runs/50444517236) predates the merge. The combined client passed 11 session tests and 10 result-mapping tests. Verify the combined database and HTTP suites before rollout.

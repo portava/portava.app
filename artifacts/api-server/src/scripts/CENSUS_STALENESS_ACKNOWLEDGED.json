@@ -965,7 +965,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "fba2316a37608dc64c98886a844adfeceacb9706",
+        "artifacts/api-server/package.json": "e2d18b81e028f4a221a52257dc49c2b1feeeb72f",
         "travel-buddy-standalone/app/search.tsx": "4719f0b9a8947fcb1e0c3f8869b095f94b5d62f1",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
@@ -1045,7 +1045,8 @@
       "review20261218TrailAssignments": "59b39c6f3 uses the authenticated administrator and the database assignment for Trail audit and trend diagnostics. The legacy path requires a matching 3486 receipt, absent retention receipts and two missing procedures. The PR 827 SQL under test/db/proposals is a pinned schema reference. The mounted tests exercise two policies on isolated copies. No Trip operation, production grant or retention policy changed.",
       "review20261218PulseVisit": "bcfeb39f1 retires the feed and attribution session together across account, focus, mode and location changes or an access refusal. Live Pulse visibility still supplies recommendation and serve identifiers. Local editorial dismissal now binds to the current batch, kind and subject. No server ranking, attribution or durable dismissal changes.",
       "review20261218CiRepairs": "package.json registers roamUpcomingPlans.test.ts, which no CI job ran. The ecosystem report suite picks its request-log source with the production probe, because 4059 is not in this chain. The three PR 827 SQL copies are renamed with unchanged bytes. No Discovery behavior changes.",
-      "review20261219RoamAndSafety": "The package test command adds Roam withdrawal and Buddy report privacy tests without changing Discovery test selection."
+      "review20261219RoamAndSafety": "The package test command adds Roam withdrawal and Buddy report privacy tests without changing Discovery test selection.",
+      "review20261219TrailAndInvites": "Test registration now includes Trail payment notices and invite-link authority without changing Discovery behavior."
     },
     {
       "census": "census-telegraph.md",
@@ -1930,7 +1931,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "8f53480bf709b01ea368ab97057f3b7de5112d49",
+        "docs/architecture/telegraph-phase0-inventory.md": "38a79b19179541c99cb9da9f118b52872e2771ee",
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -1993,7 +1994,8 @@
       "review20261218Combined": "The public event list filters a requested country before paging. It adds no conversation access or delivery operations. The updated inventory still identifies 64 messaging migrations among 1075 files.",
       "review20261218Posts": "4378 counts account post dispositions and preserves third-party comment replies. No messaging table added. The inventory still lists 64 messaging references among 1076 migrations.",
       "review20261218LegacyOffset": "The opt-in inbox grace interval retains positions for recently dismissed, read or expired rows on later offset pages only. It excludes retired rows from returned notices and preserves viewer and category filters. Default, first-page and cursor behavior stay unchanged. A bounded offset mitigation does not certify reliable delivery, physical deletion, or device behavior.",
-      "review20261219RoamAndSafety": "The admin list excludes the operator\u2019s own Buddy alerts. The alert notifier adds a generic notice, not a conversation. The inventory counts 64 messaging migrations among 1091."
+      "review20261219RoamAndSafety": "The admin list excludes the operator\u2019s own Buddy alerts. The alert notifier adds a generic notice, not a conversation. The inventory counts 64 messaging migrations among 1091.",
+      "review20261219TrailAndInvites": "4395 and 4396 increase the inventory to 1093 migrations. The same 64 migrations reference messaging tables."
     },
     {
       "census": "census-compass.md",
@@ -4531,9 +4533,9 @@
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "010787c9cf37c7bb8058fe4a9cdebff2fe7d9208",
         "artifacts/api-server/src/test/db/buddyReviewedRefund.db.test.ts": "f4f8b7adf803ea3559593648a9c3a3eda0beb776",
         "artifacts/api-server/src/test/db/moneyPathBoundaries.db.test.ts": "5efac5f22d0f52b82f44674c6720373e67704c4e",
-        "artifacts/api-server/src/test/db/paidChangeWorker.ts": "3fb49228a2ec6e37188630a5d84adfc1e393dc0f",
-        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "4bcc617f260a5bc5b29b4ec9729273aa661d0712",
-        "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "12efb065f3fc282ca1f488521200132e8440da72",
+        "artifacts/api-server/src/test/db/paidChangeWorker.ts": "936733a34d100c6b7e4606c1238647ac120bfb69",
+        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "56537fbc30ebf7fddbdc7c723c0a0cffff1cc5e7",
+        "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "7693bc1ac9dbd705d3a1f3023163930105e09db6",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "8a41b8220c94eef7158c475c6faa9c06245bebde",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql": "9b53065648523837ce0e56759fbb85441432b83c",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.sql": "b09a57c00e494c3c8494eabf8b6a3e8ccd498c1e",
@@ -4548,13 +4550,13 @@
         "artifacts/api-server/src/test/db/trailFareDisputeClient.ts": "829441600b38c3f076f3db068a9380eb41faa416",
         "artifacts/api-server/src/test/db/trailFareRollbackReceipt.db.test.ts": "7fd9279d869a035282ef9da60cd637fd13d0c129",
         "artifacts/api-server/src/test/db/trailFreshFundingEvidence.db.test.ts": "cab46fdb485f43c0847093af8d4dcc73b6027361",
-        "artifacts/api-server/src/test/db/trailPaidChangeTerms.db.test.ts": "1374d974d0b7016246d707daae8a8756454178ee",
-        "artifacts/api-server/src/test/db/trailPaidInterruptions.db.test.ts": "75392651fd8f3abe903d3f40d623a5f51bc023ef",
+        "artifacts/api-server/src/test/db/trailPaidChangeTerms.db.test.ts": "b07f44a29674a2e0a80bf5e2dfad514b19ecb3f5",
+        "artifacts/api-server/src/test/db/trailPaidInterruptions.db.test.ts": "d9d009f471fb59ee3876520a04230248518a88be",
         "artifacts/api-server/src/test/db/trailPaidReconciliation.db.test.ts": "30968cf4c3b6e3fc52178d3805b648d066490bea",
         "artifacts/api-server/src/test/db/trailPaidReplacement.db.test.ts": "b5d2d4c32cfd3eb9b22b664d0637c88123f74ccf",
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "c3dbcff0f35760974384fa09082696cbf43f0027",
-        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "9f96145bc04086ad1bc6138743d1bb0de2fc7140",
-        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "21719bbaace0b1ab91dc21051284fcd3bdd1295f",
+        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "1c31b38b4b4130b19ddb80e1bcea20380d53c715",
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "e6186f140fe76a85d9692034a9648e4389754e68",
         "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "f8a0a22a92d05f072fd224278084f9aec4d51118",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanSettingsSheet.tsx": "72964f64fab53f1f64100a6922d298a64f988f18",
         "travel-buddy-standalone/src/components/trip/NeighborhoodMatchSheet.tsx": "6f7420ec421b8651f371d99fbcc69b37cfaabac1",
@@ -4582,7 +4584,7 @@
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "a3ead4f80d3491919e69846da5266312c1fd15f3",
         "artifacts/api-server/src/test/db/notificationDispatch.db.test.ts": "6ce67fb039fa6779a032f87af1a821172fe6ac8a",
         "artifacts/api-server/src/lib/pushWithRetry.ts": "6f73eecadebcfca0d5a87d35a47de3d8617eee67",
-        "travel-buddy-standalone/app/trip/[id].tsx": "0f68bb229881d0de44e96d918144b51a2e552b74",
+        "travel-buddy-standalone/app/trip/[id].tsx": "45e460f84b83e8f1e9e859a0c9ed4d1623136c4d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "61898096b395b0cf00fafd07a6c1bdb6c484b453",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "travel-buddy-standalone/src/components/TripPage.tsx": "5a63b012ccca0385c6566b86ff9703fe9ed59a0f",
@@ -4601,7 +4603,7 @@
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
         "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "93c9381b1ddd13ea1cd5988ee9d3d30c578f9839",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "b22913efcf13d30658b5fee91a8a92825cc2aef1",
-        "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "b69a697db0e64c41409f3a200e8f7f17667e7989",
+        "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
         "artifacts/api-server/src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql": "4b428285553e0bc4901f3eb956b98bf0ea3cecd8",
         "artifacts/api-server/src/test/db/discoveryReportSources.db.test.ts": "15a302c635b74ebc80ca59b2421730356cd006cc",
@@ -4611,7 +4613,7 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "91ab7940191b974ca05c5caf394400ef82d63196",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "8df58bef01e6825607db93372722853618a285fd",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "aa36c1b292278df5d5711f49923e2810f7783605",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "9121460208cda3dda75de7a939a9f9bf33e53dbe",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "f7fd855018d26967f68a37d1c76193beba1d79b4",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "3512fd7da10ab813e1d2a8501e524d91bb1bdfa7",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "e67f3d875007ed5228cff2dab3699fa3c4acafce",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
@@ -4727,7 +4729,8 @@
       "review20261218BuddyPreflight": "b95617e8c adds two rollback-only database tests for the read-only deletion report. They distinguish a missing rescue response read from an empty result. No trip reservation, worker, retention rule or deployed grant changes.",
       "review20261218CiRepairs": "Repairs to tests that could not run in the disposable PostgreSQL job; no server, worker or migration changes. The Buddy API test process accepts localhost as loopback, its teardown no longer waits for a process that already ended, and its push status uses 4387's wording. trailCompetingFunds C4 queues the withdrawal ahead of the claim, because 4385 makes both wait for one lock. The Roam withdrawal and Discovery report proposal suites move to src/test/db so the job runs them; the Roam suite steps back 4390-4388 inside its rolled-back transaction because its proposal predates 4388. The three PR 827 SQL copies are renamed with unchanged bytes. The 3932 flag test in postconditionAmendments moves inside a describe with its assertions unchanged, so the node job without a database no longer counts it as a skipped test.",
       "review20261219RoamAndSafety": "4391 promotes the withdrawal proposal into the release with a paired rollback. Rehearsal removes it before 4363 and restores it last. Updated booking and mixed fixtures exercise that order, withdrawal and consent. The fallback on trip detail keeps withdrawal reachable. Three Buddy SQL suites check who reads alerts, repeat safety exits and report delivery. These checks do not establish deployment.",
-      "review20261218TripInvites": "The invite-link routes ask whether the link's creator may invite, with the create route's own canEditTrip rule and the trip's event log (inviteLinkAuthority.ts). Migration 4396 leaves trip_invite_links to the API, drops trips_insert_test and cancels the links that exist. Accept names an ended trip with preview's reason, trip_inactive. TR104 (who may invite) and TR112 (client writes denied by default) stay C: both rules now also cover invite links, and nobody gains access. The two tripInviteAccess suites and their copy helper run on disposable local databases. No deployment."
+      "review20261218TripInvites": "The invite-link routes ask whether the link's creator may invite, with the create route's own canEditTrip rule and the trip's event log (inviteLinkAuthority.ts). Migration 4396 leaves trip_invite_links to the API, drops trips_insert_test and cancels the links that exist. Accept names an ended trip with preview's reason, trip_inactive. TR104 (who may invite) and TR112 (client writes denied by default) stay C: both rules now also cover invite links, and nobody gains access. The two tripInviteAccess suites and their copy helper run on disposable local databases. No deployment.",
+      "review20261219TrailAndInvites": "The payment tests cover cancellation against capture, release of holds, shared fare recovery, stale notices and order-dependent postconditions. The cancelled trip still routes to outstanding payment follow-up. The invite-link policy and SQL fixtures are reviewed separately. No live processor result is inferred."
     },
     {
       "census": "census-map.md",
@@ -5709,7 +5712,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
         "artifacts/api-server/src/routes/events.ts": "47b8c9ccef7de3044efebdc7387f4118d7ee353d",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "646ee9c0967b33fa2b7c28d109de86121966042e",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "e66ebcecd7dcb957d3e805685572480c3608e87d",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "eb6e2e90e0dff43586259e6b6722a1f24954ac91",
@@ -5758,7 +5761,8 @@
       "review20261215pr833": "2026-12-15 PR #833 (RAB auto-release parity): TrustEventService.ts: recordTrustEvent still refuses to write when the trust_engine_enabled switch or a cap-window count cannot be read. It now reports those refusals as skipReason 'flag_unreadable' / 'cap_unreadable' instead of folding them into 'flag_off' / 'daily_cap'. isTrustEnabled still returns false for an unreadable switch. countInWindow returns null instead of Infinity on a failed read, and the caller still treats that as at cap. No event is written in any case where one was not written before, and dedup, caps, severity routing and the ledger shape are unchanged. trustMutualRings.test.ts: the source-shape assertion follows the reviewer-earning call, which now reads the reviewee from the release claim (claim.revieweeId); it still requires counterpartyUserId to name the reviewee. NO ROW MOVES.",
       "review20261218ServeClock": "Pulse serve receipts reuse the ISO timestamp captured for the live request. This moves the time from batch preparation to request evaluation. Card selection, audience checks, ranking eligibility, Trip state and trust decisions are unchanged. No delivery or viewport evidence is inferred.",
       "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
-      "review20261219RoamAndSafety": "The existing owner column mapping is exported for the case filter. No change to scoring or who owns the content."
+      "review20261219RoamAndSafety": "The existing owner column mapping is exported for the case filter. No change to scoring or who owns the content.",
+      "review20261219TrailAndInvites": "eventFailedReads simulates an unavailable cancellation service so the pending fare survives until recovery. No change to Trust read or score policy."
     },
     {
       "census": "census-wall.md",
@@ -6967,7 +6971,7 @@
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "7269453fd9154462d0c805fbe8d1f9b0e754a37f",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "2db12a7f1e84b955ee262937dff2fcd1bcb0d9ad",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
-        "travel-buddy-standalone/app/trip/[id].tsx": "0f68bb229881d0de44e96d918144b51a2e552b74",
+        "travel-buddy-standalone/app/trip/[id].tsx": "45e460f84b83e8f1e9e859a0c9ed4d1623136c4d",
         "artifacts/api-server/src/routes/compass.ts": "2f5ad76357a8519b01db96ef094c6c7346d88297",
         "artifacts/api-server/src/routes/discovery.ts": "67529bd0b68dcbdcf45155c0268c22e6c5d4e753",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
@@ -6995,7 +6999,8 @@
       "review20261217LivePulse": "The notification stream rechecks the active session before delivery and bounds outstanding content. Trip readiness clears stale summaries and sequences refreshes. Neither changes the Layover cohort, connection deadline, departure calculation or write path.",
       "review20261218DecisionWindow": "L217 still compares stored computation rows and counts incompatible versions as refusals. The separate decision window now distinguishes engine mismatch from read failure and preserves truncation. All five decision metrics are withheld for an incompatible window. This changes report availability without changing replay arithmetic or providing the historical production rows still needed for qualification.",
       "review20261218ReportSources": "787eb26f5 passes the original exposure timestamp to the asynchronous comparison at cache A, cache B and fresh ranking. No candidate filter, viewer check, ordering, response, location or itinerary input changed. Reports now reject incomplete retention windows. This review covers source compatibility only, without remeasuring hosted behavior.",
-      "review20261219RoamAndSafety": "Trip detail keeps Roam withdrawal reachable while the full Roam panel is off. Admin notices filter the operator\u2019s own Buddy cases. No change to Layover entry, eligibility or ranking."
+      "review20261219RoamAndSafety": "Trip detail keeps Roam withdrawal reachable while the full Roam panel is off. Admin notices filter the operator\u2019s own Buddy cases. No change to Layover entry, eligibility or ranking.",
+      "review20261219TrailAndInvites": "The cancelled trip view retains Trail payment follow-up. No change to Layover access or itinerary matching."
     }
   ],
   "retired": [
