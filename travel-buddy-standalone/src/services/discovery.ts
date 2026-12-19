@@ -2,6 +2,7 @@
  *  when signed out; sent WITH the viewer's token when signed in, and device-cached per viewer (VIEWER SCOPE, foot of file). */
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
+import { searchCityName } from '../lib/searchCityName.ts';
 import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
@@ -785,7 +786,7 @@ export async function getDiscoveryPlaces(
   if (!base) return { ok: false, error: 'API not configured' };
 
   const params = new URLSearchParams({
-    destination,
+    destination: searchCityName(destination),
     category,
     radiusKm: String(filters.radiusKm),
     page: String(page),
@@ -946,7 +947,7 @@ export async function getDiscoveryCategoryCountsBatch(
 ): Promise<DiscoveryCountsResult> {
   const base = apiBase();
   if (!base) return { counts: {} };
-  const params = new URLSearchParams({ destination, radiusKm: String(radiusKm) });
+  const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   try {
@@ -1029,7 +1030,7 @@ export async function getDiscoveryFeed(
   }
 
   const params = new URLSearchParams();
-  if (destination) params.set('city', destination);
+  if (destination) params.set('city', searchCityName(destination));
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   if (radiusKm != null) params.set('radiusKm', String(radiusKm));
@@ -1206,7 +1207,7 @@ export async function searchUnified(
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
   if (opts?.tz)          params.set('tz',   opts.tz);
-  if (opts?.city)        params.set('city', opts.city);
+  if (opts?.city)        params.set('city', searchCityName(opts.city));
   if (opts?.intentParams) {
     for (const [k, v] of Object.entries(opts.intentParams)) {
       if (v) params.set(k, v);
@@ -1271,7 +1272,7 @@ export async function getSearchSuggestions(
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
   if (opts?.lng != null) params.set('lng', String(opts.lng));
-  if (opts?.city) params.set('city', opts.city);
+  if (opts?.city) params.set('city', searchCityName(opts.city));
 
   try {
     const res = await fetch(`${base}/api/discovery/suggest?${params}`, privateRead(token, signal));
