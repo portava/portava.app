@@ -1946,7 +1946,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "9e3128df0ab8f8998379e1b5c675f46d6de6900b",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "7c57b56d7f580f14bb7c9044cfbced47818ac553",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "7a7173df398b1af5d935bc712824c14c1a47a6da",
-        "artifacts/api-server/src/routes/events.ts": "fe71661042e94ca06fb678fc91077d78a569cdd9",
+        "artifacts/api-server/src/routes/events.ts": "28d4ffb8a0b01a3a8288b82725abae5ebd4445fd",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "0c104076dfd5fbec17c698f20b9326d28231305e",
@@ -2008,7 +2008,8 @@
       "review20261219MediaFiles": "Event cover changes require ownership or a retained cover and record a co-host edit. This adds no new conversation or delivery channel.",
       "review20261219BuddyChat": "4405 creates the booking thread, both memberships and booking link in one transaction. The inventory now records 65 messaging migrations of 1094 and the route delegates thread creation to the RPC. Context handling now distinguishes a booking from a group.",
       "review20261219Notification": "4400 increases the inventory to 1095 migrations, 65 referencing messaging. Call signaling records the caller for later block checks. The audience reader rechecks retry eligibility. Admin delivery health separates unconfirmed pushes from confirmed sends. These changes do not create a new inbox surface.",
-      "review20261219DeletionRecovery": "Regeneration counts 1097 SQL files after 4397 and 4402. Neither adds a messaging table reference. The number with messaging references remains 65."
+      "review20261219DeletionRecovery": "Regeneration counts 1097 SQL files after 4397 and 4402. Neither adds a messaging table reference. The number with messaging references remains 65.",
+      "review20261219CIRepairs": "Event review prompts now log a failed notice insert. The recipient and payload stay unchanged."
     },
     {
       "census": "census-compass.md",
@@ -4533,9 +4534,9 @@
       "reviewedBlobs": {
         "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "c64763dc90a8e67d703512c7d97296400c470194",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "78cb544bfd5f18bce5acc32986e6dbefe9cf8e96",
-        "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "89fa7768f2b1ab2b840cc493bd0ab7aea9990115",
-        "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "d11e733d4d4ee7550b95b11a699af7236f4aeb2b",
-        "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "7ee0c5cff7c8d995ad0fd28f56fad842a55f9b09",
+        "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "bf99b2d8291f730667b67f3c2f45e360959a3c56",
+        "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "6d69419cee95b6bf74e8f46da7ad0d2b953bd146",
+        "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "25ba3be0eb15e64f5cdd5a37081a0170042da40f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "34ce940374c9dc7c80ee702825d60c53827467e3",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "c4ae9f55ee67a81a3f7312b2ea1d2aa5f7c3552b",
         "artifacts/api-server/src/test/db/bookingOwnerRoamWorld.ts": "107b79bf2d5f4538a25a465729c17af6d23c7c22",
@@ -4565,7 +4566,7 @@
         "artifacts/api-server/src/test/db/buddyReviewedRefund.db.test.ts": "f4f8b7adf803ea3559593648a9c3a3eda0beb776",
         "artifacts/api-server/src/test/db/moneyPathBoundaries.db.test.ts": "5efac5f22d0f52b82f44674c6720373e67704c4e",
         "artifacts/api-server/src/test/db/paidChangeWorker.ts": "0321b2172609a13de4dbcb905d4af56b799860a3",
-        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "56537fbc30ebf7fddbdc7c723c0a0cffff1cc5e7",
+        "artifacts/api-server/src/test/db/paidChangeWorld.ts": "f6d8fbff89be6986d0c8f4aeefe88c61829b4107",
         "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "7693bc1ac9dbd705d3a1f3023163930105e09db6",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "8a41b8220c94eef7158c475c6faa9c06245bebde",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql": "9b53065648523837ce0e56759fbb85441432b83c",
@@ -4576,7 +4577,7 @@
         "artifacts/api-server/src/test/db/rabPaymentDisputeEvidence.db.test.ts": "19e04b4c9cb5c38b9a5221bee5986d9a3f442d6e",
         "artifacts/api-server/src/test/db/rabPaymentDisputeRecovery.db.test.ts": "fc39624f92d9c1bc321ee649899eb13c2acbb0b0",
         "artifacts/api-server/src/test/db/rabRefundPayoutClaims.db.test.ts": "9078d8092ea92abaaeb85fbb86fd9d6b72a8052d",
-        "artifacts/api-server/src/test/db/trailCompetingFunds.db.test.ts": "2ad57c85efd5367c39e587e40c06ae8578316c2b",
+        "artifacts/api-server/src/test/db/trailCompetingFunds.db.test.ts": "8d8cab76aa4bb603f7a997c877aad24f8a9cb6ec",
         "artifacts/api-server/src/test/db/trailFareChargebackRecovery.db.test.ts": "ad6c852b10786d01c65f6eff64c90b67283946b1",
         "artifacts/api-server/src/test/db/trailFareDisputeClient.ts": "829441600b38c3f076f3db068a9380eb41faa416",
         "artifacts/api-server/src/test/db/trailFareRollbackReceipt.db.test.ts": "7fd9279d869a035282ef9da60cd637fd13d0c129",
@@ -4586,7 +4587,7 @@
         "artifacts/api-server/src/test/db/trailPaidReconciliation.db.test.ts": "30968cf4c3b6e3fc52178d3805b648d066490bea",
         "artifacts/api-server/src/test/db/trailPaidReplacement.db.test.ts": "b5d2d4c32cfd3eb9b22b664d0637c88123f74ccf",
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "c3dbcff0f35760974384fa09082696cbf43f0027",
-        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "1c31b38b4b4130b19ddb80e1bcea20380d53c715",
+        "artifacts/api-server/src/test/db/trailWithdrawalFence.db.test.ts": "23b26a881d80af4bf0bf059ce3fd4e4f81b565c8",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/TrailFarePayments.component.test.tsx": "0eeb28833877636ea9fe2f8554f873c7103e5013",
         "artifacts/api-server/src/test/db/roamRefusedReview.db.test.ts": "f8a0a22a92d05f072fd224278084f9aec4d51118",
         "travel-buddy-standalone/src/features/trips/planning/TripPlanSettingsSheet.tsx": "72964f64fab53f1f64100a6922d298a64f988f18",
@@ -4778,7 +4779,8 @@
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content. The two SQL fixtures cover report visibility and claim races, and compare ordinary completion to safety exit using the booking chat RPC. They change no Trips runtime.",
       "review20261219DeletionRecovery": "Fixtures cover interrupted erasure and vendor replies, the trips owner foreign key, rollback of 4402 and booking races for both parties while deletion is claimed. These tests do not change trip ownership or invitation policy.",
       "review20261219RollbackPaths": "The interruption and target-check suites now read 4397 and 4402 rollbacks from db/rollback, matching the sparse crosswalk checkout. Their SQL bytes and trip ownership checks are unchanged.",
-      "review20261219SharedTrailFares": "K27\u2013K30 exercise unsettled shares, refunds, changed carrier terms and cancellation. The component tests check how held fares explain unavailable actions. The amendment suite checks all three new internal helpers. These fixtures do not alter Trip membership or destination ownership. Shared fare execution and rollback remain pending hosted SQL."
+      "review20261219SharedTrailFares": "K27\u2013K30 exercise unsettled shares, refunds, changed carrier terms and cancellation. The component tests check how held fares explain unavailable actions. The amendment suite checks all three new internal helpers. These fixtures do not alter Trip membership or destination ownership. Shared fare execution and rollback remain pending hosted SQL.",
+      "review20261219CIRepairs": "Buddy booking fixtures isolate the local API child and reject pending requests on exit. The paid-change fixture holds a dedicated database connection for competing claims. Withdrawal and replacement tests cover both orders without changing booking ownership."
     },
     {
       "census": "census-map.md",
@@ -5762,9 +5764,9 @@
         "travel-buddy-standalone/app/settings/index.tsx": "feafaa934f800c20a1f5d02c48facee278afa2fd",
         "artifacts/api-server/src/lib/http.ts": "594cf5723e4103296477d1e73ae8a59c72598fe5",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "daaa7ca08a29c2710c84d6dd2ec91573fb20ea76",
-        "artifacts/api-server/src/routes/events.ts": "fe71661042e94ca06fb678fc91077d78a569cdd9",
+        "artifacts/api-server/src/routes/events.ts": "28d4ffb8a0b01a3a8288b82725abae5ebd4445fd",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "8a42f76a010e3dc3c6132fdc5e3c8811af6afc05",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "e66ebcecd7dcb957d3e805685572480c3608e87d",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "adb8809c6f18fa244b7681831caaf513e733b1ab",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "5956c3d69aab6a746b6e77efe1ec9b5261ec70bf",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "8d1067db61a6f3ac5b6b3ebb3523409b492c914a",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "eb6e2e90e0dff43586259e6b6722a1f24954ac91",
@@ -5822,7 +5824,8 @@
       "review20261219MediaFiles": "Event covers are owner-checked and co-host contributions recorded. No new trust event or score rule.",
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content.",
       "review20261219AdminRole": "Both administrator helpers read role and account_status together. Active accounts retain the same role checks, closed accounts are refused and an absent account status on a production client is unreadable. No Trust score, ledger entry or restriction is changed.",
-      "review20261219Verification": "Updated TV-1a, TRV2-05 and TV-7b evidence. Conflicting sessions no longer return an unrelated hosted flow. The same two terminal statuses and 90-day cutoff apply. Real attempts require provider confirmation, with unresolved references kept and reported. No change to trust scoring or standing verification eligibility."
+      "review20261219Verification": "Updated TV-1a, TRV2-05 and TV-7b evidence. Conflicting sessions no longer return an unrelated hosted flow. The same two terminal statuses and 90-day cutoff apply. Real attempts require provider confirmation, with unresolved references kept and reported. No change to trust scoring or standing verification eligibility.",
+      "review20261219CIRepairs": "The event route logs returned notice errors. The read-failure fixture waits for comparisons. Neither change alters review eligibility or scoring."
     },
     {
       "census": "census-wall.md",
