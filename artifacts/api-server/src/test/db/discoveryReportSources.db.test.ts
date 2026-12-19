@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
-import { exec, HAVE_DB } from "../localDb.js";
-import { REQUEST_LOG_SCHEMA_SQL } from "../../../lib/discoveryRequestLogSchema.js";
-import { traceServeRequestsSql } from "../../../lib/discoveryTraceRead.js";
-import { ecosystemPagesSql } from "../../../lib/discoveryEcosystemGovernor.js";
+import { exec, HAVE_DB } from "./localDb.js";
+import { REQUEST_LOG_SCHEMA_SQL } from "../../lib/discoveryRequestLogSchema.js";
+import { traceServeRequestsSql } from "../../lib/discoveryTraceRead.js";
+import { ecosystemPagesSql } from "../../lib/discoveryEcosystemGovernor.js";
 
 // Exact PR #827 inputs at 6417cb3cc. Run only on disposable copies.
 function proposal(file: string, digest: string) {
-  const sql = readFileSync(new URL(file, import.meta.url), "utf8");
+  const sql = readFileSync(new URL("proposals/" + file, import.meta.url), "utf8");
   assert.equal(createHash("sha256").update(sql).digest("hex"), digest);
   return sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
 }
-const requests = proposal("4059_discovery_request_event_retention.sql", "9bcf1841ce9ff78492806df08dd102fe1760102a37f257432820020d364e77f3");
-const shadow = proposal("4075_discovery_shadow_event_retention.sql", "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3");
+const requests = proposal("pr827_4059_discovery_request_event_retention.sql", "9bcf1841ce9ff78492806df08dd102fe1760102a37f257432820020d364e77f3");
+const shadow = proposal("pr827_4075_discovery_shadow_event_retention.sql", "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3");
 
 it("the installed request source supports both reports under service_role", { skip: !HAVE_DB }, () => {
   const [mode] = exec(`BEGIN; SET LOCAL ROLE service_role; ${REQUEST_LOG_SCHEMA_SQL} ROLLBACK;`);

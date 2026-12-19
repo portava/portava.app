@@ -104,8 +104,13 @@ describe("two selections, one limit", { skip: !HAVE_DB }, () => {
 
   it("C4 a withdrawn approval claims nothing, even when it is withdrawn between measuring and claiming", async () => {
     const { replacement, optional } = await selections(1200);
-    const late = await w.race([await reserve(one, replacement)], () => replacement.unpay("ben"));
-    assert.deepEqual(late, [null]);
+    // Since 4385 a withdrawal waits for the claim lock too. First in line, it ends the approval the claim has already measured.
+    const mine = await replacement.read("ben");
+    const withdraw = () => two.call("http", w.id.ben, "POST", `/trips/${w.trip}/plan/whole-trails/${replacement.request}/responses`,
+      { action: "withdraw_payment", version: replacement.version, quote: replacement.quote, expected: mine.revision, generation: mine.generation });
+    const [withdrawn, late] = await w.race<any>([withdraw, await reserve(one, replacement)]);
+    assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn));
+    assert.equal(late, null);
     assert.deepEqual(await w.reservations(), []);
     // With it gone the other may use the limit. Taking that approval back frees the limit again.
     assert.equal((await (await reserve(two, optional))())?.reserved, true);

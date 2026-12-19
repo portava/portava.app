@@ -24,7 +24,7 @@ import { HAVE_DB, LOCAL_DB_URL, exec, seedUser, deleteUser } from "./localDb.js"
 import { runReadOnly, readTraceCorpus } from "../../lib/discoveryTraceRead.js";
 import {
   buildEcosystemReport, ECOSYSTEM_STOP_SQL, ECOSYSTEM_REPEATS_SQL, ECOSYSTEM_SPAM_SQL,
-  ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_SQL, type ReadOutcome, ECOSYSTEM_NEW_CREATORS_SQL, ECOSYSTEM_STALE_SQL,  // §84: the two defined monitors
+  ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_PRESENT_SQL, ecosystemPagesSql, type ReadOutcome, ECOSYSTEM_NEW_CREATORS_SQL, ECOSYSTEM_STALE_SQL,  // §84: the two defined monitors
 } from "../../lib/discoveryEcosystemGovernor.js";
 import { DiscoveryServePoint } from "../../lib/discoveryServeLog.js";
 
@@ -44,6 +44,14 @@ const read = (sql: string): ReadOutcome => {
   return r.ok ? { ok: true, value: r.stdout } : { ok: false, error: r.error };
 };
 
+/** The pages source this database has, chosen by the probe reportDiscoveryEcosystem.ts uses. */
+function pagesRead(): ReadOutcome {
+  const mode = read(ECOSYSTEM_PAGES_PRESENT_SQL);
+  if (!mode.ok) return mode;
+  assert.ok(mode.value === "legacy" || mode.value === "t", `no readable request log: ${mode.value}`);
+  return read(ecosystemPagesSql(mode.value === "legacy"));
+}
+
 function report() {
   const corpus = readTraceCorpus(LOCAL_DB_URL, vars);
   return buildEcosystemReport({
@@ -53,7 +61,7 @@ function report() {
     repeats: read(ECOSYSTEM_REPEATS_SQL),
     spam: read(ECOSYSTEM_SPAM_SQL),
     trails: read(ECOSYSTEM_TRAILS_SQL),
-    pages: read(ECOSYSTEM_PAGES_SQL), newCreators: read(ECOSYSTEM_NEW_CREATORS_SQL), stale: read(ECOSYSTEM_STALE_SQL),
+    pages: pagesRead(), newCreators: read(ECOSYSTEM_NEW_CREATORS_SQL), stale: read(ECOSYSTEM_STALE_SQL),
   });
 }
 const m = (r: ReturnType<typeof report>, id: string) => r.monitors.find((x) => x.id === id)!.reading as any;
