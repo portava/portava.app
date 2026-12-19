@@ -41,7 +41,7 @@ export function needHelpFailureCopy(
   // A 5xx our own server wrote is unknown too, unless it is one of the two refusals the need-help
   // route makes before it looks for the host. An error written after that step began (a 500 once
   // the host's notice was stored) may follow an alert that reached the host.
-  const serverFault = (failure.status ?? 0) >= 500 && !BEFORE_HOST_STEP.has(failure.reason);
+  const serverFault = (failure.status ?? 0) >= 500 && (failure.reason == null || !BEFORE_HOST_STEP.has(failure.reason));
   const unknown = failure.reason == null || UNKNOWN_OUTCOME.has(failure.reason) || failure.status === 502 || failure.status === 504 || serverFault;
   if (unknown) return say('Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.');
   // Refusals the server makes before it looks for the host. Their wording was here before decision K.
