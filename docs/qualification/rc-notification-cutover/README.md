@@ -94,6 +94,33 @@ reads before every retry. None of it has run against a real provider.
 | J | Page on systemic failures (provider credentials or configuration, as distinct from one bad address), use an eligible fallback channel, deduplicate alarms | Not built. Which pager and which channel is not named yet |
 | K | Reason-specific messages; recommend trying again only where it can help | Not built. The wording has not reached this branch yet |
 
+#### Draining today (decision B is built, decision A's enforcement is not)
+
+Nothing in a deployment starts the worker-only entry, the full server cannot
+stop taking requests while it keeps running, and it has no clean shutdown: a
+full server that is stopped is cut off in whatever pass it is in. Until those
+exist, an operator who must drain before a rollback or a cutover does this by
+hand:
+
+1. Stop every full server. A pass that was cut off leaves retry rows in
+   `processing` (taken again after two minutes by any worker) and possibly a
+   first dispatch that was started and not confirmed.
+2. Start ONE worker-only process against the same database:
+   `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true pnpm run notification:worker`.
+   No request can arrive, because nothing is listening.
+3. Wait for it to end. A retry that is not due yet keeps it running, for up to
+   the push's useful time (an hour today) plus a provider wait of up to 15
+   minutes. Its log says once a minute what is left.
+4. Read the exit code. 0: nothing is waiting and nothing was started without a
+   confirmation. 2: nothing is waiting, but `startedUnconfirmed` first
+   dispatches need a decision each, with
+   [reconcile-started-deliveries.sql](reconcile-started-deliveries.sql) and
+   `resolve_notification_dispatch`. 1: do not go on; run it again.
+5. Only then run the rollback. It checks the same things itself and refuses
+   when one is left (cases R1 to R3).
+
+For an ordinary deployment that keeps the database as it is, no drain is
+needed: a new server takes up what the old one left.
 ### Changed after the review of `fce629af8`
 
 Order of installation, which the review found could go wrong:
@@ -177,34 +204,6 @@ started claim waits out the stale-claim time, so such an alert is late by two
 minutes plus the worker's interval. There is no upper limit on how long an
 unreadable check can hold a safety row other than its useful time. A direct
 sender's safety push that never reaches the router has no started claim.
-
-#### Draining today (decision B is built, decision A's enforcement is not)
-
-Nothing in a deployment starts the worker-only entry, the full server cannot
-stop taking requests while it keeps running, and it has no clean shutdown: a
-full server that is stopped is cut off in whatever pass it is in. Until those
-exist, an operator who must drain before a rollback or a cutover does this by
-hand:
-
-1. Stop every full server. A pass that was cut off leaves retry rows in
-   `processing` (taken again after two minutes by any worker) and possibly a
-   first dispatch that was started and not confirmed.
-2. Start ONE worker-only process against the same database:
-   `NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true pnpm run notification:worker`.
-   No request can arrive, because nothing is listening.
-3. Wait for it to end. A retry that is not due yet keeps it running, for up to
-   the push's useful time (an hour today) plus a provider wait of up to 15
-   minutes. Its log says once a minute what is left.
-4. Read the exit code. 0: nothing is waiting and nothing was started without a
-   confirmation. 2: nothing is waiting, but `startedUnconfirmed` first
-   dispatches need a decision each, with
-   [reconcile-started-deliveries.sql](reconcile-started-deliveries.sql) and
-   `resolve_notification_dispatch`. 1: do not go on; run it again.
-5. Only then run the rollback. It checks the same things itself and refuses
-   when one is left (cases R1 to R3).
-
-For an ordinary deployment that keeps the database as it is, no drain is
-needed: a new server takes up what the old one left.
 
 **A. Is there an application rollback past 4387?** Decision 9 keeps the two
 gates through a rollback. With them in place the upgraded server is refused by
@@ -373,6 +372,12 @@ Still open after L, not changed here:
 - A help message the sender deleted before the retry is still pushed.
 - When the trip gets a new host while a retry waits, the former host gets the
   push and the new one does not.
+
+### Changed after the hosted run and the review of `d61fe61b8`
+
+- **A safety push whose send path throws now raises its alarm.** The line named a helper that was not imported: at run time it ended in an error, raised no alarm and wrote no failed attempt. The hosted type check found it; no test had reached that line. Repaired, with a test that fails on the old line. The local `tsc` in a sparse checkout stops at two missing workspace packages and reports nothing else, so it is not a type check. What is run locally now is a narrow check of the touched files with the test configuration; the hosted run is the real one.
+- **Withheld handoff rows no longer hold back the notices behind them.** The recovery pass read the 20 oldest waiting rows. A row whose recipient no longer matches its notice is withheld and never started, so 20 of them blocked every waiting notice behind them, safety notices included, with no end. The pass now reads on past withheld rows by key (`queued_at`, `notification_id`; never by offset), hands over at most 20 notices as before, and reads at most 500 rows. Case P1 shows it on the real database with 25 withheld rows queued at one instant and 22 notices behind them; with the read limited to the first page it delivers nothing. More than 500 withheld rows would still block: the pass then logs an error that says so. That error line has no test.
+- Four type errors in tests are corrected (none changed what a test asserts).
 
 ### Where the alarm is logged
 
