@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 import { notificationBacklog, startNotificationWorkerOnly } from "../lib/notificationWorkerOnly.js";
 
 const DB = {} as never;
+const EMPTY = { unstarted: 0, retries: 0, startedUnconfirmed: 0 };
 const tick = (ms = 15) => new Promise<void>((r) => setTimeout(r, ms));
 function gate() { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; }
 
@@ -56,6 +57,43 @@ describe("worker-only mode", () => {
     assert.equal(await worker.done, "stopped");
   });
 
+  // Review of d688d2632: a stop between two passes ended `done` while a first dispatch was still sending.
+  it("a stop between two passes waits for a first dispatch that is still sending; `done` does not end before it either", async () => {
+    const g = gate();
+    let sent = false;
+    const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 60_000, recover: async () => { await g.wait; sent = true; }, retry: async () => {} });
+    await tick(30); // the retry pass is over, the loop sleeps, the first dispatch is still sending
+    let doneEnded = false, stopEnded = false;
+    void worker.done.then(() => { doneEnded = true; });
+    const stopping = worker.stop(5_000);
+    void stopping.then(() => { stopEnded = true; });
+    await tick(60);
+    assert.deepEqual([doneEnded, stopEnded, sent], [false, false, false]);
+    g.open();
+    assert.equal(await stopping, "drained");
+    assert.deepEqual([await worker.done, sent], ["stopped", true]);
+  });
+
+  it("with exitWhenEmpty a stalled first dispatch does not hold up the retries, and the loop is not empty while it sends", async () => {
+    const g = gate();
+    let retries = 0;
+    const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 5, exitWhenEmpty: true, recover: () => g.wait, retry: async () => { retries++; }, backlog: async () => EMPTY });
+    let ended = false;
+    void worker.done.then(() => { ended = true; });
+    await tick(60);
+    assert.ok(retries >= 4, `retries ran ${retries} times while the first dispatch stalled`);
+    assert.equal(ended, false, "the backlog reads empty, but a first dispatch is still sending");
+    g.open();
+    assert.equal(await worker.done, "emptied");
+  });
+
+  it("empty with started first dispatches never confirmed still ends, and reports how many", async () => {
+    const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 5, exitWhenEmpty: true, recover: async () => {}, retry: async () => {},
+      backlog: async () => ({ unstarted: 0, retries: 0, startedUnconfirmed: 2 }) });
+    assert.equal(await worker.done, "emptied");
+    assert.deepEqual(worker.lastBacklog(), { unstarted: 0, retries: 0, startedUnconfirmed: 2 });
+  });
+
   it("a recovery pass that stalls does not hold up the retries", async () => {
     let retries = 0;
     const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 5, recover: () => new Promise<void>(() => {}), retry: async () => { retries++; } });
@@ -74,10 +112,10 @@ describe("worker-only mode", () => {
   });
 
   it("with exitWhenEmpty it ends by itself once nothing is waiting, and not before", async () => {
-    const left = [{ unstarted: 1, retries: 2 }, { unstarted: 0, retries: 1 }, { unstarted: 0, retries: 0 }];
+    const left = [{ unstarted: 1, retries: 2, startedUnconfirmed: 0 }, { unstarted: 0, retries: 1, startedUnconfirmed: 0 }, EMPTY];
     let passes = 0;
     const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 5, exitWhenEmpty: true,
-      recover: async () => {}, retry: async () => { passes++; }, backlog: async () => left.shift() ?? { unstarted: 0, retries: 0 } });
+      recover: async () => {}, retry: async () => { passes++; }, backlog: async () => left.shift() ?? EMPTY });
     assert.equal(await worker.done, "emptied");
     assert.equal(passes, 3);
   });
@@ -85,7 +123,7 @@ describe("worker-only mode", () => {
   it("a backlog that cannot be read is not taken as empty", async () => {
     let reads = 0;
     const worker = startNotificationWorkerOnly({ db: () => DB, pollMs: 5, exitWhenEmpty: true,
-      recover: async () => {}, retry: async () => {}, backlog: async () => { reads++; return reads < 4 ? null : { unstarted: 0, retries: 0 }; } });
+      recover: async () => {}, retry: async () => {}, backlog: async () => { reads++; return reads < 4 ? null : EMPTY; } });
     assert.equal(await worker.done, "emptied");
     assert.equal(reads, 4);
   });
@@ -105,12 +143,13 @@ describe("worker-only mode", () => {
         select: () => chain,
         is: (col: string, v: unknown) => { calls.push(`${table}.${col} is ${v}`); return chain; },
         in: (col: string, v: unknown[]) => { calls.push(`${table}.${col} in ${v.join("|")}`); return chain; },
+        not: (col: string, op: string, v: unknown) => { calls.push(`${table}.${col} not ${op} ${v}`); return chain; },
         then: (ok: (v: unknown) => unknown) => Promise.resolve(counts[table] === null ? { count: null, error: { message: "unreadable" } } : { count: counts[table], error: null }).then(ok),
       };
       return chain;
     } }) as never;
-    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3 })), { unstarted: 2, retries: 3 });
-    assert.deepEqual(calls, ["notification_dispatch_pending.started_at is null", "push_retry_queue.status in queued|processing"]);
+    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3 })), { unstarted: 2, retries: 3, startedUnconfirmed: 2 });
+    assert.deepEqual(calls, ["notification_dispatch_pending.started_at is null", "push_retry_queue.status in queued|processing", "notification_dispatch_pending.started_at not is null"]);
     assert.equal(await notificationBacklog(db({ notification_dispatch_pending: 0, push_retry_queue: null })), null);
   });
 
