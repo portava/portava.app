@@ -135,7 +135,7 @@ export interface BuddyBooking {
   meetingCardViewerId?:string;
   pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
   settlementHold?: boolean;
-  /** Only for the payer of a cancelled booking on a trip with a Trail. */
+  /** For the payer of every cancelled booking. */
   cancelledPayment?: BuddyCancelledPayment;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
@@ -2309,4 +2309,25 @@ export function changeSlotAlert(
 }
 export function openSlotAlert(id: string) {
   return apiFetch<LaterBuddyTime>('/api/rent-a-buddy/appointments/slot-alert/' + encodeURIComponent(id));
+}
+
+// ── Refund requests ──────────────────────────────────────────────────────────
+
+export type RefundReason = 'cancelled' | 'no_show' | 'not_as_agreed' | 'wrong_charge' | 'other';
+/** What the server knows about a booking's payment and about the traveller's last refund request on it. */
+export interface RefundRequestView {
+  payment: BuddyCancelledPayment;
+  bookingCancelled: boolean;
+  /** `waiting` for the payment provider, with `support`, or `finished`. */
+  request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;
+  mayAsk: boolean;
+  windowHours: number;
+}
+const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
+export function getRefundRequest(bookingId: string) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), {}, true);
+}
+/** `after` is the finished request on the screen, or null. Sending the same thing again is the same request. */
+export function submitRefundRequest(bookingId: string, body: { reason: RefundReason; details: string; after: string | null }) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body) }, true);
 }

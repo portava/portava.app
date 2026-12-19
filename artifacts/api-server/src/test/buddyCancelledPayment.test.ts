@@ -1,6 +1,7 @@
 /**
- * Cancelling a Buddy booking on a trip with a Trail never tells the payer that its payment is
- * cancelled while the processor can still take it (owner decision, 2026-12-18).
+ * Cancelling a Buddy booking never tells the payer that its payment is cancelled while the processor
+ * can still take it, and every cancelled booking says what its payment can still do, with or without
+ * a Trail (owner decisions, 2026-12-18).
  *
  * The routes run over HTTP, the payments come through the production store's own reads, and the late
  * capture arrives while the cancellation is under way. The database and the people are made up.
@@ -61,28 +62,29 @@ const client = (user: string) => ({
 });
 
 describe("what is said about a payment", () => {
-  const of = (over: Row) => ({ state: "processing", intentRef: "pi_1", intentState: "processing", amountCapturedMinor: 0, amountRefundedMinor: 0, ...over }) as any;
+  const of = (over: Row) => ({ state: "processing", intentRef: "pi_1", intentState: "processing", amountCapturedMinor: 0, amountRefundedMinor: 0, providerCancelOwed: false, ...over }) as any;
 
   it("an attempt without money is over only when the processor says canceled, or never had it", () => {
     for (const state of BOOKING_PAYMENT_STATES) {
-      assert.equal(paymentOutcome([of({ state, intentState: "requires_confirmation" })]), state === "canceled" ? null : "pending", state);
-      assert.equal(paymentOutcome([of({ state, intentState: "canceled" })]), null, `${state}, read back as canceled`);
+      assert.equal(paymentOutcome([of({ state, intentState: "requires_confirmation" })]), state === "canceled" ? "ended" : "pending", state);
+      assert.equal(paymentOutcome([of({ state, intentState: "canceled" })]), "ended", `${state}, read back as canceled`);
     }
     assert.equal(paymentOutcome([of({ state: "creating", intentRef: null, intentState: null })]), "pending", "asked for, and no answer yet");
-    assert.equal(paymentOutcome([of({ state: "failed", intentRef: null, intentState: null })]), null, "refused before it existed");
+    assert.equal(paymentOutcome([of({ state: "failed", intentRef: null, intentState: null })]), "none", "refused before it existed");
+    assert.equal(paymentOutcome([of({ state: "canceled", providerCancelOwed: true })]), "pending", "its cancellation is still owed to the processor");
     assert.equal(paymentOutcome([of({ state: "failed", intentState: "requires_payment_method" })]), "pending", "a declined one can be confirmed again");
-    assert.equal(paymentOutcome([]), null);
+    assert.equal(paymentOutcome([]), "none");
   });
 
   it("money that was taken is said until all of it came back", () => {
     const taken = { state: "succeeded", intentState: "succeeded", amountCapturedMinor: 500 };
     assert.equal(paymentOutcome([of(taken)]), "captured");
     assert.equal(paymentOutcome([of({ ...taken, state: "partially_refunded", amountRefundedMinor: 499 })]), "captured");
-    assert.equal(paymentOutcome([of({ ...taken, state: "refunded", amountRefundedMinor: 500 })]), null);
+    assert.equal(paymentOutcome([of({ ...taken, state: "refunded", amountRefundedMinor: 500 })]), "returned");
     const lost = { ...taken, state: "reversed" };
-    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 500 })]), null, "a lost dispute took it back");
+    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 500 })]), "returned", "a lost dispute took it back");
     assert.equal(paymentOutcome([of({ ...lost, lostMinor: 499 })]), "captured", "a lost dispute over a part leaves the rest");
-    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 100, amountRefundedMinor: 400 })]), null, "the rest was refunded");
+    assert.equal(paymentOutcome([of({ ...lost, lostMinor: 100, amountRefundedMinor: 400 })]), "returned", "the rest was refunded");
   });
 
   it("with several attempts, what was taken and what is still open are both said", () => {
@@ -90,7 +92,7 @@ describe("what is said about a payment", () => {
     const kept = of({ state: "succeeded", intentState: "succeeded", amountCapturedMinor: 500 });
     const back = of({ state: "refunded", intentState: "succeeded", amountCapturedMinor: 500, amountRefundedMinor: 500 });
     for (const [want, ...attempts] of [["captured_and_pending", kept, open], ["returned_and_pending", back, open], ["captured_and_pending", back, kept, open],
-      ["captured", kept, over], ["captured", kept, back], ["pending", open, over], [null, back, over]] as const) {
+      ["captured", kept, over], ["captured", kept, back], ["pending", open, over], ["returned", back, over], ["ended", over, over]] as const) {
       assert.equal(paymentOutcome(attempts), want);
       assert.equal(paymentOutcome([...attempts].reverse()), want, "in any order");
     }
@@ -113,7 +115,6 @@ describe("cancelling a Buddy booking", () => {
       rent_buddy_profiles: [{ id: PROFILE, user_id: BUDDY, status: "active", admin_status: "active", cancel_count: 0 }],
       rent_buddy_bookings: [{ id: BOOKING, buddy_id: PROFILE, traveler_id: PAYER, trip_id: TRIP, status: "scheduled", booking_date: "2099-08-01", start_time: "10:00", duration_h: 2,
         total_usd: 100, city: "Da Nang", category: "city", payment_mode: "full_in_app", payment_status: "pending", rab_quote_version: null }],
-      trail_itinerary_requests: [{ id: "review-1", trip: TRIP, active: true }],
       rent_buddy_booking_payments: [attempt()],
       trust_events: [{ id: "seen" }],
     };
@@ -126,6 +127,17 @@ describe("cancelling a Buddy booking", () => {
   const cancel = (who = PAYER) => ask(who, "/cancel", "POST");
   const shown = async (who = PAYER) => (await ask(who)).body.booking.cancelledPayment;
 
+  it("says what its payment can do for every cancelled booking: no trip, a trip that was deleted, and no Trail", async () => {
+    onRead = (table) => assert.doesNotMatch(table, /trail|^trips$/, "whether there is a Trail, or a trip, is not asked");
+    for (const trip of [null, TRIP, "eeeeeeee-0000-4000-8000-00000000dead"]) {
+      for (const [want, payments] of [["pending", [attempt()]], ["captured", [attempt(CAPTURED)]], ["ended", [attempt(ENDED)]], ["none", []]] as const) {
+        Object.assign(booking(), { status: "scheduled", trip_id: trip }); rows["rent_buddy_booking_payments"] = [...payments];
+        assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: want } }, `${trip}, ${want}`);
+        assert.equal(await shown(), want);
+      }
+    }
+  });
+
   it("goes ahead, and the payer hears that the payment is pending until the processor has answered", async () => {
     assert.equal(await shown(), undefined, "nothing is cancelled yet");
     assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "pending" } });
@@ -134,13 +146,16 @@ describe("cancelling a Buddy booking", () => {
     Object.assign(rows["rent_buddy_booking_payments"]![0]!, CAPTURED);
     assert.equal(await shown(), "captured", "it went through after all");
     Object.assign(rows["rent_buddy_booking_payments"]![0]!, { state: "refunded", amount_refunded_minor: 10000 });
-    assert.equal(await shown(), undefined);
+    assert.equal(await shown(), "returned");
   });
 
-  it("is silent about a payment only when the processor ended it", async () => {
-    rows["rent_buddy_booking_payments"] = [attempt(ENDED)];
-    assert.deepEqual(await cancel(), { status: 200, body: { ok: true } });
-    assert.equal(await shown(), undefined);
+  it("calls a payment ended only when the processor ended every attempt", async () => {
+    rows["rent_buddy_booking_payments"] = [attempt(ENDED), attempt({ id: "pay-2", attempt_no: 2, intent_ref: "pi_2", state: "failed", intent_state: "requires_payment_method" })];
+    assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "pending" } });
+    Object.assign(rows["rent_buddy_booking_payments"]![1]!, { intent_state: "canceled", provider_cancel_owed: true });
+    assert.equal(await shown(), "pending", "its cancellation is still owed");
+    Object.assign(rows["rent_buddy_booking_payments"]![1]!, { provider_cancel_owed: false });
+    assert.equal(await shown(), "ended");
   });
 
   it("the payment is read after the booking was cancelled, so a capture that lands meanwhile is not missed", async () => {
@@ -152,12 +167,10 @@ describe("cancelling a Buddy booking", () => {
     assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "captured" } });
   });
 
-  it("says unknown, not nothing, when the payments or the Trail cannot be read", async () => {
-    for (const table of ["rent_buddy_booking_payments", "trail_itinerary_requests"]) {
-      booking().status = "scheduled"; broken = { [table]: { code: "57014", message: "canceling statement due to statement timeout" } };
-      assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } }, table);
-      assert.equal(await shown(), "unknown", table);
-    }
+  it("says unknown, not none, when the payments cannot be read", async () => {
+    broken = { rent_buddy_booking_payments: { code: "57014", message: "canceling statement due to statement timeout" } };
+    assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } });
+    assert.equal(await shown(), "unknown");
   });
 
   it("a payment taken late on the first attempt is said although a second attempt is open, and also once it was refunded", async () => {
@@ -168,12 +181,12 @@ describe("cancelling a Buddy booking", () => {
     Object.assign(rows["rent_buddy_booking_payments"]![0]!, { state: "refunded", amount_refunded_minor: 10000 });
     assert.equal(await shown(), "returned_and_pending");
     Object.assign(rows["rent_buddy_booking_payments"]![1]!, ENDED);
-    assert.equal(await shown(), undefined);
+    assert.equal(await shown(), "returned");
   });
 
-  it("a lost dispute over a part leaves the rest said as taken; over all of it, nothing; without its amount, unknown", async () => {
+  it("a lost dispute over a part leaves the rest said as taken; over all of it, as returned; without its amount, unknown", async () => {
     const dispute = (amountMinor: number, state = "lost") => ({ accepted: { state, amountMinor, currency: "USD", updatedAt: "2099-07-02T00:00:00Z" }, reconcile: null });
-    for (const [want, disputes] of [["captured", { d1: dispute(1000) }], [undefined, { d1: dispute(10000) }], [undefined, { d1: dispute(1000), d2: dispute(9000) }],
+    for (const [want, disputes] of [["captured", { d1: dispute(1000) }], ["returned", { d1: dispute(10000) }], ["returned", { d1: dispute(1000), d2: dispute(9000) }],
       ["captured", { d1: dispute(1000), d2: dispute(9000, "won") }], ["unknown", {}], ["unknown", null]] as const) {
       booking().status = "scheduled";
       rows["rent_buddy_booking_payments"] = [attempt({ ...CAPTURED, state: "reversed", disputes })];
@@ -185,12 +198,14 @@ describe("cancelling a Buddy booking", () => {
     silent = "rent_buddy_booking_payments";
     assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } });
     assert.equal(booking().status, "cancelled_by_traveler");
-    silent = "trail_itinerary_requests";
     assert.equal(await shown(), "unknown");
   });
 
-  it("is said whoever cancelled the booking, and also when the Trail review is no longer the active one", async () => {
-    rows["trail_itinerary_requests"]![0]!["active"] = false;
+  it("is said whoever cancelled the booking, and not before it is cancelled", async () => {
+    for (const status of ["requested", "confirmed", "scheduled", "in_progress", "completed", "disputed", "declined", "expired"]) {
+      booking().status = status;
+      assert.equal(await shown(), undefined, status);
+    }
     for (const status of ["cancelled", "cancelled_by_traveler", "cancelled_by_buddy"]) {
       booking().status = status;
       assert.equal(await shown(), "pending", status);
@@ -207,13 +222,5 @@ describe("cancelling a Buddy booking", () => {
     const both = await Promise.all([cancel(), cancel()]);
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
     assert.equal(await shown(), "pending");
-  });
-
-  it("other bookings answer as before: no trip, a trip without a Trail, and a database without Trails", async () => {
-    for (const change of [() => { booking().trip_id = null; }, () => { rows["trail_itinerary_requests"] = []; }, () => { broken = { trail_itinerary_requests: { code: "PGRST205", message: "no table" } }; }]) {
-      booking().status = "scheduled"; booking().trip_id = TRIP; change();
-      assert.deepEqual(await cancel(), { status: 200, body: { ok: true } });
-      assert.equal(await shown(), undefined);
-    }
   });
 });

@@ -22,7 +22,7 @@ import { Stamp } from '../../../src/components/ui';
 import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
-import { buddyCancelledPaymentText } from '../../../src/lib/buddyCancelledPayment';
+import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
@@ -292,7 +292,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
   );
 }
 
-function CancelModal({ visible, onClose, onConfirm }: { visible: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+function CancelModal({ visible, payer, onClose, onConfirm }: { visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
   return (
     <Modal visible={visible} transparent animationType="slide">
@@ -300,7 +300,7 @@ function CancelModal({ visible, onClose, onConfirm }: { visible: boolean; onClos
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Cancel booking?</Text>
-          <Text style={modal.sub}>Cancelling ends this booking, not its payment. A payment that was already started may still go through. Any payment collected through the app qualifies for a full refund if you cancel before the service starts, but it is not refunded automatically: contact support to ask for it.</Text>
+          <Text style={modal.sub}>Cancelling ends this booking, not its payment. A payment that was already started may still go through. {payer ? 'Any payment collected through the app qualifies for a full refund if you cancel before the service starts, but it is not refunded automatically: ask for a refund on this page after you cancel.' : 'It is not refunded automatically: the traveler can ask for a refund in the app.'}</Text>
           <TextInput
             style={modal.input}
             value={reason}
@@ -492,6 +492,7 @@ function BookingForViewer() {
     return true;
   };
 
+  const askForRefund = () => router.push({ pathname: '/(rent-a-buddy)/refund-request' as any, params: { bookingId: id } });
   const handleCancel = async (reason: string) => {
     if (!booking) return;
     setCancelling(true);
@@ -503,7 +504,8 @@ function BookingForViewer() {
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       await load();
-      Alert.alert('Booking cancelled', ['Your booking has been cancelled.', buddyCancelledPaymentText((res.data as { payment?: unknown } | undefined)?.payment)].filter(Boolean).join(' '));
+      const payment = (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
+      if (told && !buddyPaymentSettled(payment)) Alert.alert('Booking cancelled', said, [{ text: 'OK' }, { text: 'Ask for a refund', onPress: askForRefund }]); else Alert.alert('Booking cancelled', said);
     } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));
       if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
@@ -537,7 +539,7 @@ function BookingForViewer() {
     <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
   </View>;
 
-  const party = bookingParty(booking, userId);
+  const party = bookingParty(booking, userId), payer = booking.viewerIsTraveler ?? party === 'traveler';
   const isActive = booking.status === 'in_progress';
   const isCompleted = booking.status === 'completed';
   const isCancellable = cancellable(booking);
@@ -677,7 +679,7 @@ function BookingForViewer() {
               </View>
             )}
           </TravelCard>
-          {cancelledPayment && <Text accessibilityRole="alert" style={{ ...t.small, color: color.warn, marginTop: space.sm }}>{cancelledPayment}</Text>}
+          {cancelledPayment && <Text accessibilityRole={buddyPaymentSettled(booking.cancelledPayment) ? undefined : 'alert'} style={{ ...t.small, color: buddyPaymentSettled(booking.cancelledPayment) ? color.mute : color.warn, marginTop: space.sm }}>{cancelledPayment}</Text>}
           <View style={styles.paymentDisclosure}>
             <Info size={12} color={color.deep} />
             <Text style={styles.paymentDisclosureText}>
@@ -833,6 +835,11 @@ function BookingForViewer() {
             </Pressable>
           )}
 
+          {payer && !['pending', 'requested', 'declined', 'expired'].includes(booking.status) && (
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={askForRefund}>
+              <Text style={styles.actionBtnText}>Ask for a refund</Text>
+            </Pressable>
+          )}
           {isCancellable && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
@@ -867,7 +874,7 @@ function BookingForViewer() {
       />
 
       <CancelModal
-        visible={cancelVisible}
+        visible={cancelVisible} payer={payer}
         onClose={() => setCancelVisible(false)}
         onConfirm={(reason) => void cancelOnce(() => handleCancel(reason))}
       />

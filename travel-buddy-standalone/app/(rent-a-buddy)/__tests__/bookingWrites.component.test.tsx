@@ -187,24 +187,32 @@ describe('booking page', () => {
   });
 
   it.each([
-    ['pending', /still pending and may still go through\. It was not cancelled or refunded/],
-    ['captured', /was taken and has not been fully refunded/],
-    ['captured_and_pending', /was taken and has not been fully refunded\. Another payment for it is still pending and may also go through/],
-    ['returned_and_pending', /was taken and the money was returned\. Another payment for it is still pending and may still go through/],
-    ['unknown', /could not check the payment.*may still go through/],
-  ])('a cancelled booking whose payment is %s says so at once and on the page', async (payment, words) => {
-    await open();
+    ['none', /^No payment was started in the app for this booking/, true],
+    ['ended', /was cancelled by the payment provider\. No money was taken/, true],
+    ['returned', /was taken and the money was returned\.$/, true],
+    ['pending', /still pending and may still go through\. It was not cancelled or refunded/, false],
+    ['captured', /was taken and has not been fully refunded/, false],
+    ['captured_and_pending', /was taken and has not been fully refunded\. Another payment for it is still pending and may also go through/, false],
+    ['returned_and_pending', /was taken and the money was returned\. Another payment for it is still pending and may still go through/, false],
+    ['unknown', /could not check the payment.*may still go through/, false],
+  ])('a cancelled booking whose payment is %s says so at once and on the page', async (payment, words, settled) => {
+    await open({ viewerIsTraveler: true });
     on('cancelBooking').mockResolvedValue(ok({ ok: true, payment }));
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Cancel booking'));
-    expect(screen.getByText(/ends this booking, not its payment\..*not refunded automatically: contact support/)).toBeTruthy();
+    expect(screen.getByText(/ends this booking, not its payment\..*not refunded automatically: ask for a refund on this page after you cancel/)).toBeTruthy();
     expect(screen.queryByText(words)).toBeNull();
-    on('getBooking').mockResolvedValue(booking({ status: 'cancelled_by_traveler', cancelledPayment: payment }));
+    on('getBooking').mockResolvedValue(booking({ viewerIsTraveler: true, status: 'cancelled_by_traveler', cancelledPayment: payment }));
     await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
     await settle();
     expect(alerts()).toEqual([expect.stringMatching(/^Booking cancelled/)]);
-    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toMatch(words);
-    expect(screen.getByText(words)).toBeTruthy();
+    const [, said, buttons] = (Alert.alert as jest.Mock).mock.calls[0];
+    expect(said.replace('Your booking has been cancelled. ', '')).toMatch(words);
+    expect(screen.getByText(words).props.accessibilityRole).toBe(settled ? undefined : 'alert');
+    // Money that can still be taken, or is still held, comes with the way to ask for it.
+    expect(buttons?.map((b: { text: string }) => b.text)).toEqual(settled ? undefined : ['OK', 'Ask for a refund']);
+    if (buttons) buttons[1].onPress(); else await fireEvent.press(screen.getByText('Ask for a refund'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/refund-request', params: { bookingId: 'bk-1' } });
   });
 
   it('says nothing about a payment when the server does not, or uses a word this version does not know', async () => {
@@ -221,6 +229,28 @@ describe('booking page', () => {
       expect(screen.queryByText(/payment for this booking/)).toBeNull();
       await view.unmount();
     }
+  });
+
+  it('offers the refund request to the traveler only, and only where a payment can exist', async () => {
+    for (const [viewerIsTraveler, status, offered] of [
+      ...['confirmed', 'scheduled', 'in_progress', 'completed_pending_traveler_confirmation', 'completed', 'disputed', 'no_show_pending', 'cancelled', 'cancelled_by_buddy', 'cancelled_by_traveler'].map((s) => [true, s, 1] as const),
+      ...['pending', 'requested', 'declined', 'expired'].map((s) => [true, s, 0] as const),
+      ...['scheduled', 'completed', 'cancelled_by_buddy'].map((s) => [false, s, 0] as const),
+    ]) {
+      await open({ viewerIsTraveler, status });
+      const view = await render(<BookingDetail />);
+      await settle();
+      expect([status, screen.queryAllByText('Ask for a refund').length]).toEqual([status, offered]);
+      await view.unmount();
+    }
+  });
+
+  it('a Buddy who cancels is not told to ask for the refund', async () => {
+    await open({ viewerIsTraveler: false });
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Cancel booking'));
+    expect(screen.getByText(/ends this booking, not its payment\..*the traveler can ask for a refund in the app/)).toBeTruthy();
+    expect(screen.queryByText(/on this page after you cancel/)).toBeNull();
   });
 
   it('cancelling again after a lost reply shows the booking as it is', async () => {

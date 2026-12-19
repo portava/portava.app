@@ -3137,7 +3137,7 @@ describe("after a handoff, each Buddy's money is their own", () => {
   });
 });
 
-// Owner decision, 2026-12-18. The routes and the scope are in buddyCancelledPayment.test.ts; here the attempts are the checkout's own.
+// Owner decision, 2026-12-18. The routes are in buddyCancelledPayment.test.ts; here the attempts are the checkout's own.
 describe("a booking is cancelled while its payment is on its way", () => {
   const told = () => paymentOutcome([...w.store.payments.values()]);
   const endPayment = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
@@ -3196,10 +3196,10 @@ describe("a booking is cancelled while its payment is on its way", () => {
     const lost = await endPayment();
     assert.deepEqual([lost.httpStatus, lost.body["canceled"], told()], [503, undefined, "pending"], "no answer proves nothing");
     const ended = await endPayment();
-    assert.deepEqual([ended.httpStatus, ended.body["canceled"], told()], [200, true, null]);
+    assert.deepEqual([ended.httpStatus, ended.body["canceled"], told()], [200, true, "ended"]);
     release();
     assert.notEqual((await slow).httpStatus, 200);
     await deliverAll(w);
-    assert.deepEqual([told(), taken()], [null, 0]);
+    assert.deepEqual([told(), taken()], ["ended", 0]);
   });
 });
