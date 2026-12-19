@@ -52,7 +52,7 @@ describe("a party that owes several things at once", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await open(museum), [["ana", "USD", 700, 700], ["ben", "USD", 900, 900]]);
     assert.deepEqual(await open(dinner), [["ana", "EUR", 300, 300], ["ben", "EUR", 350, 350]]);
     museum.confirm("museum"); dinner.confirm("dinner"); const ride = museum.confirmRide("ride");
-    for (const who of CREW) { await w.buy(one, museum, who); await w.buy(two, dinner, who); }
+    await w.buyShared(one, museum, CREW); await w.buyShared(two, dinner, CREW);
     await w.buy(two, museum, "ben", ride);
     assert.deepEqual(await w.balances(), { "ben USD": 250 + 600 + 300, "ana USD": 700, "ana EUR": 300, "ben EUR": 350 });
     assert.deepEqual(await w.processed(), { "ana USD": { captured: 700, refunded: 0, captures: 1 }, "ben USD": { captured: 1150, refunded: 0, captures: 3 }, "ana EUR": { captured: 300, refunded: 0, captures: 1 }, "ben EUR": { captured: 350, refunded: 0, captures: 1 } });

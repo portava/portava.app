@@ -234,6 +234,43 @@ describe('a held payment that cannot be taken', () => {
     expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
   });
 
+  const WITHDRAW = ' You can wait, or withdraw your permission below to release the hold.';
+  it.each([
+    ['share_waiting', "Held, waiting for the others. Nobody is charged before everybody's share of this fare is on hold. If a hold runs out first, nobody is charged and booking it takes new fares."],
+    ['earlier_pending', 'Held, waiting for your earlier payment for this activity. Nobody knows yet whether that one goes through. This one can only be paid if that one was not taken, or after it was refunded in full.'],
+    ['earlier_taken', 'Held, waiting for a refund. Your earlier payment for this activity went through. This one can be paid once that one was refunded in full.'],
+  ])('%s: the hold waits, says for what, and is never called paid', async (reason, text) => {
+    await open(because(reason, {}));
+    expect(await screen.findByText(text + WITHDRAW)).toBeTruthy();
+    expect(screen.queryByText(/^You cannot pay|^Collected USD 12|^You paid|^Paid/)).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Withdraw/ })).toBeTruthy();
+  });
+
+  const EARLIER_PENDING = 'You have an earlier payment for this activity, and nobody knows yet whether it goes through. You can still reserve this fare. You are only charged for it if the earlier one was not taken, or after it was refunded in full.';
+  const EARLIER_TAKEN = 'Your earlier payment for this activity went through. You can still reserve this fare. You are only charged for it once the earlier one was refunded in full.';
+  it.each([['pending', EARLIER_PENDING], ['taken', EARLIER_TAKEN]])('an earlier payment (%s) is said before a hold is placed, which stays possible', async (earlier_payment, text) => {
+    await open({ ...held, state: 'authorized_by_payer', processorExposure: 0, can_place_hold: true, can_capture: false, earlier_payment });
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Place fare hold/ })).toBeTruthy();
+  });
+
+  it.each([['pending', EARLIER_PENDING], ['taken', EARLIER_TAKEN]])('an earlier payment (%s) is said before permission is given, which stays possible', async (earlier_payment, text) => {
+    const head = { request, version: uid(31), quote: uid(32), revision: 1, generation: 1 }, until = Math.floor(Date.now() / 1000) + 600;
+    call.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...head, instructions: [], offers: [{ kind: 'activity', line: 0, provider: 'Test transit', amount: 600, currency: 'USD', from_stop: uid(33), to_stop: uid(33),
+      depart_from: until, depart_until: until, party: 2, recorded: false, booking: 'b-1', token: 'a'.repeat(64), until, earlier_payment }] }) } as never);
+    await render(<TrailFarePayments base="/api/trips/t/plan/whole-trails" head={head}/>);
+    await fireEvent.press(await button('Review my fare payments'));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Authorize USD 6.00/ })).toBeTruthy();
+  });
+
+  it("a paid share whose others cannot follow says that nothing was refunded and who has it", async () => {
+    await open({ ...captured, others_unpaid: true });
+    expect(await screen.findByText("You paid your share, but somebody else's share of this fare cannot be paid any more. Your money was not refunded. Our support team has this on its list.")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+  });
+
   it.each([['released', ' Test transit has released it.'], ['share_unsettled', ' ' + GO_ON]])('a hold that is not offered because of %s says so', async (hold_blocked, why) => {
     await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked });
     expect(await screen.findByText('You cannot place this hold.' + why)).toBeTruthy();

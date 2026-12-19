@@ -36,7 +36,7 @@ accepted cancel_roundtrip "$ROLLBACK" "roll back 4395"
 refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 again" "unexpected installed definition"
 dump "$TEMPLATE" "$OUT/schema-before.sql"; dump cancel_roundtrip "$OUT/schema-rolled-back.sql"
 diff "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql" > "$OUT/left-by-rollback-4395.diff" || true
-# Everything the rollback leaves: the nine kept columns and their five comments.
+# Everything the rollback leaves: the twelve kept columns and their eight comments.
 left=$(grep -E '^[<>]' "$OUT/left-by-rollback-4395.diff" | grep -vE '^> *$|^> --' || true)
 expected=$(printf '%s\n' ">     cancel_requested_at timestamp with time zone," \
   ">     operator_canceled_at timestamp with time zone," \
@@ -47,13 +47,19 @@ expected=$(printf '%s\n' ">     cancel_requested_at timestamp with time zone," \
   ">     payer_told_at timestamp with time zone," \
   ">     carrier_terms jsonb," \
   ">     carrier_until bigint," \
+  ">     activity jsonb," \
+  ">     hold_read_at timestamp with time zone," \
+  ">     news_told text," \
   "> COMMENT ON COLUMN public.trail_fare_instructions.cancel_requested_at IS 'When the payer or an operator first asked to cancel a payment already sent to the processor. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.operator_case IS 'The operator''s opaque case reference. Never a name, a message or card details.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.payer_told_at IS 'When the notice was stored that this payment goes on although the trip, or the payer''s place on it, has ended.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_terms IS 'What the carrier last confirmed for this fare, as [issuer, booking, receipt, settlement], whichever payer asked. Empty when it confirmed another price or other terms than the review has. Null: not asked yet.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_until IS 'Until when this payer could pay by that answer. Only from their own review: the same fare can end earlier for another payer.';")
+  "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_until IS 'Until when this payer could pay by that answer. Only from their own review: the same fare can end earlier for another payer.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.activity IS 'What this pays for, kept because the review can be deleted with its trip: a digest of issuer and occurrence, and for a ride also when it may leave. Null: it could not be worked out.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.hold_read_at IS 'When this payment was last taken to be read at the processor while it waits.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.news_told IS 'The last thing about this payment that its payer was told although they did nothing (trail_fare_news).';")
 if [ "$left" != "$expected" ]; then echo "::error::the rollback leaves something else behind"; cat "$OUT/left-by-rollback-4395.diff"; exit 1; fi
-echo "same      the whole schema after a rollback, except the nine kept columns" | tee -a "$LOG"
+echo "same      the whole schema after a rollback, except the twelve kept columns" | tee -a "$LOG"
 rm "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql"
 # The order, in full: 4395 off, 4385 off; then 4395 refuses to go on first.
 accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after 4395"

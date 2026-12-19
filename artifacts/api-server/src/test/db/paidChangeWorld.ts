@@ -445,6 +445,22 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
     await deliver(w);
     return instruction;
   }
+  /** The same for a fare that several people share. Nobody is charged before everybody's share is held (4395). */
+  async function buyShared(w: Worker, b: Booking, who: readonly Person[]) {
+    const instructions: string[] = [];
+    for (const each of who) instructions.push(await hold(w, b, each));
+    for (const [i, each] of who.entries()) assert.deepEqual(await w.call("decide", b.scope(each), { action: "capture", instruction: instructions[i] }), { state: "captured" });
+    await deliver(w);
+    return instructions;
+  }
+  /** The desk gives back what it took for a booking that is over, and the payer asks for it. */
+  async function refund(w: Worker, b: Booking, who: Person, instruction: string, minor: number) {
+    b.credit(`back-${instruction}`, who, minor);
+    const row = (await w.call("history", id[who], b.locator.trip)).find((r: Json) => r.id === instruction);
+    const done = await w.call("decide", b.scope(who), { action: "request_refund", instruction, token: row.refund_offer.token });
+    await deliver(w);
+    return done as { state: string };
+  }
   /**
    * Start calls that end in a claim, in this order, so that every one of them has measured the
    * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
@@ -563,7 +579,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
   /** Another session on this world's own database. Whoever opens it ends it. */
   const session = async () => { const c = new pg.Client({ connectionString: urlFor(name) }); await c.connect(); return c; };
 
-  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, buyShared, refund, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
     /**

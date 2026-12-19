@@ -168,7 +168,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4389_roam_calendar.sql", "2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901", ["roam_calendar()"]],
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
   ["4391_roam_withdrawal_hold.sql", "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", ["roam_my_withdrawals()"]],
-  ["4395_trail_payment_cancellation.sql", "4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4", ["trail_claim_fare_capture()", "trail_claim_funded_fare()", "trail_fare_due_releases()", "trail_fare_open_payments()", "trail_fare_operator_cancel()", "trail_fare_payer_told()", "trail_fare_pending_payers()", "trail_fare_unreleased()"]],
+  ["4395_trail_payment_cancellation.sql", "4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381", ["trail_claim_fare_capture()", "trail_claim_funded_fare()", "trail_fare_due_reads()", "trail_fare_due_releases()", "trail_fare_news_told()", "trail_fare_open_payments()", "trail_fare_operator_cancel()", "trail_fare_payer_told()", "trail_fare_pending_payers()", "trail_fare_unreleased()", "trail_fare_untold_news()"]],
   ["4402_account_deletion_owner_rules.sql", "eafb90bd9518e647edf77eb42280f67fd176246a341decaf938d6c4c815682e0", ["account_deletion_rules_ready()", "identity_copies_unconfirmed"]],
   ["4405_rab_booking_chat.sql", "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", ["rab_open_booking_chat()"]],
   ["4406_rab_discreet_endings.sql", "9c3692c2953c6b4c6e2eab954061b7671cbcc6b56c126e9a400ac2c755e01b9e", ["rab_claim_ending_notices()", "rab_ending_notices", "rab_internal_holds"]],

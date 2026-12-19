@@ -626,6 +626,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     const both = await day.offer({ shares: { ana: 300, ben: 900 } });
     await both.share(); await both.agree(); both.confirm("shared");
     const part = payment(w, both, await w.authorize(worker, both, "ben"), trip);
+    // His is offered once hers is held as well (4395, the owner's decision of 2026-12-19).
+    assert.deepEqual(await other.call("decide", both.scope("ana"), { action: "place_hold", instruction: await w.authorize(worker, both, "ana") }), { state: "held" });
     assert.deepEqual([await part.act("place_hold", worker), await offer(part)], [{ state: "held" }, OFFERED]);
     await both.resplit({ ana: 500, ben: 700 });
     assert.deepEqual([await offer(part), await part.act("capture", other), captures(part)], [CHANGED, null, []], "the split changed");

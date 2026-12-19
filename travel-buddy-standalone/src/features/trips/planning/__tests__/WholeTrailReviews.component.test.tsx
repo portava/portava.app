@@ -156,13 +156,30 @@ it("an approval refused because of somebody else's payment says that, and not th
   expect(screen.queryByText(/before deciding again|may go through|^Your payment/)).toBeNull();
   expect(write()).toHaveLength(1);
 });
-const PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
+const PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. New fares for the same activity are only charged after it is settled. Check your fare payments.';
 it.each([[{payment_pending:true, paying:true}, true], [{payment_pending:true, paying:false}, true], [{payment_pending:false, paying:true}, false], [{paying:true}, false]])('%j: says that a started payment may still go through, also after the share itself is gone, and nothing of one that ended', async (more, shown) => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:false, payment_ended:false, ended_fares:[], ...more}));
   await open();
   expect(await screen.findByRole('button', {name:'Approve my attendance'})).toBeTruthy();
   expect(!!screen.queryByText(PENDING)).toBe(shown);
   expect(screen.queryByText(/has ended|takes new fares/)).toBeNull();
+});
+const OTHERS_FIRST = 'held, waiting for the others. Nobody is charged before everybody\'s share is on hold.', EARLIER_OPEN = 'waits for your earlier payment for the same activity, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.',
+  EARLIER_PAID = 'your earlier payment for the same activity went through. You are only charged for this one once that one was refunded in full.';
+it.each([
+  [{share_waiting_fares:[0]}, 'Fare 1: ' + OTHERS_FIRST], [{earlier_pending_fares:[3]}, 'Fare 4: ' + EARLIER_OPEN], [{earlier_taken_fares:[0, 3]}, 'Fare 1 and fare 4: ' + EARLIER_PAID],
+  [{share_waiting_fares:[0], earlier_pending_fares:[1], earlier_taken_fares:[2]}, `Fare 1: ${OTHERS_FIRST} Fare 2: ${EARLIER_OPEN} Fare 3: ${EARLIER_PAID}`],
+])('%j: says which fares are not charged yet and why, and approving stays possible', async (more, text) => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:false, payment_ended:false, ended_fares:[], ...more}));
+  await open();
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(screen.getByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
+});
+it.each([[{share_waiting_fares:[], earlier_pending_fares:[], earlier_taken_fares:[]}], [{share_waiting_fares:null, earlier_pending_fares:null, earlier_taken_fares:null}], [{}]])('%j: says nothing about waiting', async more => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, ...more}));
+  await open();
+  expect(await screen.findByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
+  expect(screen.queryByText(/waiting for|waits for|went through/)).toBeNull();
 });
 it.each([[[]], [null], [undefined]])('ended_fares %j: says nothing about an ended payment', async ended_fares => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_ended:false, ended_fares}));

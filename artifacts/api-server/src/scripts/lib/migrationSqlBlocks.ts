@@ -949,7 +949,7 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "4385_trail_capture_withdrawal_fence.sql": {
     lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
-    successor: "4395_trail_payment_cancellation.sql", successorHash: "4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381",
   },
 };
 
@@ -990,7 +990,7 @@ const privateHelpers = [
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
   ]],
-  ["4395_trail_payment_cancellation.sql", "4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4", [
+  ["4395_trail_payment_cancellation.sql", "4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381", [
     "public.trail_fare_over(uuid)",
     "public.trail_fare_payment_ended(uuid)",
     "public.trail_fare_share_ended(uuid,uuid,integer)",
@@ -998,6 +998,13 @@ const privateHelpers = [
     "public.trail_fare_returned(uuid)",
     "public.trail_fare_terms_changed(uuid)",
     "public.trail_fare_end_withdrawn()",
+    "public.trail_fare_activity(uuid,integer,uuid)",
+    "public.trail_fare_earlier(uuid,uuid,jsonb)",
+    "public.trail_fare_share(uuid)",
+    "public.trail_fare_share_waiting(uuid,uuid,integer)",
+    "public.trail_fare_others_unpaid(uuid)",
+    "public.trail_fare_blocks_new(uuid)",
+    "public.trail_fare_news(uuid)",
   ]],
 ] as const;
 
@@ -1157,8 +1164,8 @@ END $post$;`);
       // 4395 extends two of the four definitions 4385 pinned. Require exactly
       // the extended ones, and keep the other two, every grant and the column.
       return block.text
-        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "1ed9e8039d5c5a96df8badbfedd7b91b23edeecb9ddd9f9b4344973d1220066a")
-        .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "41fd4846e995664f9b5625daae2e7622f1e3067bfcab803ccbbd531759adc5e8");
+        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "82aded55af702cd6366ecd65165d9caf6ea8fb6072b3f9e11c44aba1366ac3a9")
+        .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400");
     case "3979":
       if (block.firstLine === 62) return block.text
         .replace("position('ADMIN_RESTORE_PARTICIPANT' in d) > 0", "position('ADMIN_RESTORE_PARTICIPANT' in d) = 0")

@@ -342,6 +342,13 @@ describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_returned(uuid) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_terms_changed(uuid) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_end_withdrawn() TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_activity(uuid,integer,uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_earlier(uuid,uuid,jsonb) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_waiting(uuid,uuid,integer) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_others_unpaid(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_blocks_new(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_news(uuid) TO service_role;", "private helper"],
     ["4385", "ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) SECURITY INVOKER;", "not the reviewed definition"],
     ["4385", "GRANT EXECUTE ON FUNCTION public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb) TO authenticated;", "wrong access"],
     ["2973", `CREATE FUNCTION public.test_required_service_rpc() RETURNS integer

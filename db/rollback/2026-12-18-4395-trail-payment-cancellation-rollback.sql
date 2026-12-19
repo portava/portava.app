@@ -5,15 +5,16 @@
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
 -- An approval of a payment that ended is accepted again, although the payment cannot be started again,
 -- and a shared fare can be held and charged again although another payer's part of it has ended, went
--- back or is not settled yet.
+-- back, is not settled yet or was never held. A new fare for an activity can be charged again while an
+-- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
 -- record: a payment whose permission ended, because nothing would release its hold once the list is
 -- gone, and a capture on its way, because the payer and the operator could not ask to cancel it any
 -- more. Let the sweep finish, or cancel each one as an operator, and read it back.
 --
--- The columns are kept on purpose: they say who asked to cancel what and what the carrier last
--- confirmed, and 4395 reads them again if it returns.
+-- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
+-- what each payment is for and what its payer was told, and 4395 reads them again if it returns.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_instructions IN ACCESS EXCLUSIVE MODE NOWAIT;
@@ -22,8 +23,8 @@ DO $guard$
 DECLARE held bigint; taking bigint; item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '1ed9e8039d5c5a96df8badbfedd7b91b23edeecb9ddd9f9b4344973d1220066a'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '41fd4846e995664f9b5625daae2e7622f1e3067bfcab803ccbbd531759adc5e8')
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '82aded55af702cd6366ecd65165d9caf6ea8fb6072b3f9e11c44aba1366ac3a9'),
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -68,6 +69,9 @@ $new$),
    'ended_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'lines' END,
    'share_ended',is_payer AND public.trail_fare_ended(actor,v.id) @> '{"none_left":true,"all":false}',
    'share_ended_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'shared' END,
+   'share_waiting_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'waiting' END,
+   'earlier_pending_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'earlier_pending' END,
+   'earlier_taken_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'earlier_taken' END,
 $new$)
  ) AS v(added) LOOP
   IF length(body)-length(replace(body,change.added,''))<>length(change.added) THEN
@@ -112,8 +116,18 @@ DROP FUNCTION public.trail_fare_pending_payers(uuid);
 DROP FUNCTION public.trail_fare_payer_told(uuid,uuid);
 DROP FUNCTION public.trail_fare_unreleased();
 DROP FUNCTION public.trail_fare_end_withdrawn();
-DROP FUNCTION public.trail_fare_over(uuid);
+DROP FUNCTION public.trail_fare_due_reads(integer);
+DROP FUNCTION public.trail_fare_untold_news();
+DROP FUNCTION public.trail_fare_news_told(uuid,text);
 DROP FUNCTION public.trail_fare_ended(uuid,uuid);
+DROP FUNCTION public.trail_fare_news(uuid);
+DROP FUNCTION public.trail_fare_blocks_new(uuid);
+DROP FUNCTION public.trail_fare_others_unpaid(uuid);
+DROP FUNCTION public.trail_fare_share_waiting(uuid,uuid,integer);
+DROP FUNCTION public.trail_fare_share(uuid);
+DROP FUNCTION public.trail_fare_earlier(uuid,uuid,jsonb);
+DROP FUNCTION public.trail_fare_activity(uuid,integer,uuid);
+DROP FUNCTION public.trail_fare_over(uuid);
 DROP FUNCTION public.trail_fare_terms_changed(uuid);
 DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);

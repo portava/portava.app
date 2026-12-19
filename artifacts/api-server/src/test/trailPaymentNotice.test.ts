@@ -46,12 +46,12 @@ const due = (...payers: string[]) => ok(payers.map((payer) => ({ trip: TRIP, pay
 const told = (...payers: string[]) => ok(payers.map((payer) => ({ trip: TRIP, payer, told: true, since: null })));
 const mine = (...rows: object[]) => ({ trail_fare_instruction: () => ok({ instructions: rows }) });
 
-function world(rpc: Record<string, () => Answer> = {}) {
+function world(rpc: Record<string, (args: any) => Answer> = {}) {
   const db = makeRulesDb({
     profiles: [ADMIN, ANA, BEN].map((id) => ({ id, role: id === ADMIN ? "admin" : "user", account_status: "active", expo_push_token: `ExponentPushToken[${id.slice(-1)}]` })),
     trips: [{ id: TRIP, owner_id: ANA, title: "Lisbon" }],
     feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
-  }, { rpc: { notification_insert_unless_duplicate: ({ p_row }) => { notices.push(p_row); return ok({ outcome: "created", row: { id: uid(900 + notices.length), ...p_row } }); }, trail_fare_payer_told: () => ok(null), ...rpc } });
+  }, { rpc: { notification_insert_unless_duplicate: ({ p_row }) => { notices.push(p_row); return ok({ outcome: "created", row: { id: uid(900 + notices.length), ...p_row } }); }, trail_fare_payer_told: () => ok(null), trail_fare_due_reads: () => ok([]), trail_fare_untold_news: () => ok([]), ...rpc } });
   _setTestClient(db as any, true);
   return { db: db as any, asked: () => db.writes.filter((w) => w.op === "rpc").map((w) => [w.table, w.rows]) };
 }
@@ -208,7 +208,7 @@ describe("over HTTP", () => {
   });
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
-    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null };
+    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`;
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
@@ -272,6 +272,36 @@ describe("the background release", () => {
     assert.deepEqual([await asked(due()), await asked(FAILED), await asked(OLDER)], [{ run: 0, ...none }, { run: 0, ...none }, { run: 0, ...none }]);
     assert.equal(getTrailFareReleaseStatus().consecutiveFailures, 0);
     assert.deepEqual((await asked(due(BEN), { trail_fare_due_releases: () => FAILED })).stored, [[BEN, TRIP]], "a release that failed does not keep the notices back");
+  });
+
+  it("tells a payer what became of a shared fare, once, and in no case that money came back", async () => {
+    const released = { trail_fare_due_releases: () => ok([]), trail_fare_unreleased: () => ok({ waiting: 0, since: null }), trail_fare_pending_payers: () => ok([]) }, marked: any[] = [];
+    const run = async (news: Answer, more: Record<string, any> = {}, prepare = (_: any) => {}) => {
+      const w = world({ ...released, trail_fare_untold_news: () => news, trail_fare_news_told: (args: any) => { marked.push([args.instruction_id, args.news]); return ok(null); }, ...more }); prepare(w.db);
+      const done = await runTrailFareReleaseTick(owners); await settled();
+      return { done: !!done, stored: notices.splice(0).map((n) => [n.user_id, n.event_type, n.source_id, n.title, n.body, n.action_url]), pushed: pushes.splice(0).map((p) => [p.to.at(-2), p.data.type, p.title]), marked: marked.splice(0) };
+    };
+    const say = (news: string, payer = BEN) => ok([{ instruction: PAYMENT, trip: TRIP, payer, news }]), page = `/trip/${TRIP}?show=payments`;
+    for (const [news, title, words] of [
+      ["others_unpaid", "A shared Trail fare was not fully paid", /^You paid your share for Lisbon.*Your money has not been refunded\. Our support team has this on its list\.$/],
+      ["hold_ended", "Your Trail hold has ended", /ended before it was charged\. You were not charged\./],
+      ["share_ended", "A shared Trail fare can't go ahead", /yours won't be charged\. The hold may still be there\./],
+      ["time_over", "The time to pay a shared Trail fare is over", /yours won't be charged\. The hold may still be there\./]] as const) {
+      const { done, stored, pushed, marked: told } = await run(say(news));
+      assert.deepEqual([done, stored.map((s) => [...s.slice(0, 4), s[5]]), pushed, told], [true, [[BEN, "trip.shared_payment", `${PAYMENT}:${news}`, title, page]], [["3", "trail_payment_pending", title]], [[PAYMENT, news]]]);
+      assert.match(stored[0]![4], words);
+      assert.doesNotMatch(stored[0]![4], /\bwas refunded|\bwas released|cancelled/);
+    }
+    const none = { done: true, stored: [], pushed: [], marked: [] };
+    // It is on record already, and only the mark is missing: the process stopped in between.
+    assert.deepEqual(await run(say("hold_ended"), {}, (db) => { db.tables.notifications = [{ id: uid(99), user_id: BEN, event_type: "trip.shared_payment", source_id: `${PAYMENT}:hold_ended`, created_at: "2026-12-01T00:00:00Z" }]; }), { ...none, marked: [[PAYMENT, "hold_ended"]] });
+    // It could not be stored: no mark, so the next run tries again.
+    assert.deepEqual(await run(say("hold_ended"), { notification_insert_unless_duplicate: () => FAILED }), none);
+    assert.deepEqual([await run(FAILED), await run(OLDER), await run(say("paid"))], [none, none, none], "a list that cannot be read is no failed release");
+    assert.deepEqual((await run(say("hold_ended"), { trail_fare_due_reads: () => FAILED })).done, false);
+    assert.deepEqual((await run(ok([...say("share_ended", ANA).data, { instruction: uid(71), trip: uid(72), payer: BEN, news: "hold_ended" }]))).stored.map((s) => [s[0], s[4]]), [
+      [ANA, "Somebody else's share of a fare for Lisbon has ended, so yours won't be charged. The hold may still be there. You can release it in your payments."],
+      [BEN, "The hold for your fare on a trip ended before it was charged. You were not charged. Booking this now takes new fares."]], "also when the trip is gone");
   });
 
   it("gives each payment its own time, and says why one was not released", async () => {
