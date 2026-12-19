@@ -224,7 +224,7 @@ export default function AdminFlagsScreen() {
             )}
             {actionTarget?.type === 'escalate' && (
               <Text style={modal.warning}>
-                Escalating forwards this flag to the support team for human review. Add context notes below.
+                This marks the flag as escalated and saves your notes. It does not send a message to anybody, so tell the colleague who should look at it.
               </Text>
             )}
             <TextInput

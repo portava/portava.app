@@ -63,6 +63,7 @@ jest.mock('../../features/map/cache/mapCache.ts', () => ({
     read: jest.fn(),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),
+    remove: jest.fn(async () => {}),
   },
 }));
 

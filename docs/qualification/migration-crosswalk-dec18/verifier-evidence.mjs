@@ -10,7 +10,7 @@ const expectedStops = new Map([
   ['a receipt from an unknown branch', 'receipt for a file in neither tree | 4365_unknown.sql'],
   ['a disabled trigger', 'trigger not enabled | mention_notice_consent on public.notifications'],
   ['a function body changed outside the ledger', 'function body is not the expected one | public.trip_kernel_execute(jsonb)'],
-  ['a grant changed outside the ledger', 'service_role SELECT on public.recommendations | not granted'],
+  ['a grant changed outside the ledger', 'service_role SELECT on public.recommendations | granted'],
   ['a PR 827 feature switched on', 'PR 827 feature flag rab_verified_booking_commission | ON'],
   ['a role that can read neither the receipts nor the rows', 'ledger is fully visible to this role'],
   ['a role that reads the receipts but not the rows', 'rows: booked chargebacks; 4344 compares each with its payment and may change that payment\'s state | this role cannot count them'],

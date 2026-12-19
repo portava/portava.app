@@ -291,7 +291,7 @@ function CityBoard() {
                     </View>
                   ))}
 
-                  <Text style={mtrStyles.section}>Bookings</Text>
+                  {cityMetrics[city.id].ownBookingsLeftOut ? <Text style={mtrStyles.stat}>You have bookings in this city. Disputes and safety reports on them are not shown to you, so the two checks about open disputes and critical flags stay red for you. Ask another administrator.</Text> : null}<Text style={mtrStyles.section}>Bookings</Text>
                   <Text style={mtrStyles.stat}>
                     Real: {cityMetrics[city.id].bookings?.real ?? 0}{'  '}
                     Test: {cityMetrics[city.id].bookings?.test ?? 0}{'  '}

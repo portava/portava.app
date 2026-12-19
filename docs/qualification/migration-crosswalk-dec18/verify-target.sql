@@ -12,7 +12,7 @@
 -- psql exits 0 for OK or REVIEW, and 3 for STOP or an SQL error. Any other exit code
 -- means the check did not run. The last line must start with RESULT.
 -- "left out" means the planner recorded a file without running it, because
--- ORDER_OVERRIDES.json skips it (proposal G does that for 4383).
+-- ORDER_OVERRIDES.json skips it, as decision D1 does with 4383.
 \set QUIET on
 \set ON_ERROR_STOP on
 \pset pager off
@@ -610,8 +610,8 @@ receipt AS (
   FROM expected_trigger x LEFT JOIN receipt r USING (filename) GROUP BY x.tbl, x.trg
 ), shape AS (SELECT string_agg(CASE WHEN proven = files THEN 'all' WHEN pending = files THEN 'none' ELSE 'part' END, ',' ORDER BY part) AS s FROM part),
 granted AS (
-  SELECT b.*, has_table_privilege((SELECT oid FROM service), to_regclass(b.tbl)::oid, b.priv) AS has, r.state AS revoke_state, r.applied_at AS revoked_at, g.state AS grant_state, g.applied_at AS granted_at
-  FROM boundary b JOIN receipt r USING (filename) CROSS JOIN (SELECT state, applied_at FROM receipt WHERE filename = '4383_restore_service_grants.sql') g
+  SELECT b.*, has_table_privilege((SELECT oid FROM service), to_regclass(b.tbl)::oid, b.priv) AS has, r.state AS revoke_state, g.state AS grant_state
+  FROM boundary b JOIN receipt r USING (filename) CROSS JOIN (SELECT state FROM receipt WHERE filename = '4383_restore_service_grants.sql') g
 ), counted AS (
   SELECT r.*, coalesce(b.state, '') AS before_state,
     CASE WHEN to_regclass(r.tbl) IS NULL OR EXISTS (SELECT FROM unnest(string_to_array(r.cols, ' ')) c WHERE NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = to_regclass(r.tbl) AND a.attname = c AND NOT a.attisdropped)) THEN 'absent'
@@ -634,11 +634,10 @@ granted AS (
   UNION ALL SELECT 7, 'STOP', 'receipt for a file in neither tree', filename FROM ledger l WHERE filename COLLATE "C" >= '4044' AND NOT EXISTS (SELECT FROM expected e WHERE e.filename = l.filename)
   UNION ALL SELECT 8, CASE WHEN has IS NULL THEN 'STOP'
       WHEN tbl = 'public.ranking_debug_samples' THEN CASE WHEN has = (revoke_state = 'pending') THEN CASE WHEN has THEN 'OK' ELSE 'REVIEW' END ELSE 'STOP' END
-      WHEN has IS DISTINCT FROM (revoke_state = 'pending' OR (grant_state = 'proven' AND granted_at >= revoked_at)) THEN 'STOP'
-      WHEN revoke_state = 'proven' AND grant_state = 'pending' THEN 'STOP' WHEN grant_state = 'left out' THEN 'OK' WHEN revoke_state = 'proven' OR (grant_state = 'proven' AND revoke_state = 'pending') AND EXISTS (SELECT FROM part WHERE part = 'PR 827' AND proven > 0) THEN 'REVIEW' ELSE 'OK' END,
+      WHEN has IS DISTINCT FROM (revoke_state = 'pending') THEN 'STOP' ELSE 'OK' END,
     format('service_role %s on %s', priv, tbl),
     format('%s; %s is %s, 4383 is %s%s', CASE WHEN has IS NULL THEN 'unknown' WHEN has THEN 'granted' ELSE 'not granted' END, split_part(filename, '_', 1), revoke_state, grant_state,
-      CASE WHEN revoke_state = 'proven' AND grant_state = 'pending' AND tbl <> 'public.ranking_debug_samples' THEN '. Applying 4383 reverses PR 827''s revoke: decision D1 first' ELSE '' END) FROM granted
+      CASE WHEN has AND revoke_state = 'proven' AND tbl <> 'public.ranking_debug_samples' THEN '. Decision D1 keeps this limit: see proposal A' ELSE '' END) FROM granted
   UNION ALL SELECT 9, 'STOP', CASE WHEN x.state = 'absent' THEN 'trigger present, but the receipts say it should not be' WHEN t.oid IS NULL THEN 'trigger missing' ELSE 'trigger not enabled' END, format('%s on %s (%s)', x.trg, x.tbl, x.set_by)
     FROM trigger_state x LEFT JOIN pg_trigger t ON t.tgrelid = to_regclass(x.tbl) AND t.tgname = x.trg AND NOT t.tgisinternal
     WHERE CASE x.state WHEN 'present' THEN t.tgenabled IS DISTINCT FROM 'O' ELSE t.oid IS NOT NULL END

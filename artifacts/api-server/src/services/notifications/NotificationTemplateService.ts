@@ -1364,3 +1364,7 @@ export function renderTemplate(
 // L144: appended to preserve all existing template indexes. Generic in-app-only disclosure.
 const buddyAbortTemplate = tpl({ eventType:'layover.buddy.traveler_heading_back', category:'airport', defaultPriority:'normal', defaultChannels:['in_app'], title:()=> 'Your booked traveler', body:()=> 'Your booked traveler is heading back to the airport.' });
 TEMPLATES.push(buddyAbortTemplate); TEMPLATE_MAP.set(buddyAbortTemplate.eventType,buddyAbortTemplate);
+
+// Owner, 2026-12-18 (safety reports are confidential): tells an administrator that an alert waits, and nothing about it. Appended to preserve all existing template indexes.
+const buddySafetyAlertTemplate = tpl({ eventType: 'rent_buddy.safety_alert_open', category: 'admin', defaultPriority: 'urgent', defaultChannels: ['in_app', 'push'], title: () => 'Safety alert', body: () => 'A Buddy safety alert is open.', actionUrl: () => '/(rent-a-buddy)/admin/safety-alerts' });
+TEMPLATES.push(buddySafetyAlertTemplate); TEMPLATE_MAP.set(buddySafetyAlertTemplate.eventType, buddySafetyAlertTemplate);

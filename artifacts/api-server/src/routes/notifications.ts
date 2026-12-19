@@ -43,7 +43,7 @@ import { RealtimeActivityService } from "../services/notifications/RealtimeActiv
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationCategory } from "../services/notifications/NotificationTemplateService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { leaveOutOwnAlertNotices } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -806,9 +806,9 @@ router.get('/admin/notification-delivery-attempts', async (req, res) => {
     .range(offset, offset + limit - 1);
 
   if (status)  query = (query as any).eq('status', status);
-  if (channel) query = (query as any).eq('channel', channel);
+  if (channel) query = (query as any).eq('channel', channel); const visible = await leaveOutOwnAlertNotices(req, res, admin.sc, admin.userId, query); if (!visible) return;
 
-  const { data, error, count } = await (query as any);
+  const { data, error, count } = await (visible.query as any);
   if (error) { sendError(res, 'db_error', error.message); return; }
   res.json({ attempts: data ?? [], total: count ?? 0 });
 });

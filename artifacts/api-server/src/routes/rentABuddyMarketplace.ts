@@ -129,7 +129,7 @@ import {
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
 import { fetchBlockedSet } from "../lib/blocks.js";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500 } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 import products from "./rentBuddyProducts.js";
@@ -2787,8 +2787,8 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
   const conversionRate = searches > 0 ? Math.round((completedCount / searches) * 10000) / 100 : 0;
 
   // Policy flags
-  const { data: flagsData } = await svc.from("rent_buddy_policy_flags").select("id, severity, status").gte("created_at", since);
-  const flags = (flagsData ?? []) as any[];
+  const own = await ownCasesOr500(req, res, svc, admin.userId, "rent_buddy_policy_flags"); if (!own) return; const { data: flagsData } = await svc.from("rent_buddy_policy_flags").select("id, severity, status, booking_id, flagged_user_id, reporter_user_id").gte("created_at", since);
+  const flags = ((flagsData ?? []) as any[]).filter((f) => !isOwnCase(f, own, FLAG_PEOPLE));
   const openFlags = flags.filter((f) => f.status === "open").length;
   const criticalFlags = flags.filter((f) => f.severity === "critical").length;
 

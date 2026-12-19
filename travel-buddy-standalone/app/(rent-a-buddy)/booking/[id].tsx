@@ -346,7 +346,7 @@ function DisputeModal({ visible, submitting, onClose, onConfirm }: {
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Open a dispute?</Text>
-          <Text style={modal.sub}>Our team will review the booking. Pick the reason that fits best.</Text>
+          <Text style={modal.sub}>This marks the booking as disputed. Pick the reason that fits best.</Text>
           {DISPUTE_REASONS.map(opt => (
             <Pressable
               key={opt.value}
@@ -522,7 +522,7 @@ function BookingForViewer() {
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       setBooking(prev => prev ? { ...prev, status: 'disputed' } : prev);
-      Alert.alert('Dispute opened', 'Our team will review this booking and follow up with you.');
+      Alert.alert('Dispute opened', 'This booking is now marked as disputed.');
     } else if (res.error === 'no_show_in_progress') {
       Alert.alert(
         'No-show report already open',

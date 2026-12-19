@@ -265,7 +265,7 @@ function EarningsView() {
                         text: 'Send',
                         onPress: async () => {
                           const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
-                          if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking and follow up.');
+                          if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
                           else Alert.alert('Could not send', bookingErrorCopy(res.error, 'Please try again.'));
                         },
                       },

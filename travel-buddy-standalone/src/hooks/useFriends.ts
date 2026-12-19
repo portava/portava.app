@@ -21,6 +21,7 @@ import {
 import { onFriendsChanged, emitFriendsChanged } from '../lib/friendEvents.ts';
 import { bumpSocialVersion } from './useSocialVersion.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { noteAccessReduced } from '../services/accessRevocation.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 
 /** Friend status for a single user (e.g., on their profile page). */
@@ -101,7 +102,19 @@ export function useFriendStatus(userId: string | null | undefined) {
   const accept = useCallback(() => requestId ? mutate(() => acceptFriendRequest(requestId), () => ({ status: 'friends', notify: true })) : unavailable(), [requestId, mutate]);
   const decline = useCallback(() => requestId ? mutate(() => declineFriendRequest(requestId), () => ({ status: 'none' })) : unavailable(), [requestId, mutate]);
   const cancel = useCallback(() => requestId ? mutate(() => cancelFriendRequest(requestId), () => ({ status: 'none' })) : unavailable(), [requestId, mutate]);
-  const remove = useCallback(() => userId ? mutate(() => removeFriend(userId), () => ({ status: 'none', notify: true, social: true })) : unavailable(), [userId, mutate]);
+  const remove = useCallback(async () => {
+    if (!userId) return unavailable();
+    let removed = false;
+    const result = await mutate(async () => {
+      const reply = await removeFriend(userId);
+      removed = reply.ok;
+      return reply;
+    }, () => ({ status: 'none', notify: true, social: true }));
+    // After the result is applied, because this moves the epoch `current()` checks;
+    // and from the reply, because the profile may have been left before it came.
+    if (removed) noteAccessReduced(userId);
+    return result;
+  }, [userId, mutate]);
 
   return { status: view.status, requestId, loading: view.loading, error: view.error, reload, send, accept, decline, cancel, remove };
 }
@@ -174,6 +187,7 @@ export function useMyFriends() {
       setData((prev) => prev.filter((f) => f.id !== friendId));
       bumpSocialVersion();   // keeps passport follower counts in sync
       emitFriendsChanged();  // refreshes other mounted friend surfaces
+      noteAccessReduced(friendId);  // friends-only items leave every device cache
     }
     return res;
   }, []);

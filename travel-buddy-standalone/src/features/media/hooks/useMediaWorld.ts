@@ -13,7 +13,7 @@ import {
   worldReducer,
   type WorldAction,
   type WorldViewState,
-} from '../state/worldState.ts';
+} from '../state/worldState.ts'; import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { fetchWorld, type WorldParams } from '../services/mediaProjection.ts';
 
 export interface UseMediaWorldResult {
@@ -26,8 +26,8 @@ interface ScopedWorldState {
   state: WorldViewState;
 }
 
-function worldScope(params: WorldParams): string {
-  return JSON.stringify([params.cityId ?? null, params.city ?? null, params.lat ?? null, params.lng ?? null]);
+function worldScope(params: WorldParams, epoch: number): string {
+  return JSON.stringify([epoch, params.cityId ?? null, params.city ?? null, params.lat ?? null, params.lng ?? null]);
 }
 
 function scopedWorldReducer(current: ScopedWorldState, update: { scope: string; action: WorldAction }): ScopedWorldState {
@@ -38,18 +38,21 @@ function scopedWorldReducer(current: ScopedWorldState, update: { scope: string; 
 }
 
 export function useMediaWorld(params: WorldParams = {}): UseMediaWorldResult {
-  const scope = worldScope(params);
+  const epoch = useInputAccountEpoch(); // a block or account change is a different world
+  const scope = worldScope(params, epoch);
   const [scopedState, dispatch] = useReducer(scopedWorldReducer, { scope, state: INITIAL_WORLD_STATE });
   const abortRef = useRef<AbortController | null>(null);
   // Keep the latest params in a ref so reload() has a stable identity.
   const paramsRef = useRef(params);
   paramsRef.current = params;
+  const epochRef = useRef(epoch);
+  epochRef.current = epoch;
 
   const load = useCallback(() => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const requestScope = worldScope(paramsRef.current);
+    const requestScope = worldScope(paramsRef.current, epochRef.current);
     dispatch({ scope: requestScope, action: { type: 'load_start' } });
     void fetchWorld({ ...paramsRef.current, signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
@@ -62,7 +65,7 @@ export function useMediaWorld(params: WorldParams = {}): UseMediaWorldResult {
     return () => abortRef.current?.abort();
     // Reload when the coarse location/city inputs change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, params.cityId, params.city, params.lat, params.lng]);
+  }, [load, params.cityId, params.city, params.lat, params.lng, epoch]);
 
   return { state: scopedState.scope === scope ? scopedState.state : INITIAL_WORLD_STATE, reload: load };
 }

@@ -461,3 +461,15 @@ export function offlineZeroStateRows(
   if (!held || !isZeroStateFresh(held.at, Date.now())) return [];
   return held.rows.slice(0, max).map((s) => stripRetainedPosition(s));
 }
+
+/**
+ * The viewer blocked `userId`: no retained row may name them again, in memory
+ * or on the device. Every other pick stays.
+ */
+export function forgetLocalPerson(userId: string): void {
+  if (!userId) return;
+  const others = (s: InputSuggestion) => !JSON.stringify(s).includes(userId);
+  for (const [context, rows] of rowStore) rowStore.set(context, rows.filter(others));
+  for (const [context, held] of zeroStateStore) zeroStateStore.set(context, { at: held.at, rows: held.rows.filter(others) });
+  schedulePersist();
+}

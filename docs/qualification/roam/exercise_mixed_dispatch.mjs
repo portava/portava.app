@@ -11,11 +11,23 @@ import { randomUUID } from "node:crypto";
 // Trips review inputs with a simulated admission owner.
 export async function exerciseMixedDispatch({
   sql, log, call, trip, stop, booker, manager, propose, publish, owner, compass, action, cmd, install, migrate, upgrade,
+  holdInstalled, holdUp, holdDown,
 }) {
   const up="src/migrations/4348_trail_host_admission.sql";
   const down="../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql";
   const installed=()=>sql("select to_regprocedure('public.trail_host_admission_current(public.roam_parties)') is not null")==="t";
-  if (!upgrade && !installed()) install(up);
+  // 4348 expects the admission owner 4391 patches. Take 4391 off around each step, with the owner paused.
+  const withoutHold=step=>{
+    if (!holdInstalled) return step();
+    install(holdDown);
+    step();
+    install(holdUp);
+  };
+  if (!upgrade && !installed()) {
+    sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
+    try { withoutHold(()=>install(up)); }
+    finally { sql("update feature_flags set enabled=true where flag='shared_moments_enabled'"); }
+  }
   const target=await propose(await publish("Delayed mixed dispatch",60));
   const {operation}=await target.enqueue();
   const {review}=await owner.review(target.id);
@@ -167,10 +179,13 @@ export async function exerciseMixedDispatch({
     assert.match(unsafe.stderr,/Pause the Roam owner/);
     sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
     try {
-      install(down);
-      assert.equal(installed(),false);
-      assert.equal(unchanged(),baseline);
-      install(up);
+      withoutHold(()=>{
+        install(down);
+        assert.equal(installed(),false);
+        assert.equal(unchanged(),baseline);
+        install(up);
+        assert.equal(unchanged(),baseline);
+      });
       assert.equal(unchanged(),baseline);
     } finally {
       sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");

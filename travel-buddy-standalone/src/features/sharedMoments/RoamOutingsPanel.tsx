@@ -2,6 +2,7 @@ import { z } from "zod";
 import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
+import { HoldNotice, partyState } from "../roam/HoldNotice.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -542,6 +543,13 @@ export function Outing({
             : "Refresh to check the party deadline."}
         </Text>
       )}
+      {mine && ["approved", "expired"].includes(mine.state) && (
+        <HoldNotice
+          state={mine.state}
+          heldUntil={mine.heldUntil}
+          style={s.body}
+        />
+      )}
       {row.approvers?.map((a) => (
         <Text key={a.id} style={s.body}>
           {a.role === "host" ? "Host" : "Cohost"} ·{" "}
@@ -592,6 +600,7 @@ export function Outing({
       )}
       {current &&
         mine.state === "approved" &&
+        !mine.heldUntil &&
         row.started &&
         Date.now() < Date.parse(row.meetUntil) &&
         apply("Check in party", {
@@ -616,7 +625,8 @@ export function Outing({
             ? "Last reported seat hold"
             : mine.state === "checked_in"
               ? "Checked in"
-              : mine.state.charAt(0).toUpperCase() + mine.state.slice(1)}{" "}
+              : partyState(mine).charAt(0).toUpperCase() +
+                partyState(mine).slice(1)}{" "}
           for {mine.party}
         </Text>
       )}

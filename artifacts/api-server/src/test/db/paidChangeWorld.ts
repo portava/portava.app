@@ -58,6 +58,11 @@ async function priced(total: number, currency: string) {
 export class WorkerGone extends Error {}
 /** What becomes of a request that was held up: it is answered, its worker dies before sending it, or after it took effect. */
 export type Release = "answer" | "never sent" | "reply lost";
+/**
+ * What writing to a worker says once it is dead, when this process has not heard of the death yet. Nothing
+ * else counts as a worker that is gone: any other failure to send is a failure of the test.
+ */
+const CHANNEL_BROKE = new Set(["EPIPE", "ERR_IPC_CHANNEL_CLOSED"]);
 class Worker {
   private calls = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private n = 0;
@@ -86,8 +91,8 @@ class Worker {
         }
         try {
           const value = await answer(m.target, m.method, m.args, child);
-          if (child.connected) child.send({ answer: m.ask, value: value ?? null });
-        } catch (e) { if (child.connected) child.send({ answer: m.ask, error: String(e) }); }
+          w.post({ answer: m.ask, value: value ?? null });
+        } catch (e) { w.post({ answer: m.ask, error: String(e) }); }
       });
     });
     return w;
@@ -100,7 +105,16 @@ class Worker {
   private send(m: Json): Promise<any> {
     return new Promise((resolve, reject) => {
       this.calls.set(++this.n, { resolve, reject });
-      this.child.send({ call: this.n, ...m });
+      const call = this.n;
+      this.post({ call, ...m }, (gone) => { if (this.calls.delete(call)) reject(gone); });
+    });
+  }
+  /** Without `lost`, nobody waits for this message: whoever waits for the worker itself hears of its end from `exited`. */
+  private post(m: Json, lost?: (gone: WorkerGone) => void): void {
+    this.child.send(m, (e) => {
+      if (!e) return;
+      if (CHANNEL_BROKE.has((e as NodeJS.ErrnoException).code ?? "")) lost?.(new WorkerGone(`worker ${this.child.pid} was gone before the message reached it: ${e.message}`));
+      else this.child.emit("error", e);
     });
   }
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
@@ -435,13 +449,13 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
    * Start calls that end in a claim, in this order, so that every one of them has measured the
    * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
    * The lock is granted in the order it was asked for, so `calls[0]` claims first.
+   * This world's own connection holds it, so what `between` does there needs no turn. A payment
+   * withdrawal takes the same lock (4385) and would otherwise wait for us while we wait for it.
    */
   async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>, target = shared): Promise<T[]> {
-    const gate = new pg.Client({ connectionString: urlFor(name) });
-    await gate.connect();
     try {
       const key = "hashtextextended($1::text,4104)";
-      await gate.query(`SELECT pg_advisory_lock(${key})`, [target]);
+      await db.query(`SELECT pg_advisory_lock(${key})`, [target]);
       const running: Array<Promise<T>> = [];
       for (const [i, start] of calls.entries()) {
         const run = start();
@@ -453,9 +467,9 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
         }
       }
       await between?.();
-      await gate.query(`SELECT pg_advisory_unlock(${key})`, [target]);
+      await db.query(`SELECT pg_advisory_unlock(${key})`, [target]);
       return await Promise.all(running);
-    } finally { await gate.end(); }
+    } finally { await db.query("SELECT pg_advisory_unlock_all()"); }
   }
   /** The reservations that currently use somebody's limit. */
   const reservations = async () => (await all<{ request: string; payer: string; currency: string; planned: string; uncovered: string }>(
@@ -557,10 +571,15 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
      */
     stall(method: string) {
       let arrived!: () => void, release!: (how?: Release) => void;
-      const left = new Promise<void>((r) => { arrived = r; });
+      // Nothing may come: the call can be refused before it is made. That has to fail here and say so, not wait for the end of the run.
+      const left = new Promise<void>((r, never) => {
+        const limit = setTimeout(() => never(new Error(`${method} was not called within two minutes`)), 120_000);
+        arrived = () => { clearTimeout(limit); r(); };
+      });
+      left.catch(() => {});
       const mine = { method, arrived, released: new Promise<Release>((r) => { release = (how = "answer") => r(how); }) };
       stalled = mine;
-      return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; } };
+      return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; arrived(); } };
     },
     /** Returns a way to take it back, for a `method` that was never called. Says whether it still had to be. */
     loseReply: (method: string, when: "before" | "after") => { const mine = { method, when }; lost = mine; return () => { const unused = lost === mine; if (unused) lost = null; return unused; }; },

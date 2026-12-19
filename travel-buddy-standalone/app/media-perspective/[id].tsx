@@ -16,6 +16,7 @@ import { StatusBar } from 'expo-status-bar';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { MediaPerspectiveViewerScreen } from '../../src/features/media/screens/MediaPerspectiveViewerScreen.tsx';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { compassHref } from '../../src/features/media/state/compassHandoff.ts';
 import {
   getPerspectiveViewerContext,
@@ -23,7 +24,12 @@ import {
   type PerspectiveViewerHandoff,
 } from '../../src/features/media/state/perspectiveViewerContext.ts';
 
+/** Remounts on a block, unfollow or account change, so an open collection does not outlive the access it was opened with. */
 export default function MediaPerspectiveRoute() {
+  return <PerspectiveForAccess key={useInputAccountEpoch()} />;
+}
+
+function PerspectiveForAccess() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Snapshot the staged entry-context collection on mount (singleton bridge).

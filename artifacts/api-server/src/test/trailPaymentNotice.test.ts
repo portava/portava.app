@@ -1,0 +1,300 @@
+/**
+ * What people are told about a Trail payment that something else did not end
+ * (4395), over the real routers on loopback HTTP, and who may ask to cancel one.
+ *
+ * A trip, a place on a trip and a review each end at once. A payment that was
+ * started ends only at the card processor, so whoever ends the one hears about
+ * their own other. 'pending' and 'unknown' are the only two words, and 'unknown'
+ * is said whenever the payments could not be read: a failed read is not "none".
+ * The payments themselves are tested on the real schema
+ * (db/trailPaymentCancellation.db.test.ts).
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import express from "express";
+import { _clearTestClient, _setTestClient } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
+import { _setTestFetch } from "../lib/push.js";
+import { wholeTrailReviews } from "../lib/masterRanking/wholeTrail.js";
+import { getTrailFareReleaseStatus, runTrailFareReleaseTick, startTrailFareReleaseSweep, stopTrailFareReleaseSweep } from "../lib/trailFareReleaseSweep.js";
+import { tellIfEnded, tellMemberLeft, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js";
+import { _resetTripPushBudget, sendTripPush } from "../domain/trips/policies/tripPush.js";
+import adminTrailPaymentsRouter from "../routes/adminTrailPayments.js";
+import { releaseDueHolds } from "../services/payments/trailFareAuthority.js";
+import { createFakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
+import { makeRulesDb } from "./helpers/fakeTrailRulesDb.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+const uid = (n: number) => `af000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ADMIN = uid(1), ANA = uid(2), BEN = uid(3), TRIP = uid(4), OLD = uid(5), NEW = uid(6), PAYMENT = uid(7), SESSION = uid(8);
+type Answer = { data: any; error: any };
+const ok = (data: unknown): Answer => ({ data, error: null });
+const FAILED: Answer = { data: null, error: { message: "Synthetic database unavailable" } }, OLDER: Answer = { data: null, error: { code: "SCHEMA_MISSING", message: "4395" } };
+
+/** A started payment with everything the server reads. `pending` undefined is how a database from before 4385 sends it. */
+const payment = (pending: boolean | undefined, more: object = {}) => ({
+  id: PAYMENT, created_at: "2026-12-18T10:00:00Z", request: OLD, version: uid(20), quote: uid(21), line: 3, provider: "synthetic-desk", amount: 1200, currency: "USD", until: 4_000_000_000,
+  last_verified: { at: "2026-12-18T10:00:00Z", captured: 0, refunded: 0, capturable: 1200, state: "requires_capture" }, native_canceled: false, void_requested: false, withdrawn: false, claimed: true, intent: null,
+  binding: { trip_id: TRIP, revision_digest: "a".repeat(64), quote_digest: "b".repeat(64), payer: BEN, amount_minor: 1200, currency: "USD",
+    native_amount_minor: 1200, issuer: "synthetic-desk", booking: "B-1", native_receipt: "R-1", locator: { trip: TRIP, request: OLD, quote: uid(21), line: 3, receipt: "R-1" },
+    settlement: { processor: "fake", chargeModel: "platform", recipientRef: null, recipientCountry: null } },
+  ...(pending === undefined ? {} : { capture_pending: pending, cancel_requested: false }), ...more,
+});
+/** How the database names payers with a started payment. `told`: their notice is on record. */
+const due = (...payers: string[]) => ok(payers.map((payer) => ({ trip: TRIP, payer, told: false, since: "2026-12-18T10:00:00Z" })));
+const told = (...payers: string[]) => ok(payers.map((payer) => ({ trip: TRIP, payer, told: true, since: null })));
+const mine = (...rows: object[]) => ({ trail_fare_instruction: () => ok({ instructions: rows }) });
+
+function world(rpc: Record<string, () => Answer> = {}) {
+  const db = makeRulesDb({
+    profiles: [ADMIN, ANA, BEN].map((id) => ({ id, role: id === ADMIN ? "admin" : "user", account_status: "active", expo_push_token: `ExponentPushToken[${id.slice(-1)}]` })),
+    trips: [{ id: TRIP, owner_id: ANA, title: "Lisbon" }],
+    feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
+  }, { rpc: { notification_insert_unless_duplicate: ({ p_row }) => { notices.push(p_row); return ok({ outcome: "created", row: { id: uid(900 + notices.length), ...p_row } }); }, trail_fare_payer_told: () => ok(null), ...rpc } });
+  _setTestClient(db as any, true);
+  return { db: db as any, asked: () => db.writes.filter((w) => w.op === "rpc").map((w) => [w.table, w.rows]) };
+}
+const pushes: any[] = [], notices: any[] = [];
+_setTestFetch((async (_url: unknown, init: RequestInit) => {
+  const sent = [JSON.parse(String(init.body))].flat();
+  pushes.push(...sent);
+  return new Response(JSON.stringify({ data: sent.map(() => ({ status: "ok", id: "ticket" })) }), { status: 200 });
+}) as typeof fetch);
+afterEach(() => { pushes.length = notices.length = 0; _resetTripPushBudget(); });
+before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
+after(() => { _setTestFetch(null); _clearTestClient(); });
+const settled = () => new Promise((r) => setTimeout(r, 25));
+
+describe("ending a trip while a Trail payment has no outcome", () => {
+  const ended = async (payers: Answer, repeated = false, more: Record<string, () => Answer> = {}) => {
+    const { db } = world({ trail_fare_pending_payers: () => payers, ...more }), headers: Record<string, string> = {};
+    await tellTripEnded({ setHeader: (k: string, v: string) => { headers[k] = v; }, appendHeader: () => {} } as any, db, TRIP, ANA, repeated);
+    await settled();
+    return { told: headers["X-Trail-Payment"] ?? null, stored: notices.splice(0).map((n) => n.user_id), pushed: pushes.splice(0).map((p) => [p.to, p.data.type, p.data.tripId, p.body]) };
+  };
+  const HIS = [`ExponentPushToken[${BEN.slice(-1)}]`, "trail_payment_pending", TRIP, "Your payment for Lisbon may still go through. It was not cancelled or refunded."];
+
+  it("tells the person acting about their own payment only, and every other payer about theirs", async () => {
+    assert.deepEqual(await ended(due(ANA)), { told: "pending", stored: [ANA], pushed: [] }, "also kept in the app: an older app does not read the header");
+    assert.deepEqual(await ended(due(BEN)), { told: null, stored: [BEN], pushed: [HIS] }, "somebody else's payment is not the owner's to hear about");
+    assert.deepEqual(await ended(due(ANA, BEN)), { told: "pending", stored: [ANA, BEN], pushed: [HIS] });
+    assert.deepEqual(await ended(ok([])), { told: null, stored: [], pushed: [] });
+  });
+
+  it("says that it could not check when it could not", async () => {
+    assert.deepEqual(await ended(FAILED), { told: "unknown", stored: [], pushed: [] });
+    assert.deepEqual(await ended(ok("not a list")), { told: "unknown", stored: [], pushed: [] });
+  });
+
+  it("before 4395, looks the person's own payment up, and says when that cannot be told either", async () => {
+    const before4385 = (more: object) => payment(undefined, more), none = { stored: [], pushed: [] };
+    for (const [why, rpc, told] of [
+      ["started", mine(payment(false), payment(true)), "pending"],
+      ["held, its permission stands", mine(payment(false)), null],
+      ["none", mine(), null],
+      ["the list cannot be read", { trail_fare_instruction: () => FAILED }, "unknown"],
+      ["4385 is missing too: a hold and a started capture look the same", mine(before4385({})), "unknown"],
+      ["the same, never sent", mine(before4385({ claimed: false, last_verified: null })), null],
+      ["the same, taken", mine(before4385({ last_verified: { at: "2026-12-18T10:00:00Z", captured: 1200, refunded: 0, capturable: 0, state: "succeeded" } })), null],
+      ["the same, cancelled", mine(before4385({ last_verified: { at: "2026-12-18T10:00:00Z", captured: 0, refunded: 0, capturable: 0, state: "canceled" } })), null],
+    ] as const) assert.deepEqual(await ended(OLDER, false, rpc), { told, ...(told === "pending" ? { stored: [ANA], pushed: [] } : none) }, why);
+  });
+
+  it("logs that the other payers cannot be named before 4395, and only then", async (t) => {
+    const logged: string[] = [];
+    t.mock.method(logger as any, "warn", (_: unknown, text: string) => { logged.push(text); });
+    const gap = async (payers: Answer, rpc = {}) => { logged.length = 0; await ended(payers, false, rpc); return logged.filter((text) => /other payers cannot be looked up/.test(text)).length; };
+    assert.equal(await gap(OLDER, mine()), 1);
+    assert.equal(await gap(due()), 0);
+  });
+
+  it("answers a repeated request the same, and notifies whoever was not told the first time and nobody else", async () => {
+    assert.deepEqual(await ended(told(ANA, BEN), true), { told: "pending", stored: [], pushed: [] });
+    assert.deepEqual(await ended(told(ANA, BEN)), { told: "pending", stored: [], pushed: [] }, "archived after it was cancelled");
+    assert.deepEqual(await ended(ok([...told(ANA).data, ...due(BEN).data]), true), { told: "pending", stored: [BEN], pushed: [HIS] });
+    // Before 4395 nobody can say who was told.
+    assert.deepEqual(await ended(OLDER, true, mine(payment(true))), { told: "pending", stored: [], pushed: [] });
+  });
+
+  it("keeps the notice when the push is held back or has no device, and pushes when the notice could not be kept", async () => {
+    const title = "Trail payment still pending", body = "Your payment for Lisbon may still go through. It was not cancelled or refunded.", actionUrl = `/trip/${TRIP}?show=payments`;
+    const told = async (rpc: Record<string, () => Answer> = {}, change?: (db: any) => void) => {
+      const { db, asked } = world({ trail_fare_pending_payers: () => due(BEN), ...rpc });
+      change?.(db);
+      await tellMemberLeft(db, TRIP, BEN);
+      const kept = notices.splice(0).map((n) => [n.user_id, n.category, n.title, n.body, n.action_url, n.source_id]);
+      await settled();
+      marked.push(asked().filter(([f]: any) => f === "trail_fare_payer_told").map(([, a]: any) => [a.target, a.payer_id]));
+      return { kept, pushed: pushes.splice(0).map((p) => [p.title, p.body, p.data.actionUrl, typeof p.data.notificationId]) };
+    }, marked: unknown[] = [];
+    const KEPT = [[BEN, "trips", title, body, actionUrl, TRIP]];
+    assert.deepEqual(await told(), { kept: KEPT, pushed: [[title, body, actionUrl, "string"]] });
+    _resetTripPushBudget();
+    const { db } = world();
+    for (let n = 0; n < 8; n++) await sendTripPush(db, { userId: BEN, tokens: ["ExponentPushToken[3]"] }, { title: "t", body: "b", data: { type: "trip_join_approved", tripId: TRIP } });
+    assert.equal(pushes.splice(0).length, 5, "the hour's other pushes are used up");
+    assert.deepEqual(await told(), { kept: KEPT, pushed: [[title, body, actionUrl, "string"]] }, "they do not hold this one back");
+    assert.deepEqual(await told({}, (db) => { db.tables.profiles.find((p: any) => p.id === BEN).expo_push_token = null; }), { kept: KEPT, pushed: [] });
+    assert.deepEqual(marked.splice(0), [[[TRIP, BEN]], [[TRIP, BEN]], [[TRIP, BEN]]], "each is marked once its notice is stored");
+    const there = (created_at: string) => (db: any) => { db.tables.notifications = [{ id: uid(99), user_id: BEN, event_type: "trip.payment_pending", source_id: TRIP, created_at }]; };
+    const lost = { notification_insert_unless_duplicate: () => FAILED }, again = { notification_insert_unless_duplicate: () => ok({ outcome: "duplicate", reason: "recent" }) };
+    assert.deepEqual([await told(lost), marked.splice(0)], [{ kept: [], pushed: [] }, [[]]], "the sweep tries again, and the push goes with the notice");
+    assert.deepEqual([await told(again), marked.splice(0)], [{ kept: [], pushed: [] }, [[]]], "a duplicate of something that is not there is not a notice");
+    assert.deepEqual([await told({}, there("2026-12-18T10:00:05Z")), marked.splice(0)], [{ kept: [], pushed: [] }, [[[TRIP, BEN]]]], "there already: marked, and nothing is sent again");
+    assert.deepEqual([await told({}, there("2026-12-17T10:00:00Z")), marked.splice(0)], [{ kept: KEPT, pushed: [[title, body, actionUrl, "string"]] }, [[[TRIP, BEN]]]], "a notice from before this payment is about another one");
+    assert.deepEqual([await told({ trail_fare_payer_told: () => FAILED }), marked.splice(0).length], [{ kept: KEPT, pushed: [[title, body, actionUrl, "string"]] }, 1], "told, although that could not be marked");
+    // Before 4395 nothing tries again, so the push is all there is.
+    const older = { trail_fare_pending_payers: () => OLDER, ...mine(payment(true)) };
+    assert.deepEqual([await told({ ...older, ...lost }), await told({ ...older, ...again }), marked.splice(0)], [{ kept: [], pushed: [[title, body, actionUrl, "undefined"]] }, { kept: [], pushed: [] }, [[], []]]);
+  });
+
+  it("an edit that cancels or archives the trip says the same, and any other edit says nothing", async () => {
+    for (const [before, after, told] of [["planning", "cancelled", "pending"], ["active", "archived", "pending"], ["cancelled", "archived", "pending"], ["cancelled", "cancelled", null], ["planning", "active", null], ["planning", undefined, null]] as const) {
+      const { db, asked } = world({ trail_fare_pending_payers: () => due(ANA) }), headers: Record<string, string> = {};
+      await tellIfEnded({ setHeader: (k: string, v: string) => { headers[k] = v; }, appendHeader: () => {} } as any, db, TRIP, ANA, before, after);
+      assert.deepEqual([headers["X-Trail-Payment"] ?? null, asked().length > 0], [told, told !== null], `${before} to ${after}`);
+    }
+  });
+
+  it("a removed member hears about their own payment, and nobody else hears of it", async () => {
+    for (const [payers, pushed] of [[due(BEN), [HIS]], [due(ANA, BEN), [HIS]], [due(ANA), []], [told(BEN), []], [due(), []], [FAILED, []]] as const) {
+      const { db } = world({ trail_fare_pending_payers: () => payers });
+      await tellMemberLeft(db, TRIP, BEN);
+      await settled();
+      assert.deepEqual(notices.splice(0).map((n) => n.user_id), pushed.map(() => BEN));
+      assert.deepEqual(pushes.splice(0).map((p) => [p.to, p.data.type, p.data.tripId, p.body]), pushed, JSON.stringify(payers));
+    }
+  });
+});
+
+describe("over HTTP", () => {
+  const app = express();
+  app.use(express.json());
+  app.use(adminTrailPaymentsRouter);
+  app.use("/trips/:tripId/plan/whole-trails", wholeTrailReviews);
+  const server = http.createServer(app);
+  let base = "";
+  before(async () => { await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r())); base = `http://127.0.0.1:${(server.address() as any).port}`; });
+  after(() => server.close());
+  /** A device session is part of the token when a review is opened. The fake client takes the token's subject for the person. */
+  const token = (who: string) => ["e30", Buffer.from(JSON.stringify({ sub: who, session_id: SESSION })).toString("base64url"), "x"].join(".");
+  async function call(rpc: Record<string, () => Answer>, who: string, method: string, path: string, body?: unknown) {
+    const { db, asked } = world(rpc);
+    db.auth.getUser = async (t: string) => ({ data: { user: { id: JSON.parse(Buffer.from(t.split(".")[1]!, "base64url").toString()).sub } }, error: null });
+    const r = await fetch(base + path, { method, headers: { authorization: `Bearer ${token(who)}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const logged = db.writes.filter((x: any) => x.table === "admin_access_log").flatMap((x: any) => x.rows).map((x: any) => [x.admin_id, x.record_type, x.record_id, x.action_taken, x.reason]);
+    return { status: r.status, body: await r.json() as any, cache: r.headers.get("cache-control"), asked: asked(), logged };
+  }
+  const review = `/trips/${TRIP}/plan/whole-trails`;
+
+  for (const [history, said] of [[ok({ instructions: [payment(true)] }), "pending"], [FAILED, "unknown"], [ok({ instructions: [payment(false)] }), undefined]] as const) {
+    it(`replacing a review, with its payment ${said ?? "not started"}: it is opened, and the answer ${said ? "names the old payment" : "adds nothing"}`, async () => {
+      const open = { id: NEW, replaces: OLD, context: uid(10), layout: uid(11), plan: uid(12), attendees: [BEN], payers: [BEN] };
+      const r = await call({ open_trail_itinerary: () => ok({ request: NEW, active: true }), trail_fare_instruction: () => history }, BEN, "POST", review, open);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual([r.body.request, r.body.active], [NEW, true]);
+      assert.equal(r.body.previous_payment, said, JSON.stringify(r.body));
+      assert.deepEqual(r.asked.filter(([f]) => f === "trail_fare_instruction").map(([, a]: any) => [a.actor, a.target, a.request_id, a.op]), [[BEN, TRIP, OLD, "history"]], "his own, of the old review");
+    });
+  }
+
+  it("a first review asks about no payment, and one that was refused says nothing about any", async () => {
+    const open = { id: NEW, replaces: null, context: uid(10), layout: uid(11), plan: uid(12), attendees: [BEN], payers: [BEN] };
+    const first = await call({ open_trail_itinerary: () => ok({ request: NEW, active: true }) }, BEN, "POST", review, open);
+    assert.deepEqual([first.status, first.body, first.asked.length], [200, { request: NEW, active: true }, 1]);
+    const refused = await call({ open_trail_itinerary: () => ok({ error: "conflict" }) }, BEN, "POST", review, { ...open, replaces: OLD });
+    assert.deepEqual([refused.status, refused.body.previous_payment, refused.asked.length], [409, undefined, 1]);
+  });
+
+  const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
+    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null };
+  const cancel = `/admin/trail-payments/${PAYMENT}/cancel`;
+
+  it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
+    const all = { trail_fare_open_payments: () => ok([LISTED]), trail_fare_operator_cancel: () => ok({ error: "conflict" }) };
+    for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }]] as const) {
+      const r = await call(all, BEN, method, path, body);
+      assert.deepEqual([r.status, r.asked], [403, []], path);
+    }
+    const r = await call(all, ADMIN, "GET", "/admin/trail-payments");
+    assert.deepEqual(r.logged, [[ADMIN, "trip", "list", "view", "trail payments"]]);
+    assert.deepEqual([r.status, r.body, r.cache], [200, { payments: [LISTED], next: null }, "private, no-store"]);
+    const page = await call({ trail_fare_open_payments: () => ok(Array.from({ length: 50 }, (_, n) => ({ ...LISTED, instruction: uid(100 + n) }))) }, ADMIN, "GET", `/admin/trail-payments?after=${PAYMENT}`);
+    assert.deepEqual([page.body.next, page.asked], [uid(149), [["trail_fare_open_payments", { after_id: PAYMENT }]]]);
+  });
+
+  it("an operator names a case; what they are told is never more than what the processor said", async () => {
+    const answer = (data: unknown) => ({ trail_fare_operator_cancel: () => ok(data), trail_fare_instruction: () => FAILED });
+    for (const bad of [{}, { case: "" }, { case: "no spaces" }, { case: "CASE-1", state: "canceled" }]) assert.deepEqual([(await call(answer(null), ADMIN, "POST", cancel, bad)).status], [400], JSON.stringify(bad));
+    assert.equal((await call(answer(null), ADMIN, "POST", "/admin/trail-payments/1/cancel", { case: "CASE-1" })).status, 400);
+    for (const [error, status] of [["not_found", 404], ["conflict", 409]] as const) {
+      const r = await call(answer({ error }), ADMIN, "POST", cancel, { case: "CASE-1" });
+      assert.deepEqual([r.status, r.logged], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "asked to cancel, case CASE-1"]]], "a refused request is on record too");
+    }
+    const asked = await call({ ...answer({ instruction: PAYMENT, payer: BEN, trip: TRIP, request: OLD }), trail_fare_instruction: () => ok({ instructions: [] }) }, ADMIN, "POST", cancel, { case: "CASE-1" });
+    assert.deepEqual([asked.status, asked.body], [200, { state: "reconciling" }], "recorded, and not called cancelled");
+    assert.deepEqual(asked.asked[0], ["trail_fare_operator_cancel", { operator: ADMIN, instruction_id: PAYMENT, case_ref: "CASE-1" }]);
+  });
+});
+
+describe("the background release", () => {
+  const owners = { payments: createFakePaymentProvider(), carriers: new Map() } as any;
+  after(() => stopTrailFareReleaseSweep());
+
+  it("asks nothing without a processor, and reports a failed list as a failure", async () => {
+    const none = world({ trail_fare_due_releases: () => ok([]) });
+    assert.deepEqual(await runTrailFareReleaseTick(undefined), { tried: 0, released: 0, taken: 0, waiting: 0, since: null });
+    assert.deepEqual(none.asked(), [], "where Trail payments are not set up, the database is not asked either");
+    world({ trail_fare_due_releases: () => FAILED });
+    assert.equal(await runTrailFareReleaseTick(owners), null);
+    assert.equal(await runTrailFareReleaseTick(owners), null);
+    assert.equal(getTrailFareReleaseStatus().consecutiveFailures, 2);
+    const some = world({ trail_fare_due_releases: () => ok([{ instruction: PAYMENT, payer: BEN, trip: TRIP, request: OLD }]), trail_fare_instruction: () => FAILED, trail_fare_unreleased: () => ok({ waiting: 7, since: "2026-12-18T09:00:00Z" }) });
+    assert.deepEqual(await runTrailFareReleaseTick(owners), { tried: 1, released: 0, taken: 0, waiting: 7, since: "2026-12-18T09:00:00Z" }, "one that cannot be read stays on the list, and the list is counted as a whole");
+    assert.deepEqual(some.asked()[0], ["trail_fare_due_releases", { most: 20, only_instruction: null }]);
+    const now = getTrailFareReleaseStatus();
+    assert.deepEqual([now.consecutiveFailures, now.waiting, now.waitingSince], [0, 7, "2026-12-18T09:00:00Z"]);
+  });
+
+  it("afterwards tells everybody who was missed, each about their own trip, and a failure there is not a failed release", async () => {
+    const released = { trail_fare_due_releases: () => ok([]), trail_fare_unreleased: () => ok({ waiting: 0, since: null }) }, OTHER = uid(40);
+    const asked = async (missed: Answer, more: Record<string, () => Answer> = {}) => {
+      const w = world({ ...released, trail_fare_pending_payers: () => missed, ...more });
+      const run = await runTrailFareReleaseTick(owners); await settled();
+      const order = w.asked().map(([f]) => f);
+      return { run: run && run.tried, listed: w.asked().filter(([f]) => f === "trail_fare_pending_payers").map(([, a]: any) => a.target), last: order.indexOf("trail_fare_pending_payers") > order.indexOf("trail_fare_due_releases"),
+        stored: notices.splice(0).map((n) => [n.user_id, n.source_id]).sort(), pushed: pushes.splice(0).map((p) => [p.to.at(-2), p.data.tripId]).sort() };
+    };
+    const both = ok([...due(ANA, BEN).data, { ...due(BEN).data[0], trip: OTHER }]);
+    assert.deepEqual(await asked(both), { run: 0, listed: [null], last: true, stored: [[ANA, TRIP], [BEN, TRIP], [BEN, OTHER]], pushed: [["2", TRIP], ["3", TRIP], ["3", OTHER]] }, "nobody is acting here, so everybody gets the push too");
+    const none = { listed: [null], last: true, stored: [], pushed: [] };
+    assert.deepEqual([await asked(due()), await asked(FAILED), await asked(OLDER)], [{ run: 0, ...none }, { run: 0, ...none }, { run: 0, ...none }]);
+    assert.equal(getTrailFareReleaseStatus().consecutiveFailures, 0);
+    assert.deepEqual((await asked(due(BEN), { trail_fare_due_releases: () => FAILED })).stored, [[BEN, TRIP]], "a release that failed does not keep the notices back");
+  });
+
+  it("gives each payment its own time, and says why one was not released", async () => {
+    const due = [1, 2, 3, 4, 5].map((n) => ({ instruction: uid(50 + n), payer: BEN, trip: TRIP, request: OLD })), why: unknown[] = [];
+    const { db } = world({ trail_fare_due_releases: () => ok(due), trail_fare_unreleased: () => ok({ waiting: 5, since: null }) }), rpc = db.rpc;
+    let asked = 0;
+    db.rpc = (name: string, args: any) => name !== "trail_fare_instruction" ? rpc(name, args) : ++asked === 1 ? new Promise(() => {}) : Promise.resolve(FAILED);
+    const run = await releaseDueHolds(owners, { limitMs: 30, unfinished: (instruction, reason) => why.push([instruction, reason instanceof Error ? reason.message : reason]) });
+    assert.deepEqual([run.tried, asked, run.waiting], [5, 5, 5], "one that never answers holds nobody up");
+    assert.deepEqual(why.sort(), [[uid(51), "no answer within 30 ms"], ...due.slice(1).map((d) => [d.instruction, "Trips storage unavailable"])]);
+  });
+
+  it("runs once a minute, never two at a time, and not after it was stopped", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let runs = 0;
+    world({ trail_fare_due_releases: () => { runs++; return ok([]); }, trail_fare_unreleased: () => ok({ waiting: 0, since: null }) });
+    const turn = async () => { for (let n = 0; n < 20; n++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
+    startTrailFareReleaseSweep(() => owners); startTrailFareReleaseSweep(() => owners);
+    t.mock.timers.tick(59_999); await turn();
+    assert.equal(runs, 0);
+    for (let n = 1; n <= 3; n++) { t.mock.timers.tick(n === 1 ? 1 : 60_000); await turn(); assert.equal(runs, n); }
+    stopTrailFareReleaseSweep();
+    t.mock.timers.tick(600_000); await turn();
+    assert.equal(runs, 3);
+  });
+});

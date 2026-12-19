@@ -3,7 +3,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
 import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { messagingOwnerToken } from './messagingOwnerRequest.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, invalidateDiscoveryCaches } from './discoveryViewerScope.ts';  // a block/mute changes what Discovery serves
+import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, invalidateDiscoveryCaches } from './discoveryViewerScope.ts';  // a block/mute changes what Discovery serves
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
@@ -53,7 +53,7 @@ export async function blockUser(userId: string): Promise<BlockResult> {
     if (!current()) return { ok: false, error: 'Session changed' };
     // Even an unreadable success may have committed. Do not reuse cached
     // visibility or tell the user that a different person's block succeeded.
-    invalidateDiscoveryCaches();
+    noteAccessReduced(userId, { blocked: true });
     if (receipt?.blocked !== true || receipt.userId !== userId) {
       return { ok: false, error: 'Block not confirmed. Check blocked accounts before trying again.' };
     }
