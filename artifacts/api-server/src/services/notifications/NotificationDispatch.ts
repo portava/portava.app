@@ -63,21 +63,55 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   }
 }
 
+/** Notices one recovery pass hands to the router at most. The pass did this before; it is unchanged. */
+export const RECOVERY_PASS_SENDS = 20;
+/** Waiting rows one recovery pass reads at most while it looks past rows it may not send. */
+export const RECOVERY_PASS_READS = 500;
+
 export async function recoverNotificationDispatches(db: SupabaseClient): Promise<void> {
-  // One bounded join. In-flight sends can race this read without duplicating
+  // One bounded join per page. In-flight sends can race this read without duplicating
   // a push. Never infer send intent from the absence of delivery receipts.
-  const { data, error } = await db.from("notification_dispatch_pending")
-    .select("notification_id,recipient_id,sender_id,trip_id,is_live_share,notice:notifications!inner(*)")
-    .is("started_at", null).order("queued_at").order("notification_id").limit(20);
-  if (error) throw new Error("Cannot read pending notification dispatches");
-  await Promise.all((data ?? []).map(async (entry) => {
-    const notice = rowToDto(entry.notice);
-    if (notice.id !== entry.notification_id || notice.userId !== entry.recipient_id) {
-      logger.warn("Notification recipient changed, withholding delivery");
-      return;
+  //
+  // A row whose recipient no longer matches its notice is withheld and stays unstarted. The pass
+  // used to read only the 20 oldest rows, so 20 such rows held back every notice behind them,
+  // safety notices included, for good. It now reads on past withheld rows, in the same order and
+  // by key (never by offset: rows leave this list while it is read), until it has handed over as
+  // many notices as before or has read RECOVERY_PASS_READS rows. A page with no withheld row
+  // ends the pass as before.
+  let after: { queuedAt: string; id: string } | null = null;
+  let handed = 0, read = 0, withheld = 0;
+  while (handed < RECOVERY_PASS_SENDS && read < RECOVERY_PASS_READS) {
+    let query = db.from("notification_dispatch_pending")
+      .select("notification_id,recipient_id,sender_id,trip_id,is_live_share,queued_at,notice:notifications!inner(*)")
+      .is("started_at", null);
+    if (after) query = query.or(`queued_at.gt."${after.queuedAt}",and(queued_at.eq."${after.queuedAt}",notification_id.gt.${after.id})`);
+    const { data, error } = await query.order("queued_at").order("notification_id").limit(RECOVERY_PASS_SENDS);
+    if (error) throw new Error("Cannot read pending notification dispatches");
+    const page = (data ?? []) as Array<Record<string, any>>;
+    if (page.length === 0) break;
+    read += page.length;
+    const sendable: Array<{ entry: Record<string, any>; notice: NotificationRow }> = [];
+    for (const entry of page) {
+      const notice = rowToDto(entry.notice);
+      if (notice.id !== entry.notification_id || notice.userId !== entry.recipient_id) {
+        logger.warn("Notification recipient changed, withholding delivery");
+        withheld++;
+        continue;
+      }
+      sendable.push({ entry, notice });
     }
-    await dispatchStoredNotice(db, notice, {
+    const take = sendable.slice(0, RECOVERY_PASS_SENDS - handed);
+    handed += take.length;
+    await Promise.all(take.map(({ entry, notice }) => dispatchStoredNotice(db, notice, {
       senderId: entry.sender_id ?? undefined, tripId: entry.trip_id ?? undefined, isLiveShare: entry.is_live_share,
-    });
-  }));
+    })));
+    const last = page[page.length - 1]!;
+    if (page.length < RECOVERY_PASS_SENDS || sendable.length === page.length
+      || typeof last.queued_at !== "string" || typeof last.notification_id !== "string") break;
+    after = { queuedAt: last.queued_at, id: last.notification_id };
+  }
+  if (withheld > 0 && read >= RECOVERY_PASS_READS && handed < RECOVERY_PASS_SENDS) {
+    // More withheld rows than one pass reads: what waits behind them is not reached. Somebody must look.
+    logger.error({ withheld, read }, "Notification recovery: ALARM — so many withheld handoff rows that the pass cannot read past them; notices behind them are not sent");
+  }
 }

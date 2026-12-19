@@ -10,6 +10,13 @@
  *  - `delivery_uncertain` is never worded as "not sent": the host may hold the alert.
  *  - Every one carries the emergency sentence.
  */
+/**
+ * Owner decision of 2026-12-19, the body word for word. It replaces "Alert sent to the host … has
+ * been alerted": the server answers once the host's notice is stored and a push can reach them,
+ * which is not the same as the host having seen it. The title is not the owner's text.
+ */
+export const NEED_HELP_SENT = 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.';
+export const NEED_HELP_SENT_TITLE = 'Alerting your host';
 export const NEED_HELP_EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
 
 export interface NeedHelpFailureCopy { title: string; body: string; retry: boolean }

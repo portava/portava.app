@@ -261,7 +261,9 @@ export function pushLifetimeMs(payload: PushPayload | undefined, backed = true, 
   const kind = eventKindOf(payload, noticeKind);
   if (kind !== undefined && !CLASS_KEYS.has(kind) && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind)) return PUSH_USEFUL_FOR_MS[kind]!;
   if (kind?.startsWith("layover.return.")) return PUSH_USEFUL_FOR_MS.layover_return!;
-  if (pushRetryClass(payload) === "safety") return PUSH_USEFUL_FOR_MS.safety!;
+  // The class goes by the notice's own kind as well: a safety alert filed under another category
+  // (rent_buddy.safety_alert_open is `admin`, band P0_SAFETY) is a safety push whatever the data sent to the phone says.
+  if (pushRetryClass(payload) === "safety" || retryClassFor({ eventType: kind }) === "safety") return PUSH_USEFUL_FOR_MS.safety!;
   return backed ? PUSH_USEFUL_FOR_MS.default! : PUSH_USEFUL_FOR_MS.unbacked!;
 }
 
@@ -653,13 +655,15 @@ export class PushRetryQueue {
 
   /** The first dispatch recorded its outcome: its started claim is removed. Tried twice; a claim that stays is ended by a worker without a send. */
   async endFirstDispatch(started: StartedDispatch): Promise<void> {
+    let why: unknown = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const { error } = await this.db.from("push_retry_queue").delete().eq("id", started.id).eq("claim_nonce", started.nonce).eq("status", "processing");
         if (!error) return;
-      } catch { /* tried again below */ }
+        why = error;
+      } catch (err) { why = err; }
     }
-    logger.warn({ id: started.id }, "push retry: could not remove a started claim; a worker ends it when it finds the recorded outcome");
+    logger.warn({ err: why, id: started.id }, "push retry: could not remove a started claim; a worker ends it when it finds the recorded outcome");
   }
 
   /**

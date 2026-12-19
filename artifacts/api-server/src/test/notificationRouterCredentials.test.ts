@@ -1463,18 +1463,6 @@ describe("NotificationRouter — first dispatch: lifetime, single-attempt calls,
     return { db, asked, attempts: pushAttempts(db) };
   };
 
-  // Hosted type check of d61fe61b8: this branch named a helper that was not imported, so a safety
-  // push whose send path threw ended in a ReferenceError and raised no alarm. No test reached it.
-  it("an error thrown on the send path of a safety push raises the alarm and records a failed attempt", async () => {
-    const SAFETY = { category: "safety", eventType: "safe_return.overdue", priority: "urgent" } as Partial<NotificationRow>;
-    const thrown = await route(SAFETY, okFetch, { throwOnTokenRead: true });
-    assert.deepEqual(alarms.filter((m) => /failed on its first dispatch with an error/.test(m)).length, 1, alarms.join(" | "));
-    assert.deepEqual(thrown.attempts.map((a) => a.status), ["failed"]);
-    alarms = [];
-    const ordinary = await route({ category: "admin", priority: "urgent" }, okFetch, { throwOnTokenRead: true });
-    assert.deepEqual([alarms.length, ordinary.attempts.map((a) => a.status)], [0, ["failed"]]);
-  });
-
   it("a retry is queued with the notice's own created_at and event type, whatever the data sent to the phone says", async () => {
     const createdAt = minutesAgo(5);
     const r = await route({ category: "airport", eventType: "layover.return.leave_now", metadata: { eventType: "flight_delay" } as any, createdAt }, status(503));
@@ -1554,6 +1542,21 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
     return { db, asked, attempts: db.deliveryAttempts.filter((a) => a.channel === "push") };
   };
+  // Hosted type check of d61fe61b8: this branch named a helper that was not imported, so a safety
+  // push whose send path threw ended in a ReferenceError and raised no alarm. No test reached it.
+  it("an error thrown on the send path of a safety push raises the alarm and records a failed attempt", async () => {
+    const thrown = async (notice: Partial<NotificationRow>) => {
+      _setTestFetch(okFetch);
+      const db = makeFakeDb({ onlyPushSwitchOn: true, throwOnTokenRead: true });
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
+      return db.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status);
+    };
+    assert.deepEqual(await thrown({ category: "safety", eventType: "safe_return.overdue", priority: "urgent" }), ["failed"]);
+    assert.deepEqual(alarms.filter((m) => /failed on its first dispatch with an error/.test(m)).length, 1, alarms.join(" | "));
+    alarms = [];
+    assert.deepEqual([await thrown({ category: "admin", priority: "urgent" }), alarms.length], [["failed"], 0]);
+  });
+
   const WAIT_TOO_LONG = "expired: the provider asked to wait longer than the limit or than this push stays useful";
 
   it("an incoming call that meets a 503 is not queued: one request, and its attempt says why", async () => {

@@ -302,9 +302,9 @@ alert sent another way, is undecided.
 **K. What the asker reads when nobody could be alerted.** Today:
 "Your request for help is saved and your circle can see it, but we could not
 alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
-`routes/circle.ts`). The mobile app shows its own "Alert sent to the host"
-text and does not yet read `hostAlerted`; that client change is not in this
-branch.
+`routes/circle.ts`). At that time the mobile app showed its own "Alert sent to the host"
+text and did not read `hostAlerted`. On the lifetimes branch it reads the answer, and its
+success text is the owner's of 2026-12-19 (table below).
 
 **L. What `acknowledged` says when nobody could be alerted. DECIDED by the
 owner on 2026-12-18 (relayed through the integration review session).** The
@@ -321,7 +321,7 @@ same for a trip and for an event:
 
 | Answer | Title | Text |
 |---|---|---|
-| 200, `acknowledged: true` | Alert sent to the host | "The trip host has been alerted that you need help…" (or "event host") |
+| 200, `acknowledged: true` | Alerting your host | "We're alerting your host. If you don't hear from them soon, contact them directly or open Safe Return." (owner, 2026-12-19, word for word; the title is not the owner's text and awaits confirmation) |
 | 200, `acknowledged: false` | Alert not sent | "The host could not be alerted. Check your connection and try again, or open Safe Return." |
 | 429 | Alert not sent | "You have sent several alerts in a short time…" |
 | 403 | Alert not sent | "You are not a member of this circle…" |
@@ -346,6 +346,11 @@ Still open after L, not changed here:
 - When the trip gets a new host while a retry waits, the former host gets the
   push and the new one does not.
 
+### Changed after the hosted run and the review of `d61fe61b8`
+
+- **A safety push whose send path throws now raises its alarm.** The line named a helper that was not imported: at run time it ended in an error, raised no alarm and wrote no failed attempt. The hosted type check found it; no test had reached that line. Repaired, with a test that fails on the old line. The local `tsc` in a sparse checkout stops at two missing workspace packages and reports nothing else, so it is not a type check. What is run locally now is a narrow check of the touched files with the test configuration; the hosted run is the real one.
+- **Withheld handoff rows no longer hold back the notices behind them.** The recovery pass read the 20 oldest waiting rows. A row whose recipient no longer matches its notice is withheld and never started, so 20 of them blocked every waiting notice behind them, safety notices included, with no end. The pass now reads on past withheld rows by key (`queued_at`, `notification_id`; never by offset), hands over at most 20 notices as before, and reads at most 500 rows. Case P1 shows it on the real database with 25 withheld rows queued at one instant and 22 notices behind them; with the read limited to the first page it delivers nothing. More than 500 withheld rows would still block: the pass then logs an error that says so. That error line has no test.
+- Four type errors in tests are corrected (none changed what a test asserts).
 ### Changed on the lifetimes branch after the review of `923fe290f`
 
 - **Merged with the decisions branch (`d61fe61b8`).** One retry worker now holds both sets of rules: the owner's lifetimes decide how long a push is useful, and the decisions branch's checks (class in one place, checks before every retry, started claim, owed alarm) decide whether it is still wanted. The started claim of a safety push stores the notice's own time, so a claim that a dead process left ends by the same lifetime as a retry.

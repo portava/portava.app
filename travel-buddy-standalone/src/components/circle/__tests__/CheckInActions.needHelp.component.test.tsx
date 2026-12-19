@@ -57,8 +57,8 @@ describe('CheckInActions — need help', () => {
     expect(circle.postNeedHelp).toHaveBeenCalledWith('trip', 'trip-1');
     expect(onHostAlerted).toHaveBeenCalledTimes(1);
     const [title, body] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
-    expect(title).toBe('Alert sent to the host');
-    expect(body).toMatch(/location was not shared/);
+    expect([title, body]).toEqual(['Alerting your host', 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.']); // owner, 2026-12-19
+    expect(`${title} ${body}`).not.toMatch(/has been alerted|alert sent/i);
     expect(body).not.toMatch(/circle has been notified/i);
   });
 
@@ -121,7 +121,7 @@ describe('CheckInActions — need help', () => {
     await lastButtons(alertSpy).find((b) => b.text === 'Try Again')!.onPress!();
     await new Promise((res) => setTimeout(res, 0));
     expect(circle.postNeedHelp).toHaveBeenCalledTimes(2);
-    expect(alertSpy.mock.calls[alertSpy.mock.calls.length - 1][0]).toBe('Alert sent to the host');
+    expect(alertSpy.mock.calls[alertSpy.mock.calls.length - 1][0]).toBe('Alerting your host');
     expect(r.onHostAlerted).toHaveBeenCalledTimes(1);
   });
 

@@ -705,6 +705,30 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(reconcile(who.id), []);
   });
 
+  // Review of 8d950dfe9 (verifier): the recovery pass read only the 20 oldest waiting rows, and a row
+  // whose recipient does not match its notice is withheld and never started. Twenty such rows held
+  // back every notice behind them. Before the repair this case ends with nothing delivered.
+  it("P1 withheld handoff rows do not hold back the notices waiting behind them", async () => {
+    const who = person("behindwithheld");
+    const other = person("withheldowner");
+    const insertNotice = (user: string, at: string) => scalar(`INSERT INTO public.notifications(user_id, category, event_type, title, body, source_type, source_id, created_at)
+      VALUES ('${user}', 'trips', '${EVENT}', 'Synthetic review', 'Synthetic review notice', 'trip', gen_random_uuid(), ${at}) RETURNING id`)!;
+    const wait = (id: string, recipient: string, at: string) => exec(`INSERT INTO public.notification_dispatch_pending(notification_id, recipient_id, is_live_share, queued_at) VALUES ('${id}', ${recipient}, false, ${at})`);
+    // 25 rows another recipient is named on, all queued at the same instant (the key's second part orders them).
+    const withheld: string[] = [];
+    for (let i = 0; i < 25; i++) { const id = insertNotice(other.id, "now() - interval '10 minutes'"); withheld.push(id); wait(id, "gen_random_uuid()", "date_trunc('second', now()) - interval '10 minutes'"); }
+    // Behind them: 22 notices that may be sent, more than one pass hands over.
+    const waiting: string[] = [];
+    for (let i = 0; i < 22; i++) { const id = insertNotice(who.id, "now()"); waiting.push(id); wait(id, `'${who.id}'`, `now() - interval '${60 - i} seconds'`); }
+    const unstarted = (ids: string[]) => count(`SELECT count(*) FROM public.notification_dispatch_pending WHERE started_at IS NULL AND notification_id IN (${ids.map((x) => `'${x}'`).join(",")})`);
+    await control(G1, "recover");
+    assert.deepEqual([deliveredTo(who.id).length, unstarted(waiting)], [20, 2], "one pass reads past the withheld rows and hands over as many as before, oldest first");
+    assert.equal(unstarted(withheld), 25, "a withheld row is never started");
+    await Promise.all([control(G1, "recover"), control(G2, "recover")]);
+    assert.deepEqual([deliveredTo(who.id).length, unstarted(waiting), deliveredTo(other.id).length], [22, 0, 0], "the rest follows on the next pass, each once");
+    exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (${withheld.map((x) => `'${x}'`).join(",")})`);
+  });
+
   it("D5b a legacy sent row needs review, including after claim retirement", async () => {
     const who = person("legacysent");
     const victim = await startWorker("legacy-cleanup");
@@ -757,16 +781,16 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   });
 
   it("R1 against the real database: the overdue pass finds a safety row by its stored class, and a later pass reports the alarm a dead worker left owed, once", async () => {
-    const { createClient } = await import("@supabase/supabase-js");
-    const { PushRetryQueue, _setTestRetryAlarm, _setTestSendPush, SWITCH_UNREADABLE_TOO_LONG } = await import("../../lib/pushRetryQueue.ts");
-    // The suite's PostgREST serves at the root, so the client's "/rest/v1/" is taken off, as the workers do.
-    const client = createClient(gatewayUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false },
-      global: { fetch: ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => fetch(String(input instanceof Request ? input.url : input).replace("/rest/v1/", "/"), init)) as typeof fetch } });
+    const { SWITCH_UNREADABLE_TOO_LONG } = await import("../../lib/pushRetryQueue.ts");
+    // Only these two passes are run, in the suite's worker processes, never a whole worker tick: nothing in
+    // them sends. (This file builds no database client of its own: the workers hold the only ones.)
     const alarms: Array<{ id: unknown; message: string }> = [];
-    _setTestRetryAlarm((fields, message) => { alarms.push({ id: fields.id, message }); });
-    _setTestSendPush(async () => { throw new Error("this case must never ask a provider"); });
-    // Only these two passes are run here, never a whole worker tick: nothing in them sends.
-    const pass = (name: "endOverdueSafetyRows" | "reportOwedAlarms") => (new PushRetryQueue(client as never) as unknown as Record<string, () => Promise<void>>)[name]!();
+    const pass = async (name: "endOverdueSafetyRows" | "reportOwedAlarms", worker: Worker = G1) => {
+      const res = await fetch(`${worker.url}/__control/retry-pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass: name }) });
+      const body = await res.json() as { ok: boolean; alarms?: Array<{ id: unknown; message: string }> };
+      assert.equal(res.status, 200, JSON.stringify(body));
+      alarms.push(...(body.alarms ?? []));
+    };
     try {
       const who = person("storedclass");
       const row = (payload: Record<string, unknown>, rest: string) => scalar(`INSERT INTO public.push_retry_queue
@@ -789,13 +813,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       const LEFT = `status, last_error, claim_nonce, updated_at => 'failed', 'push provider refused the request (HTTP 403)', gen_random_uuid(), now() - interval '2 minutes'`;
       const owed = row({ data: { category: "safe_return" }, alarmOwed: true }, LEFT);
       const finishing = row({ data: { category: "safe_return" }, alarmOwed: true }, LEFT.replace("2 minutes", "5 seconds"));
-      await Promise.all([pass("reportOwedAlarms"), pass("reportOwedAlarms")]);
+      await Promise.all([pass("reportOwedAlarms", G1), pass("reportOwedAlarms", G2)]);
       await pass("reportOwedAlarms");
       assert.deepEqual(alarms.filter((a) => a.id === owed).map((a) => /a later pass does/.test(a.message)), [true], "two workers and a third pass: reported once");
       assert.equal(state(owed)!.owed, null);
       assert.deepEqual([alarms.filter((a) => a.id === finishing).length, state(finishing)!.owed], [0, "true"], "inside the grace time the row is its own worker's");
-      exec(`DELETE FROM public.push_retry_queue WHERE user_id='${who.id}'`);
-    } finally { _setTestRetryAlarm(null); _setTestSendPush(null); }
+    } finally { exec(`DELETE FROM public.push_retry_queue WHERE payload->>'title'='t' AND payload->>'body'='b'`); }
   });
 
   it("D6 a pending push is 'retrying' only while the retry queue really holds it", async () => {

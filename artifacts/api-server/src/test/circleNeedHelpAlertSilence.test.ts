@@ -37,7 +37,7 @@
  *     NOT change, and a fix that started refusing would be wrong. Until
  *     2026-12-18 both also pinned `acknowledged: true`, on purpose. The owner
  *     then decided that `acknowledged` is true only when a host was alerted,
- *     because installed apps show "Alert sent to the host" for any true and
+ *     because installed apps show their success text ("Alerting your host" since 2026-12-19) for any true and
  *     "Alert not sent" otherwise. The failed-read case below now asserts false.
  *   - The `trips` read is failed on its own; `circle_presence` and
  *     `trip_members` keep working, so the 200 above proves the handler ran its
@@ -237,7 +237,7 @@ describe("POST /circle/contexts/trip/:id/need-help — the host alert", () => {
 // ── TM-create (testing mode, 2026-09-29): the success message says what happened ─
 // The route alerts the context HOST only (the block above, and its own comment:
 // "a host-action alert, not a broadcast"), yet answered "Your circle has been
-// notified". The client's own copy already says "Alert sent to the host"
+// notified". The client's own copy speaks of the host only ("Alerting your host")
 // (CheckInActions.needHelp.component.test.tsx); the server's message now agrees
 // with it instead of claiming a broadcast that never happens.
 describe("POST /circle/contexts/trip/:id/need-help — the message is honest", () => {
