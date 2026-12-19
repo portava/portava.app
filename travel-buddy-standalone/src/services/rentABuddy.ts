@@ -282,7 +282,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string };
+type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
 
 async function apiFetch<T>(
   path: string,
@@ -299,7 +299,7 @@ async function apiFetch<T>(
     }); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}) };
+      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
     try { return { ok: true, data: await res.json() as T }; }
     catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short
@@ -1082,10 +1082,10 @@ export async function feelUnsafe(bookingId: string, details?: string): Promise<A
 }
 
 export async function endBookingEarly(bookingId: string, reason?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, {
-    method: 'POST',
-    body: JSON.stringify({ reason }),
-  });
+  const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }) });
+  let r = await press(); // "report_not_stored" or `reportStored: false`: the session is over, but the report is not with the safety team
+  if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false)) { await new Promise((ok) => setTimeout(ok, 1500)); r = await press(); }
+  return r.ok || r.reportStored === undefined ? r : r.reportStored ? { ok: true, data: { ok: true } } : { ok: false, error: 'report_not_stored' };
 }
 
 export type EmergencyPhraseOption = {

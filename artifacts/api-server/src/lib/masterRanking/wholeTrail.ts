@@ -3,7 +3,7 @@ import { readTrailFundingSnapshot, type TrailFareOwners, reservePartyFunding, tr
 import { expandRecurrences, RecurrenceHorizonError } from '../../domain/trips/invariants/TripRecurrence.js';
 import { rowToRule } from '../../domain/trips/services/TripRoutineContext.js';
 import { isDeepStrictEqual } from 'node:util';
-import { decideFare, fareDecision, fareHistoryCursor, fareHistoryPage, personalFareExposure, readFareReview } from '../../services/payments/trailFareAuthority.js';
+import { decideFare, fareDecision, fareHistoryCursor, fareHistoryPage, personalFareExposure, readFareReview, releaseWithdrawnHolds, startedFarePayment } from '../../services/payments/trailFareAuthority.js';
 import { projectPersonalTrailReview } from '../../domain/trips/projections/TripCompassTrailReview.js';
 import { isCompassEnabled } from '../../compass/flags.js';
 import { Router, type Request, type Response } from 'express';
@@ -83,6 +83,8 @@ async function reply(res: Response, pending: ReturnType<typeof read>) {
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
   if (result.error === 'capture_started') return captureStarted(res);
+  // 4395: these fares had a payment that was withdrawn or cancelled. It cannot be started again, so approving it would lead nowhere.
+  if (result.error === 'payment_ended') return sendError(res, 'conflict', 'Your payment for these fares has ended and cannot be started again. It takes new fares to pay for this review.', { reason: 'payment_ended' });
   if (result.error) return sendError(res, 'conflict', 'The reviewed itinerary changed');
   res.json(result);
 }
@@ -134,7 +136,12 @@ function reviewRoute(op: 'open' | 'read' | 'list' | 'choices' | 'allocate' | 're
     if (!device && (op === 'open' || op === 'allocate' || op === 'choices')) return sendError(res, 'unauthenticated');
     if (op === 'choices') return reply(res, read('trail_review_choices', { actor, device, target: target.data }));
     if (op === 'list') return reply(res, read('list_trail_reviews', { actor, target: target.data }));
-    if (op === 'open') return reply(res, read('open_trail_itinerary', { actor, device, target: target.data, p: input?.data }));
+    if (op === 'open') return reply(res, read('open_trail_itinerary', { actor, device, target: target.data, p: input?.data }).then(async opened => {
+      // Replacing a review ends nothing at the processor. Whoever replaces it hears about their own payment.
+      if (!req.body.replaces || !opened || opened.error) return opened;
+      const previous_payment = await startedFarePayment({ actor, target: target.data, request_id: req.body.replaces });
+      return previous_payment === 'none' ? opened : { ...opened, previous_payment };
+    }));
     if (op === 'read' && request.data && req.query.accounting === 'selection') {
       res.set('Cache-Control','private, no-store');
       const args={actor,device,target:target.data,request_id:request.data};
@@ -152,10 +159,21 @@ function reviewRoute(op: 'open' | 'read' | 'list' | 'choices' | 'allocate' | 're
       if (current.error || current.version!==req.body.version) return sendError(res,'conflict');
       if (Object.hasOwn(req.body.facts.currency_limits,current.currency)) return sendError(res,'invalid_payload','Use the reviewed session budget for its currency.');
     }
-    return reply(res, read('trail_review_action', {
+    const result = read('trail_review_action', {
       actor, device, target: target.data, request_id: request.data,
       op: op === 'respond' ? req.body.action : op, p: input?.data ?? {}
+    });
+    const action = op === 'respond' ? String(req.body.action) : '', scope = { actor, target: target.data, request_id: request.data! };
+    // Leaving goes ahead while a payment is being taken. It ends nothing at the processor, and the answer says so.
+    if (['withdraw_attendance','decline_attendance'].includes(action)) return reply(res, result.then(async answer => {
+      if (!answer || answer.error) return answer;
+      const payment = await startedFarePayment(scope);
+      return payment === 'none' ? answer : { ...answer, payment };
     }));
+    if (!['withdraw','withdraw_payment','decline_payment'].includes(action)) return reply(res, result);
+    // 4395 ended the permission of what this payer already sent to the processor. The holds go separately.
+    return reply(res, result.then(async answer => !answer || answer.error ? answer
+      : { ...answer, ...await releaseWithdrawnHolds(scope, req.app.locals.trailFareOwners) }));
   });
 }
 wholeTrailReviews.get('/', reviewRoute('list'));

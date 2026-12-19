@@ -4,10 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MIGRATIONS_DIR, parseOrderOverrides, readOrderOverrides } from '../../../scripts/src/apply-migrations.ts';
+import { listMigrationFiles, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase } from './local-database.mjs';
 import { judge, knownFailures, LIST } from './suite-results.mjs';
-import { overrides, overridesWithG } from './trees.mjs';
+import { leftOut, overrides, overridesWith4383, REPAIR, WITHDRAWALS } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -37,20 +37,15 @@ test('every script that opens the replay database goes through that check', () =
   }
 });
 
-test('proposal G works before and after the tree adopts it, and a file may not be left out twice', () => {
-  const proposal = JSON.parse(readFileSync(join(HERE, 'proposals/g-leave-out-4383.json'), 'utf8'));
-  const own = JSON.parse(readFileSync(join(MIGRATIONS_DIR, 'ORDER_OVERRIDES.json'), 'utf8'));
-  const g = parseOrderOverrides(proposal)[0];
-  const list = (o) => (Array.isArray(o) ? o : o.overrides);
-  const without = list(own).filter((o) => o.skip !== g.skip);
-  const wrap = (entries) => (Array.isArray(own) ? entries : { ...own, overrides: entries });
-  const before = parseOrderOverrides(wrap(without)), after = parseOrderOverrides(wrap([...without, ...list(proposal)]));
-  assert.equal(after.length, before.length + 1);
-  // What trees.mjs gives the replay is the same either way.
-  assert.deepEqual(overrides, before);
-  assert.deepEqual(overridesWithG, after);
-  assert.throws(() => parseOrderOverrides(wrap([...without, ...list(proposal), ...list(proposal)])), /one entry per file/);
-  assert.ok(readOrderOverrides(MIGRATIONS_DIR).filter((o) => o.skip === g.skip).length <= 1);
+test('every order leaves 4383 out, and the planner would refuse it beside the four limits if it came back', () => {
+  assert.equal(overrides.length, overridesWith4383.length + 1);
+  assert.ok(leftOut.includes(REPAIR));
+  const tree = listMigrationFiles().map((filename) => ({ filename, sql: '' }));
+  const ledger = WITHDRAWALS.map((filename) => ({ filename, checksum: 'backfill', applied_by: 'backfill' }));
+  const plan = planApply(tree, ledger, [], overrides), control = planApply(tree, ledger, [], overridesWith4383);
+  assert.deepEqual(control.pending.filter((f) => !plan.pending.includes(f)), [REPAIR]);
+  assert.deepEqual(serviceGrantConflicts(plan.pending, ledger), []);
+  assert.deepEqual(serviceGrantConflicts(control.pending, ledger), WITHDRAWALS);
 });
 
 test('a job with a listed failure is not a pass, and a partial job is never explained away', (t) => {

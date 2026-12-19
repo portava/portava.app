@@ -170,7 +170,7 @@ export default function BuddySafetyTools() {
     if (!booking) return;
     const res = await reportBooking(booking.id, { reason, details: detail || undefined });
     if (res.ok) {
-      Alert.alert('Report submitted', 'Thank you for reporting. Our safety team will review this within 24 hours.');
+      Alert.alert('Report submitted', 'Thank you for reporting. Our safety team will review it.');
     } else {
       Alert.alert('Could not submit report', bookingErrorCopy(res.error, 'Please try again.'));
     }
@@ -187,7 +187,7 @@ export default function BuddySafetyTools() {
         'The booking has been ended and your note recorded. No penalties apply when safety is the reason.',
         [{ text: 'OK', onPress: () => router.back() }],
       );
-    } else {
+    } else if (res.error === 'report_not_stored') { Alert.alert('Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: () => router.back() }, { text: 'Send it again', onPress: () => { void handleEndBooking(reason, detail); } }]); } else {
       Alert.alert('Could not end booking', bookingErrorCopy(res.error, 'Please try again.'));
     }
   }
@@ -195,7 +195,7 @@ export default function BuddySafetyTools() {
   function handleFlagUnpaidCash() {
     Alert.alert(
       'Flag unpaid cash balance',
-      'This marks the cash payment for your current booking as disputed so our team can follow up.',
+      'This marks the cash payment for your current booking as disputed.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -206,7 +206,7 @@ export default function BuddySafetyTools() {
             if (!booking) return;
             const res = await confirmCashBalance(booking.id, false);
             if (res.ok) {
-              Alert.alert('Flagged', 'The unpaid balance is now marked as disputed. Our team will follow up.');
+              Alert.alert('Flagged', 'The unpaid balance is now marked as disputed.');
             } else {
               Alert.alert('Could not flag', bookingErrorCopy(res.error, 'Please try again.'));
             }
@@ -243,7 +243,7 @@ export default function BuddySafetyTools() {
     // Honest routing — there is no ticket system yet, so don't pretend one exists.
     Alert.alert(
       'Contact Support',
-      'For booking problems, use "Report traveller" above — reports go straight to our safety team and are reviewed within 24 hours. For anything else, reach us at support@portava.app.',
+      'For booking problems, use "Report traveller" above — reports go straight to our safety team. For anything else, reach us at support@portava.app.',
       [{ text: 'OK' }],
     );
   }
@@ -338,7 +338,7 @@ export default function BuddySafetyTools() {
           <SafetyActionButton
             icon={DollarSign}
             label="Flag unpaid cash balance"
-            sub="Traveller hasn't paid the agreed cash amount. Creates a support ticket."
+            sub="Traveller hasn't paid the agreed cash amount. Marks the payment as disputed."
             accent={color.warn}
             onPress={handleFlagUnpaidCash}
           />
@@ -357,7 +357,7 @@ export default function BuddySafetyTools() {
           <SafetyActionButton
             icon={PhoneCall}
             label="Contact support"
-            sub="Open a support ticket. Our team is available 24/7."
+            sub="How to reach our team."
             accent={color.deep}
             onPress={handleContactSupport}
           />
@@ -370,7 +370,7 @@ export default function BuddySafetyTools() {
             {'• You have the right to end any booking that makes you feel unsafe.\n'}
             {'• Reporting a traveller does not affect your Buddy rating.\n'}
             {'• Unapproved adult or romantic service requests must be reported immediately.\n'}
-            {'• All safety reports are reviewed by our team within 24 hours.'}
+            {'• Safety reports go to our safety team.'}
           </Text>
         </TravelCard>
       </ScrollView>

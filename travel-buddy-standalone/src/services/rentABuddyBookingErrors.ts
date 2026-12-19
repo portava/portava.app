@@ -75,7 +75,7 @@ const GENERIC_BOOKING_ERROR =
 // the only fact that helps them. This class says what is missing AND where to
 // go and get it.
 const BOOKING_ACTIONABLE_COPY: Record<string, string> = {
-  handoff_review_required: 'Open the booking to review the remaining service and its price.',
+  report_not_stored: 'Your session is over, but your report has not reached our safety team yet. Please send it again. If you are in danger, call emergency services.', handoff_review_required: 'Open the booking to review the remaining service and its price.',
   plan_consent_required: 'Open the service plan in this booking to review its dates and total.',
   verification_required:
     "Your ID isn't verified yet, and Rent a Buddy needs it before a booking can go through — it's how we can tell you who you're meeting. Verify once and you can come straight back here.",

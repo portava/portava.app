@@ -385,7 +385,7 @@ There are two schema changes. [The rollback of 4397](rescue-response-read.down.s
 
 ## Commands and results
 
-From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4390, and 4397 and 4402. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
+From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4396, and 4397 and 4402. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
 
 ```bash
 node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
@@ -401,9 +401,9 @@ node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts
 | The other database suites that load the media service: `postcardCanonicalLifecycle`, `postcardCaptureUpload`, `mediaAssetRetirement`, `layoverObjectiveErasure`, `layoverPressedErasure` and `layoverServiceAuditBoundary` | 313, 40, 3, 2, 8 and 7 pass |
 | 20 component test files of the admin app | 396 pass, and the app typecheck is clean. Run at `7135be97a`; the app has not changed since |
 | `accountDeletionMediaBoundary.native.test.ts`, with PostgreSQL 17.11 | 15 pass. One failed on the release branch before `24952fc8b`, see below |
-| `schemaColumnProductionScan.test.ts`, the whole file | 22 pass |
+| `schemaColumnProductionScan.test.ts` and `selectEmbedForeignKeyScan.test.ts` | 22 and 17 pass before the merge of `9cf0f95f6`, 20 and 16 after it. The three that fail name `rentBuddySafetyAlerts.ts`, `adminOwnCases.ts` and `buddySafetyAlertNotifier.ts`, and fail on the release branch too |
 | Source typecheck | Clean |
-| Test typecheck | 860 errors. Two are in `adminProfileActions.test.ts` and were there before |
+| Test typecheck | 860 errors, two of them in `adminProfileActions.test.ts`, which were there before. After the merge 871. All that go beyond the allowed number are in three Trail files that need the package `fast-check`, which is not installed here |
 | `before-after.test.mts` | 0 of 16 at `6b60c992b`, 7 at `746b29612`, 10 at `ad229d2e4`, 14 at `c9cc0b6b6`, 16 now |
 
 To check that the tests can fail, the code behind a protection was removed in a throwaway copy. All 19 removals for the first part of this follow-up, all 18 for the second, all 45 for the third review, all 44 for the one after it, all 9 for the changes that followed, all 21 for the next ones, all 24 for the ones after and all 45 for the two decisions made a test fail. So did all 38 for the answers to the last two reviews, the thirteen that the reviewers had named among them. For 4397 the failing check is its own: it refuses to apply when the grant is wider. Two of the earlier removals, five of those 44 and two of the 45 for the two decisions had survived at first, so a test was added for each. A reviewer found one more without a test, the search for an upload that a media record names only by its smaller copy. It is among the 21.
@@ -412,9 +412,12 @@ Each of the 78 writes of one deletion was also refused once, last at `66074f955`
 
 An earlier version of this page gave 5,054 and 396 passes for the unit files. Those runs used `--test-force-exit`, which can drop tests from the count without saying so. The figures here come from runs without it.
 
-59 of 61 repository guards pass, with the release branch at `24952fc8b` merged in. Before that merge it was 53, and the other six named work of the release branch, which fixed them there. The last two:
+**The release branch at `9cf0f95f6`** is merged into `claude/rc-erasure-owner-decisions`, because the two had changed the same lines of `erasureHolds.ts`. The release had moved its reads to `erasureHoldReads.ts`, one for each table and written out. Both changes are kept, with one more table in that list, `moderation_reports`. Every database suite in the table, the native media suite and the sixteen cases were run again after the merge, with the same results. The unit files were run before the merge, and those next to the conflicts again after it. All others after the merge are left to the hosted run.
+
+On the merged version 58 of 61 repository guards pass. It was 59 before the merge. The other three:
 
 - `check:census-freshness` names `accountDeletionInterruption.db.test.ts`, `accountDeletionTargetCheck.db.test.ts`, `rabPlanWriteDeadline.db.test.ts`, `purgePaths.ts` and `telegraph-phase0-inventory.md`, whose count of migrations includes 4397 and 4402. All five are from this change, and the acknowledgement is Codex's to renew.
+- `check:trust-table-ownership` refuses the read of `trust_restrictions` in `erasureHoldReads.ts`. It fails on the release branch as well, where that file came from, and is left to its author.
 - `check:layover-stored-replay` needs an argument, so it was not run.
 
 **Changes to existing tests.** Each one follows a rule that changed, and no threshold moved.

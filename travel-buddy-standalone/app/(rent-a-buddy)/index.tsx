@@ -47,7 +47,7 @@ const SAFETY_ITEMS = [
   },
   {
     q: 'What if something goes wrong?',
-    a: 'Every booking includes in-app reporting and our safety team is reachable 24/7. Trusted Circle sharing lets a contact follow your meetup in real time.',
+    a: 'Every booking includes in-app reporting to our safety team. In immediate danger, call the local emergency services first. Trusted Circle sharing lets a contact follow your meetup in real time.',
   },
 ];
 

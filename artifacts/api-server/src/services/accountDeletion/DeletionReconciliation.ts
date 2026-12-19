@@ -79,8 +79,8 @@ async function readReceipt(sc: any, requestId: string): Promise<Receipt | null> 
 async function known<T>(read: () => Promise<T>, reasons: Set<DeletionReason>): Promise<T | null> {
   try { return await read(); } catch { reasons.add('evidence_unreadable'); return null; }
 }
-async function exists(sc: any, table: string, column: string, value: string): Promise<boolean> {
-  const { data, error } = await sc.from(table).select(column).eq(column, value).limit(1);
+async function exists(query: PromiseLike<{ data: unknown; error: unknown }>): Promise<boolean> {
+  const { data, error } = await query;
   if (error || !Array.isArray(data)) throw unreadable();
   return data.length > 0;
 }
@@ -89,7 +89,7 @@ async function exists(sc: any, table: string, column: string, value: string): Pr
  * without touching its row. Only a missing profile needs the locking check,
  * which then has no in-flight deletion to wait for. */
 async function identityPresent(sc: any, subject: string): Promise<boolean> {
-  if (await exists(sc, 'profiles', 'id', subject)) return true;
+  if (await exists(sc.from('profiles').select('id').eq('id', subject).limit(1))) return true;
   const { data, error } = await sc.rpc('lock_recoverable_account_identity', { p_user: subject });
   if (error || typeof data !== 'boolean') throw unreadable();
   return data;
@@ -165,7 +165,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
     const identity = present === null ? 'unknown' as const : present ? 'present' as const : 'absent' as const;
     // A dispatch proves it began. A missing fence proves it did not only where
     // every worker that could have claimed this request writes the fence first.
-    const erasureBegan = row.execution_subject_id ? true : await read(async id => await exists(sc, 'media_event_erasure_fences', 'user_id', id) || (row.recovery_verified ? false : null));
+    const erasureBegan = row.execution_subject_id ? true : await read(async id => await exists(sc.from('media_event_erasure_fences').select('user_id').eq('user_id', id).limit(1)) || (row.recovery_verified ? false : null));
     const mediaObjectsUnknown = await read(id => unconfirmedObjects(sc, id));
     const stamp = readReceiptStamp(row.worker_version), running = row.status === 'executing';
     // No attempt reached an erasing step, so none left anything open. The next one

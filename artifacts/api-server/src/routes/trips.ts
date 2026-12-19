@@ -34,7 +34,7 @@ import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPriv
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
 import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
 import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
@@ -1114,7 +1114,7 @@ router.patch("/trips/:tripId", async (req, res) => {
     }
   }
 
-  res.json(updated);
+  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
 });
 
 
@@ -2445,7 +2445,7 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   revokeAccessForMember(client, tripId, userId).catch((e: unknown) => req.log?.error({ err: e }, "revokeAccessForMember failed"));
 
   { const scClear = getServiceClient(); if (!scClear || !(await clearAnchorGrantsForMember(scClear, tripId, userId))) req.log?.warn?.({ tripId, userId }, "private-anchor grants not cleared for a removed member; the read-time rule still denies them"); } // census-trips §81.3
-  res.status(200).json({ status: "removed", tripId, userId });
+  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } res.status(200).json({ status: "removed", tripId, userId });
 });
 
 router.post("/trips/:tripId/plan/items/:itemId/reorder", async (req, res) => {

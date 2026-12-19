@@ -104,7 +104,7 @@ import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEnti
 import { mapCache } from '../features/map/cache/mapCache.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
-import { useSession } from '../context/SessionContext.tsx';
+import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 
 /**
  * Which contract kind the gateway is asked for, per legacy layer toggle.
@@ -673,10 +673,10 @@ export function useMapEntities(opts: {
     // No account resolved yet (or none at all): there is no key to read, and
     // inventing a shared one is the defect. Paint from the network instead.
     if (cacheScope === null) return;
-    let cancelled = false;
+    let cancelled = false; const seedScope = currentDiscoveryScope();
     void (async () => {
       const cached = await mapCache.read('place_intel', cacheScope).catch(() => null);
-      if (cancelled || !cached || cached.objects.length === 0) return;
+      if (cancelled || !isCurrentDiscoveryScope(seedScope) || !cached || cached.objects.length === 0) return;
       // A later network result always wins; a cache seed must never clobber it.
       if (loadedScopeRef.current === cacheScope) return;
       setObjects(cached.objects as MapObject[]);
@@ -728,8 +728,8 @@ export function useMapEntities(opts: {
     // privacy boundary should not depend on a dependency array staying
     // correct — so it is checked directly.
     const requestAccountId = userId;
-    /** This fetch is still the newest one the hook cares about, for the same account. */
-    const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current;
+    /** This fetch is still the newest one, for the same account AND access: the screen remounts on an access change, but a late reply would still be written to the device. */ const requestScope = currentDiscoveryScope();
+    const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current && isCurrentDiscoveryScope(requestScope);
 
     if (!hasLoaded.current) setLoading(true);
 
@@ -892,8 +892,16 @@ export function useMapEntities(opts: {
       // shared fallback key — is what this change exists to prevent, so the
       // write is simply skipped.
       const cacheable = merged.filter(isPlaceIntelCacheSafe);
+      const accessLayersAnswered = usedGateway
+        ? enabledLayers.some((l) => isAccessLayer(l) && !unread.includes(l))
+        : settled.some((r) => isAccessLayer(r.layer) && r.objects !== null);
       if (cacheScope !== null && cacheable.length > 0) {
         void mapCache.write('place_intel', cacheScope, cacheable).catch(() => {});
+      } else if (cacheScope !== null && accessLayersAnswered) {
+        // "Nothing here any more" is an answer too: without this, the last item
+        // to be withdrawn from a viewport is the one that comes back offline.
+        // A layer that could not be read is not an answer and removes nothing.
+        void mapCache.remove('place_intel', cacheScope).catch(() => {});
       }
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
@@ -957,3 +965,6 @@ export function useMapEntities(opts: {
     unreadLayers,
   };
 }
+
+/** Stored layers whose objects depend on who the viewer may see, not only on the place. */
+function isAccessLayer(layer: ToggleableEntityType): boolean { return layer === 'events' || layer === 'gems'; }

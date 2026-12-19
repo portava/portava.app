@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { Button as ReviewButton } from '../../eventMenu/controls.tsx';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { tripInstantLabel, reviewedTimeSeconds, typedTimeFromSeconds } from '../shared/tripLocalTime.ts';
-import { TrailFarePayments } from './TrailFarePayments.tsx';
+import { TrailFarePayments, endsForGood } from './TrailFarePayments.tsx';
 import { CompassTrailPreview } from './CompassTrailPreview.tsx';
 import { TrailPartyProposal } from './TrailPartyProposal.tsx';
+import { TRAIL_PAYMENT_TEXT, trailPaymentNotice } from '../shared/trailPaymentNotice.ts';
 import { ds } from '../../discovery/shared/discoveryStyles.ts';
 import { displayAmount, minorAmount } from '../../eventMenu/api.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
@@ -31,6 +32,8 @@ const detail = z.object({
   my_facts: z.record(z.unknown()).nullable(), can_approve: z.boolean(),
   attendance_decision: z.string().nullable(), payment_decision: z.string().nullable(), attending: z.boolean(), paying: z.boolean(), approved: z.boolean(), facts_shared: z.boolean(),
   reapprove_attendance:z.boolean().optional(),reapprove_payment:z.boolean().optional(),
+  // The viewer's own payment was sent to the card processor, is being taken without an outcome yet, or all of theirs have ended for good. `ended_fares`: which ones have.
+  payment_sent:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
   legs: z.array(z.object({ from_stop: id, to_stop: id, fare: integer, mode: z.string(), provider: z.string(),
@@ -40,6 +43,15 @@ const detail = z.object({
     payers: z.array(z.object({ id, name: z.string().nullable(), approved: z.boolean() })).nullable() }).nullable(),
 });
 type Review = z.infer<typeof detail>;
+// The hold is the card processor's and ends apart from the permission.
+const holdAfterWithdrawal = {
+  released: ' The hold on your funds was released.',
+  releasing: ' The hold on your funds is not confirmed as released yet. Until then the amount may stay reserved.',
+  unknown: ' We could not check whether funds are still held. Check your fare payment history.',
+};
+const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.', someEnded = (lines: number[]) => `Your payment for fare ${lines.map(line => line+1).join(' and fare ')} has ended and cannot be started again. You can still approve and pay your other fares. Completing this review takes new fares.`;
+const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
+const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
   const at = new Date(seconds * 1000);
@@ -358,6 +370,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [replaced, setReplaced] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const current = useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
@@ -403,13 +416,25 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (owner.isCurrent() && response.ok && endpoint === '/responses' && 'action' in body && body.action === 'withdraw') {
         // A privacy withdrawal can succeed while an earlier payment claim is unresolved.
         const result = z.union([
-          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started') }),
-          z.object({ withdrawn: z.literal(true), payment: z.undefined() }),
+          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started'), hold: releasedHold }),
+          z.object({ withdrawn: z.literal(true), payment: z.undefined(), hold: releasedHold }),
         ]).safeParse(await response.json());
         if (owner.isCurrent() && !result.success) {
           setOutcome('Withdrawal could not be confirmed. Check your review and fare payment history.');
         } else if (owner.isCurrent() && result.success && !result.data.withdrawn) {
-          setOutcome('Your shared constraints were withdrawn. A payment is still processing and may go through. Check your fare payment history.');
+          setOutcome('Your shared constraints were withdrawn. Your payment was not: it was already started, its outcome is unresolved and it may still go through. Check your fare payment history.');
+        } else if (owner.isCurrent() && result.success && result.data.hold) {
+          setOutcome('Your shared constraints and your payment permission were withdrawn.' + holdAfterWithdrawal[result.data.hold]);
+        }
+      }
+      if (owner.isCurrent() && response.ok && endpoint === '/responses' && 'action' in body) {
+        const receipt: unknown = body.action === 'withdraw' ? null : await Promise.resolve().then(() => response.json()).catch(() => null);
+        if (body.action === 'withdraw_payment' || body.action === 'decline_payment') {
+          const { hold } = z.object({ hold: releasedHold }).catch({ hold: undefined }).parse(receipt);
+          if (owner.isCurrent() && hold) setOutcome('Your payment permission was withdrawn.' + holdAfterWithdrawal[hold]);
+        } else if (body.action === 'withdraw_attendance' || body.action === 'decline_attendance') {
+          const { payment } = z.object({ payment: z.unknown() }).catch({ payment: undefined }).parse(receipt), notice = trailPaymentNotice(payment);
+          if (owner.isCurrent() && notice) setOutcome('Your answer was saved. ' + TRAIL_PAYMENT_TEXT[notice]);
         }
       }
       if (owner.isCurrent() && response.ok && endpoint === '/funding') {
@@ -420,9 +445,10 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (owner.isCurrent() && !response.ok) {
         // The server says so when the reason is a payment that may still go through.
         const reply: unknown = await Promise.resolve().then(() => response.json()).catch(() => null);
-        const started = z.object({ reason: z.literal('capture_started') }).safeParse(reply).success;
-        if (owner.isCurrent()) setOutcome(started ? 'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.' :
-          'The change was refused. Review the latest terms before deciding again.');
+        const refused = z.object({ reason: z.enum(['capture_started','payment_ended']) }).safeParse(reply);
+        if (owner.isCurrent()) setOutcome(!refused.success ? 'The change was refused. Review the latest terms before deciding again.' :
+          refused.data.reason === 'payment_ended' ? PAYMENT_ENDED :
+          'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.');
       }
     } catch {
       if (owner.isCurrent()) setOutcome('The reply was interrupted. Check your current approval below.');
@@ -449,13 +475,16 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     const party = (i < review.stops.length ? review.stop_attendees?.[i] : review.leg_passengers?.[i - review.stops.length]) ?? review.attendees;
     return party?.map(id => labels.get(id) ?? id).join(', ') ?? '';
   }
-  if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={() => {
+  if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={previous => {
+    // A replacement has a payment of its own. The old one stays in the history until it has an outcome.
+    setReplaced(previous ? TRAIL_PAYMENT_TEXT[previous] : '');
     setProposing(false); setRefresh(x => x + 1);
   }}/></View>;
   return <View style={ds.card}>
     <Text style={ds.heading}>Whole-Trail reviews</Text>
     {selected && outcome ? <Text style={ds.detail} accessibilityLiveRegion="polite">{outcome}</Text> : null}
     {message ? <><Text style={ds.notice}>{message}</Text><Button title="Reload reviews" run={() => setRefresh(x => x + 1)}/></> : null}
+    {!selected && replaced ? <Text style={ds.detail} accessibilityLiveRegion="polite">You replaced the earlier review. {replaced}</Text> : null}
     {!selected && <TrailFarePayments base={base}/>}
     {!selected && <Button title="Start or revise a Trail review" run={() => setProposing(true)}/>}
     {!loading && !selected && !requests.length && !message && <Text style={ds.detail}>No current reviews for you on this trip.</Text>}
@@ -489,6 +518,8 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       {!!review.version && <PersonalRoutines key={review.version+'/'+review.request} url={base+'/'+review.request+'/routines'} version={review.version} save={post}/>}
       {!!review.version && missingConnection && <Text style={ds.notice}>Check your private constraints to remove the unavailable connection or select a current quote.</Text>}
       {!!review.version && !missingConnection && !review.can_approve && <Text style={ds.detail}>Approvals open once everyone has shared current planning constraints.</Text>}
+      {!!review.version && (review.facts_shared || review.paying) && review.payment_sent && <Text style={ds.notice}>{endsForGood('Withdrawing or declining')}</Text>}
+      {!!review.version && review.payment_pending && <Text style={ds.notice}>{PAYMENT_PENDING}</Text>}
       {!!review.version && review.facts_shared && <Button title="Withdraw my shared constraints and approval"
         run={() => void post('/responses', { action: 'withdraw', version: review.version, expected: review.revision })}/>}
       {!!review.version && review.attending && <>
@@ -503,9 +534,10 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         <Text style={ds.detail}>{review.payment_approved ? 'Proposed share approved' : review.payment_decision === 'decline_payment' ? 'Proposed share declined' :
           review.payment_decision === 'withdraw_payment' ? 'Share approval withdrawn' : 'Proposed share awaiting approval'}</Text>
         {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
-        {canApprove && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
+        {(review.payment_ended || !!review.ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED : someEnded(review.ended_fares!)}</Text>}
+        {canApprove && !review.payment_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
-          <><Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>
+          <>{!review.payment_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}
             <Button title="Decline proposed share" run={() => decide('decline_payment')}/></>}
       </>}
       {!missingConnection && review.paying && review.version && review.quote && review.revision != null && review.generation != null &&

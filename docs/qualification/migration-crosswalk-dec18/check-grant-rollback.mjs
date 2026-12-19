@@ -1,11 +1,15 @@
-// On the disposable replay only. Rebuild three possible prior states in
-// independent transactions, then prove the rollback restores each one.
+// On the disposable replay only. Decision D1 leaves 4383 out, so this is for a database
+// that already ran it. Rebuild three possible prior states in independent transactions,
+// then prove the rollback restores each one.
 export function checkGrantRollback(psql, before, migration, script) {
   if (!/^BEGIN;$/m.test(script) || !/\nCOMMIT;\s*$/.test(script))
     throw new Error('unexpected 4383 transaction boundaries');
   const undo = script.replace(/^BEGIN;$/m, '').replace(/\nCOMMIT;\s*$/, '');
-  const one = 'REVOKE INSERT ON public.creator_rule_versions FROM service_role;';
-  const all = one + ' REVOKE SELECT ON public.recommendations, public.discovery_shadow_serves, public.discovery_admin_audit_events FROM service_role;';
+  const three = 'GRANT SELECT ON public.recommendations, public.discovery_shadow_serves, public.discovery_admin_audit_events TO service_role;';
+  const four = three + ' GRANT INSERT ON public.creator_rule_versions TO service_role;';
+  const held = psql(`SELECT count(*) FROM (VALUES ('recommendations','SELECT'),('discovery_shadow_serves','SELECT'),
+    ('discovery_admin_audit_events','SELECT'),('creator_rule_versions','INSERT')) t(rel,priv) WHERE has_table_privilege('service_role','public.'||rel,priv);`).trim();
+  if (held !== '0') throw new Error(`the replay already holds ${held} of the four privileges`);
   const tryRollback = (prior, change = '') => psql(`BEGIN;
     SET LOCAL rumazi.grant_writers_paused='on';
     DELETE FROM public.schema_migration_ledger WHERE filename='4383_restore_service_grants.sql';
@@ -24,14 +28,14 @@ export function checkGrantRollback(psql, before, migration, script) {
       THEN RAISE EXCEPTION '4383 left a receipt or changed a prior grant'; END IF;
     END $$;
     ROLLBACK;`);
-  for (const prior of ['', one, all]) tryRollback(prior);
+  for (const prior of ['', three, four]) tryRollback(prior);
   for (const [change, reason] of [
     ["SET LOCAL rumazi.grants_before_4383='';", 'Missing or mismatched 4383 snapshot'],
     ["SET LOCAL rumazi.grant_writers_paused='off';", 'Pause dependent workers'],
     ['REVOKE SELECT ON public.recommendations FROM service_role;', 'Missing 4383 grant'],
     ['REVOKE INSERT ON public.discovery_admin_audit_events FROM service_role;', '4383 ACL drift'],
   ]) {
-    try { tryRollback(all, change); }
+    try { tryRollback('', change); }
     catch (e) { if (e.message.includes(reason)) continue; throw e; }
     throw new Error(`4383 failed to refuse: ${reason}`);
   }
