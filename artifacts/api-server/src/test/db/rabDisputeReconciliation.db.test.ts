@@ -634,6 +634,25 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([(await decisions(c)).length, await reversals(c), await standing(c), await payable(c)], [1, 1, [], WHOLE]);
   });
 
+  for (const [often, how] of [[1, "once"], [Infinity, "every time"]] as const) it(`the payment is written ${how} between the command's two reads of it: ${often === 1 ? "it reads again and decides" : "it decides nothing and says so"}`, async () => {
+    const c = await contradicted(await paid(`between_reads_${often === 1 ? "once" : "always"}`), "lost", "won");
+    let writes = 0;
+    const client = bridge.client as unknown as { from: (t: string) => { select: (columns: string) => unknown } };
+    finance = supabaseDisputeFinance(new Proxy(client, { get: (t, k) => k !== "from" ? Reflect.get(t, k) : (table: string) => ({ select: (columns: string) => {
+      const asked = t.from(table).select(columns) as { eq: (k: string, v: string) => { maybeSingle: () => PromiseLike<unknown> } };
+      if (columns !== "disputes, updated_at" || writes >= often) return asked;
+      return { eq: (col: string, v: string) => ({ maybeSingle: async () => {
+        writes++;
+        await w.db.query("UPDATE public.rent_buddy_booking_payments SET updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond') WHERE id=$1", [c.payment]);
+        return asked.eq(col, v).maybeSingle();
+      } }) };
+    } }) }));
+    const answer = await settle(c, { acceptFeeLossMinor: 800 });
+    assert.ok(writes >= 1, "the premise");
+    if (often === 1) assert.deepEqual([answer.httpStatus, answer.body["outcome"], (await decisions(c)).length, await reversals(c), await payable(c)], [200, "won", 1, 1, WHOLE]);
+    else assert.deepEqual([answer.httpStatus, answer.body["error"], (await decisions(c)).length, await reversals(c)], [503, "degraded_unavailable", 0, 0]);
+  });
+
   it("one reading handed to the database by two sessions at once: the second finds the payment changed", async () => {
     const c = await contradicted(await paid("one_reading"), "lost", "won"), real = finance;
     finance = { ...real, settleDispute: async (d) => {

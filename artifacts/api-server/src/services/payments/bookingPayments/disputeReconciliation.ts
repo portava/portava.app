@@ -48,9 +48,14 @@ export function supabaseDisputeFinance(sc: any): DisputeFinance {
   return {
     isOperator: (userId) => isFinanceOperator(sc, userId),
     async load(paymentId) {
-      const r = await financeRead(sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS).eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
+      const read = (columns: string) => financeRead(sc.from("rent_buddy_booking_payments").select(columns).eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
+      let r = await read(PAYMENT_WITH_REVIEW_COLUMNS), held = r.ok && r.value ? await read("disputes, updated_at") : r;
+      // Written between the two reads: they are not of the same payment as it was at one moment, so both are read again.
+      for (let again = 0; again < 3 && r.ok && r.value && held.ok && held.value && held.value["updated_at"] !== r.value["updated_at"]; again++) {
+        r = await read(PAYMENT_WITH_REVIEW_COLUMNS);
+        held = await read("disputes, updated_at");
+      }
       if (!r.ok || !r.value) return r as Read<null>;
-      const held = await financeRead(sc.from("rent_buddy_booking_payments").select("disputes, updated_at").eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
       const disputes = held.ok && held.value?.["updated_at"] === r.value["updated_at"] ? parseDisputeEvidence(held.value?.["disputes"]) : null;
       const payment = await withReviewedRefund(sc, readOk(toPayment(r.value)));
       return disputes && payment.ok && payment.value ? readOk({ payment: payment.value, disputes }) : readFail("the payment's disputes could not be read");
