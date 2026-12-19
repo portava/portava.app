@@ -63,11 +63,38 @@ async function bookingsOf(sc: any, userId: string): Promise<{ bookings: Row[]; p
 
 export interface OwnCases { adminId: string; bookings: string[] }
 
+// Keep each projection visible to the production schema scanner.
+function bookingCases(sc: any, table: string) {
+  switch (table) {
+    case "rent_buddy_disputes": return sc.from("rent_buddy_disputes").select("id, booking_id");
+    case "rent_buddy_policy_flags": return sc.from("rent_buddy_policy_flags").select("id, booking_id");
+    case "rent_buddy_support_reports": return sc.from("rent_buddy_support_reports").select("id, booking_id");
+    case "rent_buddy_safety_events": return sc.from("rent_buddy_safety_events").select("id, booking_id");
+    default: throw new UnreadableError(table, "unknown booking case table");
+  }
+}
+
+function contentOwners(sc: any, table: string, column: string) {
+  switch (table + "." + column) {
+    case "posts.author_id": return sc.from("posts").select("id, author_id");
+    case "post_media.user_id": return sc.from("post_media").select("id, user_id");
+    case "posts_comments.user_id": return sc.from("posts_comments").select("id, user_id");
+    case "messages.sender_id": return sc.from("messages").select("id, sender_id");
+    case "message_threads.created_by": return sc.from("message_threads").select("id, created_by");
+    case "trips.owner_id": return sc.from("trips").select("id, owner_id");
+    case "events.host_id": return sc.from("events").select("id, host_id");
+    case "reviews.reviewer_id": return sc.from("reviews").select("id, reviewer_id");
+    case "media_assets.owner_user_id": return sc.from("media_assets").select("id, owner_user_id");
+    case "hidden_gems.submitted_by": return sc.from("hidden_gems").select("id, submitted_by");
+    default: throw new UnreadableError(table, "unknown content ownership column");
+  }
+}
+
 /** What `leaveOutOwnCases` needs for `table`, which has a `booking_id`. */
 export async function readOwnCases(sc: any, adminId: string, table: string): Promise<OwnCases> {
   let bookings = (await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string);
   if (bookings.length > MOST) {
-    bookings = unique((await inChunks(table, bookings, (chunk) => sc.from(table).select("id, booking_id").in("booking_id", chunk))).map((r) => r.booking_id));
+    bookings = unique((await inChunks(table, bookings, (chunk) => bookingCases(sc, table).in("booking_id", chunk))).map((r) => r.booking_id));
     if (bookings.length > MOST) throw new UnreadableError(table, `${bookings.length} of the administrator's own bookings have rows here: too many to leave out`);
   }
   return { adminId, bookings };
@@ -144,7 +171,9 @@ type Narrow = ((query: any) => any) | Array<(query: any) => any>;
 export async function reportsKeptFrom(sc: any, adminId: string, table: ReportTable, narrow: Narrow = (q) => q, ownerUnknown?: Set<string>): Promise<string[]> {
   const { type, id, owner } = REPORTS[table];
   const read = async (extra: (q: any) => any) => (await Promise.all([narrow].flat().map((pick) => everyRow("the reports", () =>
-    extra(pick(sc.from(table).select(`id, reporter_id, ${type}, ${id}${owner ? `, ${owner}` : ""}`))))))).flat();
+    extra(pick(table === "reports"
+      ? sc.from("reports").select("id, reporter_id, target_type, target_id")
+      : sc.from("moderation_reports").select("id, reporter_id, subject_type, subject_id, subject_user_id"))))))).flat();
 
   const { bookings, profiles } = await bookingsOf(sc, adminId);
   const kept = new Set<string>();
@@ -159,7 +188,7 @@ export async function reportsKeptFrom(sc: any, adminId: string, table: ReportTab
   await Promise.all([...perType].map(async ([contentType, rows]) => {
     const [contentTable, ownerColumn] = SIMPLE_OWNER_COLUMNS[contentType]!;
     const found = await inChunks(`the reported content (${contentTable})`, unique(rows.map((r) => r[id])), (chunk) =>
-      sc.from(contentTable).select(`id, ${ownerColumn}`).eq(ownerColumn, adminId).in("id", chunk)).catch((err) => {
+      contentOwners(sc, contentTable, ownerColumn).eq(ownerColumn, adminId).in("id", chunk)).catch((err) => {
       if (!ownerUnknown) throw err;
       for (const r of rows) ownerUnknown.add(r.id);
       return [] as Row[];
