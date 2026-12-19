@@ -102,3 +102,11 @@ Three disposable database fixtures now restore the client permissions needed for
 The merge at `39d3b8b3c` includes the owner's two fare decisions from `4da7523e4`. Every share must be held before charging. A replacement activity payment waits for resolution of the original, including a full refund if captured. The 4395 checksum matched the migration. The focused API selection passed 725 tests and the two mobile suites passed 134 tests. The database orders still require hosted verification.
 
 The [previous replay](https://github.com/portava/portava.app/actions/runs/50481827125) restored both backups exactly. SQL rollback alone left 1,532 catalog differences on PostgreSQL 16 and 1,530 on 17. Those counts predate the new 4395. Keep the release hold until fresh replay, verification and target review are complete.
+
+### Safe Return and test isolation after 4406
+
+Both [push](https://github.com/portava/portava.app/actions/runs/50487008013) and [pull request](https://github.com/portava/portava.app/actions/runs/50487012047) runs on `2c5d3a9ae` passed the API suite and database shard 1. Shard 2 failed the booking chat assertion. Shard 3 was cancelled after 40 minutes in both runs, so the database job now allows 55 minutes. Shard 4 found orphaned delayed notices. The pull request run also reported an unconfirmed retention copy in the postcard suite. The [capture and withdrawal run](https://github.com/portava/portava.app/actions/runs/50487008055) passed.
+
+The two Buddy safety fixtures now remove their own delayed notices before deleting bookings with cascading deletes disabled. Running both teardown sequences against the 4406 table in an isolated PostgreSQL 17 cluster left two orphans before the fix and zero afterward in each case. Each preserved the unrelated notice. Only the hosted run can verify all suites together.
+
+The client access merge `256c38751` includes Safe Return without trip access. Local checks passed 268 server tests, 15 mobile tests and 7 provider release checks. Production type checking passed and test types stayed at the prior baseline.
