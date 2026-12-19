@@ -36,7 +36,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { appStorageUrlInfo } from "../mediaUrl.js";
+import { appStorageUrlInfo, canonicalStorageObject } from "../mediaUrl.js";
 import { toCanonicalModerationStatus } from "./mediaAssetContract.js";
 
 export type PostMediaHold =
@@ -49,12 +49,12 @@ const RELAY_PREFIX = "/api/media/file/";
 
 /** One storage object, as the relay would resolve it, or null when the spelling is not a clean object path. */
 function canonicalObject(bucket: string, rawPath: string): { bucket: string; path: string } | null {
-  let path = rawPath.split(/[?#]/)[0]!.replace(/^\/+/, "");
-  try { path = decodeURIComponent(path); } catch { return null; }
-  path = path.replace(/^\/+/, "");
-  if (!APP_BUCKETS.has(bucket) || path === "" || path.endsWith("/")) return null;
-  if (path.includes("//") || path.includes("\\") || path.split("/").some((seg) => seg === "." || seg === "..")) return null;
-  return { bucket, path };
+  if (!APP_BUCKETS.has(bucket)) return null;
+  // Query and fragment cut, leading slashes dropped, percent-encoding decoded
+  // once; then the result must be a path that the storage client's own request
+  // would not change (lib/mediaUrl.ts isExactObjectPath). The storage reader
+  // parses with the same function, so both always mean the same file.
+  return canonicalStorageObject(bucket, rawPath);
 }
 
 /**
@@ -67,11 +67,11 @@ export function postMediaStorageRef(ref: string):
   | { kind: "object"; bucket: string; path: string }
   | { kind: "unclean" }
   | { kind: "foreign" } {
-  const s = typeof ref === "string" ? ref.trim() : ""; const api = storageApiRef(s); if (api) return api; // verifier N3: a signed / authenticated / render URL to our storage is ours
+  const s = typeof ref === "string" ? ref.trim() : ""; if (/[\u0000-\u001f\u007f\\]/.test(s)) return { kind: "unclean" }; /* a web address drops or rewrites these, so nothing can say what is named */ const api = storageApiRef(s); if (api) return api; // verifier N3: a signed / authenticated / render URL to our storage is ours
   // The relay path, relative or absolute: /api/media/file/<bucket>/<path>.
   let pathname: string | null = null;
   if (s.toLowerCase().startsWith(RELAY_PREFIX)) pathname = s; // verifier N4: Express routes case-insensitively
-  else if (/^[a-z]+:\/\//i.test(s)) { try { pathname = new URL(s).pathname; } catch { pathname = null; } }
+  else if (/^[a-z][a-z0-9+.-]*:/i.test(s)) { try { pathname = new URL(s).pathname; } catch { pathname = null; } }
   if (pathname && pathname.toLowerCase().startsWith(RELAY_PREFIX)) {
     const rest = pathname.slice(RELAY_PREFIX.length);
     const slash = rest.indexOf("/");
@@ -186,7 +186,7 @@ export function postMediaHoldRefusal(hold: PostMediaHold): { code: "conflict" | 
 const STORAGE_API_OBJECT = /^\/storage\/v1\/(?:object|render\/image)\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/i;
 
 function storageApiRef(s: string): { kind: "object"; bucket: string; path: string } | { kind: "unclean" } | null {
-  if (!/^[a-z]+:\/\//i.test(s)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return null; // a web address needs no `//` after its scheme
   let u: URL;
   try { u = new URL(s); } catch { return null; }
   let decoded: string;

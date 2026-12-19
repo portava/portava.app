@@ -64,6 +64,10 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
         ? { status: 200, body: { id: '00000000-0000-4000-8000-000000000001', version: 'synthetic', bucket_id: parts[4], name, size: 100 } }
         : { status: 404, body: { statusCode: 'NoSuchKey', error: 'not_found', message: 'Object not found' } };
     }
+    if (method === 'POST' && path.startsWith('/storage/v1/object/') && parts.length > 4) {
+      const target = parts.slice(3).join('/'); record({ kind: 'storage.put', target, applied: true, worker });
+      return { status: 200, body: { Id: '00000000-0000-4000-8000-000000000001', Key: target } };
+    }
     if (method === 'DELETE' && path.startsWith('/storage/v1/object/') && parts.length === 4) {
       const names: string[] = body.prefixes, bucket = parts[3];
       return effect('storage.remove', names.map(name => `${bucket}/${name}`), worker, target => objects.has(target),

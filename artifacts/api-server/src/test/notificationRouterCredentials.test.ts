@@ -26,6 +26,7 @@ import {
 } from "../services/notifications/NotificationRouter.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const USER_ID      = "bb000000-0001-0001-0001-000000000001";
@@ -338,26 +339,26 @@ afterEach(() => {
 });
 
 describe("NotificationRouter — InvalidCredentials handling", () => {
-  it("deletes the token from notification_devices on InvalidCredentials", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials deletes the address.
+  it("keeps the token in notification_devices on InvalidCredentials (owner decision J)", async () => {
     _setTestFetch(invalidCredFetch);
-    const { deletedDeviceTokens, retryQueueInserts, client } = makeFakeDb({
+    // The address is also the legacy one, so a wrong clearing of profiles would show.
+    const { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, client } = makeFakeDb({
       deviceToken: TOKEN,
-      legacyToken: null,
+      legacyToken: TOKEN,
     });
 
     const router = new NotificationRouter(client);
     await router.route(BASE_NOTIF);
 
-    assert.equal(deletedDeviceTokens.length, 1, "one DELETE call on notification_devices");
-    assert.ok(
-      deletedDeviceTokens[0].includes(TOKEN),
-      `deleted tokens should include ${TOKEN}`,
-    );
+    assert.equal(deletedDeviceTokens.length, 0, "no DELETE call on notification_devices: the address is kept");
+    assert.equal(profilesNulled.length, 0, "profiles.expo_push_token must NOT be nulled");
+    assert.equal(rentBuddyTokensNulled.length, 0, "rent_buddy_profiles.expo_push_token must NOT be nulled");
     assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
   });
 
   it("nulls the legacy expo_push_token on profiles when the bad token is the legacy one", async () => {
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     // The device row holds LEGACY_TOKEN and profiles also holds LEGACY_TOKEN
     const { deletedDeviceTokens, profilesNulled, retryQueueInserts, client } = makeFakeDb({
       deviceToken: LEGACY_TOKEN,
@@ -445,7 +446,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
   });
 
   it("nulls expo_push_token on rent_buddy_profiles when the token goes stale", async () => {
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const { deletedDeviceTokens, rentBuddyTokensNulled, retryQueueInserts, client } = makeFakeDb({
       deviceToken: TOKEN,
       legacyToken: null,
@@ -538,7 +539,9 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     assert.deepEqual(retryQueueInserts[0].tokens, [RATE_TOKEN], "only the rate-limited address goes again");
   });
 
-  it("mixed batch — DeviceNotRegistered and InvalidCredentials both land in a single DELETE call", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that both addresses land in one DELETE.
+  // "Two dead addresses in one DELETE call" is covered by the next test.
+  it("mixed batch — only DeviceNotRegistered lands in the DELETE call; the InvalidCredentials address is kept (owner decision J)", async () => {
     const DNR_TOKEN  = "ExponentPushToken[device-not-registered]";
     const CRED_TOKEN = "ExponentPushToken[invalid-credentials]";
 
@@ -559,18 +562,53 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     const router = new NotificationRouter(client);
     await router.route(BASE_NOTIF);
 
-    // Both stale-error codes must land in a single DELETE call, not two.
+    // One DELETE call, for the DeviceNotRegistered address only.
     assert.equal(deletedDeviceTokens.length, 1, "exactly one DELETE call on notification_devices");
     assert.ok(
       deletedDeviceTokens[0].includes(DNR_TOKEN),
       `DELETE IN list must include the DeviceNotRegistered token (${DNR_TOKEN})`,
     );
     assert.ok(
-      deletedDeviceTokens[0].includes(CRED_TOKEN),
-      `DELETE IN list must include the InvalidCredentials token (${CRED_TOKEN})`,
+      !deletedDeviceTokens[0].includes(CRED_TOKEN),
+      `DELETE IN list must NOT include the InvalidCredentials token (${CRED_TOKEN})`,
     );
 
-    // Neither stale token warrants a retry-queue entry.
+    // Neither error code warrants a retry-queue entry.
+    assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
+  });
+
+  // Added with owner decision J (2026-12-18): keeps "several dead addresses, one DELETE call" covered.
+  it("two DeviceNotRegistered addresses land in a single DELETE call", async () => {
+    const DNR_TOKEN_A = "ExponentPushToken[device-not-registered-a]";
+    const DNR_TOKEN_B = "ExponentPushToken[device-not-registered-b]";
+
+    _setTestFetch(
+      makeTicketFetch(() => (
+        { status: "error", message: "DeviceNotRegistered", details: { error: "DeviceNotRegistered" } }
+      )),
+    );
+
+    const { deletedDeviceTokens, rentBuddyTokensNulled, retryQueueInserts, client } = makeFakeDb({
+      deviceTokens: [DNR_TOKEN_A, DNR_TOKEN_B],
+      legacyToken: null,
+    });
+
+    const router = new NotificationRouter(client);
+    await router.route(BASE_NOTIF);
+
+    // Both dead addresses must land in a single DELETE call, not two.
+    assert.equal(deletedDeviceTokens.length, 1, "exactly one DELETE call on notification_devices");
+    assert.deepEqual(
+      [...deletedDeviceTokens[0]].sort(),
+      [DNR_TOKEN_A, DNR_TOKEN_B].sort(),
+      "the one DELETE IN list holds both DeviceNotRegistered tokens",
+    );
+    assert.equal(rentBuddyTokensNulled.length, 1, "exactly one UPDATE call on rent_buddy_profiles");
+    assert.deepEqual(
+      [...rentBuddyTokensNulled[0]].sort(),
+      [DNR_TOKEN_A, DNR_TOKEN_B].sort(),
+      "the one rent_buddy_profiles IN-update holds both DeviceNotRegistered tokens",
+    );
     assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
   });
 
@@ -578,7 +616,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // Use InvalidCredentials so NotificationRouter always tries to clean up
     // the stale token (calls _cleanupStaleTokens), but the DELETE returns an
     // error each time — simulating a persistently unavailable DB.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("db down");
     const { client } = makeFakeDb({ deviceToken: TOKEN, deleteDeviceError: DB_ERROR });
 
@@ -598,7 +636,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
   it("resets the cleanup failure counter to 0 after a successful cleanup", async () => {
     // Drive _consecutiveCleanupFailures to CLEANUP_ERROR_THRESHOLD (3) by
     // making the notification_devices DELETE fail on every call.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("db down");
     const { client: errorClient } = makeFakeDb({ deviceToken: TOKEN, deleteDeviceError: DB_ERROR });
     const errorRouter = new NotificationRouter(errorClient);
@@ -632,7 +670,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // skipped (no legacyToken); Step 3 (rent_buddy_profiles UPDATE) fails.
     // Each call therefore increments _consecutiveCleanupFailures by exactly 1,
     // reaching CLEANUP_ERROR_THRESHOLD (3) after three routes.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("rent_buddy db down");
     const { client } = makeFakeDb({
       deviceToken: TOKEN,
@@ -661,7 +699,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // Drive _consecutiveCleanupFailures up via rent_buddy_profiles UPDATE
     // failures (Step 3) — using fewer than CLEANUP_ERROR_THRESHOLD (3) calls so
     // the counter is elevated but the threshold hasn't been crossed yet.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("rent_buddy db down");
     const { client: errorClient } = makeFakeDb({
       deviceToken: TOKEN,
@@ -701,7 +739,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // but profiles UPDATE (step 2 — null legacy expo_push_token) always fails.
     // Even though only step 2 is broken, the counter must still reach
     // CLEANUP_ERROR_THRESHOLD after enough calls.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const PROFILES_ERROR = new Error("profiles table unavailable");
     const { client } = makeFakeDb({
       // Use LEGACY_TOKEN for both so step 2 is always attempted
@@ -730,7 +768,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // elevated but the threshold hasn't been crossed yet.
     // LEGACY_TOKEN is set as both deviceToken and legacyToken so that Step 2 is
     // always attempted; Step 1 (DELETE) and Step 3 (rent_buddy) both succeed.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const PROFILES_ERROR = new Error("profiles table unavailable");
     const { client: errorClient } = makeFakeDb({
       deviceToken: LEGACY_TOKEN,
@@ -772,7 +810,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // contributes 2 increments.  Two calls → 4 total, well above
     // CLEANUP_ERROR_THRESHOLD (3), so the escalation check is valid even before
     // a third call.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
     const { client } = makeFakeDb({
@@ -800,7 +838,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // both the device token and the legacy profile token ensures step 2 is
     // always attempted.  Each call contributes 2 increments, so after two calls
     // the counter is ≥ 4 — safely above the threshold.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
     const { client: errorClient } = makeFakeDb({
@@ -846,7 +884,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // Each step increments the counter independently, so one call contributes 3
     // increments — reaching CLEANUP_ERROR_THRESHOLD (3) immediately.  Two calls
     // push it to 6, safely above the threshold.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
     const STEP3_ERROR = new Error("rent_buddy_profiles unavailable");
@@ -896,7 +934,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // _consecutiveCleanupFailures independently, so a single route() call
     // must produce exactly 3 increments — reaching CLEANUP_ERROR_THRESHOLD (3).
     // Three calls would therefore reach 9, well past any future threshold bump.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
     const STEP3_ERROR = new Error("rent_buddy_profiles unavailable");
@@ -921,7 +959,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // Step 1 (notification_devices DELETE) throws a DB error.
     // Steps 2 and 3 must still execute despite that failure —
     // confirming anyFailure does NOT short-circuit remaining cleanup.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("notification_devices table unavailable");
 
     // TOKEN is both the device token and the legacy token on profiles,
@@ -961,7 +999,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // This covers the symmetric gap to the step-1-only failure test:
     // if profiles UPDATE (step 2) also throws, step 3 must still execute so
     // stale tokens in rent_buddy_profiles are cleared regardless.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices table unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
 
@@ -1025,7 +1063,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
 
   it("success log IS emitted when all cleanup steps succeed", async () => {
     // All DB steps succeed → anyFailure stays false → the info log must fire.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const { client } = makeFakeDb({ deviceToken: TOKEN, legacyToken: null });
 
     const infoSpy = mock.method(_notificationRouterLogger, "info", () => {});
@@ -1044,7 +1082,8 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     }
   });
 
-  it("mixed batch — live token is absent from DELETE when DeviceNotRegistered and InvalidCredentials share a batch with an ok token", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is deleted too.
+  it("mixed batch — live token and the kept InvalidCredentials address are absent from DELETE when DeviceNotRegistered and InvalidCredentials share a batch with an ok token (owner decision J)", async () => {
     const DNR_TOKEN  = "ExponentPushToken[dead-device-not-registered]";
     const CRED_TOKEN = "ExponentPushToken[dead-invalid-credentials]";
     const LIVE_TOKEN = "ExponentPushToken[live-ok-device]";
@@ -1066,15 +1105,15 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     const router = new NotificationRouter(client);
     await router.route(BASE_NOTIF);
 
-    // Exactly one DELETE call containing both stale tokens
+    // Exactly one DELETE call, for the DeviceNotRegistered token only
     assert.equal(deletedDeviceTokens.length, 1, "exactly one DELETE call on notification_devices");
     assert.ok(
       deletedDeviceTokens[0].includes(DNR_TOKEN),
       `DELETE IN list must include the DeviceNotRegistered token (${DNR_TOKEN})`,
     );
     assert.ok(
-      deletedDeviceTokens[0].includes(CRED_TOKEN),
-      `DELETE IN list must include the InvalidCredentials token (${CRED_TOKEN})`,
+      !deletedDeviceTokens[0].includes(CRED_TOKEN),
+      `DELETE IN list must NOT include the InvalidCredentials token (${CRED_TOKEN})`,
     );
 
     // The live (ok) token must NOT appear in the DELETE IN list
@@ -1083,7 +1122,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       `live token (${LIVE_TOKEN}) must NOT appear in the DELETE IN list`,
     );
 
-    // No retry-queue inserts for either stale error code
+    // No retry-queue inserts for either error code
     assert.equal(retryQueueInserts.length, 0, "must NOT enqueue on push_retry_queue");
   });
 
@@ -1093,7 +1132,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // Step 3 (rent_buddy_profiles UPDATE) must still execute despite step 2
     // failing, so stale tokens are not left behind due to a targeted profiles
     // table outage.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const PROFILES_ERROR = new Error("profiles table unavailable");
 
     // LEGACY_TOKEN is both the device token and the legacy profile token so
@@ -1145,7 +1184,8 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     );
   });
 
-  it("mixed batch — live token is absent from rent_buddy_profiles IN-update when DeviceNotRegistered and InvalidCredentials share a batch with an ok token", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is nulled too.
+  it("mixed batch — live token and the kept InvalidCredentials address are absent from rent_buddy_profiles IN-update when DeviceNotRegistered and InvalidCredentials share a batch with an ok token (owner decision J)", async () => {
     const DNR_TOKEN  = "ExponentPushToken[rbp-dead-device-not-registered]";
     const CRED_TOKEN = "ExponentPushToken[rbp-dead-invalid-credentials]";
     const LIVE_TOKEN = "ExponentPushToken[rbp-live-ok-device]";
@@ -1172,14 +1212,14 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
 
     const nulledList = rentBuddyTokensNulled[0];
 
-    // Both stale tokens must be in the IN list
+    // Only the DeviceNotRegistered token is in the IN list
     assert.ok(
       nulledList.includes(DNR_TOKEN),
       `rent_buddy_profiles IN-update must include the DeviceNotRegistered token (${DNR_TOKEN})`,
     );
     assert.ok(
-      nulledList.includes(CRED_TOKEN),
-      `rent_buddy_profiles IN-update must include the InvalidCredentials token (${CRED_TOKEN})`,
+      !nulledList.includes(CRED_TOKEN),
+      `rent_buddy_profiles IN-update must NOT include the InvalidCredentials token (${CRED_TOKEN})`,
     );
 
     // The live (ok) token must NOT appear in the IN list
@@ -1234,7 +1274,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
   it("success log is NOT emitted when a cleanup step fails (deleteDeviceError)", async () => {
     // notification_devices DELETE fails → anyFailure is set → the success info
     // log must be suppressed, preventing operators from seeing a false "all-clear".
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const DB_ERROR = new Error("notification_devices unavailable");
     const { client } = makeFakeDb({ deviceToken: TOKEN, legacyToken: null, deleteDeviceError: DB_ERROR });
 
@@ -1263,7 +1303,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     //
     // The threshold check happens inside each catch block independently, so step 3
     // must cross CLEANUP_ERROR_THRESHOLD (3) and emit logger.error rather than warn.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const STEP1_ERROR = new Error("notification_devices unavailable");
     const STEP2_ERROR = new Error("profiles table unavailable");
     const STEP3_ERROR = new Error("rent_buddy_profiles unavailable");
@@ -1295,7 +1335,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // anyFailure is set to true via the step-3 catch block, so the success info
     // log must be suppressed — preventing a false "all-clear" while zombie
     // rent_buddy tokens remain.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const RENT_BUDDY_ERROR = new Error("rent_buddy_profiles unavailable");
     const { client } = makeFakeDb({
       deviceToken: TOKEN,
@@ -1325,7 +1365,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // fails.  anyFailure must still be set to true by step 2's catch block, so the
     // "removed stale push tokens" info log must be suppressed.  Without this, a
     // zombie legacy profile token would be invisible to operators (false all-clear).
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const PROFILES_ERROR = new Error("profiles table unavailable");
     const { client } = makeFakeDb({
       // TOKEN is both the device token and the legacy profile token so that step 2
@@ -1360,7 +1400,7 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
     // This guards against double-counting: if the router mistakenly also
     // counted a Step 3 path for this token, the counter would reach 2 instead
     // of 1 on the first call.
-    _setTestFetch(invalidCredFetch);
+    _setTestFetch(deviceNotRegisteredFetch);
     const PROFILES_ERROR = new Error("profiles table unavailable");
     const { client: errorClient } = makeFakeDb({
       // LEGACY_TOKEN as the device token so Step 2 (profiles UPDATE) is attempted
@@ -1400,6 +1440,92 @@ describe("NotificationRouter — InvalidCredentials handling", () => {
       0,
       "cleanup failure counter must reset to 0 after a healthy call following lone Step 2 failures",
     );
+  });
+});
+
+// ── Review of 352c344f1: the first dispatch ──────────────────────────────────
+// The lifetimes of owner decision E held for retries only; a call is a single attempt; a
+// safety alert that reaches nobody on its first dispatch leaves the same record as a lost retry.
+// The cases that are not safety alerts travel as `admin`, which is not a safety class and which the
+// Compass gate lets through at urgent priority.
+describe("NotificationRouter — first dispatch: lifetime, single-attempt calls, lost safety alerts", () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const status = (s: number) => (async () => ({ ok: false, status: s, headers: new Headers(), json: async () => ({}) })) as any;
+  let alarms: string[] = [];
+  beforeEach(() => { alarms = []; _setTestRouterAlarm((_f, message) => { alarms.push(message); }); });
+  afterEach(() => { _setTestRouterAlarm(null); });
+  const pushAttempts = (db: FakeDb) => db.deliveryAttempts.filter((a) => a.channel === "push");
+  const route = async (notice: Partial<NotificationRow>, fetchImpl: any = okFetch, dbOpts: FakeDbOpts = {}) => {
+    let asked = 0;
+    _setTestFetch((async (...a: any[]) => { asked++; return fetchImpl(...a); }) as any);
+    const db = makeFakeDb({ onlyPushSwitchOn: true, ...dbOpts });
+    await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
+    return { db, asked, attempts: pushAttempts(db) };
+  };
+
+  it("a retry is queued with the notice's own created_at and event type, whatever the data sent to the phone says", async () => {
+    const createdAt = minutesAgo(5);
+    const r = await route({ category: "airport", eventType: "layover.return.leave_now", metadata: { eventType: "flight_delay" } as any, createdAt }, status(503));
+    assert.equal(r.db.retryQueueInserts.length, 1);
+    const stored = r.db.retryQueueInserts[0].payload;
+    assert.deepEqual([stored.eventAt, stored.eventKind, stored.data.eventType], [createdAt, "layover.return.leave_now", "flight_delay"]);
+  });
+
+  it("an incoming call that meets a 503 is not queued: one request, and its attempt says why", async () => {
+    const r = await route({ category: "admin", eventType: "call.incoming", priority: "urgent", createdAt: minutesAgo(0) }, status(503));
+    assert.deepEqual([r.asked, r.db.retryQueueInserts.length], [1, 0]);
+    assert.deepEqual(r.attempts.map((a) => [a.status, a.error_message]), [["failed", "an incoming call is a single attempt: it is not sent again"]]);
+  });
+
+  for (const [name, notice, safety] of [
+    ["a call two minutes old", { category: "admin", eventType: "call.incoming", createdAt: minutesAgo(2) }, false],
+    ["a missed check-in 40 minutes old", { category: "safe_return", eventType: "safe_return.missed", createdAt: minutesAgo(40) }, true],
+    ["an ordinary notice left for two days (a recovered dispatch)", { category: "admin", eventType: "trip.updated", createdAt: minutesAgo(2 * 24 * 60) }, false],
+    ["a leave-now warning 11 minutes old", { category: "airport", eventType: "layover.return.leave_now", createdAt: minutesAgo(11) }, false],
+  ] as const) {
+    it(`${name} is past its lifetime: not sent, recorded as failed${safety ? ", with the failure record and the alarm" : ""}`, async () => {
+      const r = await route(notice as Partial<NotificationRow>);
+      assert.deepEqual([r.asked, r.db.retryQueueInserts.length], [0, 0]);
+      assert.deepEqual(r.attempts.map((a) => [a.status, a.error_message]), [["failed", "queued too long ago to be worth sending"]]);
+      assert.deepEqual([r.attempts[0].metadata?.operationalFailure ?? false, alarms.length], [safety, safety ? 1 : 0]);
+      if (safety) assert.equal(r.attempts[0].metadata.fallbackChannel, "none: no fallback channel is configured");
+    });
+  }
+
+  it("inside the lifetime the same notices are sent", async () => {
+    for (const notice of [
+      { category: "safe_return", eventType: "safe_return.missed", createdAt: minutesAgo(29) },
+      { category: "admin", eventType: "trip.updated", createdAt: minutesAgo(14) },
+      { category: "airport", eventType: "layover.return.leave_now", createdAt: minutesAgo(9) },
+    ]) {
+      const r = await route(notice as Partial<NotificationRow>);
+      assert.deepEqual([r.asked, r.attempts.map((a) => a.status)], [1, ["sent"]], notice.eventType);
+    }
+  });
+
+  it("a safety alert refused for good on its first dispatch carries the failure record; an ordinary push does not", async () => {
+    const lost = await route({ category: "safe_return", eventType: "safe_return.missed" }, status(401));
+    assert.deepEqual([lost.attempts[0].status, lost.attempts[0].metadata.operationalFailure, lost.attempts[0].metadata.fallbackChannel, alarms.length],
+      ["failed", true, "none: no fallback channel is configured", 1]);
+    alarms = [];
+    const ordinary = await route({ category: "admin", eventType: "trip.updated", priority: "urgent" }, status(401));
+    assert.deepEqual([ordinary.attempts[0].status, ordinary.attempts[0].metadata.operationalFailure, alarms.length], ["failed", undefined, 0]);
+  });
+
+  it("a safety alert for somebody with no push address raises the alarm and carries the failure record", async () => {
+    const r = await route({ category: "safe_return", eventType: "safe_return.missed" }, okFetch, { deviceTokens: [] });
+    assert.deepEqual([r.asked, r.attempts.map((a) => [a.status, a.error_message, a.metadata?.operationalFailure]), alarms.length],
+      [0, [["suppressed", "no push tokens", true]], 1]);
+    alarms = [];
+    const ordinary = await route({ category: "admin", eventType: "trip.updated", priority: "urgent" }, okFetch, { deviceTokens: [] });
+    assert.deepEqual([ordinary.attempts.map((a) => [a.status, a.metadata?.operationalFailure]), alarms.length], [[["suppressed", undefined]], 0]);
+  });
+
+  it("InvalidCredentials keeps the address (the setting as shipped); DeviceNotRegistered deletes it", async () => {
+    const wrong = await route({}, invalidCredFetch);
+    assert.deepEqual([wrong.db.deletedDeviceTokens, wrong.db.profilesNulled], [[], []]);
+    const gone = await route({}, deviceNotRegisteredFetch);
+    assert.equal(gone.db.deletedDeviceTokens.length, 1);
   });
 });
 
@@ -1467,6 +1593,25 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     assert.deepEqual([stored.data.category, stored.data.eventType, stored.data.priority], ["best_video", "flight_delay", "urgent"]);
   });
 
+  it("records an unexpected device read exception and alarms only for safety events, even in admin", async () => {
+    const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
+    const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
+    const safety = Object.values(TEMPLATES).find(t => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
+    for (const eventType of ["ordinary_admin", safety]) {
+      const db = makeFakeDb({ onlyPushSwitchOn: true });
+      const from = db.client.from.bind(db.client);
+      db.client.from = (table: string) => {
+        if (table === "notification_devices") throw new Error("device read interrupted");
+        return from(table);
+      };
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, category: "admin", eventType, priority: "urgent" } as NotificationRow);
+      const attempts = db.deliveryAttempts.filter(a => a.channel === "push");
+      assert.deepEqual(attempts.map(a => a.status), ["failed"]);
+      assert.match(String(attempts[0]?.error_message), /device read interrupted/);
+      assert.equal(alarms.length, eventType === safety ? 1 : 0);
+    }
+  });
+
   it("an event of the safety band filed under another category is a safety push on its first dispatch too", async () => {
     // The Buddy safety alert to administrators (category admin, band P0_SAFETY) got the ordinary rules.
     const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
@@ -1502,6 +1647,7 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     const claim = sent.startedClaims[0];
     assert.deepEqual([claim.status, typeof claim.claim_nonce, claim.attempt_count, claim.notification_id, claim.delivery_attempt_id], ["processing", "string", 1, NOTIF_ID, null]);
     assert.deepEqual([claim.payload.firstDispatch, claim.payload.asked, claim.payload.retryClass, claim.payload.eventKind], [true, true, "safety", "safe_return.missed"]);
+    assert.equal(typeof claim.payload.eventAt === "string" ? Date.parse(claim.payload.eventAt) : NaN, Date.parse(String((BASE_NOTIF as { createdAt?: string }).createdAt)), "the claim carries the notice's own time");
     assert.deepEqual(sent.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status), ["sent"]);
     // Refused for good, and a wait that is too long: the outcome is recorded, so the claim is removed.
     for (const reply of [refused(401), refused(429, { "Retry-After": "3600" })]) {

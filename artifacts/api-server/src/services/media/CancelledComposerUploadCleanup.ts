@@ -20,7 +20,7 @@ export async function cleanupCancelledComposerUploads(sc: SupabaseClient, cutoff
             storage_paths: string[];
         }>) {
             try {
-                if (!Array.isArray(row.storage_paths) || row.storage_paths.some(path => !path.startsWith(`${row.owner_id}/`) || path.includes('..'))) {
+                if (!Array.isArray(row.storage_paths) || row.storage_paths.some(path => !path.startsWith(`${row.owner_id}/`) || !isExactObjectPath('post-media', path))) {
                     errors++;
                     continue;
                 }
@@ -44,3 +44,5 @@ export async function cleanupCancelledComposerUploads(sc: SupabaseClient, cutoff
         return { cleaned: 0, errors: 1 };
     }
 }
+
+import { isExactObjectPath } from '../../lib/mediaUrl.js';

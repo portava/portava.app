@@ -13,7 +13,7 @@ import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export { freshToken };
 
-export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string };
+export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string; warnings?: string[] };
 
 export interface AdminRequestOptions {
   /** Map an HTTP 403 to the sentinel error string 'forbidden'. */
@@ -49,6 +49,8 @@ async function request<T>(
         return {
           ok: false, error: forbidden ? 'forbidden' : typeof data?.message === 'string' ? data.message : `HTTP ${response.status}`,
           denied, reason: typeof data?.reason === 'string' ? data.reason : undefined,
+          // What a failed run could not finish. The person who retries needs it.
+          warnings: Array.isArray(data?.warnings) ? data.warnings.filter((w: unknown): w is string => typeof w === 'string') : undefined,
           uncertain: init?.method === 'POST' && response.status >= 500 && response.status !== 503,
         };
       }

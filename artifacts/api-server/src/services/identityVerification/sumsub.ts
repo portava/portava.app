@@ -272,8 +272,8 @@ export function normalizeSumsubReview(
     providerSessionId: id,
     // Sumsub's deletion primitive takes the APPLICANT id, so the applicant id
     // is the handle `providerErasure.ts` needs. Set for EVERY state, because a
-    // rejected applicant uploaded the same government ID as an approved one and
-    // a null ref is reported as "nothing to redact".
+    // rejected applicant uploaded the same government ID as an approved one. With
+    // a null ref, `providerErasure.ts` asks by the session id.
     providerVerificationRef: id,
     status,
   };

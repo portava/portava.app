@@ -324,8 +324,8 @@ export async function stripeRequestDeletion(
   redactionHandle: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  // `redact` is Stripe's GDPR erasure primitive: it permanently removes the
-  // collected data and leaves the session object in a `redacted` state.
+  // `redact` is Stripe's GDPR erasure primitive. A 200 means it was accepted: the
+  // session's `redaction.status` is `processing` until the data is gone.
   await stripeCall(
     `/identity/verification_sessions/${encodeURIComponent(redactionHandle)}/redact`,
     {},

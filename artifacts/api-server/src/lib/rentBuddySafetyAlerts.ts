@@ -103,10 +103,37 @@ export async function countAlertsHeldLong(sc: any, own: OwnCases, nowMs: number 
     if (rows.length < 100) return held;
   }
 }
-/** The row of the administrator who holds an alert now: the newest "taken" with no "released" after it. `steps` is newest first. */
+const isTake = (s: Row) => s.action === SAFETY_ALERT_ACTIONS.take.logged;
+const isPutBack = (s: Row) => s.action === SAFETY_ALERT_ACTIONS.release.logged || s.action === SAFETY_ALERT_ACTIONS.reopen.logged;
+/** The row is written before the status and marked after it. Not marked: the step was lost to a colleague, or its answer never came. */
+const happened = (s: Row) => s.details?.confirmed !== false;
+/** Every "taken" that could be the one that counts now. `steps` is newest first. */
+function takers(steps: Row[]): Row[] {
+  const known = steps.findIndex((s) => happened(s) && (isTake(s) || isPutBack(s)));
+  if (known >= 0 && isTake(steps[known]!)) return [steps[known]!];
+  return (known < 0 ? steps : steps.slice(0, known)).filter(isTake);
+}
+/**
+ * The row of the administrator who holds an alert now. Of two who took it at once
+ * the one who lost is never the holder: a row that is not marked counts only when
+ * no other can be the one.
+ */
 export function holderOf(steps: Row[]): Row | null {
-  const newest = steps.find((s) => s.action === SAFETY_ALERT_ACTIONS.take.logged || s.action === SAFETY_ALERT_ACTIONS.release.logged);
-  return newest?.action === SAFETY_ALERT_ACTIONS.take.logged ? newest : null;
+  const all = takers(steps);
+  return all.length === 1 ? all[0]! : null;
+}
+/** Several took it and no row says who did: nobody may close it before it was put back. */
+export const isContested = (steps: Row[]) => takers(steps).length > 1;
+/** The step that put an open alert back into the open list, or null when it was never taken. */
+export function putBackBy(steps: Row[]): Row | null {
+  const taken = steps.findIndex((s) => happened(s) && isTake(s));
+  const back = (taken < 0 ? steps : steps.slice(0, taken)).filter(isPutBack);
+  return back.find(happened) ?? back.at(-1) ?? null;
+}
+/** The history as it is shown: without a step that did not happen. The newest row counts when the alert is where it leads. */
+function shownSteps(steps: Row[], status: string): Row[] {
+  const leads = Object.values(SAFETY_ALERT_ACTIONS).find((a) => a.logged === steps[0]?.action)?.to;
+  return steps.filter((s, n) => happened(s) || (isTake(s) ? s === holderOf(steps) : n === 0 && leads === status));
 }
 const heldLong = (holder: Row | null, nowMs: number) => !holder || nowMs - Date.parse(holder.created_at) > HELD_LONG_MS;
 
@@ -155,7 +182,7 @@ export async function listSafetyAlerts(
   return {
     total, next, own,
     events: page.map((e) => {
-      const steps = (history.get(e.id) ?? []).map((h) => ({
+      const steps = shownSteps(history.get(e.id) ?? [], e.event_status).map((h) => ({
         action: h.action, by: profiles.get(h.admin_id)?.display_name || profiles.get(h.admin_id)?.name || null,
         by_me: h.admin_id === opts.adminId, note: h.notes ?? null, at: h.created_at,
       }));
@@ -183,7 +210,7 @@ export async function readAlertHistory(sc: any, eventIds: unknown[]): Promise<Ma
   const out = new Map<string, Row[]>(wanted.map((id) => [id, []]));
   if (wanted.length === 0) return out;
   const { rows } = await must("the log of administrators' actions", sc.from("rent_buddy_admin_actions")
-    .select("id, target_id, admin_id, action, notes, created_at")
+    .select("id, target_id, admin_id, action, notes, details, created_at")
     .eq("target_type", SAFETY_ALERT_TARGET).in("target_id", wanted)
     .order("created_at", { ascending: false }));
   for (const r of rows) out.get(r.target_id)?.push(r);

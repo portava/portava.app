@@ -10,7 +10,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
-import { sendPushNotification, type PushPayload, type PushResult } from "./push.js";
+import { addressIsGone, sendPushNotification, type PushPayload, type PushResult } from "./push.js";
 import { PushRetryQueue } from "./pushRetryQueue.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -105,11 +105,9 @@ export async function sendPushWithRetry(
 
   // Clear tokens Expo reports as permanently dead so we stop pushing to them.
   // DeviceNotRegistered  — device is permanently gone.
-  // InvalidCredentials   — push credentials are wrong for this token (always
-  //                        undeliverable); treat the same as DeviceNotRegistered
-  //                        so the token doesn't accumulate as a zombie.
+  // InvalidCredentials signals a provider configuration problem. Keep the address.
   const staleTokens = result.errors
-    .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials")
+    .filter((e) => addressIsGone(e.error))
     .map((e) => e.token);
   if (staleTokens.length > 0) {
     if (db) {
@@ -118,7 +116,7 @@ export async function sendPushWithRetry(
         await clearFn(db, staleTokens);
         logger.info(
           { staleCleared: staleTokens.length },
-          "push: cleared dead tokens after DeviceNotRegistered/InvalidCredentials",
+          "push: cleared dead tokens after DeviceNotRegistered",
         );
       } catch (err) {
         logger.warn(
@@ -129,7 +127,7 @@ export async function sendPushWithRetry(
     } else {
       logger.warn(
         { staleCount: staleTokens.length },
-        "push: DeviceNotRegistered/InvalidCredentials but no db client — dead tokens not cleared",
+        "push: DeviceNotRegistered but no db client — dead tokens not cleared",
       );
     }
   }

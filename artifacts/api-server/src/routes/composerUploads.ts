@@ -33,7 +33,7 @@ export async function cleanComposerUpload(sc: Client, actor: string, operation: 
     if (r.error)
         return false;
     if (!r.data) {
-        if (fallbackPaths.some(path => !path.startsWith(`${actor}/`) || path.includes('..')))
+        if (fallbackPaths.some(path => !path.startsWith(`${actor}/`) || !isExactObjectPath('post-media', path)))
             return false;
         return !fallbackPaths.length || !(await sc.storage.from('post-media').remove(fallbackPaths)).error;
     }
@@ -41,7 +41,7 @@ export async function cleanComposerUpload(sc: Client, actor: string, operation: 
         state: string;
         storage_paths: string[];
     };
-    if (row.state !== 'cancelled' || !Array.isArray(row.storage_paths) || row.storage_paths.some(p => !p.startsWith(`${actor}/`) || p.includes('..')))
+    if (row.state !== 'cancelled' || !Array.isArray(row.storage_paths) || row.storage_paths.some(p => !p.startsWith(`${actor}/`) || !isExactObjectPath('post-media', p)))
         return false;
     const removed = await sc.storage.from('post-media').remove(row.storage_paths);
     if (removed.error)
@@ -98,3 +98,5 @@ export async function activatePublishedComposerMedia(sc: Client, actor: string, 
     }
     catch { /* Publication remains committed; ingest's existing retry path handles readiness. */ }
 }
+
+import { isExactObjectPath } from '../lib/mediaUrl.js';

@@ -202,7 +202,7 @@ export async function authorizeMediaAccess(
   bucket: string,
   path: string,
 ): Promise<boolean> {
-  if (retainedObjectPath(path)) return false;
+  if (retainedObjectPath(path) || !isExactObjectPath(bucket, path)) return false; // the answer must be about the file that will be read (lib/mediaUrl.ts)
   if (!await mediaAccountAllowsAccess(sc, viewerId)) return false;
   // Profile deactivation, disclosure, follows and blocks can change in another
   // process just like post attachment visibility. Every request must consult
@@ -284,7 +284,7 @@ async function ownerDeletedThisStory(
     const { data, error } = await sc
       .from("stories")
       .select("owner_id, state, expires_at, deleted_at, saved_to_highlight_id")
-      .in("media_url", urlForms)
+      .in("media_url", urlForms).eq("owner_id", viewerId) // another person's row is no match
       .limit(1);
     if (error) {
       noteLookupFailure("owner deleted-story", error, { bucket, path });
@@ -453,7 +453,7 @@ async function decide(
       if (typeof status !== "string" || !["processing", "active", "limited", "pending", "approved", "flagged"].includes(status)
         || (asset as any).deleted_at != null) return false;
       canonicalAssetId = (asset as any).id ?? null;
-      if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id;
+      if (!pathOwner && !isServerMadePath(path)) if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id; // a file belongs to the person its path names; the recorded owner counts only when the path names nobody (_recovered), and never for a generated image, which belongs to its trip, event or place (3g)
     }
   } catch { return false; }
   // Resolve current legacy moderation before the owner shortcut too. If the
@@ -785,26 +785,26 @@ async function decide(
 
   // 3d. Story media — public, checked close friends or exact accepted trip crew.
   //     Other restricted audiences remain denied here.
-  try {
+  if (owner) try {
     const { data: stories, error: storiesErr } = await sc
       .from("stories")
       .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, hidden_user_ids")
-      .in("media_url", urlForms)
+      .in("media_url", urlForms).eq("owner_id", owner)
       .limit(1);
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
     const story = (stories as any[])?.[0];
     if (story) {
       // The story is found BY media_url, so the row claiming "this is my media"
-      // is the same row deciding whether to publish it. Require the OBJECT's
-      // owner to be the STORY's owner, or a public story pointing at another
-      // user's key republishes their bytes on its own authority. `owner` here is
-      // the canonical media_assets owner when that layer is lit, falling back to
-      // the path owner (§1 above). Null → cannot attribute the object → deny,
-      // matching this file's posture everywhere else.
+      // is the same row deciding whether to publish it. So the query asks only
+      // for rows of the OBJECT's owner. `owner` here is the path owner, or the
+      // recorded media_assets owner when the path names nobody (§1 above).
+      // Another person's row is no match: it neither opens the file nor hides
+      // it, and the branches below still decide. Null → nobody's story can be
+      // matched → this branch is skipped.
       //
-      // POST /stories now rejects such a row at write time. This covers rows
+      // POST /stories rejects such a row at write time. This covers rows
       // written before that guard existed, and any future writer that skips it.
-      if (!owner || owner !== story.owner_id) return false;
+      // The audience rules below are the owner's own.
       // A SAVED story is no longer the publisher of its own bytes. Saving
       // promotes it into a Highlight (routes/stories.ts save-to-highlight),
       // which carries the same media_url under its OWN visibility and its own
@@ -844,21 +844,21 @@ async function decide(
   } catch { /* fall through */ }
 
   // 3e. Highlight media — public + unexpired.
-  try {
+  if (owner) try {
     const { data: hs, error: hsErr } = await sc
       .from("highlights")
       .select("owner_id, visibility, expires_at")
-      .in("media_url", urlForms)
+      .in("media_url", urlForms).eq("owner_id", owner).is("deleted_at", null)
       .limit(1);
     noteLookupFailure("3e highlights", hsErr, { bucket, path });
     const h = (hs as any[])?.[0];
     if (h) {
       // Same trap as the story branch (3d): the highlight is found BY media_url,
-      // so the row claiming the media is also the row publishing it. Require the
-      // OBJECT's owner to be the HIGHLIGHT's owner, or a public highlight pointing
-      // at another user's key republishes their private bytes on its own
-      // authority. Null owner → cannot attribute → deny.
-      if (!owner || owner !== h.owner_id) return false;
+      // so the row claiming the media is also the row publishing it. The query
+      // therefore asks only for the OBJECT owner's highlights, and only for ones
+      // that still exist: a deleted highlight publishes nothing. Another person's
+      // row is no match, and a null owner skips the branch.
+
       if (h.expires_at && new Date(h.expires_at).getTime() <= Date.now())
         return false;
       return h.visibility === "public";
@@ -866,21 +866,21 @@ async function decide(
   } catch { /* fall through */ }
 
   // 3f. Trip cover (user-uploaded) — trip member (owner handled above).
+  //     Only a trip of the file's owner opens it, or one they organised before
+  //     they handed it over (tripCoverOpens, at the tail). Any other trip that
+  //     names the file is no match, and 3g still decides. Not for a generated
+  //     image: 3g alone decides that, from the trip, event or place it was made
+  //     for. An old cover that names nobody opens for the members of a trip
+  //     that uses it, whatever its media record says; a restored file is the
+  //     recorded owner's.
   try {
-    const { data: trips, error: tripsErr } = await sc
-      .from("trips")
-      .select("id")
-      .in("cover_url", urlForms)
-      .limit(1);
-    noteLookupFailure("3f trips.cover_url", tripsErr, { bucket, path });
-    const trip = (trips as any[])?.[0];
-    if (trip) return isTripMember(sc, trip.id, viewerId);
+    if (!isServerMadePath(path) && isRegularPath(path) && await tripCoverOpens(sc, path.startsWith("_recovered/") ? owner : pathOwner, viewerId, urlForms, { bucket, path })) return true;
   } catch { /* fall through */ }
 
   // 3g. AI-generated visual (hero/card/thumbnail/share) stored as a storage
   //     path (not a public URL) — path is matched against generated_visuals
   //     path columns.  Entity-level visibility rules apply.
-  try {
+  try { if (/[,()"\\]/.test(path)) throw new Error("no generated path has these characters"); // inside `or` they would change the question; falls through below
     const { data: gvs } = await sc
       .from("generated_visuals")
       .select("entity_type, entity_id, owner_user_id, status")
@@ -893,10 +893,10 @@ async function decide(
           `storage_path.eq.${path}`,
         ].join(","),
       )
-      .eq("status", "ready")
+      .in("status", ["ready", "replaced"])
       .limit(1);
     const gv = (gvs as any[])?.[0];
-    if (gv) {
+    if (gv && (gv.status !== "replaced" || await isCurrentTripCover(sc, gv, urlForms))) {
       if (gv.owner_user_id === viewerId) return true;
       if (gv.entity_type === "place") {
         // Discovery places are publicly viewable.
@@ -1005,15 +1005,15 @@ export async function mediaAccessDeadline(
   path: string,
 ): Promise<number | null> {
   if (bucket !== "post-media") return null;
-  if (path.startsWith("_recovered/")) {
+  if (!isExactObjectPath(bucket, path)) return Date.now(); if (path.startsWith("_recovered/")) {
     const restored = await readRestoredMediaSource(sc, bucket, path);
     if (!restored) return Date.now();
     if (path !== restored.sourcePath) return mediaAccessDeadline(sc, viewerId, bucket, restored.sourcePath);
     if (restored.ownerId === viewerId) return null;
   }
   { const posterOf = derivedPosterBase(path); if (posterOf !== null) return mediaAccessDeadline(sc, viewerId, bucket, posterOf); } // §37: a poster keeps its video's deadline
-  const owner = ownerFromPath(path);
-  if (owner && owner === viewerId) return null; // owner archive: no boundary
+  const inStoryFolder = path.startsWith("stories/") && !ownerFromPath(path); const owner = inStoryFolder ? null : await fileOwnerOf(sc, bucket, path); if (owner === "unreadable") return Date.now(); // the same owner as decide() §1
+  if (owner === viewerId || (owner === null && !inStoryFolder)) return null; // Owner archive, or no owner: no story can publish it (3d, 3e). A nameless file in the story folder keeps the old rule: any story that holds it sets the boundary
 
   const publicUrl = publicUrlFor(bucket, path);
   const urlForms = [publicUrl, `${bucket}/${path}`].filter(
@@ -1022,9 +1022,9 @@ export async function mediaAccessDeadline(
   if (urlForms.length === 0) return Date.now();
 
   try {
-    const { data, error } = await sc
+    const rows = sc
       .from("stories")
-      .select("owner_id, state, expires_at")
+      .select("owner_id, state, expires_at"); const { data, error } = await (owner ? rows.in("owner_id", [owner]) : rows) // another person's row sets no boundary on this file (3d)
       .in("media_url", urlForms)
       .limit(1);
     if (error) return Date.now();
@@ -1042,11 +1042,11 @@ export async function mediaAccessDeadline(
     if (story.state === "saved") {
       const { data: hs, error: hErr } = await sc
         .from("highlights")
-        .select("owner_id, expires_at")
-        .in("media_url", urlForms)
-        .limit(1);
+        .select("owner_id, expires_at, deleted_at")
+        .in("owner_id", [story.owner_id]).in("media_url", urlForms) // the same rows as 3e
+        .limit(50);
       if (hErr) return Date.now();
-      const h = (hs as any[])?.[0];
+      const h = ((hs as any[]) ?? []).find((r) => r.deleted_at == null); // a deleted highlight publishes nothing
       if (!h || h.owner_id !== story.owner_id) return Date.now();
       if (!h.expires_at) return null;
       const hAt = new Date(h.expires_at).getTime();
@@ -1142,3 +1142,76 @@ async function originalOfRecordedVariant(
   if (originals.size > 1) return "deny";
   return [...originals][0]!;
 }
+
+// ── 3f: whose trip cover is it? ──────────────────────────────────────────────
+/** Rows read per lookup. The file owner's own trips are read first and apart, so other rows cannot crowd them out. */
+const TRIP_COVER_ROW_CAP = 25;
+
+/**
+ * Whether `viewerId` may see this file as a trip cover: they are on a trip that
+ * uses it AND that trip is the file owner's.
+ *
+ * An organiser can hand a trip over (migration 4291), which changes
+ * `trips.owner_id` and leaves the cover where the first organiser uploaded it.
+ * The crew keeps that cover. The proof is the trip's own history: only the
+ * organiser of the moment can make the offer, so an offer by the file's owner
+ * says the trip was theirs, and the trip rows it keeps say which cover it had.
+ *
+ * `fileOwner` null is a cover from before uploads carried an owner. Nothing can
+ * say whose it is, so the members of any trip that uses it see it, as before.
+ * Generated images are not such covers: the caller keeps them out.
+ */
+async function tripCoverOpens(
+  sc: SupabaseClient,
+  fileOwner: string | null,
+  viewerId: string,
+  urlForms: string[],
+  where: { bucket: string; path: string },
+): Promise<boolean> {
+  const tripsWithCover = async (owner: string | null): Promise<Array<{ id: string; owner_id: string }>> => {
+    let query = sc.from("trips").select("id, owner_id").in("cover_url", urlForms);
+    if (owner) query = query.eq("owner_id", owner);
+    const { data, error } = await query.order("created_at", { ascending: true }).limit(TRIP_COVER_ROW_CAP);
+    noteLookupFailure("3f trips.cover_url", error, where);
+    return error ? [] : ((data ?? []) as Array<{ id: string; owner_id: string }>);
+  };
+  const onAnyOf = async (tripIds: string[]): Promise<boolean> => {
+    for (const tripId of new Set(tripIds)) if (await isTripMember(sc, tripId, viewerId)) return true;
+    return false;
+  };
+
+  if (await onAnyOf((await tripsWithCover(fileOwner)).map((t) => t.id))) return true;
+  if (!fileOwner) return false;
+
+  const ofOthers = (await tripsWithCover(null)).filter((t) => t.owner_id !== fileOwner).map((t) => t.id);
+  if (ofOthers.length === 0) return false;
+  // The offer is about the trip. The file counts only when the same history does
+  // not show another cover at that time (lib/mediaPathOwnership.ts).
+  for (const tripId of ofOthers) {
+    if (await isTripMember(sc, tripId, viewerId) && await leftAsCoverAtHandover(sc, tripId, fileOwner, urlForms)) return true;
+  }
+  return false;
+}
+
+/**
+ * A regenerated image gets status `replaced`, and the trip may still show it:
+ * while the new one is being made, and when that fails. Its crew keeps it as
+ * long as this very trip has it as its cover. 3g's rules for the trip still
+ * apply after this.
+ */
+async function isCurrentTripCover(sc: SupabaseClient, visual: { entity_type: string; entity_id: string }, urlForms: string[]): Promise<boolean> {
+  if (visual.entity_type !== "trip") return false;
+  const { data, error } = await sc.from("trips").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle();
+  noteLookupFailure("3g current trip cover", error, { tripId: visual.entity_id });
+  return !error && data !== null;
+}
+
+/** Whose file this is, as decide() §1 has it: the person the path names, else the recorded owner. A server-made file is nobody's. */
+async function fileOwnerOf(sc: SupabaseClient, bucket: string, path: string): Promise<string | null | "unreadable"> {
+  const named = ownerFromPath(path);
+  if (named) return named;
+  return isServerMadePath(path) ? null : recordedOwnerOf(sc, bucket, path);
+}
+
+import { isRegularPath, isServerMadePath, leftAsCoverAtHandover, recordedOwnerOf } from "./mediaPathOwnership.js";
+import { isExactObjectPath } from "./mediaUrl.js";

@@ -265,15 +265,15 @@ describe('the hub card', () => {
 });
 
 describe('review moderation', () => {
-  it('R1 shows the private note, and only that there is one when the review is about the administrator', async () => {
+  it('R1 shows the private note, and on every review about the administrator the same sentence, which does not say whether there is one', async () => {
     const review = (id: string, over: object) => ({ id, booking_id: 'bk-12345678', role: 'traveler', rating: 2, body: 'Fine', moderation_status: 'pending_moderation', is_public: false, created_at: '2026-12-18T10:00:00Z', ...over });
     mockGet.mockResolvedValue({ ok: true, data: { total: 2, reviews: [
       review('r1', { private_notes: [{ note: 'He asked for my room number', created_at: '2026-12-18T10:00:00Z' }] }),
-      review('r2', { private_notes: [], private_notes_hidden: true }),
+      review('r2', { private_notes: [], about_you: true }),
     ] } });
     const ui = await render(<AdminReviews />);
     await ui.findByText('Private note, only for administrators: “He asked for my room number”', {}, wait);
-    ui.getByText(/This review is about you and has a private note/);
+    expect(ui.getAllByText('This review is about you. If it has a private note, only other administrators see it.')).toHaveLength(1);
   });
 });
 

@@ -96,10 +96,14 @@ function getCached(userId: string): HighlightRingState | null {
     cache.delete(userId);
     return null;
   }
-  return entry.state;
+  // A warm entry may outlive one of its items. Check before the first paint.
+  return computeState(entry.state.highlights);
 }
 
-function computeState(highlights: Highlight[]): HighlightRingState {
+function computeState(items: Highlight[]): HighlightRingState {
+  const now = Date.now();
+  const highlights = items.filter(h => h.deletedAt == null && h.archivedAt == null
+    && (h.expiresAt === null || Date.parse(h.expiresAt) > now));
   const hasActive = highlights.length > 0;
   const allViewed = hasActive && highlights.every((h) => viewedHighlightIds.has(h.id));
   return { hasActive, allViewed, highlights, unreadable: false };
@@ -160,6 +164,7 @@ export function useHighlightRingState(userId: string | null, refreshKey = 0): Hi
     let cancelled = false;
     const run = async () => {
       await initViewedIds();
+      if (cancelled || userIdRef.current !== userId || currentEpoch() !== epoch) return;
       const next = await readRingState(userId);
       if (cancelled || userIdRef.current !== userId) return;
       // allViewed is recomputed per asker: the viewed set may have grown while
@@ -170,6 +175,20 @@ export function useHighlightRingState(userId: string | null, refreshKey = 0): Hi
     run();
     return () => { cancelled = true; };
   }, [userId, refreshKey, epoch]);
+
+  // A mounted card may never remount or request another page. Wake at the
+  // earliest expiry and only replace the snapshot that scheduled the timer.
+  useEffect(() => {
+    if (!held.state?.hasActive || held.userId !== userId || held.epoch !== epoch) return;
+    const items = held.state.highlights;
+    const nextExpiry = items.reduce((first, h) => h.expiresAt === null
+      ? first : Math.min(first, Date.parse(h.expiresAt)), Infinity);
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => {
+      setHeld(previous => previous === held ? { ...held, state: computeState(items) } : previous);
+    }, Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
+    return () => clearTimeout(timer);
+  }, [held, userId, epoch]);
 
   // Checked while rendering, so a recycled row or a revoked viewer never gets a
   // frame of the previous answer while the effect above reads again.

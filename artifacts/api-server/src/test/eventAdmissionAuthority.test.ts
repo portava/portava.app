@@ -26,7 +26,7 @@ import { _setTestFetch } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
-import { PushRetryQueue } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, _setTestNow } from "../lib/pushRetryQueue.js";
 import eventsRouter, { pushOfferWithdrawals as push } from "../routes/events.js";
 import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js"; import { liveColumns } from "./helpers/liveColumns.js";
 
@@ -489,7 +489,10 @@ describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", ()
     });
   }
 
-  for (const mode of ["current", "mute", "offered", "rejoined", "read", "newer", "ended"]) {
+  // Owner decision E (2026-12-18): a retry ends once the push is older than its useful time, counted
+  // from the notice's own time. This fixture's notice has a fixed time, so the worker's clock is set
+  // eight seconds after it; `expired` leaves the real clock, weeks later, and nothing is sent.
+  for (const mode of ["current", "mute", "offered", "rejoined", "read", "newer", "ended", "expired"]) {
     it(`W5 — transient delivery checks its own notice and audience again on retry (${mode})`, async () => {
       const seed = world({queue: [[W1, 1, null]]});
       seed.push_retry_queue = [];
@@ -512,8 +515,11 @@ describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", ()
       if (mode === "ended") ev(d.seed).state = "cancelled";
       const sent = pushes();
       const queue = new PushRetryQueue(d.client as any);
-      await queue.processQueue();
-      await queue.processQueue();
+      if (mode !== "expired") _setTestNow(() => at(20));
+      try {
+        await queue.processQueue();
+        await queue.processQueue();
+      } finally { _setTestNow(null); }
       assert.deepEqual(sent.map(m => m.to), mode === "current" ? ["ExponentPushToken[w1]"] : []);
       assert.equal(d.seed.push_retry_queue![0]!.status, mode === "current" ? "sent" : "failed");
       const known = new Set([...liveColumns("push_retry_queue"), "claim_nonce"]);

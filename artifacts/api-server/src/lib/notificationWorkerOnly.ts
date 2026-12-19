@@ -138,6 +138,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
   const retrying = new Set<Promise<void>>();
   const idle = (): boolean => recovering === null && retrying.size === 0;
   let last: WorkerBacklog | null = null;
+  const latest = (): WorkerBacklog | null => last;
 
   /** A wait the stop can end early. */
   const pause = (ms: number): Promise<void> => new Promise<void>((resolve) => {
@@ -223,7 +224,9 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
           // Looked at as soon as this tick's retry pass has ended, or at the next tick if it has not.
           await Promise.race([pass, pause(pollMs)]);
           if (!stopping && await empty(db)) {
-            logger[last!.startedUnconfirmed ? "error" : "info"]({ ...last }, last!.startedUnconfirmed
+            // Read through a call: `last` is written by the reads above, which the compiler does not follow.
+            const left = latest() ?? { unstarted: 0, retries: 0, retriesAsked: 0, startedUnconfirmed: 0 };
+            logger[left.startedUnconfirmed ? "error" : "info"]({ ...left }, left.startedUnconfirmed
               ? "worker-only: nothing is waiting, but started first dispatches were never confirmed; they need reconciliation before a rollback"
               : "worker-only: nothing is waiting; ending");
             return "emptied";
@@ -246,7 +249,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
   let stopped: Promise<"drained" | "unfinished"> | null = null;
   return {
     done,
-    lastBacklog: () => last,
+    lastBacklog: latest,
     async whatIsLeft() { const db = o.db(); return db ? readLeft(db) : null; },
     stop(limitMs?: number) {
       stopped ??= (async () => {

@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
 
 const router = Router();
 
@@ -264,13 +264,13 @@ router.get("/admin/media/reported", asyncHandler(async (req, res) => {
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "post");
   const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "post").in("status", status.statuses) : q.eq("target_type", "post")); if (!kept) return;
-  query = leaveOutIds(query, kept); if (status.statuses) query = query.in("status", status.statuses);
+  if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids));
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("reported posts"), { exposeDetail: true }); return; }
   const rows: any[] = data as any[];
@@ -311,13 +311,13 @@ router.get("/admin/media/wrong-place", asyncHandler(async (req, res) => {
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "hidden_gem");
   const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "hidden_gem").in("status", status.statuses) : q.eq("target_type", "hidden_gem")); if (!kept) return;
-  query = leaveOutIds(query, kept); if (status.statuses) query = query.in("status", status.statuses);
+  if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids));
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("wrong-place reports"), { exposeDetail: true }); return; }
   res.json({
@@ -520,7 +520,7 @@ router.post("/admin/media/backfill-dimensions", asyncHandler(async (req, res) =>
       const bucket = row.storage_bucket ?? "post-media";
       const ref = resolveStoragePath(row.storage_path, bucket);
 
-      if (ref.kind !== "path") {
+      if (ref.kind !== "path" || !isExactObjectPath(bucket, ref.path)) {
         results.push({
           id:     row.id,
           status: "skip",
@@ -1014,3 +1014,5 @@ async function retryModerationCas(
   }
   return { updated: [], error: null, before: null, conflict: true };
 }
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";

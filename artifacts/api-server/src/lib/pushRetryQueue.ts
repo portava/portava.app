@@ -18,7 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 import type { NotificationPriority } from "../services/notifications/NotificationTemplateService.js";
-import { isExpoPushAddress, pushEvidence, pushRetryClass, retryClassFor, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
+import { addressIsGone, isExpoPushAddress, pushEvidence, pushRetryClass, retryClassFor, sendPushNotification, type PushPayload, type PushRetryClass } from "./push.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled, readFlagState } from "./featureFlags.js";
@@ -146,52 +146,50 @@ export const WAIT_TOO_LONG = "expired: the provider asked to wait longer than th
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The wait the provider asked for, or "expire" when it is over the limit or ends after the push's useful time. */
-function providerWait(retryAfterMs: number | undefined, payload: PushPayload | undefined, since: unknown, nowMs: number): number | "expire" {
+function providerWait(retryAfterMs: number | undefined, payload: PushPayload | undefined, since: unknown, nowMs: number, backed = true, noticeKind?: unknown): number | "expire" {
   const wanted = Math.max(retryAfterMs ?? 0, 0);
   if (wanted > MAX_PROVIDER_WAIT_MS) return "expire";
-  return wanted > 0 && !stillUseful(payload, since, new Date(nowMs + wanted).toISOString()) ? "expire" : wanted;
+  return wanted > 0 && !stillUseful(payload, since, new Date(nowMs + wanted).toISOString(), backed, noticeKind) ? "expire" : wanted;
 }
 
 /**
- * How long after a push was first queued for retry it is still worth sending,
- * by the event type the router puts in the payload. The queue is paused, not
- * emptied, while push is switched off, so without a limit a push can go out
- * days late. This is the one place the values live. (The owner's lifetimes of
- * decision E replace this table on the branch that carries them.)
+ * Owner decision E (2026-12-18): how long after its ORIGINAL EVENT a push may still be sent.
+ * A retry never extends it. An event that is no longer true ends the push at once, whatever
+ * is left (the deliberate stops below).
+ *
+ * The original event time is, in this order:
+ *   1. `eventAt` in the stored payload: the notice's created_at as the first dispatch held it
+ *      (the router stores it when it queues the retry);
+ *   2. the notice's created_at, read from the database (rows queued before `eventAt` existed);
+ *   3. the retry row's own created_at: a push with no notice behind it has no other time,
+ *      and for the others it is later than the event only by the first dispatch.
+ * The database sets (3) on every row, so a time is never missing.
+ *
+ * Fifteen minutes for an ordinary push, with a provider wait of up to fifteen (decision D):
+ * a wait that ends after the lifetime expires the push, so a long wait usually does.
  */
 export const PUSH_USEFUL_FOR_MS: Readonly<Record<string, number>> = {
-  // A call stops ringing after 45 seconds.
+  // A call stops ringing after 45 seconds, and is one attempt.
   "call.incoming": 45 * 1_000,
-  // PROVISIONAL. "Head back now" and "your connection is at risk" are wrong advice an hour later.
-  "layover.return.leave_now": 10 * 60 * 1_000,
-  "layover.return.get_help": 10 * 60 * 1_000,
-  default: 60 * 60 * 1_000,
+  // Every return warning (`layover.return.*`: leave now, get help, start heading back).
+  // "or until the relevant event": the retry has no reader for that event yet, so only the ten minutes apply here.
+  layover_return: 10 * 60 * 1_000,
+  // Need Help.
+  "circle.need_help_host_alert": 15 * 60 * 1_000,
+  "needs_help_triggered": 15 * 60 * 1_000,
+  // ALL CLEAR.
+  "telegraph.safety_all_clear": 15 * 60 * 1_000,
+  "safe_return.cleared": 15 * 60 * 1_000,
+  "safe_return.missed": 30 * 60 * 1_000,
+  // Any other push of the safety class (category safety or safe_return).
+  safety: 30 * 60 * 1_000,
+  // A push with no notice or event behind it. One that names an event or a trip in its data has
+  // one behind it (event cancelled, event postponed, a trip invitation) and gets the ordinary life.
+  unbacked: 5 * 60 * 1_000,
+  default: 15 * 60 * 1_000,
 };
 
 export { pushRetryClass, type PushRetryClass };
-
-/**
- * The notice's own event type. The router stores it with a queued retry (`eventKind`); the
- * `data.eventType` that travels to the phone can be a producer's (metadata is spread over it).
- */
-function eventKindOf(payload: PushPayload | undefined, noticeKind?: unknown): string | undefined {
-  const stored = (payload as { eventKind?: unknown } | undefined)?.eventKind;
-  if (typeof stored === "string" && stored) return stored;
-  if (typeof noticeKind === "string" && noticeKind) return noticeKind;
-  const sent = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
-  return typeof sent === "string" && sent ? sent : undefined;
-}
-
-/**
- * Owner decision C (2026-12-18): an incoming call is a single attempt. A second ring after
- * the first was refused comes when the caller may have hung up. It is never queued for a retry,
- * and a call row found in the queue (stored by an older server) is ended without a send.
- */
-export const SINGLE_ATTEMPT_KIND = "call.incoming";
-export const SINGLE_ATTEMPT = "an incoming call is a single attempt: it is not sent again";
-export function isSingleAttempt(payload: PushPayload | undefined, noticeKind?: unknown): boolean {
-  return eventKindOf(payload, noticeKind) === SINGLE_ATTEMPT_KIND || (payload?.data as { eventType?: unknown } | undefined)?.eventType === SINGLE_ATTEMPT_KIND;
-}
 
 /**
  * Owner decision G (2026-12-18), one setting per class: yes for a safety push, no for
@@ -216,6 +214,15 @@ let resendWhenUnknown: Readonly<Record<PushRetryClass, boolean>> = RESEND_WHEN_A
 /** @internal Only call from tests. Pass null to restore the setting. */
 export function _setTestResendWhenUnknown(v: Readonly<Record<PushRetryClass, boolean>> | null): void { resendWhenUnknown = v ?? RESEND_WHEN_ACCEPTANCE_UNKNOWN; }
 
+/**
+ * Owner decision J: a lost safety alert uses an eligible fallback channel. None exists in this
+ * system today (no text-message or other authorised second channel), and none is introduced
+ * here; the record of a lost alert says so in as many words instead of leaving it out.
+ */
+export const NO_FALLBACK_CHANNEL = "none: no fallback channel is configured";
+/** What the delivery attempt of a safety alert that reached nobody carries, wherever it ended. */
+export const LOST_ALERT_RECORD = { operationalFailure: true, fallbackChannel: NO_FALLBACK_CHANNEL } as const;
+
 export const OUTCOME_UNKNOWN = "outcome unknown: the provider may have accepted this push";
 
 /**
@@ -227,18 +234,76 @@ export const OUTCOME_UNKNOWN = "outcome unknown: the provider may have accepted 
  */
 const SAFETY_RETRY_DELAYS_SECONDS = [5, 15, 30, 60, 120, 300] as const;
 
-function hasOwnUsefulTime(payload: PushPayload | undefined): boolean {
-  const kind = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
-  return typeof kind === "string" && kind !== "default" && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind);
+/** The words in the lifetime table that name a class, not an event type. */
+const CLASS_KEYS: ReadonlySet<string> = new Set(["default", "safety", "unbacked", "layover_return"]);
+
+/**
+ * The notice's OWN event type. The `data.eventType` sent to the phone is not it: a producer's
+ * metadata is spread over the router's fields, so a "leave now" warning travels as
+ * `flight_delay`. The router stores the notice's event type beside the event time (`eventKind`);
+ * a row from before that, or one with no notice, falls back to the notice row when the caller
+ * has read it, and last to `data.eventType`.
+ */
+function eventKindOf(payload: PushPayload | undefined, noticeKind?: unknown): string | undefined {
+  const stored = (payload as { eventKind?: unknown } | undefined)?.eventKind;
+  const kind = typeof stored === "string" ? stored : typeof noticeKind === "string" ? noticeKind : (payload?.data as { eventType?: unknown } | undefined)?.eventType;
+  return typeof kind === "string" ? kind : undefined;
 }
 
-function stillUseful(payload: PushPayload | undefined, since: unknown, now: string): boolean {
-  const queued = typeof since === "string" ? Date.parse(since) : NaN;
-  if (!Number.isFinite(queued)) return true;
-  const kind = (payload?.data as { eventType?: unknown } | undefined)?.eventType;
-  const limit = (typeof kind === "string" && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind) ? PUSH_USEFUL_FOR_MS[kind] : undefined)
-    ?? PUSH_USEFUL_FOR_MS.default!;
-  return Date.parse(now) - queued <= limit;
+/** Does something stand behind this push: a notice, or an event or trip its data names? */
+export function pushIsBacked(notificationId: unknown, payload: PushPayload | undefined): boolean {
+  const data = (payload?.data ?? {}) as { eventId?: unknown; tripId?: unknown };
+  return notificationId != null || typeof data.eventId === "string" || typeof data.tripId === "string";
+}
+
+/** The lifetime that applies: the kind's own, else the safety class's, else five minutes for a push with nothing behind it, else the ordinary one. */
+export function pushLifetimeMs(payload: PushPayload | undefined, backed = true, noticeKind?: unknown): number {
+  const kind = eventKindOf(payload, noticeKind);
+  if (kind !== undefined && !CLASS_KEYS.has(kind) && Object.hasOwn(PUSH_USEFUL_FOR_MS, kind)) return PUSH_USEFUL_FOR_MS[kind]!;
+  if (kind?.startsWith("layover.return.")) return PUSH_USEFUL_FOR_MS.layover_return!;
+  // The class goes by the notice's own kind as well: a safety alert filed under another category
+  // (rent_buddy.safety_alert_open is `admin`, band P0_SAFETY) is a safety push whatever the data sent to the phone says.
+  if (pushRetryClass(payload) === "safety" || retryClassFor({ eventType: kind }) === "safety") return PUSH_USEFUL_FOR_MS.safety!;
+  return backed ? PUSH_USEFUL_FOR_MS.default! : PUSH_USEFUL_FOR_MS.unbacked!;
+}
+
+/** Owner decision C/E: an incoming call is one attempt. It is never queued, and a row found queued is ended unsent. */
+export const SINGLE_ATTEMPT_KIND = "call.incoming";
+export const SINGLE_ATTEMPT = "an incoming call is a single attempt: it is not sent again";
+export function isSingleAttempt(payload: PushPayload | undefined, noticeKind?: unknown): boolean {
+  return eventKindOf(payload, noticeKind) === SINGLE_ATTEMPT_KIND || (payload?.data as { eventType?: unknown } | undefined)?.eventType === SINGLE_ATTEMPT_KIND;
+}
+
+/** `eventAt` from the stored payload when it is a readable time. */
+function storedEventTime(payload: PushPayload | undefined): string | undefined {
+  const at = (payload as { eventAt?: unknown } | undefined)?.eventAt;
+  return typeof at === "string" && Number.isFinite(Date.parse(at)) ? at : undefined;
+}
+
+/**
+ * Where the lifetime starts: the event time, but never later than the time the retry was queued.
+ * An event time in the future (a clock jump, a bad import) must not lengthen the life.
+ */
+function lifetimeStart(eventTime: unknown, queuedAt: unknown): unknown {
+  const event = typeof eventTime === "string" ? Date.parse(eventTime) : NaN;
+  const queued = typeof queuedAt === "string" ? Date.parse(queuedAt) : NaN;
+  if (!Number.isFinite(event)) return queuedAt;
+  return Number.isFinite(queued) && queued < event ? queuedAt : eventTime;
+}
+
+function stillUseful(payload: PushPayload | undefined, since: unknown, now: string, backed = true, noticeKind?: unknown): boolean {
+  const from = typeof since === "string" ? Date.parse(since) : NaN;
+  if (!Number.isFinite(from)) return true;
+  return Date.parse(now) - from <= pushLifetimeMs(payload, backed, noticeKind);
+}
+
+/**
+ * The first dispatch and its recovery pass ask this before they send (decision E applies to
+ * them too): is a notice of this kind, made at `createdAt`, past its lifetime at `nowMs`?
+ */
+export function noticePushExpired(notice: { eventType: string; category?: string | null; createdAt: string }, nowMs: number): boolean {
+  const payload = { title: "", body: "", data: { category: notice.category ?? undefined } } as PushPayload;
+  return !stillUseful(payload, notice.createdAt, new Date(nowMs).toISOString(), true, notice.eventType);
 }
 
 /**
@@ -363,9 +428,11 @@ interface RetryMarks {
   asked?: boolean;
   /** Stored by an earlier build when the first dispatch was told to wait too long (decision D). Such a push is now ended at the first dispatch and never stored; a row that carries the mark is ended without sending. */
   waitTooLong?: boolean;
+  /** The original event time (decision E): the notice's created_at as the first dispatch held it. */
+  eventAt?: string;
   /** The class the first dispatch decided from the notice's own category and event type (`retryClassFor`). */
   retryClass?: PushRetryClass;
-  /** The notice's own event type, category and priority: the copies in `data` can be a producer's. */
+  /** The notice's own event type, category and priority: the copies in `data` can be a producer's. The lifetime is read from the event type. */
   eventKind?: string;
   noticeCategory?: string;
   noticePriority?: string;
@@ -374,11 +441,11 @@ interface RetryMarks {
   /** The row is the started claim of a safety push's first dispatch (startFirstDispatch). */
   firstDispatch?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch"] as const;
 /** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
 const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
-const TOO_OLD = "queued too long ago to be worth sending";
+export const TOO_OLD = "queued too long ago to be worth sending";
 /**
  * The same end for a row that still carries `asked`: some earlier attempt was about to ask the
  * provider (the mark is written just before) and its result was never written (a final write
@@ -415,6 +482,8 @@ export interface EnqueueOpts {
   started?: StartedDispatch | null;
   lastError?: string;
   retryAfterMs?: number;
+  /** When the event happened: the notice's created_at. The lifetime counts from it (decision E). */
+  eventAt?: string;
   /** Addresses the provider took on the first dispatch. A safety retry leaves them out. */
   accepted?: string[];
   /** The notice's own event type, category and priority (the router passes them). They decide the class, the single-attempt rule and the preference check; the copies in `payload.data` are what the phone gets. */
@@ -424,8 +493,14 @@ export interface EnqueueOpts {
 }
 
 /** True when the provider's wait (decision D) is over the limit or ends after the push stops being useful: the push expires, nothing is queued. */
-export function providerWaitTooLong(retryAfterMs: number | undefined, payload: PushPayload | undefined, nowMs: number): boolean {
-  return providerWait(retryAfterMs, payload, new Date(nowMs).toISOString(), nowMs) === "expire";
+export function providerWaitTooLong(
+  retryAfterMs: number | undefined, payload: PushPayload | undefined, nowMs: number,
+  about: { eventAt?: string | null; notificationId?: string | null; eventType?: string | null } = {},
+): boolean {
+  // The same reading of the event time, the backing and the kind as enqueue() makes.
+  const eventAt = typeof about.eventAt === "string" && Number.isFinite(Date.parse(about.eventAt)) ? about.eventAt : undefined;
+  return providerWait(retryAfterMs, payload, lifetimeStart(eventAt, new Date(nowMs).toISOString()), nowMs,
+    pushIsBacked(about.notificationId ?? null, payload), typeof about.eventType === "string" && about.eventType ? about.eventType : undefined) === "expire";
 }
 
 /** Only retry original destinations with positive, unambiguous registration.
@@ -482,17 +557,20 @@ export class PushRetryQueue {
    */
   async enqueue(opts: EnqueueOpts): Promise<boolean> {
     const started = Date.now();
+    const eventAt = typeof opts.eventAt === "string" && Number.isFinite(Date.parse(opts.eventAt)) ? opts.eventAt : undefined;
     const eventKind = typeof opts.eventType === "string" && opts.eventType ? opts.eventType : undefined;
-    // Decision C: a call is never queued. True: there is nothing left to store or to confirm.
+    // An incoming call is one attempt (owner decisions C and E): nothing is stored, and the caller
+    // is told so by the same `true` a stored row gives, because nothing is left unconfirmed.
     if (isSingleAttempt(opts.payload, eventKind)) {
-      logger.info({ userId: opts.userId, notificationId: opts.notificationId }, "push retry: an incoming call is a single attempt — not queued");
+      logger.info({ userId: opts.userId, notificationId: opts.notificationId }, "push retry: an incoming call is a single attempt; not queued");
       return true;
     }
     // A wait the provider may not ask for (decision D) is not shortened, and no row is stored
     // for it: a worker of an older server would not know the mark and would send after five
     // seconds. The router ends such a push itself, with its attempt and its alarm, before it
     // gets here (providerWaitTooLong); for any other sender this is the end of the push.
-    const wait = providerWait(opts.retryAfterMs, opts.payload, new Date(started).toISOString(), started);
+    const queuedAt = new Date(started).toISOString();
+    const wait = providerWait(opts.retryAfterMs, opts.payload, lifetimeStart(eventAt, queuedAt), started, pushIsBacked(opts.notificationId, opts.payload), eventKind);
     if (wait === "expire") {
       logger.warn({ userId: opts.userId, notificationId: opts.notificationId, retryAfterMs: opts.retryAfterMs }, `push retry: not queued — ${WAIT_TOO_LONG}`);
       return true;
@@ -514,6 +592,7 @@ export class PushRetryQueue {
           ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
           ...(opts.outcomeUnknown || opts.acceptancePossible ? { outcomeUnknown: true } : {}),
           ...(opts.outcomeUnknown ? { lostReplies: 1 } : {}),
+          ...(eventAt ? { eventAt } : {}),
           ...(opts.accepted?.length ? { accepted: opts.accepted } : {}),
           retryClass, ...(eventKind ? { eventKind } : {}), ...(noticeCategory ? { noticeCategory } : {}), ...(noticePriority ? { noticePriority } : {}),
         },
@@ -553,7 +632,7 @@ export class PushRetryQueue {
    * every check of a retry. Null when the row could not be stored: the push is sent anyway,
    * as it was before, and has no such trace.
    */
-  async startFirstDispatch(opts: Pick<EnqueueOpts, "notificationId" | "userId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority">): Promise<StartedDispatch | null> {
+  async startFirstDispatch(opts: Pick<EnqueueOpts, "notificationId" | "userId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority" | "eventAt">): Promise<StartedDispatch | null> {
     const nonce = randomUUID();
     const now = getNow();
     try {
@@ -563,6 +642,8 @@ export class PushRetryQueue {
           ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
           // `asked`: the provider may have been asked by the time anybody else reads this row.
           asked: true, firstDispatch: true, retryClass: "safety",
+          // The useful time of a claim a dead process left counts from the notice's own time, as a retry's does.
+          ...(typeof opts.eventAt === "string" && Number.isFinite(Date.parse(opts.eventAt)) ? { eventAt: opts.eventAt } : {}),
           ...(opts.eventType ? { eventKind: opts.eventType } : {}), ...(opts.category ? { noticeCategory: opts.category } : {}), ...(opts.priority ? { noticePriority: opts.priority } : {}),
         },
         attempt_count: 1, max_attempts: MAX_ATTEMPTS, next_retry_at: now, updated_at: now,
@@ -699,7 +780,7 @@ export class PushRetryQueue {
     }
     const claim = randomUUID();
     for (const row of due.data as Array<{ id: string; payload: PushPayload | undefined; created_at: unknown }>) {
-      if (pushRetryClass(row.payload) !== "safety" || stillUseful(row.payload, row.created_at, now)) continue;
+      if (pushRetryClass(row.payload) !== "safety" || stillUseful(row.payload, lifetimeStart(storedEventTime(row.payload), row.created_at), now)) continue;
       if (this.stopping()) return;
       const taken = await this.db.from("push_retry_queue")
         .update({ status: "processing", updated_at: now, claim_nonce: claim })
@@ -760,7 +841,11 @@ export class PushRetryQueue {
       // failed with its attempt pending and nobody was told. The alarm is not raised before the
       // final write: when that write fails the row is taken up again and may still be delivered.
       const owed = lost ? { payload: { ...payload, ...(providerAsked || marks.asked === true ? { asked: true } : {}), alarmOwed: true } } : {};
-      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence, outcome, owed,
+      // Decision E: a safety alert that ends undelivered with no address having accepted it leaves
+      // an operational failure record on its delivery attempt, beside the alarm.
+      const lostAlert = lost && accepted.length === 0;
+      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason,
+        { ...(unknown ? { pushOutcome: "unknown" as const } : evidence), ...(lostAlert ? LOST_ALERT_RECORD : {}) }, outcome, owed,
         marks.firstDispatch === true && noticeId ? { notificationId: noticeId, userId } : null);
       if (confirmed === false || confirmed === "unfinished" || !lost) return;
       // "unconfirmed": the final write had no usable reply and the row could not be read back
@@ -769,6 +854,9 @@ export class PushRetryQueue {
       alarm(confirmed === true);
       if (confirmed === true) await this.alarmReported(id);
     };
+    // Decision E: the lifetime counts from the original event, never from a retry.
+    const backed = pushIsBacked(noticeId, payload);
+    const eventSince = lifetimeStart(storedEventTime(payload), item.created_at);
     const tooOld = (): Promise<void> => end("failed", prevAttemptCount, marks.asked === true ? TOO_OLD_UNCONFIRMED : TOO_OLD);
     // What ends a retry as a decision about the notice or its recipient, read once.
     let noticeRead: Promise<RetryNotice | null> | null = null;
@@ -855,7 +943,7 @@ export class PushRetryQueue {
         if (gone) { await end("failed", prevAttemptCount, gone); return; }
         // A safety push waits for an address (a phone that signs in again registers one) until
         // its useful time ends, without using an attempt. Everything else ends here, as before.
-        if (safety && stillUseful(payload, item.created_at, getNow())) {
+        if (safety && stillUseful(payload, eventSince, getNow(), backed)) {
           await putBack(NO_ADDRESS_WAIT_SECONDS, 0, "no current destination for this recipient; waiting for one");
           return;
         }
@@ -885,11 +973,13 @@ export class PushRetryQueue {
         if (last?.status === "pending") deliveryAttemptId = last.id ?? null;
         else if (last) { await end("failed", prevAttemptCount, FIRST_DISPATCH_RECORDED); return; }
       }
-      if (isSingleAttempt(payload, notice?.event_type)) { await end("failed", prevAttemptCount, SINGLE_ATTEMPT); return; }
-      // A kind with its own limit (a call rings for 45 s) is timed from when its notice was made,
-      // on the database's clock. Everything else is timed from when the retry was queued.
-      const since = hasOwnUsefulTime(payload) ? notice?.created_at ?? item.created_at : item.created_at;
-      if (!stillUseful(payload, since, getNow())) {
+      // Timed from the original event: the time the first dispatch stored, else the notice's own
+      // created_at on the database's clock, else (no notice) when the retry was queued.
+      const since = lifetimeStart(storedEventTime(payload) ?? notice?.created_at, item.created_at);
+      const noticeKind = notice?.event_type;
+      // A call found queued (a row from before calls stopped being queued) is ended, never sent again.
+      if (isSingleAttempt(payload, noticeKind)) { await end("failed", prevAttemptCount, SINGLE_ATTEMPT); return; }
+      if (!stillUseful(payload, since, getNow(), backed, noticeKind)) {
         await tooOld();
         return;
       }
@@ -932,11 +1022,12 @@ export class PushRetryQueue {
       providerAsked = true;
       const result = await doSend(sendable, sendPayload as unknown as PushPayload);
 
-      // Clear any tokens that became permanently invalid since the item was enqueued
-      // (DeviceNotRegistered = device gone; InvalidCredentials = always undeliverable).
-      const deadErrors = result.errors
-        .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials");
-      const deadTokens = deadErrors.map((e) => e.token);
+      // Clear any address the provider says is gone (DeviceNotRegistered). InvalidCredentials is
+      // NOT the address's fault (owner decision J: wrong project credentials are paged): the
+      // address is kept, or everybody pushed to during the fault would stay unreachable after it.
+      // The reason written with a failed row still names both codes: that is what an operator reads.
+      const refusedErrors = result.errors.filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials");
+      const deadTokens = refusedErrors.filter((e) => addressIsGone(e.error)).map((e) => e.token);
       if (deadTokens.length > 0) {
         // Isolated try/catch: a failure here must NOT prevent a successful partial
         // delivery (result.sent > 0) from being finalised as 'sent'.  The outer
@@ -996,7 +1087,7 @@ export class PushRetryQueue {
           const delays: readonly number[] = untilUseless ? SAFETY_RETRY_DELAYS_SECONDS : RETRY_DELAYS_SECONDS;
           const step = Math.max(0, (safety ? (lost ? lostReplies : newAttemptCount - lostReplies) : newAttemptCount) - 1);
           const acceptedNow = acceptedAddresses(sendable, result);
-          const wait = providerWait(result.retryAfterMs, payload, since, nowMs());
+          const wait = providerWait(result.retryAfterMs, payload, since, nowMs(), backed, noticeKind);
           if (wait === "expire") { await end("failed", newAttemptCount, WAIT_TOO_LONG); return; }
           const nextRetryAt = await putBack(delays[step] ?? delays[delays.length - 1]!, wait, "retryable failure", {
             attempt_count: newAttemptCount,
@@ -1023,7 +1114,7 @@ export class PushRetryQueue {
         return;
       }
 
-      await end("failed", newAttemptCount, deadErrors.length > 0 ? _formatDeadTokenErrors(deadErrors) : "non-retryable error");
+      await end("failed", newAttemptCount, refusedErrors.length > 0 ? _formatDeadTokenErrors(refusedErrors) : "non-retryable error");
       logger.warn(
         { id, userId, notificationId, attempt: newAttemptCount },
         "push retry: exhausted all attempts — delivery failed",
@@ -1033,7 +1124,7 @@ export class PushRetryQueue {
       // same holds for any other error before the provider was asked: only the useful time ends it.
       // An error after that point may follow an accepted send, so it is counted as before.
       if (err instanceof RetryCheckUnreadable || (safety && !providerAsked)) {
-        if (!stillUseful(payload, item.created_at, getNow())) {
+        if (!stillUseful(payload, eventSince, getNow(), backed)) {
           await tooOld();
           return;
         }
@@ -1118,7 +1209,7 @@ export class PushRetryQueue {
         );
         if (row.delivery_attempt_id) {
           const { error: attemptErr } = await this.db.from("notification_delivery_attempts")
-            .update({ status: "failed", error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, ...(unknown ? { pushOutcome: "unknown" } : {}) } })
+            .update({ status: "failed", error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, ...(unknown ? { pushOutcome: "unknown" } : {}), ...LOST_ALERT_RECORD } })
             .eq("id", row.delivery_attempt_id).eq("status", "pending");
           if (attemptErr) logger.warn({ err: attemptErr, id: row.id }, "push retry: could not write the attempt of a safety push whose alarm was owed");
         }

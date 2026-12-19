@@ -29,8 +29,11 @@ const CAVEAT_WARNINGS: Record<ReceiptCaveat, string> = {
  * attempt, but could not record a caveat. Earlier ones lost counts on failure. */
 const COUNTING_WITHOUT_CAVEATS = '2026-12-18.2';
 const CAVEATS_SINCE = [2026, 12, 18, 3] as const;
+/** From this one on, a deletion finishes past a silent identity vendor only once
+ * the vendor's reference is in identity_copies_unconfirmed. Earlier ones lost it. */
+const REFERENCES_KEPT_SINCE = [2026, 12, 18, 6] as const;
 
-export interface ReceiptStamp { version: string | null; caveats: ReceiptCaveat[]; recordsCaveats: boolean }
+export interface ReceiptStamp { version: string | null; caveats: ReceiptCaveat[]; recordsCaveats: boolean; keepsReferences: boolean }
 
 /** An unreadable or unrecognised stamp vouches for nothing. A caveat it does name
  * still stands: a newer worker may have written another beside it. */
@@ -38,9 +41,9 @@ export function readReceiptStamp(stamp: unknown): ReceiptStamp {
   const [version, ...suffixes] = typeof stamp === 'string' ? stamp.split('+') : [];
   const parts = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number);
   const named = suffixes.flatMap(suffix => suffix.split('.')), caveats = RECEIPT_CAVEATS.filter(name => named.includes(name));
-  if (!version || !parts || suffixes.length > 1 || named.length !== caveats.length) return { version: version || null, caveats, recordsCaveats: false };
-  const order = parts.map((part, index) => part - CAVEATS_SINCE[index]!).find(difference => difference !== 0) ?? 0;
-  return { version, caveats, recordsCaveats: order >= 0 };
+  if (!version || !parts || suffixes.length > 1 || named.length !== caveats.length) return { version: version || null, caveats, recordsCaveats: false, keepsReferences: false };
+  const from = (since: readonly number[]) => (parts.map((part, index) => part - since[index]!).find(difference => difference !== 0) ?? 0) >= 0;
+  return { version, caveats, recordsCaveats: from(CAVEATS_SINCE), keepsReferences: from(REFERENCES_KEPT_SINCE) };
 }
 
 export interface AttemptEvidence { worker_version?: unknown; retry_count?: unknown; recovery_verified?: unknown; deleted_counts?: unknown }

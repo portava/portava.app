@@ -34,6 +34,8 @@ const detail = z.object({
   reapprove_attendance:z.boolean().optional(),reapprove_payment:z.boolean().optional(),
   // The viewer's own payment was sent to the card processor, is being taken without an outcome yet, or all of theirs have ended for good. `ended_fares`: which ones have.
   payment_sent:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
+  // The same for fares that they share, through somebody else's payment. `share_ended`: with those, none is left.
+  share_ended:z.boolean().optional(),share_ended_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
   legs: z.array(z.object({ from_stop: id, to_stop: id, fare: integer, mode: z.string(), provider: z.string(),
@@ -49,7 +51,14 @@ const holdAfterWithdrawal = {
   releasing: ' The hold on your funds is not confirmed as released yet. Until then the amount may stay reserved.',
   unknown: ' We could not check whether funds are still held. Check your fare payment history.',
 };
-const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.', someEnded = (lines: number[]) => `Your payment for fare ${lines.map(line => line+1).join(' and fare ')} has ended and cannot be started again. You can still approve and pay your other fares. Completing this review takes new fares.`;
+const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.';
+const SHARE_ENDED = 'Somebody else\'s payment for your fares has ended, so they cannot be booked any more. Paying for this review takes new fares.';
+const faresOf = (lines: number[]) => `fare ${lines.map(line => line+1).join(' and fare ')}`;
+/** What is said about fares that nobody can pay any more, the viewer's own and those that somebody else let go. */
+const endedFares = (mine: number[], shared: number[], noneLeft: boolean) => [
+  mine.length ? `Your payment for ${faresOf(mine)} has ended and cannot be started again.` : '',
+  shared.length ? `Somebody else's payment for ${faresOf(shared)} has ended, so ${shared.length > 1 ? 'they' : 'it'} cannot be booked any more.` : '',
+  noneLeft ? 'Paying for this review takes new fares.' : 'You can still approve and pay your other fares. Completing this review takes new fares.'].filter(Boolean).join(' ');
 const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
@@ -445,9 +454,9 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (owner.isCurrent() && !response.ok) {
         // The server says so when the reason is a payment that may still go through.
         const reply: unknown = await Promise.resolve().then(() => response.json()).catch(() => null);
-        const refused = z.object({ reason: z.enum(['capture_started','payment_ended']) }).safeParse(reply);
+        const refused = z.object({ reason: z.enum(['capture_started','payment_ended','share_ended']) }).safeParse(reply);
         if (owner.isCurrent()) setOutcome(!refused.success ? 'The change was refused. Review the latest terms before deciding again.' :
-          refused.data.reason === 'payment_ended' ? PAYMENT_ENDED :
+          refused.data.reason === 'payment_ended' ? PAYMENT_ENDED : refused.data.reason === 'share_ended' ? SHARE_ENDED :
           'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.');
       }
     } catch {
@@ -534,10 +543,11 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         <Text style={ds.detail}>{review.payment_approved ? 'Proposed share approved' : review.payment_decision === 'decline_payment' ? 'Proposed share declined' :
           review.payment_decision === 'withdraw_payment' ? 'Share approval withdrawn' : 'Proposed share awaiting approval'}</Text>
         {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
-        {(review.payment_ended || !!review.ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED : someEnded(review.ended_fares!)}</Text>}
-        {canApprove && !review.payment_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
+        {(review.payment_ended || !!review.ended_fares?.length || !!review.share_ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED
+          : endedFares(review.ended_fares ?? [], review.share_ended_fares ?? [], !!review.share_ended)}</Text>}
+        {canApprove && !review.payment_ended && !review.share_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
-          <>{!review.payment_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}
+          <>{!review.payment_ended && !review.share_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}
             <Button title="Decline proposed share" run={() => decide('decline_payment')}/></>}
       </>}
       {!missingConnection && review.paying && review.version && review.quote && review.revision != null && review.generation != null &&

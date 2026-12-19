@@ -40,7 +40,7 @@ router.get(path, asyncHandler(async (req, res) => {
   if (!checkRateLimit('reported-content-context', admin.userId, 60, 60000).allowed) {
     sendError(res, 'rate_limited', 'Too many moderation requests'); return;
   }
-  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId)) return;
+  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId, 'Reported content is no longer available')) return;
   try {
     const { data, error } = await admin.sc.rpc('get_reported_content_removal_context', {
       p_admin_id: admin.userId, p_type: input.type, p_id: input.id, p_report_id: input.reportId,
@@ -67,7 +67,7 @@ router.post(path, asyncHandler(async (req, res) => {
   if (!checkRateLimit('reported-content-removal', admin.userId, 60, 60000).allowed) {
     sendError(res, 'rate_limited', 'Too many moderation requests'); return;
   }
-  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId)) return;
+  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId, 'Reported content is no longer available')) return;
   try {
     if (input.type === 'event') {
       const before = await admin.sc.rpc('get_reported_content_removal_context', {

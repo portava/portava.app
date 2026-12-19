@@ -674,7 +674,7 @@ async function readGroupSideOnce(base: () => any): Promise<{ data: unknown[] } |
 // RESTRICTIONS — census-telegraph T220d (2026-10-18)
 // ════════════════════════════════════════════════════════════════════════════
 /**
- * How many people `userId` has restricted (the `user_restrictions` rows they
+ * How many people `userId` has restricted THEMSELVES (the `user_restrictions` rows they
  * wrote, restrictor_id = userId): a HEAD read with `{ count: "exact" }`, so
  * Postgres counts and the row cap does not apply — for the moderation
  * dossier's `restrictCount`, as countMuteRows is for `muteCount`.
@@ -689,7 +689,7 @@ async function readGroupSideOnce(base: () => any): Promise<{ data: unknown[] } |
 export async function countRestrictRows(sc: any, userId: string): Promise<BlockRowCount> {
   if (!sc || !userId) return exclusionsUnavailable("no client or user");
   try {
-    const res = await sc.from("user_restrictions").select("id", { count: "exact", head: true }).eq("restrictor_id", userId);
+    const res = await sc.from("user_restrictions").select("id", { count: "exact", head: true }).eq("restrictor_id", userId) .not("options", "cs", '{"auto_restricted_by_report":true}'); // routes/reports.ts writes one for a serious report: the number would tell its reader that this person reported somebody
     if (res?.error) return exclusionsUnavailable(res.error);
     if (typeof res?.count !== "number" || !Number.isSafeInteger(res.count) || res.count < 0) return exclusionsUnavailable("a user_restrictions count read answered without its count");
     return { ok: true, count: res.count };

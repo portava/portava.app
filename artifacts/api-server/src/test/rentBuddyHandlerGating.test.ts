@@ -437,10 +437,12 @@ function hasMasterGate(h: Handler): boolean {
 
 /**
  * An admin/moderation surface: it proves `profiles.role`, either through one of
- * the named helpers or with the inline select several handlers still use.
+ * the named helpers, with the shared isAdmin() whose "no" ends the handler, or with
+ * an inline select.
  */
+const REFUSES_NON_ADMIN = /await isAdmin\(serviceClient, auth\.user\.id\);\s*if \(!mayAdminister\) return/;
 function hasAdminGate(h: Handler): boolean {
-  return /requireAdmin\s*\(|requireAdminCtx\s*\(/.test(h.body)
+  return /requireAdmin\s*\(|requireAdminCtx\s*\(/.test(h.body) || REFUSES_NON_ADMIN.test(h.body)
     || /\.from\(\s*["'`]profiles["'`]\s*\)[\s\S]{0,200}?["'`]role["'`]/.test(h.body);
 }
 
@@ -493,7 +495,7 @@ describe("every Rent-a-Buddy write handler is gated", () => {
     for (const h of adminExempt) {
       assert.match(
         h.body,
-        /role\s*!==\s*["'`]admin["'`]|requireAdmin\s*\(|requireAdminCtx\s*\(/,
+        new RegExp(`role\\s*!==\\s*["'\`]admin["'\`]|requireAdmin\\s*\\(|requireAdminCtx\\s*\\(|${REFUSES_NON_ADMIN.source}`),
         `${h.file}:${h.line} ${h.method} ${h.path} skips the master switch as an admin surface but does not prove admin`,
       );
     }

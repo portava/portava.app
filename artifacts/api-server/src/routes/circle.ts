@@ -37,7 +37,7 @@ import {
   revokeEveryCirclePresence,
   type CircleProfileSnippet,
 } from "../lib/circleResponseShaper.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
 import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
@@ -1735,12 +1735,12 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // Members other than the host are intentionally excluded — this is a
   // host-action alert, not a broadcast. Do NOT include GPS, needs_help bool,
   // or any emergency detail in notification params. Only the PUSH is detached: the host's notice is stored (three tries) before the response, which says so.
-  let hostAlert: "stored" | "self" | "nobody" = "nobody"; {
+  let hostAlert: NeedHelpHostAlert = "nobody"; {
     try {
-      const [actorName, contextTitle] = await Promise.all([
+      const stepEnds = needHelpDeadline(NEED_HELP_CONFIRM.stepLimitMs); const [actorName, contextTitle] = await needHelpWithin(stepEnds, Promise.all([
         resolveActorName(sc, user.id),
         resolveContextTitle(sc, type as ContextType, id),
-      ]);
+      ]));
 
       // Resolve the host for this context using canonical owner columns.
       // trips: owner_id  — events: host_id  (consistent with trips.ts / admin.ts)
@@ -1759,19 +1759,19 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // what this file's own logCircleFanoutFailure exists for.
       let hostId: string | null = null;
       if (type === "trip") {
-        const { data: trip, error: tripErr } = await sc
+        const { data: trip, error: tripErr } = await needHelpWithin(stepEnds, sc
           .from("trips")
           .select("owner_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (tripErr) throw new Error(`need-help host lookup failed (trips): ${tripErr.message ?? tripErr.code ?? "unknown"}`);
         hostId = (trip as any)?.owner_id ?? null;
       } else {
-        const { data: ev, error: evErr } = await sc
+        const { data: ev, error: evErr } = await needHelpWithin(stepEnds, sc
           .from("events")
           .select("host_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (evErr) throw new Error(`need-help host lookup failed (events): ${evErr.message ?? evErr.code ?? "unknown"}`);
         hostId = (ev as any)?.host_id ?? null;
       }
@@ -1779,15 +1779,15 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // Only notify if there is a host and they are not the caller themselves.
       if (hostId && hostId !== user.id) {
         const push = (row: any) => void new NotifRouter(sc).route(row).catch((err: unknown) => req.log?.error?.({ err, contextType: type, contextId: id }, "need-help: routing the stored host notice failed"));
-        await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id, push);
-        hostAlert = "stored"; // the notice is stored (or the host already holds it); its push is on its way, detached
-      } else if (!hostId) {
+        await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id, push, Math.min(NEED_HELP_CONFIRM.limitMs, needHelpLeft(stepEnds)));
+        hostAlert = await needHelpWithin(stepEnds, needHelpReach(sc, hostId)).catch(() => "uncertain" as const); // the notice is stored; "stored" only when a push can reach the host at all
+      } else if (!hostId) { hostAlert = "no_host";
         req.log?.warn?.(
           { contextType: type, contextId: id, userId: user.id },
           "need-help: no host on record for this context — no host alert was sent",
         );
       } else hostAlert = "self";
-    } catch (err) {
+    } catch (err) { hostAlert = needHelpFailure(err);
       // Was a bare `catch {}` whose comment claimed the alert "must never
       // silently break the response". It did not break the response; it broke
       // silently. It now goes to the log here and to the honest message in the
@@ -1807,8 +1807,8 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
 
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
-    acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored",
-    message: hostAlert === "nobody" ? NEED_HELP_NOBODY_ALERTED : "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.", // TM-create: the block above alerts the HOST only
+    acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
+    message: NEED_HELP_MESSAGE[hostAlert], // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -2316,7 +2316,7 @@ const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
 /** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
-export const NEED_HELP_CONFIRM = { waitMs: 1_000, limitMs: 5_000 };
+export const NEED_HELP_CONFIRM = { waitMs: 1_000, limitMs: 5_000, /** The whole host step: lookups, store and the reach check. */ stepLimitMs: 8_000 };
 const NEED_HELP_LIMIT_LOG = "need-help host alert was not confirmed within its time limit — the store step is still trying, and the caller is told the host was not alerted; the late result is logged when it arrives";
 const NEED_HELP_UNCONFIRMED_LOG = "need-help host alert could not be confirmed — the host's notice may be stored without a push, and the caller is told the host was not alerted";
 /** The longest the asker waits for the store step. A notice stored later is still pushed. */
@@ -2387,3 +2387,27 @@ export async function storeNeedHelpHostAlert(
   );
   throw Object.assign(new Error(`need-help host notice was not stored within ${limitMs} ms`), { stillTrying: true });
 }
+
+/**
+ * Owner decision K (2026-12-18): why a Need Help alert did not reach the host, for the app to
+ * word. `null` when it was stored. The app shows "Try Again" for `not_sent` only: there a
+ * second press can succeed. `delivery_uncertain` must never be worded as "not sent".
+ */
+type NeedHelpHostAlert = "stored" | "self" | "nobody" | "no_host" | "uncertain" | "unreachable";
+export const NEED_HELP_REASON: Readonly<Record<NeedHelpHostAlert, string | null>> = {
+  stored: null, self: "requester_is_host", no_host: "no_host", nobody: "not_sent", uncertain: "delivery_uncertain", unreachable: "host_unreachable",
+};
+function needHelpFailure(err: unknown): NeedHelpHostAlert {
+  const e = err as { unconfirmed?: boolean; stillTrying?: boolean } | null;
+  // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
+  return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
+}
+/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`. */
+const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
+  stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
+  self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  nobody: NEED_HELP_NOBODY_ALERTED,
+  uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
+  unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
+};

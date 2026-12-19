@@ -590,7 +590,7 @@ async function tickOnce(): Promise<void> {
       }
     }
     if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry"));
-    if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry"));
+    if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
     if(db) {
       for(let i=0;i<50;i++) {
         const repair=await db.rpc("rab_repair_trip_projection",{p_request:null});
@@ -706,4 +706,27 @@ export async function reconcileRescueFinance(
         "RAB rescue payment awaits reconciliation",
       );
   }
+}
+
+/** Refund requests that wait for the payment provider, or that were stored and then interrupted (owner decision, 2026-12-18). */
+export async function retryTravellerRefundRequests(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<number> {
+  const { retryRefundRequests, supabaseRefundRequestStore } = await import("../services/payments/bookingPayments/refundRequests.js");
+  deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+  return retryRefundRequests(deps, supabaseRefundRequestStore(db));
+}
+
+/**
+ * What is still open with the payment provider for a cancelled booking, whoever cancelled it (owner decision, 2026-12-18).
+ * After the refund requests, which end the same payments and answer the traveller who asked.
+ */
+export async function stopPaymentsOfCancelledBookings(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<number> {
+  const { stopCancelledPayments, supabaseCancelledPayments } = await import("../services/payments/bookingPayments/cancelledBookingStop.js");
+  deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+  return stopCancelledPayments(deps, supabaseCancelledPayments(db));
 }

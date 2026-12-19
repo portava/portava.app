@@ -33,3 +33,43 @@ Integrated the [Trail payment decisions](rc-capture-withdrawal/README.md#decisio
 **First installation cancels existing invite links.** The [4396 migration](../../artifacts/api-server/src/migrations/4396_trip_invite_access.sql) moves link access to the API. Hosts will need to issue replacements. The [rollback](../../db/rollback/2026-12-18-4396-trip-invite-access-rollback.sql) removes the migration receipt only. It leaves old links cancelled and keeps direct access closed. No hosted migration was applied during integration.
 
 The original [invite branch CI](https://github.com/portava/portava.app/actions/runs/50444517236) predates the merge. The combined client passed 11 session tests and 10 result-mapping tests. Verify the combined database and HTTP suites before rollout.
+
+## Media, booking chats and notifications
+
+* The Trail selection begun at `7cd1196e3` finished with 1,000 passes and no skips. It was running during subsequent merges. Repeat on the exact release commit in CI.
+* Media ownership at `04e9dded0` passed 559 focused API tests. Integration retained the Buddy safety filters and Roam withdrawal retry. The build uses the shared client for exact file references.
+* Booking chat at `208eed9ed` passed 740 API and 43 mobile tests, including overlapping safety and ownership checks. The required runner now includes the 43rd database suite for simultaneous opens, retries and inbox delivery. On chat creation failure a booking still succeeds and either participant can open the chat later. The original milestones and booking card are not replayed in that case.
+* The [notification rollout](rc-notification-cutover/README.md) requires 4400 before the upgraded server. Drain old workers and reconcile unresolved starts before rollback. Worker-only mode is built but has not been started against any hosted database. The local process test holds a loopback response open across SIGTERM and then checks for a clean drain. A separate regression confirms a safety event filed under Admin still raises an alarm on an unexpected device-read exception. All 628 focused notification and related API tests passed after the fixes. The API production build emitted the worker entry point. Actual provider delivery and device receipt remain unverified.
+
+### Chat revision and worker recovery
+
+* At `fc55c9b02`, 635 targeted API tests passed with zero skips, including both production schema scans, admin privacy, worker recovery, chat capabilities and required test registration. The API build passed. These tests use loopback settings and do not prove hosted database behavior.
+* The 4405 contract now pins the revised SQL from `283118df1`. The database suite covers older servers trying to create duplicate chats and membership restoration after leaving. The notification suite now tests progress past 25 withheld rows. Only its worker creates the local client, so the parent suite no longer requires a guard exemption.
+* Earlier [schema checks](https://github.com/portava/portava.app/actions/runs/50452333573/job/155673423787) held migrations on shared CI. [API checks](https://github.com/portava/portava.app/actions/runs/50452333573/job/155673731385) reported column and auth contract drift as well as the Trust and Buddy references addressed locally. Hosted verification and migration reconciliation remain open.
+
+* At `b406ff13b` production type checking passed and API test diagnostics matched the baseline of 852 across 111 files. [Hosted CI](https://github.com/portava/portava.app/actions/runs/50472510675) was queued when the next batch began.
+* At `9b250ae3c` notification lifetimes, provider alarms and Need Help status handling passed 551 targeted API tests and 62 mobile component tests. The trip invitation fixture now waits for the child process output streams to close. Hosted SQL and end-to-end delivery remain unverified.
+
+### Buddy payment outcomes
+
+* Integrated `091db1706` alongside Trail payments and safety alerts. The API mounts the traveller refund routes and the mobile registry includes the refund form. Cancellation recovery and explicit refund requests both have required database suites.
+* At `24aff614c` the focused API run passed 598 tests without skips. At `83972d0c6` the booking, rescue and refund mobile tests passed 81 cases. The route check covered 270 screens and nine layouts. Registration and guard coverage passed. The reviewed SQL runner differs only in the two added suite names (45 total). The serial discovery and TAP skip checks remain intact.
+* Pending evidence includes actual SQL execution, recovery after interruption and simultaneous payment confirmation on the integrated release. No hosted payment operation was attempted.
+
+### Revised safety alerts and account standing
+
+* Integrated the amendment from `47f4c480a` to `179bcc4d8` at `317a39fc1`. Retained the media checks and the booking-chat procedure in the safety-exit fixture. Administrator reads now check active account standing. The SQL fixtures include claims by competing administrators, reports arriving during a read, and confidential safety exits.
+* The focused run passed 653 API tests with zero skips and 133 mobile component tests. The two SQL suites still require the hosted run. The documentation checks now point to the current host-alert and stamp-browse code.
+
+### Account deletion and verification
+
+* Combined `15ff1d38e` and `60bc5ee63` at `60c26815d`. The Trust service decides whether an event is referenced. A failed read still stops the deletion. The release retains migration numbers 4397 and 4402, including the hold for either party to an agreed or active Buddy booking. Deployment requires the 4402 receipt.
+* The deletion and schema selection passed 658 tests. One offline PostgreSQL media cleanup test skipped. The follow-up verification, maintenance, schema and Buddy selection passed 455 tests without skips. The selections overlap. The API build and production type check passed and test type checking met its existing baseline.
+* Duplicate verification attempts no longer expose a mismatched hosted link. Real verification retention waits for provider confirmation and checks the database record again. Tests used fake providers. See [outstanding deletion conditions](claude-erasure-reconciliation/README.md#not-closed-and-needed-before-deletion-is-on) and [provider reconciliation](claude-erasure-reconciliation/README.md#open-defects-outside-the-deletion). Keep deletion disabled pending target checks and owner decisions. No target migration or provider erasure was performed.
+
+### Hosted failures and shared fares
+
+* The [older API job](https://github.com/portava/portava.app/actions/runs/50452333649/job/155673313989) failed 25 cases across eight files. Rerunning those files at `b3577b0f6` left four failures. The ordered lookup fixture and reviewed inbox subscription in `f8a23287e` brought the rerun to 279 passed, zero skipped. This is a focused rerun, not the full 45,101-test job.
+* At `f8d130fb9`, both new expiry cases failed on the prior implementation and passed with the fix. All 90 related mobile tests passed. The host alert correction at `90c4dcc09` passed 63 mobile tests, production type checking and the test baseline check. Physical backgrounding, resume and native focus remain unverified.
+* The [earlier crosswalk](https://github.com/portava/portava.app/actions/runs/50472510691/job/155736573131) reported stale verifier and rollback evidence. The 4397 and 4402 rollback files are now under the directory the sparse rehearsal checks out. Both match the previous SQL byte for byte. No target was changed. Regenerate evidence only from the new combined replay.
+* Integrated `874efd644` at `1eda614c8`. The 4395 checksum now matches the revised shared fare rules. The API selection passed 805 tests with three skips and the two mobile suites passed 119 tests. All three skipped races subsequently passed with private PostgreSQL 17 clusters. The previously skipped media cleanup case passed with PGlite 0.2.17. These isolated checks do not establish the full 4395 payment and rollback behavior. Check for older 4395 receipts before rollout. Keep deployment on hold until the hosted suites and migration history are reconciled.

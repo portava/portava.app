@@ -25,7 +25,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js";
+import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import type { CallerContext } from "../services/passport/PassportPrivacyGuard.js";
 import { filterStampsV2 } from "../services/passport/PassportPrivacyGuard.js";
@@ -887,13 +887,13 @@ router.post("/stamps/recalculate/:userId", async (req, res) => {
   if (!auth) return;
   const { client, user } = auth;
 
-  const { data: profileData } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  // The role and the state of the account, read together by the shared
+  // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator is refused, and so is one whose account cannot be read.
+  // It sends nothing itself, so the refusal below is this route's own.
+  // Nothing is remembered: both are read for every request.
 
-  if (!profileData || (profileData as any).role !== "admin") {
+  if (!(await isAdmin(client, user.id))) {
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return;
   }

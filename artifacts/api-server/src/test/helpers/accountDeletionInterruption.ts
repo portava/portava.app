@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
-import type { PressedDb } from '../db/pressedLayoverDb.js';
+import type { PressedDb } from '../db/pressedLayoverDb.js'; import { storedKey } from './storageAddress.js';
 
 export type Row = Record<string, any>;
 /** stop-before: the process dies before the call. stop-after: it dies once the
@@ -57,9 +57,10 @@ export function interruptionHarness(db: PressedDb, admin: string) {
   });
 
   /** A worker process. Every call it makes is numbered; `calls` holds effects and
-   * reads alike, so a fault can be aimed at any of them. */
+   * reads alike, so a fault can be aimed at any of them. `writes` names the table
+   * and the column by which each change picked this person's rows. */
   function worker(user: string, fault?: Fault, pause?: (call: string, index: number) => Promise<void> | void) {
-    const calls: string[] = []; let dead = false, hit: string | undefined;
+    const calls: string[] = [], writes = new Set<string>(); let dead = false, hit: string | undefined;
     const unavailable = () => new Response(JSON.stringify({ code: 'synthetic', message: 'Synthetic 503' }), { status: 503, headers: { 'content-type': 'application/json' } });
     async function through<T>(call: string, apply: () => Promise<T>, gone: () => T): Promise<T> {
       if (dead) throw new Error('The synthetic process has stopped');
@@ -80,13 +81,14 @@ export function interruptionHarness(db: PressedDb, admin: string) {
       global: { fetch: ((input: any, init: any = {}) => {
         const url = new URL(typeof input === 'string' ? input : input.url), target = url.pathname.replace('/rest/v1/', '');
         const method = String(init.method ?? 'GET').toUpperCase();
+        if (method !== 'GET') for (const [column, value] of url.searchParams) if (value === `eq.${user}`) writes.add(`${method} ${target}.${column}`);
         return through(target.startsWith('rpc/') ? target : `${method} ${target}`, () => transport(input, init), unavailable);
       }) as typeof fetch } });
     _markPostgrestBackedForTest(client);
     const storage = { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
       list: async () => ({ data: [], error: null }),
-      info: (path: string) => through<any>('storage.info', async () => objects.has(`${bucket}/${path}`)
-        ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null }
+      info: (given: string) => through<any>('storage.info', async () => objects.has(`${bucket}/${storedKey(given)}`)
+        ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: storedKey(given), size: 100 }, error: null }
         : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }, () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })),
       // Removing an absent key succeeds with an empty list, as the provider does.
       remove: (paths: string[]) => through<any>('storage.remove', async () => ({ data: paths.filter(path => {
@@ -97,7 +99,7 @@ export function interruptionHarness(db: PressedDb, admin: string) {
       assert.equal(id, user); authDeletes.push(id);
       await db.exec(`DELETE FROM auth.users WHERE id='${id}'`); return { data: {}, error: null };
     }, () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })) } };
-    return { calls, hit: () => hit, client: new Proxy(client, { get: (target, key) => {
+    return { calls, writes, hit: () => hit, client: new Proxy(client, { get: (target, key) => {
       if (key === 'storage') return storage; if (key === 'auth') return auth;
       const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value;
     } }) };

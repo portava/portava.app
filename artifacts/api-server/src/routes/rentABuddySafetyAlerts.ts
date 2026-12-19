@@ -9,7 +9,8 @@
  * Two administrators at once. Every step stores FIRST who does it, when and why
  * (a row of rent_buddy_admin_actions), then writes the status, conditional on the
  * status it starts in (lib/rentBuddySafetyAlerts.ts SAFETY_ALERT_ACTIONS). So
- *  - of two people only one succeeds, and the row of the other is removed;
+ *  - of two people only one succeeds. The row of the other is removed; and because
+ *    that can fail, a row counts only once it is marked after the status changed;
  *  - an alert that reads as taken always has the row of who took it, and closing
  *    one can check AFTER its own write whether a colleague took it in between.
  *    If so the close is undone: nobody closes an alert a colleague is working on.
@@ -25,8 +26,9 @@ import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import {
   ALERT_PEOPLE, SAFETY_ALERT_ACTIONS, SAFETY_ALERT_TARGET, SAFETY_ALERT_TIERS, SafetyAlertReadError,
-  countAlertsHeldLong, countSafetyAlerts, holderOf, logSafetyAlertAccess, readAlertHistory, type SafetyAlertAction,
+  countAlertsHeldLong, countSafetyAlerts, holderOf, isContested, logSafetyAlertAccess, readAlertHistory, type SafetyAlertAction,
 } from "../lib/rentBuddySafetyAlerts.js";
+import { alertIsOpenAgain, alertLeftTheOpenList } from "../services/notifications/buddySafetyAlertNotifier.js";
 
 const router: IRouter = Router();
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -57,9 +59,9 @@ router.get("/rent-a-buddy/admin/safety/events/count", asyncHandler(async (req, r
 
 /** Moves the status when it is still `from`: true, false when it is not, "unknown" when no answer says which. */
 async function moveStatus(sc: any, eventId: string, from: string, to: string): Promise<{ moved: boolean | "unknown"; now?: unknown; error?: unknown }> {
-  const { data, error } = await sc.from(EVENTS).update({ event_status: to }).eq("id", eventId).eq("event_status", from).select("id");
+  const { data, error } = await sc.from("rent_buddy_safety_events").update({ event_status: to }).eq("id", eventId).eq("event_status", from).select("id");
   if (!error && Array.isArray(data)) return { moved: data.length > 0 };
-  const { data: now, error: readError } = await sc.from(EVENTS).select("event_status").eq("id", eventId).maybeSingle();
+  const { data: now, error: readError } = await sc.from("rent_buddy_safety_events").select("event_status").eq("id", eventId).maybeSingle();
   return { moved: !readError && now?.event_status === from ? false : "unknown", now: now?.event_status, error: error ?? "not a row list" };
 }
 
@@ -86,23 +88,27 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
   const own = await ownCasesOr500(req, res, sc, adminId, EVENTS);
   if (!own) return;
   try {
-    const { data: event, error } = await sc.from(EVENTS)
+    const { data: event, error } = await sc.from("rent_buddy_safety_events")
       .select("id, booking_id, actor_user_id, target_user_id, event_status").eq("id", eventId).maybeSingle();
     if (error) throw new SafetyAlertReadError("the alert", error);
     if (!event || isOwnCase(event, own, ALERT_PEOPLE)) return sendError(res, "not_found", "This alert does not exist.");
     if (event.event_status !== step.from) return sendError(res, "conflict", CHANGED);
-    const holder = async () => holderOf((await readAlertHistory(sc, [eventId])).get(eventId) ?? []);
+    const holder = async () => {
+      const steps = (await readAlertHistory(sc, [eventId])).get(eventId) ?? [];
+      return isContested(steps) ? "contested" as const : holderOf(steps);
+    };
     const before = action === "resolve" ? await holder() : null;
-    if (before && before.admin_id !== adminId) return sendError(res, "conflict", HELD);
+    if (before === "contested" || (before && before.admin_id !== adminId)) return sendError(res, "conflict", HELD);
 
     // 1. Who does it.
     const logId = randomUUID();
     const { error: logError } = await sc.from("rent_buddy_admin_actions").insert({
-      id: logId, admin_id: adminId, target_type: SAFETY_ALERT_TARGET, target_id: eventId, action: step.logged, notes: note || null,
+      id: logId, admin_id: adminId, target_type: SAFETY_ALERT_TARGET, target_id: eventId, action: step.logged, notes: note || null, details: { confirmed: false },
     });
+    const twice = async (write: () => PromiseLike<{ error: unknown }>) => (await write()).error ? (await write()).error : null;
     const forgetRow = async () => {
-      const { error: deleteError } = await sc.from("rent_buddy_admin_actions").delete().eq("id", logId);
-      if (deleteError) loud({ err: deleteError, logId }, "the log row of a step that did not happen could not be removed");
+      const deleteError = await twice(() => sc.from("rent_buddy_admin_actions").delete().eq("id", logId));
+      if (deleteError) loud({ err: deleteError, logId }, "the log row of a step that did not happen could not be removed — it is not marked, so it does not count");
     };
     if (logError) {
       loud({ err: logError }, "the action could not be logged, so it was not done");
@@ -125,7 +131,7 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
     if (action === "resolve") {
       let after: Awaited<ReturnType<typeof holder>> | "unknown" = "unknown";
       try { after = await holder(); } catch (err) { loud({ err: (err as any)?.cause ?? err }, "after closing, it could not be read who holds the alert"); }
-      if (after === "unknown" || after?.id !== before?.id) {
+      if (after === "unknown" || after === "contested" || after?.id !== before?.id) {
         let undone = await moveStatus(sc, eventId, step.to, step.from);
         if (undone.error && undone.now !== step.from) undone = await moveStatus(sc, eventId, step.to, step.from);
         if (undone.moved === true || undone.now === step.from) {
@@ -137,6 +143,10 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
         return sendError(res, "db_error", "The alert reads as closed, but another administrator may be handling it. Refresh the list and reopen it.", { exposeDetail: true });
       }
     }
+    const unmarked = await twice(() => sc.from("rent_buddy_admin_actions").update({ details: { confirmed: true } }).eq("id", logId));
+    if (unmarked) loud({ err: unmarked, logId }, "the step happened, but its log row could not be marked");
+    if (step.to === "open") alertIsOpenAgain(sc, req.log, eventId);
+    else if (step.from === "open") alertLeftTheOpenList(sc, req.log, eventId);
     await logSafetyAlertAccess(sc, req.log, adminId, [eventId], action);
     return res.json({ ok: true, event_status: step.to });
   } catch (err) { return readFailed(req, res, err); }

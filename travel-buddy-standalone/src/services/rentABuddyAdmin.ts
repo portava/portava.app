@@ -419,7 +419,7 @@ export interface AdminReview {
   punctuality_score: number | null;
   moderation_status: ReviewModerationStatus | string;
   releasePolicy?: {version: string} | null;
-  is_public: boolean; private_notes?: Array<{ note: string; created_at: string }>; private_notes_hidden?: boolean; // private_notes: "Admin-only" on the review screen; nobody else is sent them
+  is_public: boolean; private_notes?: Array<{ note: string; created_at: string }>; about_you?: true; // about_you: whether there is a note is not said. private_notes: "Admin-only" on the review screen; nobody else is sent them
   created_at: string;
 }
 

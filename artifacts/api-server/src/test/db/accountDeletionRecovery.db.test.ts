@@ -163,7 +163,8 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
     assert.deepEqual(await h.content(s.user), world);
     const held = await h.receiptOf(s.generation);
     assert.deepEqual([held.status, held.execution_token], [mode === 'lost' ? 'failed' : 'pending', null]);
-    assert.deepEqual(calls.filter(c => !c.startsWith('GET')), ['rpc/account_deletion_terminal_ready', 'rpc/claim_account_permanent_deletion',
+    // Their one media record is asked for its list of files, which is a read, before the claim.
+    assert.deepEqual(calls.filter(c => !c.startsWith('GET')), ['rpc/account_deletion_terminal_ready', 'rpc/account_deletion_rules_ready', 'rpc/media_permanent_purge_paths', 'rpc/claim_account_permanent_deletion',
       ...(mode === 'lost' ? ['rpc/finish_account_deletion_attempt'] : [])]);
     assert.equal(held.deletion_request_id, prior.deletion_request_id);
     const retry = await run(s);
@@ -184,6 +185,8 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
     it(`${label} is reported as unknown, not as a zero or a full total`, async () => {
       const s = await h.requested();
       await db.exec(`UPDATE user_deletion_requests SET ${legacy} WHERE recovery_generation='${s.generation}'`);
+      // It got as far as erasing something. Every worker that could claim a request marked that first.
+      await db.exec(`INSERT INTO media_event_erasure_fences(user_id) VALUES('${s.user}')`);
       assert.deepEqual((await h.receiptOf(s.generation)).deleted_counts, {});
       // A lost claim in between must not make the earlier attempt look counted.
       await run(s, { mode: 'lost', at: nth('rpc/claim_account_permanent_deletion') });
@@ -195,6 +198,11 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
         'An earlier attempt may have asked the identity provider to remove its copy and kept no record of it',
         'An earlier attempt could not confirm that every stored object was removed, and no row names them any more']);
     });
+  it('an attempt that ended before it erased anything leaves nothing unknown', async () => {
+    const s = await h.requested();
+    await db.exec(`UPDATE user_deletion_requests SET status='failed',execution_started_at=now()-interval '1 day',retry_count=1 WHERE recovery_generation='${s.generation}'`);
+    assert.deepEqual((await run(s)).out.warnings, []); await assertComplete(s);
+  });
   it('a recorded partial attempt is known: its retry carries no unknown-count warning', async () => {
     const s = await h.requested(); await run(s, { mode: 'refused', at: nth('rpc/erase_memory_for_user') });
     const held = await h.receiptOf(s.generation);

@@ -42,7 +42,7 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { getActiveCapsResult, getCapForUser } from "../services/trust/TrustCapService.js";
 import type { RestrictionType } from "../services/trust/TrustRestrictionService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { ownTrustRows, reasonsFor } from "../lib/adminOwnCases.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
 import {
   getTrustMaintenanceStatus,
   MAINTENANCE_INTERVAL_MS,
@@ -134,7 +134,7 @@ router.get("/admin/trust/reviews", async (req, res) => {
     .select(
       "id, user_id, review_type, status, source_event_id, assigned_to, notes, metadata, created_at",
       { count: "exact" },
-    )
+    ).neq("user_id", admin.userId) // a review of the administrator's own account is a colleague's work: neither shown nor counted
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .range((page - 1) * limit, page * limit - 1);
@@ -169,7 +169,7 @@ router.get("/admin/trust/events/pending", async (req, res) => {
   // unreachable ledger is reported as an error, never as an empty queue.
   let events: any[];
   try {
-    events = await getPendingEvents(sc, limit);
+    events = await getPendingEvents(sc, limit, admin.userId);
   } catch (err: any) {
     sendError(res, "db_error", err?.message ?? "Could not read pending events");
     return;
@@ -259,12 +259,12 @@ router.get("/admin/trust/users/:userId", async (req, res) => {
   res.json({
     userId,
     profile:      profileRead.state === "ok" ? profileRead.profile : null,
-    caps:            capsRead.state === "ok" ? capsRead.caps : [],
+    caps:            capsRead.state === "ok" ? ownTrustRows(admin.userId, userId, capsRead.caps as any[]) : [], // the ledger of one's own account says nothing of a report
     /** True when `caps` is empty because the read failed, not because there are none. */
     capsUnavailable: capsRead.state !== "ok",
-    restrictions: (restrictionsRes.data as any[]) ?? [],
-    events:       (eventsRes.data as any[]) ?? [],
-    openReviews:  (reviewsRes.data as any[]) ?? [],
+    restrictions: reasonsFor(admin.userId, userId, restrictionsRes.data as any[]),
+    events:       ownTrustRows(admin.userId, userId, eventsRes.data as any[]),
+    openReviews:  ownTrustRows(admin.userId, userId, reviewsRes.data as any[]),
   });
 });
 
@@ -537,7 +537,7 @@ router.get("/admin/trust/gaming-flags", async (req, res) => {
   const { data, error, count } = await sc
     .from("trust_reviews")
     .select("id, user_id, review_type, status, metadata, created_at", { count: "exact" }) // `total` is the queue's size, measured (wave 5): it was this page's length, and 0 from a non-list answer
-    .eq("review_type", "gaming_suspected")
+    .eq("review_type", "gaming_suspected").neq("user_id", admin.userId)
     .in("status", ["open", "in_progress"])
     .order("created_at", { ascending: false })
     .order("id", { ascending: true })

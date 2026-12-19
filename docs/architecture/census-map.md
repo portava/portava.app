@@ -2845,17 +2845,17 @@ check loosened, one map call site reverted — each reddened the suite; all rest
   state. Building a member broadcast with location would be a new safety/privacy feature, not a
   testing-mode wiring; the client therefore offers **Alert the host** and says the location was
   not shared.
-- Client: `travel-buddy-standalone/src/services/circle.ts:461#export async function postNeedHelp(`;
+- Client: `travel-buddy-standalone/src/services/circle.ts:473#export async function postNeedHelp(`;
   the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:72#async function alertHost() {`,
   offered to a member beside **Open Safe Return**
   (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:129#{ text: 'Alert the host', onPress: () => { void alertHost(); }, style: 'destructive' },`).
   A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:113#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:
   `travel-buddy-standalone/app/circle-presence.tsx:441#isHost={isHostParam}`.
-- A 429, a 403 or an outage is **Alert not sent** with the reason, never "sent".
+- A confirmed refusal (including a recognized 429 or 403) shows **Alert not sent**. A timeout or uncertain outcome shows **Alert status unknown**. An acknowledgement shows **Alerting your host**.
 
 Tests: `travel-buddy-standalone/src/components/circle/__tests__/CheckInActions.needHelp.component.test.tsx:52#it('alerting the host calls the need-help route`
-and 5 siblings. Mutations — any response treated as sent, the host branch removed, the host
+and the other host alert cases in that suite. Mutations — any response treated as sent, the host branch removed, the host
 option removed — each reddened the suite; all restored by sha256.
 
 ### 46.4 Why the map-screen change cannot move a verdict here

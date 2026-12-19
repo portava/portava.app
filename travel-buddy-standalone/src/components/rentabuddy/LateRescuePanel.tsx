@@ -10,7 +10,7 @@ import {
   type LateRescue,
 } from '../../services/rentABuddy.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
@@ -32,7 +32,7 @@ const settlement = {
   cash_review: 'The reported cash payment is under review.',
   payment_review: 'Finance is reviewing the payment dispute.',
 };
-export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<void> }) {
+export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
   const [state, setState] = useState<LateRescue | null>(null);
   const [error, setError] = useState('');
   const sequence = useRef(0);
@@ -81,7 +81,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   }, [due, prestart, checkPilot, read]);
   if (!due && !prestart && !state?.pilot) return null;
   if (!due && booking.viewerIsTraveler && !state?.arrivalBy && !state?.pilot) return null;
-  const traveler = booking.viewerIsTraveler === true;
+  const traveler = booking.viewerIsTraveler === true, paymentOpen = !!booking.cancelledPayment && !buddyPaymentSettled(booking.cancelledPayment); // the booking page says so beside this
   const format = (v: string | number) =>
     new Date(v).toLocaleString(undefined, {
       timeZone: booking.timeZone || 'UTC',
@@ -410,7 +410,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
             {state.outcome === 'closed'
               ? 'This unstarted appointment was closed.'
               : 'A replacement was confirmed.'}
-            {state.financeState ? ' ' + settlement[state.financeState] : ''}
+            {state.financeState && !(state.financeState === 'released' && paymentOpen) ? ' ' + settlement[state.financeState] : ''}
           </Text>
           {state.cashReported && state.financeState !== 'cash_review' && (
             <Text>The reported cash payment is under review separately.</Text>

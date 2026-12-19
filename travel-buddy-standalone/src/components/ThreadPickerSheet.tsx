@@ -20,7 +20,7 @@ interface Props {
 
 export function threadPickerLabel(thread: ThreadSummary): { name: string; kind: string } {
   const other = thread.otherMembers?.[0];
-  const isDirect = thread.threadType === 'direct';
+  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const name = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const kind = thread.threadType === 'trip' ? 'Trip chat'
     : thread.threadType === 'circle' ? 'Circle chat'

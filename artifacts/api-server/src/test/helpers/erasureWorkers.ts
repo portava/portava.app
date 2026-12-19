@@ -14,10 +14,12 @@ export interface Worker { name: string; run<Value = any>(command: string, args: 
 
 export function erasureWorkers(databaseUrl: string, providerUrl: string) {
   const children = new Set<ChildProcess>(); let started = 0;
-  async function start(): Promise<Worker> {
+  /** With `logs`, the worker logs everything it can, and the lines land there. */
+  async function start(logs?: string[]): Promise<Worker> {
     const name = `w${++started}`;
     const child = fork(fileURLToPath(new URL('./erasureWorker.ts', import.meta.url)), [databaseUrl, providerUrl, name],
-      { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', LOG_LEVEL: 'silent' } });
+      { stdio: ['ignore', logs ? 'pipe' : 'inherit', 'inherit', 'ipc'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', LOG_LEVEL: logs ? 'trace' : 'silent' } });
+    child.stdout?.on('data', chunk => logs!.push(String(chunk)));
     children.add(child);
     const ended = new Promise<string>(done => child.once('exit', (code, signal) => { children.delete(child); done(signal ?? String(code)); }));
     let runs = 0;
