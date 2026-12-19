@@ -5493,7 +5493,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 
   it("switch unreadable: the due rows are asked for by safety category, oldest first", async () => {
     const asked = life([], { fake: { pushSwitchUnreadable: true } });
-    const seen: Array<{ inFilters: Record<string, unknown[]>; ordered: unknown[] }> = [];
+    const seen: Array<{ inFilters: Record<string, unknown[]>; ordered: unknown[]; either?: string }> = [];
     const from = asked.db.from;
     (asked.db as { from: unknown }).from = (table: string) => {
       const b = from(table) as Record<string, (...a: unknown[]) => unknown>;
@@ -5888,7 +5888,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const { retryClassFor } = await import("../lib/push.js");
     const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
     const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
-    const p0 = Object.values(TEMPLATES as Record<string, { eventType: string; category: string }>).filter((t) => bandFor(t.eventType) === "P0_SAFETY");
+    const p0 = TEMPLATES.filter((t) => bandFor(t.eventType) === "P0_SAFETY");
     assert.ok(p0.length >= 6, "the ladder's safety band is not empty");
     for (const t of p0) {
       assert.equal(retryClassFor({ category: t.category, eventType: t.eventType }), "safety", t.eventType);

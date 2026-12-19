@@ -346,6 +346,12 @@ Still open after L, not changed here:
 - When the trip gets a new host while a retry waits, the former host gets the
   push and the new one does not.
 
+### Changed after the hosted run and the review of `d61fe61b8`
+
+- **A safety push whose send path throws now raises its alarm.** The line named a helper that was not imported: at run time it ended in an error, raised no alarm and wrote no failed attempt. The hosted type check found it; no test had reached that line. Repaired, with a test that fails on the old line. The local `tsc` in a sparse checkout stops at two missing workspace packages and reports nothing else, so it is not a type check. What is run locally now is a narrow check of the touched files with the test configuration; the hosted run is the real one.
+- **Withheld handoff rows no longer hold back the notices behind them.** The recovery pass read the 20 oldest waiting rows. A row whose recipient no longer matches its notice is withheld and never started, so 20 of them blocked every waiting notice behind them, safety notices included, with no end. The pass now reads on past withheld rows by key (`queued_at`, `notification_id`; never by offset), hands over at most 20 notices as before, and reads at most 500 rows. Case P1 shows it on the real database with 25 withheld rows queued at one instant and 22 notices behind them; with the read limited to the first page it delivers nothing. More than 500 withheld rows would still block: the pass then logs an error that says so. That error line has no test.
+- Four type errors in tests are corrected (none changed what a test asserts).
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

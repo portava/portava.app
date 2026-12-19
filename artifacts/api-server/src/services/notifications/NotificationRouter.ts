@@ -496,7 +496,7 @@ export class NotificationRouter {
         throw err;
       }
       logger.warn({ err, notificationId: notification.id }, 'NotificationRouter: push failed');
-      if (pushRetryClass({ title: "", body: "", data: { category: notification.category } }) === "safety") {
+      if (retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety") {
         routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push failed on its first dispatch with an error and is not retried');
       }
       await this.logAttempt(notification.id, userId, 'push', 'failed', String(err));

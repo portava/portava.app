@@ -574,13 +574,15 @@ export class PushRetryQueue {
 
   /** The first dispatch recorded its outcome: its started claim is removed. Tried twice; a claim that stays is ended by a worker without a send. */
   async endFirstDispatch(started: StartedDispatch): Promise<void> {
+    let why: unknown = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const { error } = await this.db.from("push_retry_queue").delete().eq("id", started.id).eq("claim_nonce", started.nonce).eq("status", "processing");
         if (!error) return;
-      } catch { /* tried again below */ }
+        why = error;
+      } catch (err) { why = err; }
     }
-    logger.warn({ id: started.id }, "push retry: could not remove a started claim; a worker ends it when it finds the recorded outcome");
+    logger.warn({ err: why, id: started.id }, "push retry: could not remove a started claim; a worker ends it when it finds the recorded outcome");
   }
 
   /**

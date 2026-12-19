@@ -108,6 +108,8 @@ interface FakeDbOpts {
   profilesUpdateError?: Error | null;
   /** Only push_notifications_enabled reads as on; every other flag as off. */
   onlyPushSwitchOn?: boolean;
+  /** The read of the device addresses throws (not: answers with an error). */
+  throwOnTokenRead?: boolean;
   /** The started claim of a first dispatch cannot be stored. */
   startedClaimError?: boolean;
   /** When set, rent_buddy_profiles UPDATE returns this error instead of succeeding. */
@@ -184,6 +186,7 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
               return { data: [], error: null };
             }
             if (table === "notification_devices") {
+              if (opts.throwOnTokenRead) throw new Error("the address read threw");
               return {
                 data: resolvedTokens.map((t) => ({ push_token: t })),
                 error: null,
@@ -1413,6 +1416,21 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
     return { db, asked, attempts: db.deliveryAttempts.filter((a) => a.channel === "push") };
   };
+  // Hosted type check of d61fe61b8: this branch named a helper that was not imported, so a safety
+  // push whose send path threw ended in a ReferenceError and raised no alarm. No test reached it.
+  it("an error thrown on the send path of a safety push raises the alarm and records a failed attempt", async () => {
+    const thrown = async (notice: Partial<NotificationRow>) => {
+      _setTestFetch(okFetch);
+      const db = makeFakeDb({ onlyPushSwitchOn: true, throwOnTokenRead: true });
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow);
+      return db.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status);
+    };
+    assert.deepEqual(await thrown({ category: "safety", eventType: "safe_return.overdue", priority: "urgent" }), ["failed"]);
+    assert.deepEqual(alarms.filter((m) => /failed on its first dispatch with an error/.test(m)).length, 1, alarms.join(" | "));
+    alarms = [];
+    assert.deepEqual([await thrown({ category: "admin", priority: "urgent" }), alarms.length], [["failed"], 0]);
+  });
+
   const WAIT_TOO_LONG = "expired: the provider asked to wait longer than the limit or than this push stays useful";
 
   it("an incoming call that meets a 503 is not queued: one request, and its attempt says why", async () => {
@@ -1453,7 +1471,7 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     // The Buddy safety alert to administrators (category admin, band P0_SAFETY) got the ordinary rules.
     const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
     const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
-    const p0 = Object.values(TEMPLATES as Record<string, { eventType: string }>).find((t) => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
+    const p0 = TEMPLATES.find((t) => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
     const queued = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(502));
     assert.deepEqual([queued.db.retryQueueInserts.length, queued.db.retryQueueInserts[0]?.payload.retryClass], [1, "safety"], "a gateway error is sent again for a safety push");
     const lost = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(401));
