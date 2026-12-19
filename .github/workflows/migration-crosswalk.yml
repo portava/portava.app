@@ -166,6 +166,18 @@ jobs:
           for arm in pr827 merged shared-ci-4383; do pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-$arm."*/data)" -m fast -w stop || rc=1; done
           df -h "$RUNNER_TEMP"; free -m
           exit $rc
+      # The orders above call the planner's functions. This starts its program on an eighth cluster, from
+      # a tree with both histories, and has to end where the merged order ended.
+      - name: Run the planner's own command on the merged tree
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          bash "$CROSSWALK/run-arm.sh" planner-command 54338 2>&1 | tee "$OUT/logs/planner-command.log" | tail -n 20 || rc=1
+          pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-planner-command."*/data)" -m fast -w stop || rc=1
+          node "$CROSSWALK/compare-command.mjs" --in "$OUT" || rc=1
+          exit $rc
       # What a schema differ would do to make each mixed database look like a clean
       # release. Plan only: the output is evidence, and nothing here runs it.
       - name: Plan-only schema diff

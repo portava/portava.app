@@ -16,12 +16,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertUnambiguousOrder, buildSkipRecordStatement, checksumOf, classifyMigration, formatDryRun,
-  planApply, runPlan, serviceGrantConflicts,
+  planApply, runPlan, serviceGrantConflicts, TRIAL_FEE_RULE,
 } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase } from './local-database.mjs';
-import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
+import { rehearse } from './planner-command.mjs';
+import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
-import { overrides, overridesFor, overridesWith4383, readTrees, WITHDRAWALS } from './trees.mjs';
+import { overrides, overridesFor, overridesWith4383, readTrees, shared, WITHDRAWALS } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -38,16 +39,18 @@ const ARMS = {
   release: [release()],
   pr827: [{ tree: 'pr827', keep: () => true }],
   'pr827-first': [{ tree: 'pr827', keep: () => true }, release()],
-  // The order a merged tree can use on a target that has neither history: the planner
-  // refuses both 4075s and both 4076s while all four are pending.
+  // The other way round on a target that has neither history.
   'release-first': [release(), { tree: 'pr827', keep: () => true }],
-  // Plain filename order of both trees together, which is what scripts/local-db/up.sh
-  // runs on a fresh database from a merged checkout.
+  // Plain filename order of both trees together, which is what scripts/local-db/up.sh and, since
+  // decision D2, the planner run on a fresh database from a merged checkout.
   merged: [
     { tree: 'pr827', keep: (f) => f < '4076' }, release((f) => f < '4076'),
     { tree: 'pr827', keep: (f) => f < '4077' }, release((f) => f < '4077'),
     { tree: 'pr827', keep: () => true }, release(),
   ],
+  // The same order again, applied by the planner's own command in one batch. compare-command.mjs
+  // checks that both end in the same place.
+  'planner-command': [{ tree: 'merged', keep: () => true, command: true }],
   'shared-ci': [release(throughDec15), { tree: 'pr827', keep: () => true }, release()],
   // The control. Decision D1 leaves 4383 out of every order above. This one runs it anyway, from
   // a tree that holds both sets of files. The planner has to refuse it, the four limits have to
@@ -212,14 +215,26 @@ for (const [i, stage] of ARMS[arm].entries()) {
     const r = spawnSync('pg_basebackup', ['-h', '127.0.0.1', '-p', target.port, '-U', 'postgres', '-D', backup, '-X', 'stream', '-c', 'fast'], { encoding: 'utf8' });
     if (r.status !== 0) die(`pg_basebackup failed: ${r.stderr}`);
   }
-  const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending), commandRefuses: serviceGrantConflicts(plan.pending, receipts), applied: 0 };
+  const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending, [...onDisk.map((m) => m.filename), ...receipts.map((r) => r.filename)], shared), commandRefuses: serviceGrantConflicts(plan.pending, receipts), applied: 0 };
   result.stages.push(rec);
   console.log(`${arm} stage ${label}: ${plan.pending.length} pending, ${plan.skipped.length} proven, ${plan.unproven.length} unproven, ${plan.orphaned.length} orphaned, ${plan.drifted.length} drifted`);
   if (stage.run4383 && JSON.stringify(rec.commandRefuses) !== JSON.stringify(WITHDRAWALS)) die(`the planner must refuse 4383 beside all four limits, and refused it for: ${rec.commandRefuses.join(', ') || 'none'}`);
   if (rec.ambiguous.length || plan.drifted.length || (!stage.run4383 && rec.commandRefuses.length)) { failed = true; rec.refused = 'planner refused the plan'; break; }
+  if (stage.command) {
+    const flag = `public.feature_flags WHERE flag = ${quote(TRIAL_FEE_RULE)}`;
+    try {
+      const done = rehearse({
+        trees, target, pending: plan.pending, receipts: () => JSON.stringify(ledgerRows()),
+        setFeeRule: () => psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES (${quote(TRIAL_FEE_RULE)}, true);`), clearFeeRule: () => psql(`DELETE FROM ${flag};`),
+      });
+      rec.steps = done.steps; rec.applied = done.order.length;
+      for (const filename of done.order) files.push({ stage: label, tree: stage.tree, filename, status: 'applied' });
+      for (const s of done.steps) console.log(`${arm}: ${s.name} (exit ${s.exit})`);
+    } catch (e) { failed = true; rec.stoppedAt = { filename: label, status: 'command', detail: e.message }; console.error(`::error::${arm}: ${e.message}`); process.exitCode = 1; }
+  }
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
-  for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
-  for (const filename of plan.pending) {
+  for (const o of stage.command ? [] : inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
+  for (const filename of stage.command ? [] : plan.pending) {
     if (arm === 'shared-ci' && ['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql'].includes(filename)) {
       const number = filename.slice(0, 4);
       const owner = number === '4075' ? 'distribution' : 'stamps';
@@ -241,11 +256,16 @@ for (const [i, stage] of ARMS[arm].entries()) {
   const after = new Map(ledgerRows().map((r) => [r.filename, JSON.stringify(r)]));
   rec.alteredReceipts = receipts.filter((r) => after.get(r.filename) !== JSON.stringify(r)).map((r) => r.filename);
   snapshot(label);
+  // Read from the database itself after every stage, so it holds for every order.
+  const feeRule = feeRuleProblem(json(`SELECT enabled FROM public.feature_flags WHERE flag = ${quote(TRIAL_FEE_RULE)}`), after.has('4079_verified_booking_commission.sql'));
+  if (feeRule) { failed = true; rec.stoppedAt ??= { filename: label, status: 'refused', detail: feeRule }; console.error(`::error::${arm} after ${label}: ${feeRule}`); process.exitCode = 1; }
+  else rec.trialFeeRule = after.has('4079_verified_booking_commission.sql') ? 'off' : 'not there yet';
   save();
   if (failed) break;
 }
 result.completed = !failed;
 save();
+if (!failed) console.log(`${arm}: ${TRIAL_FEE_RULE} after each stage: ${result.stages.map((s) => `${s.stage} ${s.trialFeeRule}`).join(', ')}`);
 // A correct apply must not leave a STOP that was not there before it. The rollback plan relies on that.
 if (VERIFY && !failed && arm.startsWith('shared-ci')) {
   const stopsAt = (label) => readFileSync(join(OUT, `verify-${label}.txt`), 'utf8').split('\n').filter((l) => l.startsWith('STOP'));

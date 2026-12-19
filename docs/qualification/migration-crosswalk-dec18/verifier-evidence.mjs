@@ -5,6 +5,17 @@ export function unexpectedStops(report) {
     /^STOP \| (?:function |trigger |receipt (?:drifted|unproven) \||receipt for a file in neither tree \|)/.test(line));
 }
 
+/**
+ * Owner decision D3 of 2026-12-19: PR 827's trial fee rule stays off. `flag` holds the rows
+ * feature_flags has for it, `seeded` says whether 4079, which adds the switch, has run.
+ * Returns what is wrong, or null.
+ */
+export function feeRuleProblem(flag, seeded) {
+  if (flag.some((f) => f.enabled !== false)) return 'the trial fee rule (rab_verified_booking_commission) is on. Decision D3 keeps it off';
+  if (seeded !== (flag.length === 1)) return `4079 ${seeded ? 'ran' : 'did not run'}, and feature_flags has ${flag.length} rows for rab_verified_booking_commission`;
+  return null;
+}
+
 const expectedStops = new Map([
   ['a receipt whose checksum differs', 'receipt drifted | 4046_rent_buddy_host_trip_sharing.sql'],
   ['a receipt from an unknown branch', 'receipt for a file in neither tree | 4365_unknown.sql'],

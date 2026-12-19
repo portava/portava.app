@@ -9,13 +9,13 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 - **The two histories apply together.** With 4383 left out, all six orders apply through 4390 on local PostgreSQL 17.11. Before that decision, [GitHub Actions passed the same replay](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17, through 4390. One of its orders already left 4383 out. A seventh order runs 4383 anyway, as a control.
 - **The one schema conflict is settled.** Release 4383 gave the server role back four privileges that PR 827 removes on purpose, wherever it ran after PR 827's files. It is now left out of every order. The four stay removed, and the final checks of 4059 and 4075 pass on every mixed order. Neither check was changed.
 - **No running release feature needs the four privileges.** Two other things need attention before a merge: an admin page that needs a fifth privilege, and deletion code that nobody starts yet. [Both are described here](#decision-d1-the-four-server-permissions). I gave no access back for either.
-- **The planner accepts shared CI's 70 remaining files,** and records 4383 as left out. It still refuses a merged checkout on a fresh database, because two pending files share prefix 4075 and two share 4076 (D2). `check:migration-prefixes` refuses those too. It would also refuse 4383 again if its entry were ever removed.
+- **The planner accepts shared CI's 70 remaining files,** and records 4383 as left out. Since D2 it also accepts the two pairs of files that share 4075 and 4076, and so does `check:migration-prefixes`. The [release hold](#rollback) still stops every merged checkout. The planner would refuse 4383 again if its entry were ever removed.
 - **Some tests of each branch fail on a mixed database. D1 causes none of them now.** Of the 26 tests that only PR 827 has, 2 fail there instead of 5, and both wait for D6. Of release's tests, 12 in six files fail there, because of 4047, 4050, 4054, 4055 and 4067. All 257 of release's database suite files now have a result on a clean release and on `shared-ci`, partly from GitHub Actions and partly from my own computer. One test in them can never finish. No single hosted job has finished all 257 yet, [because of that test and a fault in these jobs](#what-stopped-the-next-hosted-run). [The causes are below](#pr-827-tests-that-fail-on-a-mixed-database).
 - **The larger risk is in the server code.** Both sides built payout, refund, dispute, tagging, tour route and Trail visibility rules separately. Three of these are rated high and all three concern money. See [findings.csv](findings.csv).
 - **There is no SQL rollback for the whole set.** The 70 pending files share 69 rollback scripts because 4362 and 4387 roll back together. Running all 69 on the paused disposable database left 272 catalog differences and 41 receipts. A restore is the only complete way back. [The ordered plan is below](#rollback).
 - **The ledger check and `certify:migrations` stay red on shared CI until PR 827's files are in the tree.** Applying the 70 files does not fix either. [Details below](#what-keeps-the-ledger-check-red).
 - **The release files need release's server.** With 4387 applied, PR 827's server and the one on `main` cannot store any notice, safety alerts included (N20).
-- **Do not apply the 70 remaining files to shared CI yet.** Decisions D2 and D3 below come first. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
+- **Do not apply the remaining files to shared CI yet.** [D2 and D3 are decided](#d2-and-d3-decided-on-december-19), and that alone does not lift the hold. The [steps before it](#rollback) come first, and the owner approves the apply separately. CI applies whatever is pending as soon as a tree reaches `main`, so [switch that off first](#rollback).
 
 ## Decision D1: the four server permissions
 
@@ -270,7 +270,7 @@ Through 4385 the behaviour checks reproduced the first three on every mixed orde
 | Stuck | Release clears its mark in the same way, and 23 hours pass. | F refuses the next mark for good and 4082 refuses its claim. The worker reports only `write_failed`, Finance cannot settle a payout without the mark, and the verifier counts the row as a STOP. |
 | Overpaid | A person owes money, and PR 827's server claims a payout that was not reduced by it. | F writes the mark after 4386's balance check has run, so the payout goes out in full. Without F that check does not run for this claim either. |
 
-The unsafe and the overpaid case can be closed in two ways, and both belong to D3. Either one server sends payouts and the other's claim is closed. Or every claim through 4082 writes release's mark and checks the balance, whatever the clock says. Neither closes the stuck case. It needs only one sender, and it happens wherever 4082's clock decides: with F, or when every claim goes through 4082. Until D3 is settled, keep both workers stopped. [payout-pause.sql](payout-pause.sql) rehearses a trigger that blocks both.
+The unsafe and the overpaid case could be closed in two ways: one server sends payouts and the other's claim is closed, or every claim through 4082 writes release's mark and checks the balance, whatever the clock says. On December 18 the owner chose the first, with release's worker as the sender. Neither closes the stuck case. It needs only one sender, and it happens wherever 4082's clock decides: with F, or when every claim goes through 4082. Migration 4394 answers it as well: it marks every unsent payout that has a clock, and an administrator can then settle it. Keep both workers stopped until 4394 is applied and [every old payout is settled](#what-is-left-of-d2-and-d3). [payout-pause.sql](payout-pause.sql) rehearses a trigger that blocks both.
 
 F has two more costs. On a database with 4386 it does not apply at all if a person PR 827 has tried to pay has a balance that differs from the payout's. No replay had such a row. And a payout that was planned or held when 4082 ran has a clock from its creation, so its first send can be refused too. A 4082 backfill that equals the creation time stays ambiguous. Reconcile those records before switching servers (step 10 under [Rollback](#rollback)).
 
@@ -343,9 +343,9 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | **F27, high** | After 4344, PR 827's payment worker cannot record a first dispute, a win that ends one, or a new loss. | Keep release's dispute code. Carry over PR 827's dispute proof, its account check and its hold for a loss with no usable amount. |
 | **F28, high** | Only release's `payouts.ts` respects a Finance settlement hold. Keep PR 827's version, and a held booking can be paid in full. | Combine both eligibility checks, at planning and again just before sending. Proposal E adds a database rule. |
 | **N1, high** | PR 827's webhook worker marks Trail fare payments, refunds and disputes as handled without recording them. Release then skips them as duplicates. | Use release's `webhookProcessor.ts` as the base. Never run PR 827's worker where Trail fares exist. |
-| F26 | Each server marks a possibly sent payout differently and counts a different 23 hours. | Let one server send payouts, with one clock. Decision D3. Proposal F alone is not enough. |
+| F26 | Each server marks a possibly sent payout differently and counts a different 23 hours. | Decided: only release's worker sends, with its own 23 hours. Migration 4394, not merged yet, closes PR 827's claim and marks what it may have sent. |
 | N2 | PR 827 sends a refund while its row still says `requested`, and does not put the request key on the provider's refund. Release reads `requested` as never sent and cannot find the first refund, so it may send it again once the provider has forgotten the key. | Reconcile every such refund that has no provider reference before release's code runs. |
-| N3 | Release ignores a lost dispute with no readable amount, and both appeal statuses. | Carry over PR 827's dispute parsing, and decide how 4344 stores a loss with no amount. Its evidence requires one, and it refuses PR 827's hold as written. |
+| N3 | Release ignores a lost dispute with no readable amount, and both appeal statuses. | Still open on `9cf0f95f6` and in the Finance work. Hold the payment for Finance, and decide how 4344 stores a loss with no amount. Its evidence requires one, and it refuses PR 827's hold as written. |
 | F30 | The two sides reverse held commission on a refund by different rules. | Keep release's exact-fee step. Decide which rule applies to held commission. |
 | N7 | 4383 undoes four of PR 827's access limits wherever it runs after them. | Settled by D1: the planner leaves 4383 out. Use proposal A only on a database where 4383 has already run. |
 | F01 | 4054 closes a fifth table, `ranking_debug_samples`, that the release server still reads and writes directly. | [Carry over PR 827's admin page, sample writer and purge](#decision-d1-the-four-server-permissions). Giving the access back with proposal B needs its own decision. |
@@ -355,7 +355,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
 | N16 | The earlier release tests assumed a single history for media grants, sequences and Trail policies. | The reconciled checks now use the replay history. Twelve tests in six suites [still need it](#release-tests-that-fail-on-a-mixed-database). |
 | N20 | With 4387 applied, PR 827's server and the one on `main` cannot store any notice, safety alerts included, or retry a push. | Run only the merged server on such a database, with release's way of storing notices and PR 827's consent checks added to it. Stop the old retry workers first. |
-| N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Decide under D3: allow a new amount while nothing has been sent, or cancel the payout and plan it again. |
+| N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Settle such a payout from the provider's records, then plan it again. 4394 does this. It is not merged, and [one case has no test yet](#d3-the-trial-fee-rule-stays-off). |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
 | F22 | Merging both caption features as written would draw links on the wrong characters and expose a withheld handle. | Redact first, then shift the saved ranges by the same amount. |
 
@@ -364,22 +364,88 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | | Decision | Choices |
 | --- | --- | --- |
 | **D1, decided** | Who may read raw expired Discovery rows and Trail audit rows, and publish creator rates alone? | **December 18: PR 827's limits stay.** 4383 is left out of the combined order. [Details and dependencies](#decision-d1-the-four-server-permissions). |
-| D2 | How does a merged tree reach a fresh database? | Apply release from a checkout without the PR 827 files, then PR 827 from the merged checkout. That works in the replays, and so does PR 827 first, now that 4383 is left out. With release first, the [hold](#rollback) stops only the PR 827 half. With PR 827 first, it stops the release half. A merged tree is held everywhere, on a fresh database and on beta too. Do not start `beta-db.yml` with `RESET-BETA` from a merged tree while the hold is in place: it empties beta first, and the planner then refuses to fill it again. Or renumber the release 4075 and 4076, but only after every target's ledger shows they were never applied. Without renumbering, `check:migration-prefixes` needs both pairs recorded (step 2 below). |
-| D3 | Which payment server is the base, and which payout clock? | The evidence supports release's webhook, refund and dispute code as the base, with PR 827's held commission checks, dispute parsing and dispatch claim carried over. If 4082's claim is carried over, the clock is 4082's column, because the claim enforces it and moves `updated_at` on every retry. Release's use of `updated_at` is a choice only without that claim. The claim also needs 4386's balance check. Two more questions follow from 4082's clock. How is a payout that the provider turned away sent or settled once its clock is 23 hours old? And may a payout's amount still change after its clock has started, while nothing was sent, or is the payout cancelled and planned again (N21)? Release has [a procedure](../../../artifacts/api-server/src/scripts/resolve-payout.md) for Finance to settle a payout after 23 hours without an answer. It does not cover payouts that only PR 827's server marked. |
+| **D2, decided** | How does a merged tree reach beta or a fresh database? | **December 19: every file keeps its name.** The planner accepts exactly the two pairs numbered 4075 and 4076. [Details](#d2-two-files-numbered-4075-and-two-numbered-4076). |
+| **D3, decided** | Which payment server is the base, and which payout clock? | **December 18:** release's payout worker and its 23-hour rule stay, and PR 827's payout path is disabled. Old unclear payouts are reconciled before payouts are enabled, and a payout that may have succeeded is never sent again automatically. **December 19:** [PR 827's trial fee rule](#d3-the-trial-fee-rule-stays-off) stays off in this release. |
 | D4 | May trip crew see a route inside a Trail? | PR 827's SQL and owner decision 9 say no. Release's server says yes. |
 | D5 | Which store holds the approved tour route? | `rent_buddy_package_itineraries` (PR 827) or `included_stops` (release studio) |
 | D6 | May one host have tour bookings that overlap, or several on one day with no start time? Does referral credit need a recorded view? Does a two-person event chat count as having messaged someone? | Each side answers differently. Release refuses overlapping active bookings. |
 | D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Since `304fb8b72` release's checks 3363 and 3365 accept both wherever 4047 is recorded, so no check will remind anyone that this is open. If the reading may stay, nothing more is needed. If not, a later migration must take it back, and the replacement for 3363 in `migrationSqlBlocks.ts` must go in the same change (N19). |
 
-The owner chose D1. I have not chosen any of the others.
+The owner decided D1, D2 and D3. I have not chosen any of the others.
+
+### D2 and D3, decided on December 19
+
+Neither decision lifts the release hold. [Steps 1 to 6](#rollback) and a reviewed commit come first, and the owner approves the apply to shared CI separately.
+
+#### D2: two files numbered 4075, and two numbered 4076
+
+In each pair one file is PR 827's and one is release's. They touch different objects. The owner decided to keep all four names. Renumbering release's two would have changed 18 files, and nothing had run under new names.
+
+[SHARED_PREFIXES.json](../../../artifacts/api-server/src/migrations/SHARED_PREFIXES.json) is now the only list of files that may share a number. `check:migration-prefixes` and the planner both read it. The planner applies the two files of a pair in one batch, in filename order, so PR 827's goes first. It still refuses:
+
+- a third file numbered 4075 or 4076, whether it is pending, only on disk, or only in the ledger
+- one of the four files under another name, also when it is the only one pending
+- the two files of a pair in the other order
+- any other two pending files with one number. That includes 2059 and 2089, which the list excuses only on disk.
+
+| Target | What the planner does with a merged tree once the hold is lifted |
+| --- | --- |
+| Shared CI | PR 827's two files are recorded there, so only release's two are pending ([dry run of December 19](https://github.com/portava/portava.app/actions/runs/50452333573)). |
+| Beta | All four should be pending: the [last run that applied files](https://github.com/portava/portava.app/actions/runs/46469425582) used a tree that ends at 4022. Its ledger could not be read on December 19, because the access token was refused. |
+| Fresh database | All four are pending and run in one batch. |
+
+**The planner's own command, run on December 19.** [planner-command.mjs](planner-command.mjs) started the real program from a tree with both histories (release `9cf0f95f6` and PR 827), on an empty local database that held only the shared history through 4043 and the synthetic rows. I did this on PostgreSQL 16.15 and 17.11, in this order:
+
+1. With the hold in place, the dry run listed all 244 files in filename order and then stopped. The real run stopped before its first write.
+2. From here a temporary copy ran without the hold's two calls, as the commit that lifts it will leave them. It refused when a third file numbered 4075 was added, and again when the trial fee rule was on. Neither wrote anything to the ledger.
+3. It applied all 244 files in one batch, with both pairs in it. A second run found nothing to do.
+
+Then [compare-command.mjs](compare-command.mjs) compared the result with the `merged` replay. On both versions these were the same: all catalog facts (26,249 on 16 and 26,246 on 17), every row of the 37 populated tables, 1,146 receipts, 12 readiness answers, 47 behaviour checks, and the order of the files. Only the connection differed from a real run: each query went to the local database as one message, the way the Management API sends it. PostgreSQL 17 had a stand-in for the pg_cron scheduler. No hosted run has done this yet. The replay workflow now includes it.
+
+These runs still end with an error, and only for one reason: the committed target check ends at 4390, so it does not recognise 4391, 4395, 4396 and the three functions they change. It has to be recorded again after the last migration.
+
+Do not start `beta-db.yml` with `RESET-BETA` from a merged tree while the hold is in place. It empties beta, and the planner then refuses to fill it again.
+
+#### D3: the trial fee rule stays off
+
+With `rab_verified_booking_commission` on, the platform's fee counts as earned only after the traveller confirms the service. PR 827's migration 4079 calls itself a rehearsal and refuses to pay out any booking made under the rule. The owner decided on December 19 to keep it off in this release. Release's payment, refund and dispute code is then the base as it is, and PR 827's fee code is not needed yet. F29, F30 and F31 concern only bookings made while the rule is on.
+
+No migration was needed, because 4079 adds the switch as off. These checks watch it:
+
+- **The planner** reads the switch before its first write and again after its last file. If the switch is on, or if it cannot be read, the run stops with an error and the planner changes nothing about it. This check is separate from the release hold and stays when the hold is lifted.
+- **The replay** reads it after every stage of every order and fails if it is on. On December 19 I ran all eight orders on PostgreSQL 16 with release `9cf0f95f6`. The switch was off wherever 4079 had run, and not there where it had not. A ninth run started with the switch already on and failed, because 4079 leaves an existing setting alone.
+- **[verify-target.sql](verify-target.sql)** prints STOP if it is on.
+- **PR 827's `beta-flag-policy.json`** lists it as off. The policy test fails on a merged tree until that entry is carried over.
+
+None of these stops an administrator from switching it on between two runs. The admin route can change this flag once 4079 has run. The next planner run then fails, but the damage is done by then. With only this switch on, 4079 refuses every new booking. With the two switches below on as well, it marks each new booking as held, and that mark cannot be removed. Read the switch on each target before its server starts. No target was read for this.
+
+F34 is about two other PR 827 switches, `creator_booking_rate_publication` and `rab_cumulative_booking_allocation`. The target check reports those too. Keep them off as well, because release's server cannot finish the payment for a booking that was made while one of them was on.
+
+**The payout part, decided on December 18:**
+
+| Question | Answer |
+| --- | --- |
+| Which clock counts? | Release's. 4082's column only shows that PR 827 may have sent a payout. Its claim is not carried over. |
+| How is a payout settled once its 23 hours are over? | An administrator settles it from the provider's records. If the provider has no such payout, it ends as cancelled and a later month pays its bookings under a new key. |
+| May a payout's amount change after its clock started (N21)? | No. It is cancelled and planned again as above. A new payout gets no 4082 clock, so release can still correct its amount. |
+| Can payouts start too early? | No. 4394 keeps them off until the database owner enables them, and refuses that while an old payout is unclear, unless the owner sets it aside by name. It then stays blocked. |
+
+These answers come from Finance migration 4394, which needs 4392 and 4393. I read it on December 19. It is not in the release and I have not run it. Its own tests apply 4082 before and after it, without PR 827's other 52 files. They show that PR 827's claim is refused in both orders and that release can correct the amount of a new payout.
+
+Still to do, without a decision:
+
+1. Merge 4392 to 4394, then replay them on every mixed order. Include a payout that carries 4082's clock and is then settled. No test does that yet. From the code it should work, because settling changes none of the values that 4082 fixes.
+2. Make release keep a dispute that it cannot read in full (N3). A lost dispute without a usable amount, and either appeal status, is marked as handled and not recorded. The owner already lets Finance settle unclear dispute reports by hand, so the payment should wait for Finance.
+3. Carry over PR 827's check that a dispute belongs to the payment's own account (F27). Release's `payouts.ts` already checks the Finance hold when it plans and again before it sends, so F28 closes with release's worker. Proposal E stays optional.
+4. Before release's refund worker first runs on a database that PR 827's server used, list every refund that is still `requested` without a `refund_ref`, and compare each with the provider (N2). 4392 can settle one once somebody has found it.
 
 ## Forward-only reconciliation
 
 1. Stop if [verify-target.sql](verify-target.sql) prints any STOP line you have not explained.
-2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and shared CI still has exactly 70 pending files. Keep every existing ledger row. `check:migration-prefixes` then fails on the 4075 and 4076 pairs. Under D2, either record both exact pairs in `DOCUMENTED_COLLISIONS` (`src/scripts/checkMigrationPrefixes.ts`) and in `docs/migrations.md`, or renumber only the two release files. Never rename a PR 827 file, because its receipt is recorded under that name. Merge the suites in the same change. PR 827 changed 24 database suite files that release also has. A normal git merge takes PR 827's version of 20 of them. `creatorLedgerRoutes`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `trailsMemberVisibility` need a merge by hand, and so do `creatorLedgerPsqlClient.ts` and `certifyPostconditionAmendments.test.ts`. Bring `historicalPostMediaGrants.ts` and `creatorBookingCaptureFixture.ts` too. Keep the release planner and its `postconditionAmendments.ts`, without PR 827's four entries, and exercise the [mixed checks](#what-keeps-the-ledger-check-red) after merging the files. The reconciled tests must then recognize the files in the tree, because the variable they read is set only here (N22).
+2. Add the 53 PR 827 files to the release tree under their existing names and bytes. Their receipts then match, and the number of pending files on shared CI stays the same (70 through 4390, 73 at `9cf0f95f6`). Keep every existing ledger row. The 4075 and 4076 pairs are already in `SHARED_PREFIXES.json` under [D2](#d2-two-files-numbered-4075-and-two-numbered-4076), so `check:migration-prefixes` passes. Bring PR 827's 11 entries, all off, into `scripts/src/beta-flag-policy.json` with their lines in `check-flag-polarity.mjs`, and remove `ranking_debug_samples_purge_enabled` and `tag_permission_consent_copy_enabled`, which PR 827 retires. The policy test names exactly these on a merged tree. Never rename a PR 827 file, because its receipt is recorded under that name. Merge the suites in the same change. PR 827 changed 24 database suite files that release also has. A normal git merge takes PR 827's version of 20 of them. `creatorLedgerRoutes`, `discoveryRlsExplicitPolicies`, `postconditionAmendments` and `trailsMemberVisibility` need a merge by hand, and so do `creatorLedgerPsqlClient.ts` and `certifyPostconditionAmendments.test.ts`. Bring `historicalPostMediaGrants.ts` and `creatorBookingCaptureFixture.ts` too. Keep the release planner and its `postconditionAmendments.ts`, without PR 827's four entries, and exercise the [mixed checks](#what-keeps-the-ledger-check-red) after merging the files. The reconciled tests must then recognize the files in the tree, because the variable they read is set only here (N22).
 3. Merge the server code under D3 before any server from either branch runs against a database that holds both histories.
-4. Keep the entry for 4383 in `ORDER_OVERRIDES.json`. It carries decision D1, needs no migration number, and is described in `docs/migrations.md`. Removing it later does not bring 4383 back, because the planner has recorded it. Only a new owner decision and a new migration can give one of the four privileges back. Proposals B, D and E are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration. C is already in 4387, and F gets no number before D3.
-5. Replay `shared-ci` and the order chosen in D2 again with those changes included. The replay scripts accept a release tree that already holds PR 827's files. The suite jobs do not: they compare the two trees and stop once PR 827's suites are in the release tree. From then on run the merged tree's own suites.
+4. Keep the entry for 4383 in `ORDER_OVERRIDES.json`. It carries decision D1, needs no migration number, and is described in `docs/migrations.md`. Removing it later does not bring 4383 back, because the planner has recorded it. Only a new owner decision and a new migration can give one of the four privileges back. Proposals B, D and E are SQL. Any that are adopted need new numbers, taken from the latest migration inventory, and must sort after the latest release migration. C is already in 4387, and F gets no number, because D3 chose release's worker as the only sender.
+5. Replay `shared-ci`, `merged` and `planner-command` again with those changes included. The replay scripts accept a release tree that already holds PR 827's files. The suite jobs do not: they compare the two trees and stop once PR 827's suites are in the release tree. From then on run the merged tree's own suites.
 
 The merged server has to go live together with the release files. Four of them (4329, 4337, 4356 and 4358) break trip chat or event seating for an older server. 4387 stops an older server from storing any notice, and its push retry worker from claiming a push. The server on `main` has the same code as PR 827 there (findings N12 to N14 and N20).
 
@@ -431,7 +497,7 @@ Each SQL proposal ran twice in a transaction that was rolled back, followed by e
 
 Release 4387 implements proposal C. On all four mixed orders a withheld notice returned `duplicate` with no id and no stored row. The dispatching overload also returned `duplicate` and an allowed notice returned `created`. Restore 4362 and 4387 together after rollback. See the [cutover procedure](../rc-notification-cutover/README.md).
 
-F gets no number before D3 is decided. PR 827's suites also ran with A, C, D, E and F applied, with the result [given above](#pr-827-tests-that-fail-on-a-mixed-database). The eight release suites above ran with the same five, and one test failed.
+F gets no number. Release's worker and its 23 hours stay, so the two servers never share a clock. PR 827's suites also ran with A, C, D, E and F applied, with the result [given above](#pr-827-tests-that-fail-on-a-mixed-database). The eight release suites above ran with the same five, and one test failed.
 
 `pg-schema-diff` 1.0.10 ran in plan mode only, from each mixed database to a clean release. In the first run it produced no plan, because it cannot read a CHECK constraint that calls one of our functions. It now gets a separate copy of each database without those constraints, which are compared on their own, and [it produced a plan for all three mixed orders](https://github.com/portava/portava.app/actions/runs/50274838957/job/155066025392) on PostgreSQL 17. Each plan would drop the same 27 tables. PR 827 created every one of them. Its output would remove PR 827's work. Do not run it.
 
@@ -494,7 +560,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
 **While applying**
 
-7. Lift the hold on purpose, once D2 and D3 are settled and steps 1 to 6 are done. On a separate branch of the merged tree, remove `releaseHold`, its two constants, its calls and its tests in one commit, and have it reviewed. The same commit must update `docs/migrations.md` and `docs/qualification/ci-ledger-dec18.md`, which describe the hold. Work from a checkout of that commit. Do not merge it before step 11, so that no workflow on `main` runs without the hold. Then run the planner without applying:
+7. Lift the hold on purpose, once steps 1 to 6 are done and the owner has approved the apply. On a separate branch of the merged tree, remove `releaseHold`, its two constants, its calls and its tests in one commit, and have it reviewed. Leave the check of the trial fee rule in. The same commit must update `docs/migrations.md` and `docs/qualification/ci-ledger-dec18.md`, which describe the hold. Work from a checkout of that commit. Do not merge it before step 11, so that no workflow on `main` runs without the hold. Then run the planner without applying:
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
@@ -520,7 +586,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
     On a target where 4320 ran before 4347, also run `recoverTrailChargebacks.ts` as 4347 describes.
 
-    Then settle payouts. List every `planned` or `held` payout without a `payout_ref` that has `failure_code = 'no_answer_recorded'` or a `first_dispatch_attempted_at`. Compare each with the provider and record the result. Release's [reconciliation query](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) finds only those with release's mark, so it does not replace the list. Payouts stay off until the design chosen under D3 is live.
+    Then settle payouts. List every `planned` or `held` payout without a `payout_ref` that has `failure_code = 'no_answer_recorded'` or a `first_dispatch_attempted_at`. Compare each with the provider and record the result. Release's [reconciliation query](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) finds only those with release's mark, so it does not replace the list. Payouts stay off until 4394 is applied, each of these is settled, and the database owner enables them.
 11. Merge the commit from step 7 that lifts the hold. Then enable "CI (live DB)" again and run it once on `main`. Its dry run must say `0 pending`. This comes after step 10 because the workflow's own tests write to the database. Do not leave it out: while the hold is on `main`, the next ordinary migration is refused with `RELEASE HOLD`, although the release is already applied.
 12. Start only the merged server from step 3 of the reconciliation. Do not start the unmerged release server, PR 827's server or any older one on this database. PR 827's server and the one on `main` would keep running, but they cannot record a dispute (F27), can pay out a booking under a Finance hold (F28), mark Trail fare payments and disputes as handled without recording them (N1), and store no notice, safety alerts included (N20). PR 827's server also has N8 to N14. The unmerged release server fails on bookings with PR 827's terms (F34) and can push mention text that was withdrawn (N5). Payouts could be sent twice if both kinds of server have run (F26). Before opening access, confirm one guarded notice, the retirement of its claim and one push retry, as rollout step 3 of the [cutover procedure](../rc-notification-cutover/README.md#rollout) says. A refused notice is only logged, so nothing else would show the fault.
 
@@ -544,7 +610,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
    - **Money.** A restore does not undo what already happened at the payment provider. Compare every payment, refund, payout and dispute since the backup with the provider before payment workers start again.
    - **Erased accounts.** They come back with the backup. Before the restore, export the list of accounts erased since then, and erase them again before opening access.
    - **Notifications.** Before the workers start, remove the entries in the restored `push_retry_queue` that were sent after the backup. If the backup was taken after 4362, check `notification_dispatch_pending` too.
-   - **The server.** Start the build that ran before the apply, not the merged one. Without the receipts of 4362 and 4387 the merged server stores no notice, safety alerts included. Start it only after the release files are applied and recorded again. Payout workers stay stopped until D3 is settled.
+   - **The server.** Start the build that ran before the apply, not the merged one. Without the receipts of 4362 and 4387 the merged server stores no notice, safety alerts included. Start it only after the release files are applied and recorded again. Payout workers stay stopped until 4394 is applied and every listed payout is settled.
 
 Never delete receipts by hand and never drop the other branch's objects. Of the operations listed under [Operations that cannot be undone by SQL](#operations-that-cannot-be-undone-by-sql), only 4054, 4057 and 4223 can be reversed with SQL.
 
@@ -562,7 +628,7 @@ This plan and the rest of this report were reviewed before they were first publi
 
 ## Run it again
 
-One command repeats everything: all seven orders on PostgreSQL 16 and 17, the target verifier, the proposals, the rollback rehearsal and both branches' database suites.
+One command repeats everything: all seven orders on PostgreSQL 16 and 17, the planner's own command on a merged tree, the target verifier, the proposals, the rollback rehearsal and both branches' database suites.
 
 ```bash
 gh workflow run migration-crosswalk.yml --repo portava/portava.app --ref <branch>
@@ -592,6 +658,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `verifier-rows.sql`, `verifier-evidence.mjs` | Test the target check itself |
 | `function-checks.sql`, `prepare-plan-copy.sh`, `plan-diffs.sh` | Give the plan-only schema differ a separate copy it can read |
 | `compare.mjs`, `evidence-rows.mjs`, `plan-merged-tree.mjs` | Three-way comparison, the rows it records, and the planner's answer for a merged tree |
+| `planner-command.mjs`, `compare-command.mjs` | Run the planner's own program on a merged tree, and compare the result with the `merged` order |
 | `local-database.mjs` | The only way a script here may open a database |
 | `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
 | `check-successors.mjs` | Check on a mixed database that the replaced final checks still reject 18 wrong grants and switches |

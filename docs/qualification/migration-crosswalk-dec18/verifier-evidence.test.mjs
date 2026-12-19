@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
+import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
 
 test('newly applied files must be recognized even when other findings block release', () => {
   const receipts = [
@@ -35,4 +35,13 @@ test('a role that cannot even read the receipts does not pass for one that can',
   assert.deepEqual(about([rows]), []);
   assert.equal(about([rows, 'STOP | ledger is fully visible to this role | 0 receipts']).length, 1);
   assert.deepEqual(about([], 'error: permission denied for schema cron'), [`verifier missed ${name}: error: permission denied for schema cron`]);
+});
+
+test('a replay may end only with the trial fee rule off, or without it where 4079 did not run', () => {
+  assert.equal(feeRuleProblem([{ enabled: false }], true), null);
+  assert.equal(feeRuleProblem([], false), null);
+  for (const enabled of [true, null]) for (const seeded of [true, false]) assert.match(feeRuleProblem([{ enabled }], seeded), /is on\. Decision D3 keeps it off/);
+  // A missing or unexplained switch would make "off" an empty statement.
+  assert.match(feeRuleProblem([], true), /4079 ran, and feature_flags has 0 rows/);
+  assert.match(feeRuleProblem([{ enabled: false }], false), /4079 did not run, and feature_flags has 1 rows/);
 });
