@@ -388,7 +388,7 @@ export class NotificationRouter {
         if (!queued) {
           if (safetyPush) {
             routerAlarm({ notificationId: notification.id, userId },
-              'NotificationRouter: ALARM — a safety push could not be queued for retry; its attempt stays pending and nothing will send it');
+              'NotificationRouter: ALARM — a safety push may not be queued for retry (the queue write was not confirmed); if it is not, its attempt stays pending and nothing sends it');
           }
           throw new UnconfirmedPushRetry('Push retry enqueue unconfirmed');
         }

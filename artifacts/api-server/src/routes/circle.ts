@@ -38,7 +38,7 @@ import {
   type CircleProfileSnippet,
 } from "../lib/circleResponseShaper.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
 
@@ -1778,9 +1778,9 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
 
       // Only notify if there is a host and they are not the caller themselves.
       if (hostId && hostId !== user.id) {
-        const stored = await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id);
-        hostAlert = "stored"; // a duplicate (null) means the host already holds this alert
-        if (stored) void new NotifRouter(sc).route(stored).catch((err: unknown) => req.log?.error?.({ err, contextType: type, contextId: id }, "need-help: routing the stored host notice failed"));
+        const push = (row: any) => void new NotifRouter(sc).route(row).catch((err: unknown) => req.log?.error?.({ err, contextType: type, contextId: id }, "need-help: routing the stored host notice failed"));
+        await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id, push);
+        hostAlert = "stored"; // the notice is stored (or the host already holds it); its push is on its way, detached
       } else if (!hostId) {
         req.log?.warn?.(
           { contextType: type, contextId: id, userId: user.id },
@@ -2315,25 +2315,50 @@ import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
+/** The longest the asker waits for the store step. A notice stored later is still pushed. */
+export const NEED_HELP_STORE_LIMIT_MS = 5_000;
 
 /**
- * Stores the host's need-help notice, trying up to three times. Returns the stored row, or
- * null when the host already holds this alert (a duplicate inside the dedupe window). Throws
- * when it could not be stored: sendCircleNotifications treats "no row" as nothing to do, which
- * for this alert lost it without a notice, a push, a retry or a log line. The asker is stored
- * as the actor, so a late push retry can see a block against them.
+ * Stores the host's need-help notice and hands it to `onStored` (the push). Throws when it could
+ * not be stored, or not within `limitMs`: sendCircleNotifications treats "no row" as nothing to
+ * do, which for this alert lost it without a notice, a push, a retry or a log line. The asker is
+ * stored as the actor, so a late push retry can see a block against them.
+ *
+ * Every try writes the SAME notice id. This event has no dedupe window, so a write that was
+ * stored while its reply was lost would otherwise be stored again by the next try. After a try
+ * with no usable answer the notice is read by that id, and a notice found there is the answer.
+ * A store that finishes after the limit still reaches `onStored`; the asker was told by then
+ * that the host could not be alerted, which a second press repeats harmlessly.
  */
-export async function storeNeedHelpHostAlert(sc: any, hostId: string, params: Record<string, string>, actorId: string) {
+export async function storeNeedHelpHostAlert(
+  sc: any, hostId: string, params: Record<string, string>, actorId: string,
+  onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_STORE_LIMIT_MS,
+): Promise<void> {
   const svc = new NotificationService(sc);
-  let refusal = "unknown";
-  for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
-    try {
-      const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId });
-      if (made.row) return made.row;
-      if (made.refusal === "duplicate") return null;
-      refusal = made.refusal;
-    } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
-    if (attempt < NEED_HELP_STORE_TRIES) await new Promise((resolve) => setTimeout(resolve, NEED_HELP_STORE_WAIT_MS * attempt));
-  }
-  throw new Error(`need-help host notice could not be stored after ${NEED_HELP_STORE_TRIES} tries (${refusal})`);
+  const noticeId = globalThis.crypto.randomUUID();
+  const store = async (): Promise<void> => {
+    let refusal = "unknown";
+    for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
+      try {
+        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId });
+        if (made.row) return onStored(made.row);
+        if (made.refusal === "duplicate") return; // the host already holds this alert
+        refusal = made.refusal;
+      } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
+      try {
+        const { data, error } = await sc.from("notifications").select("*").eq("id", noticeId).maybeSingle();
+        if (!error && data && (data as any).id === noticeId && (data as any).user_id === hostId) return onStored(rowToDto(data));
+      } catch { /* the next try, or the error below, answers */ }
+      if (attempt < NEED_HELP_STORE_TRIES) await new Promise((resolve) => setTimeout(resolve, NEED_HELP_STORE_WAIT_MS * attempt));
+    }
+    throw new Error(`need-help host notice could not be stored after ${NEED_HELP_STORE_TRIES} tries (${refusal})`);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stored = store().then(() => "stored" as const);
+  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), limitMs); });
+  try {
+    if (await Promise.race([stored, late]) === "stored") return;
+  } finally { clearTimeout(timer); }
+  stored.catch(() => { /* reported by the error below */ });
+  throw new Error(`need-help host notice was not stored within ${limitMs} ms`);
 }

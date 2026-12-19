@@ -1480,7 +1480,9 @@ describe("NotificationRouter — a safety push is not lost to one failed read on
     countingFetch(503);
     await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification(SAFETY) as any));
     assert.equal(alarms.length, 1);
-    assert.match(alarms[0]!, /ALARM — a safety push could not be queued for retry/);
+    // The insert may have been stored with its reply lost, so the line does not claim that nothing will send it.
+    assert.match(alarms[0]!, /ALARM — a safety push may not be queued for retry/);
+    assert.doesNotMatch(alarms[0]!, /nothing will send it/);
     alarms = [];
     await assert.rejects(new NotificationRouter(client({ inserts: ["push_retry_queue"] })).route(makeNotification() as any));
     assert.deepEqual(alarms, []);

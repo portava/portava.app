@@ -64,19 +64,28 @@ let errorLogs: string[] = [];
 /** Notices the fake stored, and how many of the next notice inserts it refuses. */
 let storedNotices: Array<Record<string, unknown>> = [];
 let failNoticeInserts = 0;
+/** How many of the next notice inserts are stored while their reply is lost. */
+let loseNoticeReplies = 0;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
   const builder = (table: string): any => {
     let op = "select";
     let written: Record<string, unknown> | null = null;
+    const eq: Record<string, unknown> = {};
     const settle = () => {
       // The host's notice is the one write this file follows: it is stored, or refused on request.
+      // Its id is a primary key: a second insert of the same id is refused, as the database refuses it.
       if (op === "insert" && table === "notifications") {
         if (failNoticeInserts > 0) { failNoticeInserts--; return { data: null, error: DB_ERROR }; }
+        if (written?.id && storedNotices.some((n) => n.id === written!.id)) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
         const row = { id: `00000000-0000-4000-8000-${String(storedNotices.length + 1).padStart(12, "0")}`, created_at: new Date().toISOString(), ...written };
         storedNotices.push(row);
+        if (loseNoticeReplies > 0) { loseNoticeReplies--; return { data: null, error: { message: "connection reset" } }; }
         return { data: row, error: null };
+      }
+      if (op === "select" && table === "notifications" && typeof eq.id === "string") {
+        return { data: storedNotices.find((n) => n.id === eq.id) ?? null, error: null };
       }
       if (op !== "select") return { data: null, error: null };
       if (failReads.has(table)) return { data: null, error: DB_ERROR };
@@ -93,6 +102,7 @@ function makeClient(o: { failReads?: string[] }) {
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {
           return (...a: any[]) => { if (op === "select") { op = String(prop); written = a[0] ?? null; } return b; };
         }
+        if (prop === "eq") return (col: string, val: unknown) => { eq[col] = val; return b; };
         return (..._a: any[]) => b;
       },
     });
@@ -104,8 +114,8 @@ function makeClient(o: { failReads?: string[] }) {
   } as any;
 }
 
-function install(o: { failReads?: string[]; failNoticeInserts?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0;
+function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number }) {
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0;
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -257,5 +267,82 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
     const r = await post(PATH);
     assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, true, false]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
+  });
+});
+
+// ── Review of e52e6e9b9: a stored notice whose reply was lost ────────────────
+// Each try made a new notice. One lost reply left the host two notices; three left three, and
+// the asker was told the host could not be alerted.
+describe("POST /circle/contexts/trip/:id/need-help — one notice, however many tries", () => {
+  it("every try writes the same notice id", async () => {
+    install({ failNoticeInserts: 2 });
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.hostAlerted, storedNotices.length], [200, true, 1]);
+    // The fake numbers a notice that arrives without an id (…0001); a random v4 id came from the route.
+    assert.match(String(storedNotices[0]!.id), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "the route names the notice; the database does not");
+    assert.notEqual(storedNotices[0]!.id, "00000000-0000-4000-8000-000000000001");
+  });
+
+  it("stored with its reply lost once: the host holds ONE notice and the asker is told the host is being alerted", async () => {
+    install({ loseNoticeReplies: 1 });
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, true, true, 1]);
+    assert.deepEqual([storedNotices[0]!.user_id, storedNotices[0]!.actor_id], [HOST, USER]);
+  });
+
+  it("stored with its reply lost on every try: still one notice, and still an honest 'alerting your host'", async () => {
+    install({ loseNoticeReplies: 99 });
+    const r = await post(PATH);
+    assert.deepEqual([r.status, r.body.hostAlerted, storedNotices.length], [200, true, 1]);
+    assert.match(r.body.message, /alerting your host/i);
+    await new Promise((res) => setTimeout(res, 50));
+    assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), false, errorLogs.join(" | "));
+  });
+});
+
+describe("storeNeedHelpHostAlert — the asker does not wait on a slow store", () => {
+  /** A client whose notice insert takes `ms`. Everything else answers nothing. */
+  function slowClient(ms: number, stored: Array<Record<string, unknown>>) {
+    const from = (table: string) => {
+      let op = "select"; let written: Record<string, unknown> | null = null;
+      const answer = async () => {
+        if (table === "notifications" && op === "insert") {
+          await new Promise((res) => setTimeout(res, ms));
+          const row = { created_at: new Date().toISOString(), ...written };
+          stored.push(row);
+          return { data: row, error: null };
+        }
+        return { data: null, error: null };
+      };
+      const b: any = new Proxy({}, { get(_t, prop) {
+        if (prop === "then") return (res: any, rej: any) => answer().then(res, rej);
+        if (prop === "maybeSingle" || prop === "single") return () => answer();
+        if (prop === "insert") return (row: Record<string, unknown>) => { op = "insert"; written = row; return b; };
+        return () => b;
+      } });
+      return b;
+    };
+    return { from, rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) };
+  }
+  const PARAMS = { actor: "Asker", contextTitle: "Trip", contextType: "trip", contextId: "33333333-3333-4333-8333-333333333333" };
+
+  it("gives up after its limit, and a notice stored later is still handed to the push", async () => {
+    const { storeNeedHelpHostAlert } = await import("../routes/circle.js");
+    const stored: Array<Record<string, unknown>> = [];
+    const pushed: unknown[] = [];
+    const started = Date.now();
+    await assert.rejects(storeNeedHelpHostAlert(slowClient(250, stored), HOST, PARAMS, USER, (row) => { pushed.push(row); }, 60), /not stored within 60 ms/);
+    assert.ok(Date.now() - started < 200, "the caller is answered at the limit, not when the database answers");
+    assert.equal(pushed.length, 0);
+    await new Promise((res) => setTimeout(res, 400));
+    assert.deepEqual([stored.length, pushed.length], [1, 1], "the late notice is pushed once");
+  });
+
+  it("inside its limit it resolves once the notice is stored and handed over", async () => {
+    const { storeNeedHelpHostAlert } = await import("../routes/circle.js");
+    const stored: Array<Record<string, unknown>> = [];
+    const pushed: unknown[] = [];
+    await storeNeedHelpHostAlert(slowClient(10, stored), HOST, PARAMS, USER, (row) => { pushed.push(row); }, 2_000);
+    assert.deepEqual([stored.length, pushed.length], [1, 1]);
   });
 });

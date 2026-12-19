@@ -18,7 +18,7 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { _setTestRetryAlarm, _setTestResendWhenUnknown } from "../lib/pushRetryQueue.js";
+import { _setTestRetryAlarm, _setTestResendWhenUnknown, SWITCH_UNREADABLE_TOO_LONG, TOO_OLD_UNCONFIRMED } from "../lib/pushRetryQueue.js";
 import { THREAD_SAFETY_SOURCE, SAFE_RETURN_SOURCE, _setTestEndWhenNoLongerTrue } from "../lib/pushRetrySafety.js";
 import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
@@ -82,6 +82,10 @@ interface FakeClientOpts {
   loseFinalReplies?: number;
   /** How many of the next final writes are lost before they are stored. */
   dropFinalWrites?: number;
+  /** How many of the next plain reads of push_retry_queue (the read-back after a final write) fail. */
+  failQueueReads?: number;
+  /** The push switch cannot be read. */
+  pushSwitchUnreadable?: boolean;
 }
 
 function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeClientOpts = {}) {
@@ -201,6 +205,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       }
       // SELECT (no pending mutation)
       if (tableName === "push_retry_queue") {
+        if ((opts.failQueueReads ?? 0) > 0) { opts.failQueueReads!--; return { data: null, error: { message: "read timed out" } as never }; }
         const matched = queueRows.filter(matchesFilters);
           for (const row of matched) Object.assign(row, pendingUpdate);
         return { data: matched, error: null };
@@ -210,6 +215,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       }
       // feature_flags: isFlagEnabled reads push_notifications_enabled here.
       if (tableName === "feature_flags") {
+        if (opts.pushSwitchUnreadable) return { data: null, error: { message: "flags unreadable" } as never };
         return { data: { enabled: pushEnabled }, error: null };
       }
       if (opts.tables?.[tableName]) return { data: opts.tables[tableName]!() as never, error: null };
@@ -4820,7 +4826,7 @@ describe("PushRetryQueue — claim held, and only refused addresses go again", (
     await new PushRetryQueue(db as never).processQueue();
     assert.equal(sends, 0);
     const own = db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID);
-    assert.deepEqual(own.map((c) => Object.keys(c.patch)), [["updated_at"]], "only the refused claim renewal: no completion and no requeue");
+    assert.deepEqual(own.map((c) => Object.keys(c.patch)), [["updated_at", "payload"]], "only the refused claim renewal: no completion and no requeue");
   });
 
   it("when the provider took one address and rate-limited the other, only the other is queued again", async () => {
@@ -4858,16 +4864,17 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const db = makeFakeClient([item], fake);
     const sends: Array<{ at: number; tokens: string[]; payload: Record<string, unknown> }> = [];
     const alarms: Array<Record<string, unknown>> = [];
+    const alarmTexts: string[] = [];
     let clock = Date.parse(QUEUED_AT);
     _setTestNow(() => new Date(clock).toISOString());
-    _setTestRetryAlarm((fields) => { alarms.push(fields); });
+    _setTestRetryAlarm((fields, message) => { alarms.push(fields); alarmTexts.push(String(message)); });
     _setTestSendPush(async (tokens, payload) => {
       sends.push({ at: (clock - Date.parse(QUEUED_AT)) / 1_000, tokens: [...tokens], payload: payload as never });
       const reply = replies[sends.length - 1] ?? { sent: tokens.length, errors: [] };
       return (typeof reply === "function" ? reply([...tokens]) : reply) as never;
     });
     return {
-      item, sends, alarms, db, fake,
+      item, sends, alarms, alarmTexts, db, fake,
       async run(forSeconds: number) {
         const queue = new PushRetryQueue(db as never);
         let applied = 0;
@@ -4973,7 +4980,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const l = life([]);
     await l.run(5);
     const writes = l.db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID);
-    assert.deepEqual(Object.keys(writes[0]!.patch), ["updated_at"]);
+    assert.deepEqual(Object.keys(writes[0]!.patch), ["updated_at", "payload"]);
     assert.deepEqual([writes[0]!.filters.status, typeof writes[0]!.filters.claim_nonce], ["processing", "string"]);
     assert.equal(writes.at(-1)!.patch.status, "sent");
   });
@@ -5088,6 +5095,100 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([superseded.alarms.length, attempt(superseded)], [0, []]);
   });
 
+  // ── Review of e52e6e9b9 ────────────────────────────────────────────────────
+  it("a final write that can be neither confirmed nor read back raises one alarm that says so", async () => {
+    // Stored, reply lost, and both read-backs fail: the row is final and nothing reports it later.
+    const blind = life([R403], { fake: { loseFinalReplies: 1, failQueueReads: 2 } });
+    await blind.run(5);
+    assert.deepEqual([blind.item.status, blind.alarms.length], ["failed", 1]);
+    assert.match(blind.alarmTexts[0]!, /ALARM .* could not be confirmed in the queue/);
+
+    // One failed read-back is read again: confirmed, the usual alarm, the attempt updated.
+    const once = life([R403], { fake: { loseFinalReplies: 1, failQueueReads: 1 } });
+    await once.run(5);
+    assert.deepEqual([once.item.status, once.alarms.length], ["failed", 1]);
+    assert.doesNotMatch(once.alarmTexts[0]!, /could not be confirmed/);
+    assert.deepEqual(once.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => c.patch.status), ["failed"]);
+
+    // A delivered push whose "sent" write cannot be confirmed is not a lost alert: no alarm.
+    const delivered = life([], { fake: { loseFinalReplies: 1, failQueueReads: 2 } });
+    await delivered.run(5);
+    assert.deepEqual([delivered.sends.length, delivered.alarms.length], [1, 0]);
+  });
+
+  it("push switch unreadable: nothing is sent, nothing is counted, and a safety push that outlives its useful time ends with an alarm", async () => {
+    const young = life([], { fake: { pushSwitchUnreadable: true } });
+    await young.run(60);
+    assert.deepEqual([young.item.status, young.sends.length, young.item.attempt_count, young.item.last_error, young.alarms.length],
+      ["queued", 0, 1, "push switch unreadable; nothing sent", 0]);
+
+    const whole = life([], { fake: { pushSwitchUnreadable: true } });
+    await whole.run(4_000);
+    assert.deepEqual([whole.item.status, whole.sends.length, whole.item.last_error, whole.alarms.length],
+      ["failed", 0, SWITCH_UNREADABLE_TOO_LONG, 1]);
+
+    // The outage ends inside the useful time: the push is sent, with no attempt lost to it.
+    const fake: FakeClientOpts = { pushSwitchUnreadable: true };
+    const back = life([], { fake, beforeTick: (tick) => { if (tick === 20) fake.pushSwitchUnreadable = false; } });
+    await back.run(600);
+    assert.deepEqual([back.item.status, back.sends.length, back.item.attempt_count, back.alarms.length], ["sent", 1, 2, 0]);
+
+    // An ordinary push is put back too, and is never ended by this.
+    const ordinary = life([], { data: { category: "trips", eventType: "trip.updated", priority: "normal" }, fake: { pushSwitchUnreadable: true } });
+    await ordinary.run(4_000);
+    assert.deepEqual([ordinary.item.status, ordinary.sends.length, ordinary.alarms.length], ["queued", 0, 0]);
+
+    // A switch that is really off touches nothing, as before.
+    const off = life([], { fake: { pushEnabled: false } });
+    await off.run(60);
+    assert.deepEqual([off.item.status, off.db.updateCalls.length, off.alarms.length], ["queued", 0, 0]);
+  });
+
+  it("no address and a notice that is dismissed, or a recipient who may no longer get it: ended as that decision, at once, with no alarm", async () => {
+    const dismissed = life([], { noticeId: NOTIF_ID, fake: { currentAddresses: () => [], notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: QUEUED_AT, expires_at: null } } });
+    await dismissed.run(4_000);
+    const waited = (l: ReturnType<typeof life>) => l.db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.patch.status === "queued" && "last_error" in c.patch).length;
+    assert.deepEqual([dismissed.item.status, dismissed.item.last_error, dismissed.alarms.length, waited(dismissed)],
+      ["failed", "notice dismissed, expired or gone before the retry", 0, 0]);
+
+    _allowRetryAudience(async () => false);
+    const blocked = life([], { noticeId: NOTIF_ID, fake: { currentAddresses: () => [], notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null } } });
+    await blocked.run(4_000);
+    assert.deepEqual([blocked.item.status, blocked.item.last_error, blocked.alarms.length], ["failed", "recipient may no longer receive this notice", 0]);
+
+    // Positive control: a notice that still stands waits for an address and alarms at the end.
+    _allowRetryAudience(async () => true);
+    const stands = life([], { noticeId: NOTIF_ID, fake: { currentAddresses: () => [], notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null } } });
+    await stands.run(4_000);
+    assert.deepEqual([stands.item.status, stands.item.last_error, stands.alarms.length], ["failed", "no current destination for this recipient", 1]);
+  });
+
+  it("a push whose provider request was never written off is not called undelivered when its useful time ends", async () => {
+    // The mark is written with the claim renewal, directly before the provider is asked…
+    const marked = life([R503]);
+    await marked.run(5);
+    const renewal = marked.db.updateCalls.find((c) => c.table === "push_retry_queue" && Object.keys(c.patch).join() === "updated_at,payload")!;
+    assert.equal((renewal.patch.payload as { asked?: boolean }).asked, true);
+    // …and is gone once that attempt's answer is written.
+    assert.equal((marked.item.payload as { asked?: boolean }).asked, undefined);
+
+    // A row that still carries it at the end of its useful time: an earlier attempt asked the
+    // provider and no result was ever recorded (the "sent" write kept failing, or the worker died).
+    const unknown = life([], { marks: { asked: true }, fake: { pushSwitchUnreadable: true }, beforeTick: () => {} });
+    unknown.fake.pushSwitchUnreadable = false;
+    unknown.item.created_at = new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString();
+    await unknown.run(5);
+    assert.deepEqual([unknown.item.status, unknown.item.last_error, unknown.sends.length], ["failed", TOO_OLD_UNCONFIRMED, 0]);
+    assert.deepEqual([unknown.alarms.length, unknown.alarms[0]!.outcome], [1, "unknown"]);
+    assert.deepEqual(unknown.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { pushOutcome?: string }).pushOutcome), ["unknown"]);
+
+    // Without the mark the same row ends as before: undelivered.
+    const never = life([]);
+    never.item.created_at = new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString();
+    await never.run(5);
+    assert.deepEqual([never.item.last_error, never.alarms[0]!.outcome], ["queued too long ago to be worth sending", "undelivered"]);
+  });
+
   it("500, 502 and 504 are their own class: resent like a refusal today, and stopped at once when the setting says do not resend", async () => {
     const today = life([R502, R502, R502, R502]);
     await today.run(1_800);
@@ -5149,17 +5250,18 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 // ── Review of 77eb62e79: the place on a Safe Return retry follows the first dispatch's rule ──
 describe("safeReturnAlertWithoutPlace — who may still be sent the place", () => {
   const T = "aaaaaaaa-1111-4111-8111-111111111111", R = "bbbbbbbb-2222-4222-8222-222222222222", TRIP = "cccccccc-3333-4333-8333-333333333333", OWNER = "dddddddd-4444-4444-8444-444444444444";
-  interface World { contact?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string }
+  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; host?: boolean }
   /** Answers the reads the function makes, table by table. `fail` makes one table answer an error. */
   function world(w: World) {
     const from = (table: string) => {
       const eq: Record<string, unknown> = {};
       const answer = (): { data: unknown; error: unknown; count?: number } => {
         if (w.fail === table) return { data: null, error: { message: "db down" } };
-        if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
+        if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, subgroup_id: w.subgroup ? "ffffffff-6666-4666-8666-666666666666" : null, trusted_circle_enabled: !w.circleOff, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
         if (table === "blocks") { const data = w.blocked ? [{ id: "b1", blocker_id: T, blocked_id: R }] : []; return { data, count: data.length, error: null }; }
-        if (table === "safe_return_contacts") return { data: w.contact ? [{ id: "c1" }] : [], error: null };
-        if (table === "trips") return { data: { owner_id: OWNER }, error: null };
+        if (table === "safe_return_contacts") return { data: w.contact && (w.contactMethod ?? "in_app") === eq.contact_method ? [{ id: "c1" }] : [], error: null };
+        if (table === "trip_subgroup_members") return { data: w.inSubgroup ? [{ user_id: R }] : [], error: null };
+        if (table === "trips") return { data: { owner_id: w.host ? R : OWNER }, error: null };
         if (table === "trip_members") {
           const on = eq.user_id === T ? w.travellerOnTrip : w.recipientOnTrip;
           return { data: { role: "member", status: on ? "accepted" : "left" }, error: null };
@@ -5204,5 +5306,23 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
     for (const fail of ["safe_return_sessions", "blocks", "safe_return_contacts", "trips", "trip_members"]) {
       assert.equal(await place({ ...onTrip, fail }), "hidden", fail);
     }
+    assert.equal(await place({ ...onTrip, subgroup: true, inSubgroup: true, fail: "trip_subgroup_members" }), "hidden");
+  });
+
+  // Review of e52e6e9b9: the contact rule and the subgroup rule of the first dispatch.
+  it("a listed contact is held to the contact rule only when the circle is on for the session and the contact is in-app", async () => {
+    assert.equal(await place({ contact: true }), "kept");
+    assert.equal(await place({ contact: true, circleOff: true }), "hidden", "notifyTrustedCircle alerts nobody with the circle off");
+    assert.equal(await place({ contact: true, contactMethod: "sms" }), "hidden", "only in-app contacts are alerted");
+    // Such a person can still have been told as crew: then the trip rule decides.
+    assert.equal(await place({ contact: true, circleOff: true, trip: true, travellerOnTrip: true, recipientOnTrip: true }), "kept");
+  });
+
+  it("a session attached to a subgroup: only its current members, and the trip's host, keep the place", async () => {
+    const onTrip = { trip: true, travellerOnTrip: true, recipientOnTrip: true, subgroup: true };
+    assert.equal(await place({ ...onTrip, inSubgroup: true }), "kept");
+    assert.equal(await place({ ...onTrip, inSubgroup: false }), "hidden", "left the subgroup since, or was never in it");
+    assert.equal(await place({ ...onTrip, inSubgroup: false, host: true }), "kept", "the host is alerted whatever the subgroup");
+    assert.equal(await place({ ...onTrip, inSubgroup: true, recipientOnTrip: false }), "hidden");
   });
 });

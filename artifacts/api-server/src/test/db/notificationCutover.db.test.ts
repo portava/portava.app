@@ -1089,13 +1089,15 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       });
 
       // ── The circle's need-help alert, through POST /circle/contexts/trip/:id/need-help ───
-      const needHelp = async (label: string, blockAfter: boolean) => {
+      const needHelp = async (label: string, blockAfter: boolean, loseStoreReply = false) => {
         const host = person(`nh_host_${label}`);
         const asker = seedUser(`nh_asker_${label}`);
         const trip = randomUUID();
         exec(`INSERT INTO public.trips(id, owner_id, title, destination_city) VALUES ('${trip}', '${host.id}', 'Synthetic trip', 'Lisbon');
               INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES ('${trip}', '${asker}', 'member', 'accepted');`);
         sinkPlan.push(503);
+        // The notice is stored and the route never hears: it must find its own notice, not store another.
+        if (loseStoreReply) G1.arm("guarded-store", "lose-reply");
         const res = await fetch(`${G1.url}/api/circle/contexts/trip/${trip}/need-help`, {
           method: "POST", headers: { authorization: `Bearer ${signIn(asker, "phone")}`, "content-type": "application/json" }, body: "{}" });
         const body = await res.json() as { acknowledged?: boolean; hostAlerted?: boolean };
@@ -1109,6 +1111,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       };
       assert.deepEqual(await needHelp("kept", false), ["sent", null, 1], "positive control");
       assert.deepEqual(await needHelp("blocked", true), ["failed", "recipient may no longer receive this notice", 0], "the host blocked the asker after the first dispatch");
+      assert.deepEqual(await needHelp("lostreply", false, true), ["sent", null, 1], "stored with the reply lost: one notice (asserted above), one push");
     } finally { sinkPlan.length = 0; sinkRefusals = 0; }
   });
 

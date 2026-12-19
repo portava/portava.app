@@ -519,12 +519,12 @@ function statusReadFailure(error: { code?: string } | null): string {
 export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId: string, recipientId: string): Promise<{ title: string; body: string } | null> {
   let travellerId: string | null = null;
   let tripId: string | null = null;
-  let timerEndAt: string | null = null;
+  let timerEndAt: string | null = null; let how: PlaceRule = { tripId: null, subgroupId: null, trustedCircle: false };
   try {
-    const { data, error } = await db.from("safe_return_sessions").select("user_id, trip_id, timer_end_at").eq("id", sessionId).maybeSingle();
-    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; } else if (error) logger.warn({ err: error, sessionId }, "safeReturnAlertWithoutPlace: session unreadable, the place is left out");
+    const { data, error } = await db.from("safe_return_sessions").select("user_id, trip_id, subgroup_id, trusted_circle_enabled, timer_end_at").eq("id", sessionId).maybeSingle();
+    if (!error && data) { travellerId = (data as any).user_id ?? null; tripId = (data as any).trip_id ?? null; timerEndAt = (data as any).timer_end_at ?? null; how = { tripId, subgroupId: (data as any).subgroup_id ?? null, trustedCircle: (data as any).trusted_circle_enabled === true }; } else if (error) logger.warn({ err: error, sessionId }, "safeReturnAlertWithoutPlace: session unreadable, the place is left out");
   } catch { /* hidden below */ }
-  if (travellerId && await placeStillAllowed(db, sessionId, travellerId, tripId, recipientId)) return null;
+  if (travellerId && await placeStillAllowed(db, sessionId, travellerId, how, recipientId)) return null;
   const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
   const rendered = renderTemplate("safe_return.trusted_circle_alert", {
     travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
@@ -536,30 +536,48 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
   return { title: rendered.title, body: rendered.body };
 }
 
+/** What the session says about who is alerted: read with it, so the retry applies the first dispatch's rule. */
+interface PlaceRule { tripId: string | null; subgroupId: string | null; trustedCircle: boolean }
+
 /**
  * placeReader's rule, asked again for one recipient of a stored alert. The notice does not record
- * which of the three alerts it was, so the session's own contact list decides: a trusted-circle
- * contact is held to the block rule alone (placeReader with viaTrip false). Anybody else was told
- * as the trip's host or crew (viaTrip true): the traveller must still be on the trip, and so must
- * the recipient, who would not be alerted at all by a first dispatch after leaving. Any read that
- * fails answers false: the alert goes out without the place.
+ * which of the three alerts it was, so the session decides, as the first dispatch does:
+ *
+ *  - a trusted-circle contact (the circle is switched on for the session, and the session lists
+ *    the recipient as an in-app contact) is held to the block rule alone (placeReader, viaTrip false);
+ *  - anybody else was told as the trip's host or crew (viaTrip true): the traveller must still be
+ *    on the trip, and so must the recipient. For a session attached to a subgroup the crew is that
+ *    subgroup's current members, so the recipient must be one of them, or the trip's host, whom
+ *    the first dispatch alerts whatever the subgroup.
+ *
+ * Any read that fails answers false: the alert goes out without the place.
  */
-async function placeStillAllowed(db: SupabaseClient, sessionId: string, travellerId: string, tripId: string | null, recipientId: string): Promise<boolean> {
+async function placeStillAllowed(db: SupabaseClient, sessionId: string, travellerId: string, how: PlaceRule, recipientId: string): Promise<boolean> {
   // Outside the try on purpose: fetchBlockedSet answers null when it cannot read, and null hides the place.
   const blocked = await fetchBlockedSet(db, travellerId);
   if (!blocked || blocked.has(recipientId)) return false;
+  const unreadable = (what: string, err: unknown): false => {
+    logger.warn({ err, sessionId }, `safeReturnAlertWithoutPlace: ${what} unreadable, the place is left out`);
+    return false;
+  };
   try {
-    const contact = await db.from("safe_return_contacts").select("id").eq("session_id", sessionId).eq("contact_user_id", recipientId).limit(1);
-    if (contact.error || !Array.isArray(contact.data)) {
-      logger.warn({ err: contact.error, sessionId }, "safeReturnAlertWithoutPlace: contacts unreadable, the place is left out");
-      return false;
+    if (how.trustedCircle) {
+      const contact = await db.from("safe_return_contacts").select("id").eq("session_id", sessionId).eq("contact_user_id", recipientId).eq("contact_method", "in_app").limit(1);
+      if (contact.error || !Array.isArray(contact.data)) return unreadable("contacts", contact.error);
+      if (contact.data.length > 0) return true;
     }
-    if (contact.data.length > 0) return true;
-    if (!tripId) return false;
+    if (!how.tripId) return false;
     const [traveller, recipient] = await Promise.all([
-      readAcceptedTripMembership(db, tripId, travellerId),
-      readAcceptedTripMembership(db, tripId, recipientId),
+      readAcceptedTripMembership(db, how.tripId, travellerId),
+      readAcceptedTripMembership(db, how.tripId, recipientId),
     ]);
-    return traveller.readable && traveller.member && recipient.readable && recipient.member;
+    if (!(traveller.readable && traveller.member && recipient.readable && recipient.member)) return false;
+    if (!how.subgroupId) return true;
+    const inSubgroup = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", how.subgroupId).eq("user_id", recipientId).is("left_at", null).limit(1);
+    if (inSubgroup.error || !Array.isArray(inSubgroup.data)) return unreadable("subgroup members", inSubgroup.error);
+    if (inSubgroup.data.length > 0) return true;
+    const trip = await db.from("trips").select("owner_id").eq("id", how.tripId).maybeSingle();
+    if (trip.error) return unreadable("trip host", trip.error);
+    return (trip.data as { owner_id?: unknown } | null)?.owner_id === recipientId;
   } catch { return false; }
 }
