@@ -518,6 +518,15 @@ does not have the green branch's entry, that check fails naming
 `push_notifications_enabled`. One file conflicts in the merge,
 `routerRegression.test.ts`: both branches repaired the same comparison.
 
+The release tip `24952fc8b` is merged into this branch; `claude/rc-ci-green`
+is superseded by it. Two test files conflicted, `routerRegression.test.ts` and
+`eventAdmissionAuthority.test.ts`, where both sides had repaired the same
+thing; the release's version of each is kept whole. On the merged tree: 1,665
+unit cases in 55 files passed (now with `eventFailedReads.test.ts`), 2 of 2
+database runs passed all 44 cases, and `check:flag-schema-prerequisites`
+passes against the release's own `push_notifications_enabled` entry, as do
+flag polarity, the telegraph inventory, guard coverage and test registration.
+
 An ordinary (not safety) push still uses one of its three attempts when the
 device registry cannot be read. `notificationRedeliveryAfterAccessChange.test.ts`
 pins that ("re-queued for the next attempt") and it is left as it is.

@@ -1000,6 +1000,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   roam_community_follows: { classification: "unapplied", note: "Created by 4252_roam_discovery_catalog.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   roam_community_posts: { classification: "unapplied", note: "Created by 4252_roam_discovery_catalog.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   roam_community_publishers: { classification: "unapplied", note: "Created by 4252_roam_discovery_catalog.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
+  roam_calendar_links: { classification: "unapplied", note: "Created by 4389_roam_calendar.sql, a private viewer-to-outing pointer reached only through roam_calendar(). Absent from the 20261114 snapshot; awaiting the production release press." },
   roam_activity_deliveries: { classification: "unapplied", note: "Created by 4253_roam_activity.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   event_menu_contexts: { classification: "unapplied", note: "Created by 4260_event_menu_owner_read.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   event_menu_history_grants: { classification: "unapplied", note: "Created by 4260_event_menu_owner_read.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
