@@ -1437,6 +1437,39 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await ready();
   });
 
+  // Owner decision B (2026-12-18): worker-only mode. The production loop (lib/notificationWorkerOnly.ts) runs in a
+  // process that takes no notice from anybody: only its control port is used, to start the loop and read how it ended.
+  it("B1 worker-only mode drains a waiting first dispatch and a queued retry with no intake, and ends by itself once nothing is waiting", async () => {
+    await ready();
+    const only = await startWorker("worker-only");
+    const drain = async (now: string): Promise<unknown> => (await fetch(`${only.url}/__control/worker-only`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ now }), signal: AbortSignal.timeout(40_000) })).json();
+    const waitingRows = () => rows<{ unstarted: number; retries: number }>(`SELECT
+      (SELECT count(*)::int FROM public.notification_dispatch_pending WHERE started_at IS NULL) AS unstarted,
+      (SELECT count(*)::int FROM public.push_retry_queue WHERE status IN ('queued','processing')) AS retries`)[0]!;
+    // Whatever earlier cases left queued is far past its useful time two hours on: the loop ends each row and stops.
+    assert.deepEqual(await drain(new Date(Date.now() + 2 * 3_600_000).toISOString()), { ended: "emptied" });
+    assert.deepEqual(waitingRows(), { unstarted: 0, retries: 0 });
+
+    const waiting = person("wo_waiting");
+    G1.arm("guarded-store", "lose-reply");
+    assert.equal((await send(G1, notice(waiting.id))).status, 503);
+    await G1.reached("guarded-store");
+    assert.equal(queued(waiting.id, false), 1, "stored and handed over, not sent");
+    const retried = person("wo_retry");
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(retried.id))).status, 201);
+    await settled(retried.id);
+    assert.deepEqual([deliveredTo(waiting.id).length, deliveredTo(retried.id).length, waitingRows().unstarted, waitingRows().retries], [0, 0, 1, 1]);
+
+    const before = sunk().length;
+    assert.deepEqual(await drain(new Date(Date.now() + 60_000).toISOString()), { ended: "emptied" });
+    assert.deepEqual([deliveredTo(waiting.id).length, deliveredTo(retried.id).length], [1, 1]);
+    assert.deepEqual(sunk().slice(before).map((r) => r.worker), ["worker-only", "worker-only"], "both were sent by the worker-only process");
+    assert.deepEqual(waitingRows(), { unstarted: 0, retries: 0 });
+    assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${retried.id}' AND status='sent'`), 1);
+  });
+
   // ══ Rollback of 4362: refused when unsafe, clean after drain ═══════════════
 
   const rollback = () => psql(ROLLBACK);
