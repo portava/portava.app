@@ -3,7 +3,8 @@
 --
 -- What comes back: a capture that was claimed and never sent waits for the carrier again, and a
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
--- An approval of a payment that ended is accepted again, although the payment cannot be started again.
+-- An approval of a payment that ended is accepted again, although the payment cannot be started again,
+-- and a shared fare can be held and charged again although another payer's part of it has ended.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
 -- record: a payment whose permission ended, because nothing would release its hold once the list is
@@ -20,8 +21,8 @@ DO $guard$
 DECLARE held bigint; taking bigint; item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '8e21de03c29be49493a70d4c9b246ad9750a75747f2082acb271489d7cd77cc3'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '7e2d9e4c357feb9d1339980a13eb7d6d977f443db6fe6f271274f0a958922e9b')
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '2a26d0f3eecafe05598cf2b9c2bfb7473cd2a5834ce2158e7dfb345f361d3e4b'),
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', '919c1e79d4dc6f4ad6225aeeb64fdbfbc423f2fb31cca6759cbeea3b4e04bc11')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -58,6 +59,7 @@ $new$),
   END IF;
 $new$),
   ($new$   'payment_sent',is_payer AND public.trail_fare_sent(actor,target,r.id),
+   'payment_pending',public.trail_fare_capture_pending(actor,target,r.id,NULL),
    'payment_ended',is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean,
    'ended_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'lines' END,
 $new$)
@@ -106,6 +108,8 @@ DROP FUNCTION public.trail_fare_unreleased();
 DROP FUNCTION public.trail_fare_end_withdrawn();
 DROP FUNCTION public.trail_fare_over(uuid);
 DROP FUNCTION public.trail_fare_ended(uuid,uuid);
+DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
+DROP FUNCTION public.trail_fare_payment_ended(uuid);
 DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_settled(uuid);
 

@@ -40,10 +40,10 @@ const fareDispute=z.object({state:z.enum(['needs_response','under_review','won',
   at:z.string().datetime({offset:true})});
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
-  binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement}),void_requested:z.boolean(),
+  binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement,valid_until:n.optional()}),void_requested:z.boolean(),
   // 4385: a capture was claimed and the processor's answer to it is not on record yet.
   // 4395: somebody asked to cancel it. A request, never an outcome.
-  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
@@ -337,6 +337,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   // pass: a missing approval, a calendar that moved, a block or a suspension. Unread reviews keep the history visible but cannot support a payment offer.
   const reviews=new Map<string,ReturnType<typeof current>>();
   const collectionBlocked=async(row:History)=>{
+    if(row.share_ended) return 'share_ended' as const;
     if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
     const review=reviews.get(row.request)??current({actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request});
     reviews.set(row.request,review);
@@ -348,7 +349,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     } catch {return 'not_now' as const;}
   };
   const summarize=async(row:History)=>{
-    const {intent:_,binding:__,...summary}=row;
+    const {intent:_,binding:__,share_ended:___,...summary}=row;
     const status=await paymentStatus(row,provider);
     const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
       owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
@@ -896,32 +897,45 @@ export async function planningFundingView(scope:FareScope,reviewed:Parameters<ty
     credited_lines:lines.sort((x,y)=>x.line-y.line),other_currencies:result.additional_fare_budgets??[]};
 }
 
+/** What a payer gave permission for, without what only follows from it. */
+const permitted=({native_amount_minor:_,...terms}:Omit<History['binding'],'native_amount_minor'> & {native_amount_minor?:number})=>terms;
 export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
   const ctx=await current(scope);
   if(!ctx) return null;
-  const instructions=await fareHistory(scope.actor,scope.target,scope.request_id,owners);
+  const rows=await history(scope.actor,scope.target,scope.request_id), summaries=await summarizeFares(rows,owners);
+  const outdated=new Set<string>();
   const offers=await Promise.all(ctx.lines.map(async l=>{
     // A permission that was never sent and was withdrawn can be given again (4395). Any other row decides this fare.
-    const recorded=instructions.some(row=>row.quote===ctx.quote && row.line===l.line &&
+    const recorded=summaries.some(row=>row.quote===ctx.quote && row.line===l.line &&
       (row.state!=='withdrawn' || row.void_requested || row.cancel_requested===undefined));
-    let proof=await verified(ctx,l,owners);
+    let proof=await verified(ctx,l,owners), shareEnded=false;
     if(proof) {
       // A carrier's confirmed invoice exists independently of permission to
       // collect. Persisting its receipt creates no payer instruction or dispatch.
       const saved=await rpc('trail_fare_instruction',{...scope,op:'observe',p:proof.p});
       if(saved?.observed!==true) proof=null;
+      shareEnded=saved?.share_ended===true;
     }
+    // One booking has one permission, with one set of terms. With any other terms it cannot be used, nor given again.
+    const given=proof && rows.find(row=>row.provider===l.provider && row.binding.booking===proof.p.booking);
+    const changed=!!given && !!proof && !isDeepStrictEqual(permitted(given.binding),permitted({...l.allocation,locator:l.locator,
+      issuer:l.provider,booking:proof.p.booking,native_receipt:proof.p.receipt,settlement:proof.p.settlement,valid_until:proof.p.until}));
+    if(changed) outdated.add(given.id);
     const terms=l.terms;
     return {line:l.line,provider:l.provider,...('leg' in terms
       ? {from_stop:terms.leg.from_stop,to_stop:terms.leg.to_stop,depart_from:terms.leg.depart_from,depart_until:terms.leg.depart_until}
       : {kind:terms.service.kind,from_stop:terms.stop,to_stop:terms.stop,depart_from:terms.start,depart_until:terms.end}),
       party:terms.passengers.length,
-      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded?null:proof?.token??null,
+      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded || shareEnded || changed?null:proof?.token??null,
+      ...(recorded?{}:shareEnded?{share_ended:true}:changed?{terms_changed:true}:{}),
       booking:proof?.p.booking??null,until:proof?.p.until??ctx.valid_until};
   }));
   // The owner read can take time. Recheck grants, quote and group facts before exposing results.
   const latest=await current(scope);
   if(!isDeepStrictEqual(ctx,latest)) return null;
+  // The claim compares with what the carrier confirms now, so a button that it would refuse is not shown.
+  const instructions=summaries.map(row=>!outdated.has(row.id) ? row : {...row,can_place_hold:false,can_capture:false,
+    ...(row.can_place_hold?{hold_blocked:'terms_changed' as const}:{}),...(row.can_capture?{capture_blocked:'terms_changed' as const}:{})});
   return {request:ctx.request,version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,offers,instructions};
 }
 async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'claim',owners?:TrailFareOwners,instructionId?:string,checkout?:Omit<CreatePaymentIntentRequest,'idempotencyKey'|'reference'|'payerProfileId'|'capture'>,funding?:{plan:unknown;budgets:Record<string,unknown>}) {

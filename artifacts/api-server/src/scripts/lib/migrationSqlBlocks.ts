@@ -877,7 +877,7 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "4385_trail_capture_withdrawal_fence.sql": {
     lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
-    successor: "4395_trail_payment_cancellation.sql", successorHash: "4dcbde956ac34f44b3e885f624cfec7191962d58a517a5c88a6f6449b164aada",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400",
   },
 };
 
@@ -918,8 +918,10 @@ const privateHelpers = [
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
   ]],
-  ["4395_trail_payment_cancellation.sql", "4dcbde956ac34f44b3e885f624cfec7191962d58a517a5c88a6f6449b164aada", [
+  ["4395_trail_payment_cancellation.sql", "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400", [
     "public.trail_fare_over(uuid)",
+    "public.trail_fare_payment_ended(uuid)",
+    "public.trail_fare_share_ended(uuid,uuid,integer)",
     "public.trail_fare_end_withdrawn()",
   ]],
 ] as const;
@@ -1080,8 +1082,8 @@ END $post$;`);
       // 4395 extends two of the four definitions 4385 pinned. Require exactly
       // the extended ones, and keep the other two, every grant and the column.
       return block.text
-        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "8e21de03c29be49493a70d4c9b246ad9750a75747f2082acb271489d7cd77cc3")
-        .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "7e2d9e4c357feb9d1339980a13eb7d6d977f443db6fe6f271274f0a958922e9b");
+        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "2a26d0f3eecafe05598cf2b9c2bfb7473cd2a5834ce2158e7dfb345f361d3e4b")
+        .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "919c1e79d4dc6f4ad6225aeeb64fdbfbc423f2fb31cca6759cbeea3b4e04bc11");
     case "3979":
       if (block.firstLine === 62) return block.text
         .replace("position('ADMIN_RESTORE_PARTICIPANT' in d) > 0", "position('ADMIN_RESTORE_PARTICIPANT' in d) = 0")

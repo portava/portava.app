@@ -41,7 +41,9 @@ async function storeNotices(db: SupabaseClient, tripId: string, payers: PendingP
     const before = await kept();
     // Not passed as the notice's trip: that would withhold it from a removed member, who is one of those to tell.
     const stored = before ? null : await notices.createDetailed({ userId, eventType: EVENT, category: "trips", priority: "important", channels: ["in_app", "push"],
-      ...said, sourceType: "trips", sourceId: tripId, essential: true }).catch((err: unknown) => ({ row: null, refusal: "insert_failed" as const, err }));
+      ...said, sourceType: "trips", sourceId: tripId, essential: true,
+      // An earlier notice is about another payment, also when it is only minutes old.
+      ...(since ? { dedupNotBefore: since } : {}) }).catch((err: unknown) => ({ row: null, refusal: "insert_failed" as const, err }));
     const there = before || !!stored?.row || await kept();
     if (stored && !stored.row && !there && (since || stored.refusal !== "duplicate")) logger.error({ ...stored, tripId }, "Trail payment notice not stored");
     // Not stored: the sweep tries again, and the push goes with the notice. Before 4395 nothing tries again, so the push is all there is.

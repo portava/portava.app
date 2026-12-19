@@ -301,6 +301,8 @@ describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
     ["2973", "GRANT EXECUTE ON FUNCTION public.rab_open_pilot_rescue(uuid,text) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.roam_activity_rows(uuid,text,integer,uuid[]) TO authenticated;", "2973"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_over(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_payment_ended(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_ended(uuid,uuid,integer) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_end_withdrawn() TO service_role;", "private helper"],
     ["4385", "ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) SECURITY INVOKER;", "not the reviewed definition"],
     ["4385", "GRANT EXECUTE ON FUNCTION public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb) TO authenticated;", "wrong access"],

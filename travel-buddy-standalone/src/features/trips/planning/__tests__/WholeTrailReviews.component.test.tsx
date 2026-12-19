@@ -131,6 +131,14 @@ it.each([[[3], 'fare 4'], [[0, 3], 'fare 1 and fare 4']])('%j: says which paymen
   expect(screen.queryByText(ENDED)).toBeNull();
   expect(screen.getByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
 });
+const PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
+it.each([[{payment_pending:true, paying:true}, true], [{payment_pending:true, paying:false}, true], [{payment_pending:false, paying:true}, false], [{paying:true}, false]])('%j: says that a started payment may still go through, also after the share itself is gone, and nothing of one that ended', async (more, shown) => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:false, payment_ended:false, ended_fares:[], ...more}));
+  await open();
+  expect(await screen.findByRole('button', {name:'Approve my attendance'})).toBeTruthy();
+  expect(!!screen.queryByText(PENDING)).toBe(shown);
+  expect(screen.queryByText(/has ended|takes new fares/)).toBeNull();
+});
 it.each([[[]], [null], [undefined]])('ended_fares %j: says nothing about an ended payment', async ended_fares => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_ended:false, ended_fares}));
   await open();

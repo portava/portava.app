@@ -197,6 +197,7 @@ describe('a held payment that cannot be taken', () => {
   const because = (capture_blocked: string, more: object = {}) => ({ ...held, captured: 0, refunded: 0, can_capture: false, hold: 'held', capture_blocked, ...more });
   const ENDS = ' Withdraw your permission below to release the hold.', ASK = ' You can ask to cancel this payment below.', WAIT = ' It stays pending until its outcome is confirmed.';
   const CHANGED = '. What was agreed has changed since you approved it.';
+  const SHARE = "Somebody else's payment for this fare has ended, so it cannot be booked any more. It takes new fares.";
   const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, or the plan may be closed.";
 
   it('does not describe a refused new hold as money already held', async () => {
@@ -209,6 +210,8 @@ describe('a held payment that cannot be taken', () => {
   it.each([
     ['terms_changed', {}, 'You cannot pay this' + CHANGED + ENDS],
     ['expired', {}, 'You cannot pay this. The time for it has passed.' + ENDS],
+    ['share_ended', {}, 'You cannot pay this. ' + SHARE + ENDS],
+    ['share_ended', { capture_pending: true, can_request_cancel: true }, 'You cannot try this again. ' + SHARE + ASK],
     ['not_now', {}, 'You cannot pay this' + NOT_NOW + ENDS],
     ['not_now', { hold: undefined }, 'You cannot pay this' + NOT_NOW + ' You can withdraw your permission below.'], // an older server, whose withdrawal releases nothing
     ['unavailable', {}, 'You cannot pay this right now. Payments are being updated. Try again later. Nothing was taken by this.'],
@@ -225,6 +228,17 @@ describe('a held payment that cannot be taken', () => {
     expect(!!screen.queryByText(/It may still go through\./)).toBe('capture_pending' in more);
     expect(!!screen.queryByRole('button', { name: /^Ask to cancel this payment/ })).toBe('can_request_cancel' in more && more.can_request_cancel === true);
     expect(!!screen.queryByRole('button', { name: /^Request release of fare hold/ })).toBe('can_void' in more);
+  });
+
+  it.each([[{ share_ended: true }, SHARE], [{ terms_changed: true }, 'The terms are not the ones you gave permission for before. Paying for this takes new fares.'], [{}, 'Fare authorization unavailable for these terms.'],
+    [{ recorded: true }, 'Your recorded fare decision appears below.']])('%j: a fare that cannot be permitted has no button, and says why', async (more, text) => {
+    const head = { request, version: uid(31), quote: uid(32), revision: 1, generation: 1 }, until = Math.floor(Date.now() / 1000) + 600;
+    const offer = { kind: 'activity', line: 0, provider: 'Test transit', amount: 600, currency: 'USD', from_stop: uid(33), to_stop: uid(33), depart_from: until, depart_until: until, party: 2, recorded: false, booking: 'b-1', token: null, until, ...more };
+    call.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...head, offers: [offer], instructions: [] }) } as never);
+    await render(<TrailFarePayments base="/api/trips/t/plan/whole-trails" head={head}/>);
+    await fireEvent.press(await button('Review my fare payments'));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Authorize/ })).toBeNull();
   });
 
   it('a hold refused while payments are updated says that nothing was taken', async () => {

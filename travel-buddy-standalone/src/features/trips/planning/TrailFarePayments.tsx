@@ -23,13 +23,14 @@ const holds = {
 // Once a payment was sent, ending its permission ends it for good (4395).
 export const endsForGood=(step:string)=>step+' ends the payment you started for these fares. It cannot be started again for them.';
 const unsent: readonly string[] = ['authorized_by_payer','expired'];
-// Why a held payment is not offered. Only the first two are for good.
+// Why a held payment is not offered. Only the first three are for good.
 const blocked = {
   terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
+  share_ended:'. Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.',
   not_now:' now. An approval may be missing, somebody\'s plans may have changed, or the plan may be closed.',
   unavailable:' right now. Payments are being updated. Try again later.',
 };
-const blockedReason = z.enum(['terms_changed','expired','not_now','unavailable']).optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
+const blockedReason = z.enum(['terms_changed','expired','share_ended','not_now','unavailable']).optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),capture_blocked:blockedReason,hold_blocked:blockedReason,refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
@@ -39,7 +40,7 @@ const cursor=z.object({before:z.string().datetime({offset:true}),id});
 type Cursor=z.infer<typeof cursor>;
 const history = z.object({instructions:z.array(instruction),next:cursor.nullable().optional()});
 const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),amount:n,currency,from_stop:id,to_stop:id,depart_from:n,depart_until:n,
-  party:n,recorded:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
+  party:n,recorded:z.boolean().optional(),share_ended:z.boolean().optional(),terms_changed:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
@@ -124,7 +125,9 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
           if(o.until*1000<=Date.now()) {void update();return;}
           void update({request:head.request,body:{action:'authorize',line:o.line,token:o.token}});
         }}/>
-        : <Text>{o.recorded ? 'Your recorded fare decision appears below.' : 'Fare authorization unavailable for these terms.'}</Text>}
+        : <Text>{o.recorded ? 'Your recorded fare decision appears below.' :
+          o.share_ended ? 'Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.' :
+          o.terms_changed ? 'The terms are not the ones you gave permission for before. Paying for this takes new fares.' : 'Fare authorization unavailable for these terms.'}</Text>}
     </View>)}
     {data?.instructions.map(row=><View key={row.id}>
       <Text>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>

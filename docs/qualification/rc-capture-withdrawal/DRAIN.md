@@ -82,8 +82,9 @@ That is what step 3 finds.
    keep refusing every hold and capture.
 5. **Install 4395, before any process of the version that needs it starts.** With both files missing,
    the applier did this in step 4, right after 4385. If 4385 is already installed, start here: nothing
-   has to stop, and processes that know 4385 keep serving while it is installed. It takes its lock at
-   once or fails at once, and then it has changed nothing: run the applier again at a quieter moment.
+   has to stop, and processes that know 4385 keep serving while it is installed. It waits up to three
+   seconds for its lock, and new payment requests wait behind it. If it does not get the lock it fails
+   and has changed nothing: run the applier again at a quieter moment.
    A new process without 4395 opens, holds and captures nothing, offers no request to cancel, releases
    nothing by itself, and tells the other payers of an ended trip nothing.
 6. **Check the ledger rows, before any new process starts:**
@@ -93,7 +94,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `4dcbde956ac34f44b3e885f624cfec7191962d58a517a5c88a6f6449b164aada` for 4395. The preflight
+   `e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400` for 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With

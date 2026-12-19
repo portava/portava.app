@@ -80,7 +80,8 @@ payer approved with what the review says now, as the claim does (F31):
 | `capture_blocked` | When | For good? |
 | --- | --- | --- |
 | absent, `can_capture: true` | What was approved still stands | |
-| `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back | Yes |
+| `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back. While the fares are reviewed, also: the carrier confirms other terms than the ones permitted, such as another end time (K23) | Yes, unless the carrier goes back to them |
+| `share_ended` | Several people share the fare, and somebody else's payment for it has ended, so it cannot be booked any more (K26) | Yes |
 | `expired` | The deadline passed | Yes |
 | `not_now` | An approval is missing, somebody's calendar moved, or the review cannot be read: replaced, the trip closed, or a block or suspension in the party | Not always, so it is not called final |
 | `unavailable` | 4395 is not installed yet, so every claim would be refused | No |
@@ -131,8 +132,19 @@ fares can still be approved, held and paid (K22). Only when all of them have end
 with `payment_ended` (409), and the screen shows that instead of the button. Fares that are quoted again
 have payments of their own (K20).
 
+**A payment whose capture is on its way has not ended, also when it was withdrawn.** The processor may not
+have answered the cancellation, and the capture can still land. The review then says `payment_pending`, for a
+payment of any of its quotes, and neither names the fare as ended nor sends the payer to new fares. The screen
+warns that paying for new fares before it is settled could mean paying twice. It does not forbid that: the
+owner decided that an old capture does not block a new quote (K25).
+
+**A shared fare is bought whole.** Once one payer's payment for it has ended, the others are not held or charged
+for it, and are not asked for their permission. Their payment says `share_ended`, without saying whose it was. A
+share that is only waiting, was paid, or was withdrawn before it was sent is in nobody's way (K26).
+
 **A permission that was never sent ended no payment.** After its withdrawal the payer can give it again for
-the same booking and the same terms, and it is then held and paid once (K23).
+the same booking and the same terms, and it is then held and paid once. If the carrier confirms other terms
+by then, it is not offered, and the screen says that paying takes new fares (K23).
 
 **A withdrawal releases the hold.** All four withdrawals end the permission of what was already sent
 to the processor and ask for the release at once. If that fails, or a hold lands after the withdrawal,
@@ -169,7 +181,8 @@ the push. The hourly limit on trip pushes does not hold it back, quiet hours do.
 Each payer gets it once. The payment keeps that its payer was told (`payer_told_at`), and the push goes out
 with the notice that was stored. If that fails, or the process stops after the trip ended, a repeated request
 or the sweep tells whoever was missed, also when a place on the trip ended in some other way (K24). A payment
-that was settled in the meantime is not called pending any more.
+that was settled in the meantime is not called pending any more. A second payment has a notice of its own,
+also within half an hour of the first one. Only an accepted place on the trip keeps the sweep quiet.
 
 `unknown` means that the payments could not be read, and the person acting is told that rather than
 nothing. The other payers cannot be named then, so nobody else is notified and the server logs it. Without
@@ -257,6 +270,8 @@ the processor's file, not from what a worker says.
 | A payer with two fares, one of them ended | K22: the review names that one, and the other is approved, held and paid |
 | A permission withdrawn before it was sent, and given again | K23: held and paid once. One that was sent does not come back |
 | A notice that could not be stored, or a process that stopped before it | K24: told once, whoever does it and however often |
+| Withdrawn or cancelled during a capture that then lands, or never does | K25: called pending until it is settled, no word of new fares before that, and one payment in the end |
+| A fare that two people share, one payment ended | K26: the other is not held or charged, reads why, and can let the hold go |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -278,8 +293,8 @@ payment already taken, a request to cancel and each answer to it, and the hold a
 payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
-Deliberate faults, 26 in 4395, 26 in the server code and one in the test harness, were each caught by at
-least one of these tests.
+Deliberate faults, 34 in 4395, 31 in the server code, five in the screens and one in the test harness,
+were each caught by at least one of these tests.
 
 ## Run it
 
@@ -365,7 +380,7 @@ payments on any other than the synthetic one.
 - 4385 and 4395 pin the definitions they replace. A later migration that changes the same two
   functions has to be rolled back first.
 - The certification after an apply re-runs the final checks of earlier migrations. 4395 makes two of them
-  untrue as written: 2973 (two of its helpers may not be called by the API's role) and 4385 (it extends two
+  untrue as written: 2973 (four of its helpers may not be called by the API's role) and 4385 (it extends two
   pinned definitions). `migrationSqlBlocks.ts` declares both, pinned to 4395's name and sha256. If 4395 gets
   another number, change it there, in `v2MigrationContracts.ts`, `v2SchemaCapability.ts`, the rollback script,
   the tests and DRAIN.md. Measured on the whole chain, 845 final checks: 4395 adds no failure.

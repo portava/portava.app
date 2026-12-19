@@ -32,8 +32,8 @@ const detail = z.object({
   my_facts: z.record(z.unknown()).nullable(), can_approve: z.boolean(),
   attendance_decision: z.string().nullable(), payment_decision: z.string().nullable(), attending: z.boolean(), paying: z.boolean(), approved: z.boolean(), facts_shared: z.boolean(),
   reapprove_attendance:z.boolean().optional(),reapprove_payment:z.boolean().optional(),
-  // The viewer's own payment was sent to the card processor, or all of theirs have ended for good. `ended_fares`: which ones have.
-  payment_sent:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
+  // The viewer's own payment was sent to the card processor, is being taken without an outcome yet, or all of theirs have ended for good. `ended_fares`: which ones have.
+  payment_sent:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
   legs: z.array(z.object({ from_stop: id, to_stop: id, fare: integer, mode: z.string(), provider: z.string(),
@@ -50,6 +50,7 @@ const holdAfterWithdrawal = {
   unknown: ' We could not check whether funds are still held. Check your fare payment history.',
 };
 const PAYMENT_ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.', someEnded = (lines: number[]) => `Your payment for fare ${lines.map(line => line+1).join(' and fare ')} has ended and cannot be started again. You can still approve and pay your other fares. Completing this review takes new fares.`;
+const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
@@ -518,6 +519,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       {!!review.version && missingConnection && <Text style={ds.notice}>Check your private constraints to remove the unavailable connection or select a current quote.</Text>}
       {!!review.version && !missingConnection && !review.can_approve && <Text style={ds.detail}>Approvals open once everyone has shared current planning constraints.</Text>}
       {!!review.version && (review.facts_shared || review.paying) && review.payment_sent && <Text style={ds.notice}>{endsForGood('Withdrawing or declining')}</Text>}
+      {!!review.version && review.payment_pending && <Text style={ds.notice}>{PAYMENT_PENDING}</Text>}
       {!!review.version && review.facts_shared && <Button title="Withdraw my shared constraints and approval"
         run={() => void post('/responses', { action: 'withdraw', version: review.version, expected: review.revision })}/>}
       {!!review.version && review.attending && <>
