@@ -1,7 +1,8 @@
 /**
  * Withdrawing from a Roam outing, the short hold that follows a late
- * withdrawal, and blocks that end an unsent delegation. Asking to join before
- * the start belongs to 4388; one case here shows the two work together.
+ * withdrawal, and blocks that end approvals and delegations nobody has used.
+ * Asking to join before the start belongs to 4388; one case here shows the two
+ * work together.
  *
  * Real PostgreSQL sessions and the installed SQL owners, in throwaway copies
  * of LOCAL_DB_URL, which must have the release through 4390. Migration 4391 is
@@ -170,7 +171,7 @@ function roam(w: World, r: RoamWorld) {
     assert.equal((await r.service.one<Json>("SELECT public.roam_create_occurrence($1,$2,$3,$4) v", [moment, s.host, outing, JSON.stringify({ ...terms, cohosts: [] })])).outcome, "created");
     const link = await review(s, outing);
     assert.equal((await s.enqueue(link)).state, "queued");
-    return { s, link, people: { owner, host: s.host, guest: s.guest, booker: s.booker, outsider: s.outsider } };
+    return { s, link, outing, people: { owner, host: s.host, guest: s.guest, booker: s.booker, outsider: s.outsider } };
   }
 
   /** Two things that take an outing out of everyone's sight. */
@@ -664,6 +665,17 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
   const claim = async (s: Delegated) => assert.equal((await r.service.one<Json>("SELECT public.roam_core_claim($1,$2) v", [s.principal, randomUUID()])).operation, s.operation);
   const reserve = async (s: Delegated) => { await claim(s); assert.equal((await coordinate(s, "reserve", await operation(s))).state, "reserved"); };
 
+  /** A block ended every approval. Nothing can be sent until the whole party has approved again, and then it can. */
+  const approveAgain = async (s: { link: string; booker: string; people: string[]; enqueue: () => Promise<Json> }, what = "") => {
+    assert.equal((await x.trip(s.link, s.booker, "read")).consentCount, 0, what);
+    for (const who of s.people) {
+      assert.deepEqual([await x.trip(s.link, s.booker, "submit"), await s.enqueue()], [{ error: "party_review_required" }, { error: "party_review_required" }], what);
+      assert.equal((await x.trip(s.link, who, "consent", { checkpoint: 1 })).myConsent, true, what);
+    }
+  };
+
+  const consents = async (s: Delegated) => (await s.durable()).consented.length;
+
   it("no request is ever made after a block, also after unblocking", async () => {
     const stages: Array<[string, (s: Delegated) => Promise<unknown>]> = [["queued", async () => {}], ["leased", claim], ["reserved", reserve]];
     for (const [stage, reach] of stages) for (const [from, to] of [["guest", "booker"], ["booker", "guest"], ["host", "guest"], ["booker", "host"]] as const) for (const removed of [true, false]) {
@@ -682,7 +694,8 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
       // A delegation that was still on its way carries the review from before the block.
       assert.deepEqual(await r.service.one("SELECT public.roam_core_enqueue($1,$2,$3) v", [s.booker, s.link, JSON.stringify({ checkpoint: 1, scope: seen.scope })]), { error: "party_review_required" }, what);
       assert.equal(await s.request(), null, `${what}: no request is made`);
-      // The booker looks again and delegates again. That permission is new, and it works.
+      // Everybody approves again and the booker delegates again. Those permissions are new, and they work.
+      await approveAgain(s, what);
       assert.equal((await s.enqueue()).state, "queued", what);
       assert.equal(await (await r.worker(s)).run(), "submitted", what);
       assert.equal((await s.request())?.outcome.outcome, "pending", what);
@@ -695,6 +708,7 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     const s = await r.stop(), twice = async () => { for (const [a, b] of [[s.guest, s.booker], [s.booker, s.guest]] as const) { await x.block(a, b); await x.unblock(a, b); } };
     await twice();
     assert.equal(await (await r.worker(s)).run(), "needs_review");
+    await approveAgain(s);
     assert.equal((await s.enqueue()).state, "queued");
     await reserve({ ...s, operation: (await s.durable()).jobs.find((j) => j.state === "queued")!.operation });
     await twice();
@@ -717,8 +731,325 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     await x.block(late.host, late.guest); await x.unblock(late.host, late.guest);
     const delegate = (scope: string) => r.service.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v", [late.booker, late.link, JSON.stringify({ checkpoint: 1, scope })]);
     assert.deepEqual(await delegate(seen.scope), { error: "party_review_required" });
+    await approveAgain(late);
+    assert.deepEqual(await delegate(seen.scope), { error: "party_review_required" }, "the review the booker saw before the block is over for good");
     assert.equal((await late.enqueue()).state, "queued");
     assert.equal(await (await r.worker(late)).run(), "submitted");
+  });
+
+  it("a block ends every approval of a review nobody sent, for good, and the same review works again once everyone approves again", async () => {
+    const mine = async (who: string) => ((await r.service.one<Json>("SELECT public.roam_my_withdrawals($1) v", [who])).items as Json[]).length;
+    for (const [from, to] of [["guest", "booker"], ["booker", "guest"], ["host", "guest"], ["guest", "host"], ["host", "booker"]] as const) for (const removed of [true, false]) {
+      const p = await x.fresh(3), what = `the ${from} blocks the ${to}`;
+      await x.block(p[from], p[to]);
+      if (!removed) {
+        for (const who of p.people) {
+          assert.deepEqual([await p.act(who, "submit"), await p.act(who, "consent", { checkpoint: 1 })], [NOT_FOUND, NOT_FOUND], what);
+          assert.equal(await mine(who), 0, `${what}: there is no approval left to withdraw`);
+        }
+        // The way out stays open and answers as before.
+        assert.deepEqual(await p.revoke(p.guest), { id: p.link, myConsent: false, revoked: true }, what);
+      }
+      await x.unblock(p[from], p[to]);
+      assert.deepEqual(await p.act(p.booker, "submit"), { error: "party_review_required" }, `${what}: not on the approvals from before`);
+      for (const who of p.people) {
+        const seen = await p.act(who, "read");
+        assert.deepEqual([seen.myConsent, seen.consentCount, seen.receipt], [false, 0, null], `${what}: nothing looks approved`);
+      }
+      await approveAgain({ ...p, enqueue: () => p.stop.enqueue(p.link) }, what);
+      await p.submit();
+    }
+    // The owner of a shared moment closes an outing like its host does.
+    const { s, link, people } = await x.inMoment();
+    await x.block(people.owner, people.guest); await x.unblock(people.owner, people.guest);
+    assert.deepEqual(await x.trip(link, s.booker, "submit"), { error: "party_review_required" });
+
+    // An approval that has not committed when the block does is one from before the block.
+    const late = await x.fresh(), by = await w.session();
+    await late.revoke(late.guest);
+    await by.all("BEGIN");
+    assert.equal((await late.consent(late.guest, 1, by)).consentCount, 2);
+    await x.block(late.host, late.guest); await x.unblock(late.host, late.guest);
+    await by.all("COMMIT");
+    assert.deepEqual(await late.act(late.booker, "submit"), { error: "party_review_required" });
+
+    // What was already sent is not unused: pending or approved, its approvals and its party stay as they are.
+    for (const approved of [false, true]) {
+      const p = await x.fresh();
+      await (approved ? p.approve() : p.submit());
+      const row = () => w.root.all("SELECT l.*,to_jsonb(q) party FROM public.roam_trip_links l JOIN public.roam_parties q ON q.request_id=l.id WHERE l.id=$1", [p.link]), before = await row();
+      await x.block(p.guest, p.booker); await x.unblock(p.guest, p.booker);
+      assert.equal((await p.act(p.booker, "read")).consentCount, 2);
+      assert.deepEqual(await row(), before, `approved: ${approved}`);
+      if (!approved) assert.equal((await p.command(p.host, { action: "approve", checkpoint: 1, bookerId: p.booker, requestId: p.link, party: 2 })).outcome, "approved");
+    }
+  });
+
+  it("a block with the coordinator ends that permission, and leaves the party's approvals and its own way to ask", async () => {
+    const stages: Array<[string, (s: Delegated) => Promise<unknown>]> = [["queued", async () => {}], ["reserved", reserve]];
+    for (const [stage, reach] of stages) for (const [from, to] of [["guest", "principal"], ["booker", "principal"], ["principal", "guest"]] as const) for (const removed of [true, false]) {
+      const s = await r.stop(), what = `${stage}, the ${from} blocks the ${to}${removed ? " and unblocks" : ""}`;
+      await reach(s);
+      const old = await operation(s);
+      await x.block(s[from], s[to]);
+      if (removed) await x.unblock(s[from], s[to]);
+      for (const op of ["execute", "reserve", "review"]) assert.ok((await coordinate(s, op, old)).error, `${what}: ${op}`);
+      await s.leaseDue();
+      assert.notEqual(await (await r.worker(s)).run(), "submitted", what);
+      assert.deepEqual([await s.request(), (await s.durable()).delegations, await consents(s)], [null, 0, 2], what);
+      if (!removed) {
+        // To the booker it looks like a trip without a coordinator. Their own request does not depend on one.
+        assert.deepEqual([await coordinate(s, "proposal", {}, s.booker), await s.enqueue()], [{ error: "forbidden" }, { error: "forbidden" }], what);
+        if (stage === "queued") { assert.equal((await x.trip(s.link, s.booker, "submit")).receipt?.outcome, "pending", what); continue; }
+        await x.unblock(s[from], s[to]);
+        assert.ok((await coordinate(s, "execute", old)).error, `${what}: and not after it is removed`);
+      }
+      assert.equal((await s.enqueue()).state, "queued", `${what}: the booker can give a new permission`);
+      assert.equal(await (await r.worker(s)).run(), "submitted", what);
+      await w.sweep();
+    }
+
+    // The dispatch is under way and waits for a calendar.
+    for (const removed of [false, true]) {
+      const s = await r.stop();
+      await reserve(s);
+      const args = await operation(s), calendar = await w.hold("SELECT pg_advisory_xact_lock(hashtextextended($1::text,4059))", [s.guest]), by = await w.session();
+      const waiting = coordinate(s, "execute", args, s.principal, by);
+      await w.waitingOnLock(by.pid);
+      await x.block(s.guest, s.principal);
+      if (removed) await x.unblock(s.guest, s.principal);
+      await calendar.release();
+      assert.deepEqual([await waiting, await s.request()], [{ error: "forbidden" }, null]);
+    }
+
+    // A request that was sent is answered for as before, also while the block stands.
+    const sent = await r.stop();
+    await reserve(sent);
+    const args = await operation(sent), done = await coordinate(sent, "execute", args);
+    assert.equal(done.state, "submitted");
+    await x.block(sent.booker, sent.principal);
+    for (const op of ["execute", "reconcile"]) assert.deepEqual([(await coordinate(sent, op, args)).state, (await coordinate(sent, op, args)).receipt], ["submitted", done.receipt], op);
+
+    // Only this coordinator, and only this trip's. A later block inside the party still ends the approvals.
+    const s = await r.stop(), bystander = await r.stop();
+    await x.block(s.outsider, s.principal); await x.block(s.guest, bystander.principal);
+    assert.deepEqual(await w.root.all("SELECT 1 FROM public.roam_block_endings WHERE link=ANY($1::uuid[])", [[s.link, bystander.link]]), []);
+    for (const [a, b] of [[s.guest, s.principal], [s.guest, s.booker], [s.booker, s.principal]] as const) { await x.block(a, b); await x.unblock(a, b); }
+    assert.deepEqual(await w.root.all("SELECT approvals FROM public.roam_block_endings WHERE link=$1 ORDER BY 1", [s.link]), [{ approvals: false }, { approvals: true }]);
+    assert.deepEqual([(await x.trip(s.link, s.booker, "read")).consentCount, (await s.durable()).delegations], [0, 0]);
+    assert.equal(await (await r.worker(bystander)).run(), "submitted");
+  });
+
+  // The dispatch has looked for a block and waits for its own operation. The submission inside it then applies the record
+  // and takes the permission away, but goes on, because the members' approvals stay. The last look has to see that.
+  it("a block with the coordinator that commits before the submission of a running dispatch stops it", async () => {
+    const running = async (between: (s: Delegated) => Promise<unknown>) => {
+      const s = await r.stop();
+      await reserve(s);
+      const args = await operation(s), by = await w.session();
+      const own = await w.hold("SELECT pg_advisory_xact_lock(hashtextextended($1::text||$2::text,4063))", [s.principal, s.operation]);
+      const waiting = coordinate(s, "execute", args, s.principal, by);
+      waiting.catch(() => {});
+      await w.waitingOnLock(by.pid);
+      await between(s);
+      await own.release();
+      return { s, args, done: await waiting };
+    };
+    for (const [from, to] of [["guest", "principal"], ["booker", "principal"], ["principal", "guest"]] as const) for (const removed of [false, true]) {
+      const what = `the ${from} blocks the ${to}${removed ? " and unblocks" : ""}`;
+      const { s, args, done } = await running(async (p) => { await x.block(p[from], p[to]); if (removed) await x.unblock(p[from], p[to]); });
+      assert.deepEqual([done, await s.request(), (await s.durable()).linkReceipt], [{ error: "forbidden" }, null, null], what);
+      if (!removed) await x.unblock(s[from], s[to]);
+      assert.ok((await coordinate(s, "execute", args)).error, `${what}: and not later`);
+      assert.deepEqual([await s.request(), (await s.durable()).delegations, await consents(s)], [null, 0, 2], what);
+      assert.equal((await s.enqueue()).state, "queued", `${what}: the booker can give a new permission`);
+      assert.equal(await (await r.worker(s)).run(), "submitted", what);
+      await w.sweep();
+    }
+    // The same wait without such a block changes nothing.
+    const { s, args, done } = await running((p) => x.block(p.outsider, p.principal));
+    assert.deepEqual([done.state, done.receipt?.outcome, (await s.durable()).delegations], ["submitted", "pending", 1], JSON.stringify(done));
+    assert.deepEqual(await coordinate(s, "execute", args), done);
+
+    // The reply is lost. Asking again gives the same request, also after a block with the coordinator.
+    const lost = await r.stop();
+    await reserve(lost);
+    const again = await operation(lost);
+    await w.replyLost(await w.session(), "SELECT public.roam_coordinate($1,$2,'execute',$3)", [lost.principal, lost.link, again]);
+    const made = await lost.request(), repeated = await coordinate(lost, "execute", again);
+    assert.deepEqual([repeated.state, repeated.receipt], ["submitted", made?.outcome]);
+    await x.block(lost.guest, lost.principal);
+    assert.deepEqual(await coordinate(lost, "execute", again), repeated);
+    await x.unblock(lost.guest, lost.principal);
+    assert.deepEqual([await coordinate(lost, "execute", again), await lost.request()], [repeated, made]);
+  });
+
+  it("a block with the coordinator at any moment of a dispatch: no request is begun once the block is stored", async (t) => {
+    const ready = async () => { const s = await r.stop(); await reserve(s); return { s, args: await operation(s) }; };
+    const now = (by: Caller) => by.one<Date>("SELECT clock_timestamp()");
+    // How long an ordinary dispatch takes here sets the moments that are tried.
+    let usual = 0;
+    for (let n = 0; n < 3; n++) {
+      const { s, args } = await ready(), begun = performance.now();
+      assert.equal((await coordinate(s, "execute", args)).state, "submitted");
+      usual = performance.now() - begun;
+    }
+    const by = await w.session(), other = await w.session("owner"), pairs = [["guest", "principal"], ["booker", "principal"], ["principal", "guest"]] as const;
+    const seen = { sent: 0, refused: 0, during: 0 };
+    for (let n = 0; n < 120 && seen.during < 30; n++) {
+      const { s, args } = await ready(), [from, to] = pairs[n % 3]!, wait = Math.random() * usual;
+      let running = true;
+      const dispatch = coordinate(s, "execute", args, s.principal, by).finally(() => { running = false; });
+      dispatch.catch(() => {});
+      await new Promise((done) => setTimeout(done, wait));
+      const asked = running;
+      await x.block(s[from], s[to], other);
+      if (asked && running) seen.during++;
+      const stored = await now(other), done = await dispatch, request = await s.request();
+      const what = `after ${wait.toFixed(1)} of ${usual.toFixed(1)} ms, the ${from} blocks the ${to}: ${JSON.stringify(done)}`;
+      if (request) {
+        seen.sent++;
+        assert.equal(done.state, "submitted", what);
+        assert.ok(new Date(request.at).getTime() <= stored.getTime(), `${what}: begun after the block was stored`);
+        assert.equal((await coordinate(s, "execute", args)).state, "submitted", what);
+      } else {
+        seen.refused++;
+        assert.ok(done.error === "forbidden" || done.error === "party_review_required", what);
+        assert.ok((await coordinate(s, "execute", args)).error, what);
+        assert.equal(await s.request(), null, what);
+      }
+    }
+    t.diagnostic(`${JSON.stringify(seen)}, an ordinary dispatch took ${usual.toFixed(1)} ms`);
+    assert.ok(seen.during > 0, "at least one block was stored while a dispatch ran");
+  });
+
+  // The app never does this, but the outing's own command takes any key, also the id of a review nobody sent.
+  it("a request made by hand under a review's id does not bring back approvals a block ended", async () => {
+    type Asked = { outing: string; host: string; booker: string; guest: string; principal: string; people: string[]; link: string };
+    const worlds: Array<[string, () => Promise<Asked>]> = [
+      ["an outing that needs a card", async () => { const p = await x.fresh(); return { ...p, principal: p.stop.principal }; }],
+      ["an outing in a shared moment", async () => { const { s, link, outing } = await x.inMoment(); return { ...s, link, outing }; }],
+    ];
+    const venue = (p: Asked) => w.root.one<boolean>("SELECT moment_id IS NULL AND venue IS NOT NULL FROM public.roam_occurrences WHERE id=$1", [p.outing]);
+    const ask = async (p: Asked) => x.admit(p.outing, p.booker, { action: "request", checkpoint: 1, party: 2, ...(await venue(p) ? { card: await x.card(p.outing, p.booker, 2) } : {}) }, p.link);
+    const approve = (p: Asked) => x.admit(p.outing, p.host, { action: "approve", checkpoint: 1, bookerId: p.booker, requestId: p.link, party: 2 });
+    const access = (p: Asked, actor: string, op: string) =>
+      w.root.one<Json | null>("SELECT public.roam_command_access(o,$2,$3,$4) FROM public.roam_occurrences o WHERE o.id=$1", [p.outing, actor, op, p.booker]);
+    const state = (p: Asked) => w.root.one<string>("SELECT state FROM public.roam_parties WHERE request_id=$1", [p.link]);
+    const AGAIN = { error: "party_review_required" };
+    for (const [kind, make] of worlds) {
+      for (const [from, to] of [["guest", "booker"], ["booker", "guest"], ["host", "guest"]] as const) for (const askedFirst of [false, true]) {
+        const p = await make(), what = `${kind}, the ${from} blocks the ${to} ${askedFirst ? "after" : "before"} the request`;
+        assert.equal(await venue(p), kind === worlds[0]![0], what);
+        if (askedFirst) assert.equal((await ask(p)).outcome, "pending", what);
+        await x.block(p[from], p[to]); await x.unblock(p[from], p[to]);
+        if (!askedFirst) assert.equal((await ask(p)).outcome, "pending", what);
+        // Nobody has opened the review, so the ending is only recorded.
+        assert.deepEqual(await w.root.all("SELECT cardinality(l.consented) consented,l.receipt,e.approvals FROM public.roam_trip_links l JOIN public.roam_block_endings e ON e.link=l.id WHERE l.id=$1", [p.link]),
+          [{ consented: 2, receipt: null, approvals: true }], what);
+        for (const [actor, op] of [[p.host, "approve"], [p.host, "offer"], [p.booker, "take_offer"], [p.booker, "accept_move"], [p.booker, "checkin"]] as const)
+          assert.deepEqual(await access(p, actor, op), AGAIN, `${what}: ${op}`);
+        assert.equal(await access(p, p.booker, "withdraw"), null, `${what}: the booker can still withdraw`);
+        assert.deepEqual([await approve(p), await state(p)], [AGAIN, "pending"], what);
+        // Opening the review stores the ending, and the answer stays the same until everyone has approved again.
+        assert.equal((await x.trip(p.link, p.booker, "read")).consentCount, 0, what);
+        for (const who of p.people) {
+          assert.deepEqual(await approve(p), AGAIN, what);
+          assert.equal((await x.trip(p.link, who, "consent", { checkpoint: 1 })).myConsent, true, what);
+        }
+        assert.equal((await approve(p)).outcome, "approved", what);
+      }
+      // Without a block, and after one with the coordinator, which leaves the approvals, the same request goes through.
+      for (const blocked of [false, true]) {
+        const p = await make(), what = `${kind}, ${blocked ? "a block with the coordinator" : "no block"}`;
+        if (blocked) { await x.block(p.guest, p.principal); await x.unblock(p.guest, p.principal); }
+        assert.equal((await ask(p)).outcome, "pending", what);
+        assert.deepEqual([(await approve(p)).outcome, await state(p)], ["approved", "approved"], what);
+      }
+      // While a block inside the party stands the host is refused as before, and the booker can withdraw.
+      const p = await make();
+      assert.equal((await ask(p)).outcome, "pending", kind);
+      await x.block(p.guest, p.booker);
+      assert.deepEqual(await approve(p), AGAIN, kind);
+      assert.equal((await x.admit(p.outing, p.booker, { action: "withdraw", requestId: p.link })).outcome, "withdrawn", kind);
+    }
+
+    // A review that was sent keeps its approvals, also when the record of a block that crossed the request is left over.
+    const sent = await x.fresh(), open = await w.session("owner");
+    await open.all("BEGIN");
+    await x.block(sent.guest, sent.booker, open);
+    await sent.submit();
+    await open.all("COMMIT");
+    await x.unblock(sent.guest, sent.booker);
+    assert.equal(await w.root.one("SELECT approvals FROM public.roam_block_endings WHERE link=$1", [sent.link]), true);
+    assert.equal((await sent.command(sent.host, { action: "approve", checkpoint: 1, bookerId: sent.booker, requestId: sent.link, party: 2 })).outcome, "approved");
+  });
+
+  it("a block that commits during the booker's last write takes the whole request back", async () => {
+    for (const [from, to] of [["guest", "booker"], ["host", "guest"]] as const) for (const removed of [false, true]) {
+      const p = await x.fresh(), what = `the ${from} blocks the ${to}${removed ? " and unblocks" : ""}`, by = await w.session();
+      const account = await w.hold("SELECT 1 FROM public.profiles WHERE id=$1 FOR UPDATE", [p.booker]);
+      const waiting = p.act(p.booker, "submit", {}, by);
+      waiting.catch(() => {});
+      await w.waitingOnLock(by.pid); // past the calendars and every check of who may join
+      await x.block(p[from], p[to]);
+      if (removed) await x.unblock(p[from], p[to]);
+      await account.release();
+      assert.deepEqual(await waiting, removed ? { error: "party_review_required" } : NOT_FOUND, what);
+      assert.deepEqual(await w.root.all(`SELECT (SELECT receipt FROM public.roam_trip_links WHERE id=$2) receipt,(SELECT count(*)::int FROM public.roam_parties WHERE outing_id=$1) parties,
+        (SELECT count(*)::int FROM public.roam_admission_receipts WHERE outing_id=$1 AND action_key=$2) receipts,(SELECT count(*)::int FROM public.roam_reviewed_cards WHERE outing_id=$1) cards`, [p.outing, p.link]),
+        [{ receipt: null, parties: 0, receipts: 0, cards: 0 }], `${what}: nothing of it is stored`);
+      if (!removed) await x.unblock(p[from], p[to]);
+      await approveAgain({ ...p, enqueue: () => p.stop.enqueue(p.link) }, what);
+      await p.submit();
+    }
+    // The same wait without a block changes nothing.
+    const p = await x.fresh(), by = await w.session(), account = await w.hold("SELECT 1 FROM public.profiles WHERE id=$1 FOR UPDATE", [p.booker]);
+    const waiting = p.act(p.booker, "submit", {}, by);
+    waiting.catch(() => {});
+    await w.waitingOnLock(by.pid);
+    await account.release();
+    assert.equal((await waiting).receipt?.outcome, "pending");
+  });
+
+  it("an approval after a host move takes the place of a review that a withdrawal ended", async () => {
+    const p = await x.fresh(), { outing } = await p.stop.rival();
+    const host = await w.root.one<string>("SELECT host_id FROM public.roam_occurrences WHERE id=$1", [outing]);
+    await w.root.all("UPDATE public.trip_plan_items SET creator_id=$2 WHERE id=$1", [p.item, p.guest]);
+    await p.approve();
+    // Two reviews by the guest for one outing: alone before the host moved it, and with the booker afterwards.
+    const alone = await x.review({ item: p.item, booker: p.guest, people: [p.guest] }, outing), both = randomUUID();
+    assert.equal((await x.admit(outing, host, { action: "move", checkpoint: 1, meeting: "North gate", meetUntil: new Date(Date.now() + 50 * 60_000).toISOString() })).outcome, "moved");
+    assert.equal((await x.trip(both, p.guest, "propose", { stop: p.item, version: 0, outing, checkpoint: 2, people: p.people })).id, both);
+    await p.revoke(p.guest);
+    assert.deepEqual([await x.endedBy(both), await x.endedBy(alone)], [p.link, null]);
+    // Somebody has the ended review open. The approval waits for it before it takes the outing, so nobody waits in a circle.
+    const open = await w.hold("SELECT 1 FROM public.roam_trip_links WHERE id=$1 FOR UPDATE", [both]), by = await w.session();
+    const waiting = x.trip(alone, p.guest, "consent", { checkpoint: 2 }, by);
+    waiting.catch(() => {});
+    await w.waitingOnLock(by.pid);
+    await w.root.all("BEGIN"); await w.root.all("SELECT 1 FROM public.roam_occurrences WHERE id=$1 FOR UPDATE NOWAIT", [outing]); await w.root.all("ROLLBACK");
+    await open.release();
+    const got = await waiting;
+    assert.deepEqual([got.myConsent, got.reviewedCheckpoint], [true, 2], JSON.stringify(got));
+    assert.deepEqual(await w.root.all("SELECT retired_by_request FROM public.roam_trip_links WHERE id=$1", [both]), [{ retired_by_request: p.link }]);
+    assert.equal((await x.trip(alone, p.guest, "submit")).receipt?.outcome, "pending");
+  });
+
+  it("clearing a lapsed hold never waits for a review that hold ended", async () => {
+    const p = await (await x.fresh()).approve(), busy = await x.review(p, (await p.stop.rival()).outing), free = await x.review(p, (await p.stop.rival()).outing), gone = await x.review(p, (await p.stop.rival()).outing);
+    const stored = async () => (await w.root.all<Json>("SELECT id,retired_by_request by FROM public.roam_trip_links WHERE id=ANY($1::uuid[])", [[busy, free]])).filter((l) => l.by === p.link).map((l) => l.id).sort();
+    const recorded = async () => (await w.root.all<Json>("SELECT review FROM public.roam_review_endings WHERE ended_by=$1", [p.link])).map((l) => l.review).sort();
+    await p.revoke(p.guest); await p.lapse();
+    assert.deepEqual([await stored(), await recorded()], [[], [busy, free, gone].sort()]);
+    await w.root.all("DELETE FROM public.roam_trip_links WHERE id=$1", [gone]);
+    const open = await w.hold("SELECT 1 FROM public.roam_trip_links WHERE id=$1 FOR UPDATE", [busy]), quick = await w.session();
+    await quick.all("SET lock_timeout='3s'");
+    assert.equal((await p.withdraw(randomUUID(), quick)).outcome, "withdrawn");
+    assert.deepEqual([await stored(), await recorded()], [[free], [busy]], "the free one says so itself, the open one stays recorded, and a deleted one leaves nothing");
+    await open.release();
+    for (const link of [busy, free]) assert.deepEqual(await x.trip(link, p.booker, "submit"), NOT_FOUND, "and neither can be sent");
+    assert.deepEqual([await stored(), await recorded()], [[busy, free].sort(), []], "the next use stored it");
   });
 
   it("a block touches only unsent permissions between the people it is about", async () => {
@@ -830,21 +1161,24 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
       const s = await r.stop({ enqueue: delegated }), what = `the ${from} blocks the ${to}${delegated ? ", with a permission given" : ""}`;
       assert.deepEqual(await submit(s, {}, () => x.block(s[from], s[to])), NOT_FOUND, what);
       assert.equal(await s.request(), null, `${what}: no request is made`);
-      // Afterwards the booker can submit in person. The permission a coordinator had is gone all the same.
+      // Afterwards the permission a coordinator had is gone, and so is every approval.
       await x.unblock(s[from], s[to]);
       if (delegated) {
         assert.equal(await (await r.worker(s)).run(), "needs_review", what);
         assert.deepEqual([(await s.durable()).delegations, await s.request()], [0, null], what);
       }
+      await approveAgain(s, what);
       assert.equal((await x.trip(s.link, s.booker, "submit")).receipt?.outcome, "pending", what);
     }
     // A submission that carries the coordinator's permission proves it again before it commits.
-    for (const blocked of [true, false]) {
+    for (const by of ["booker", "principal", null] as const) {
       const s = await r.stop();
       await reserve(s);
-      const sent = submit(s, { ...await operation(s), claim: null }, async () => { if (blocked) { await x.block(s.guest, s.booker); await x.unblock(s.guest, s.booker); } });
-      if (blocked) await assert.rejects(sent, { code: "R4334" }); else assert.equal((await sent).receipt?.outcome, "pending");
-      assert.equal((await s.request()) === null, blocked, "the same submission goes through without a block");
+      const sent = submit(s, { ...await operation(s), claim: null }, async () => { if (by) { await x.block(s.guest, s[by]); await x.unblock(s.guest, s[by]); } });
+      if (by === "principal") await assert.rejects(sent, { code: "R4334" }); // the approvals stand, but that permission is over
+      else if (by) assert.deepEqual(await sent, { error: "party_review_required" });
+      else assert.equal((await sent).receipt?.outcome, "pending");
+      assert.equal((await s.request()) === null, by !== null, "the same submission goes through without a block");
     }
   });
 
@@ -872,9 +1206,10 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     const s = await r.stop(), other = await r.stop();
     for (let n = 0; n < 5; n++) for (const [from, to] of [["guest", "booker"], ["booker", "guest"], ["host", "guest"]] as const) { await x.block(s[from], s[to]); await x.unblock(s[from], s[to]); }
     assert.deepEqual([await records(s), await records(other)], [1, 0]);
-    // The booker looks and delegates again in an open transaction, which removes the record. A block meanwhile must leave its own.
+    // The party approves and the booker delegates again in an open transaction, which removes the record. A block meanwhile must leave its own.
     const a = await w.session();
     await a.all("BEGIN");
+    for (const [n, who] of s.people.entries()) assert.equal((await x.trip(s.link, who, "consent", { checkpoint: 1 }, a)).consentCount, n + 1);
     const seen = await coordinate(s, "proposal", {}, s.booker, a);
     assert.equal((await a.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v", [s.booker, s.link, JSON.stringify({ checkpoint: 1, scope: seen.scope })])).state, "queued");
     await x.block(s.guest, s.booker); await x.unblock(s.guest, s.booker);
@@ -882,6 +1217,7 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     assert.equal(await records(s), 1);
     assert.equal(await (await r.worker(s)).run(), "needs_review");
     assert.deepEqual([await records(s), await s.request()], [0, null]);
+    assert.deepEqual((await s.durable()).consented, [], "the approvals given just before that block ended too");
     // A review that was sent needs no record.
     assert.equal(await (await r.worker(other)).run(), "submitted");
     await x.block(other.guest, other.booker); await x.unblock(other.guest, other.booker);
@@ -1172,9 +1508,9 @@ const CATALOG = `SELECT jsonb_object_agg(k,d) FROM (
     WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal
   UNION ALL SELECT 'relation '||c.oid::regclass,c.relkind::text||c.relrowsecurity||coalesce(c.relacl::text,'')||coalesce(CASE WHEN c.relkind='i' THEN pg_get_indexdef(c.oid) END,'')
     FROM pg_class c WHERE c.relnamespace='public'::regnamespace) x(k,d)`;
-/** The twelve owners the change edits. The city ranking and the card consumer are 4388's. */
-const EDITED = ["roam_trip_action", "roam_admission_command", "roam_coordinate", "roam_resolve_interruption", "roam_host_invites", "roam_party_view",
-  "roam_party_conflict", "roam_transition_guard", "roam_recovery_candidates", "roam_retire_competing_reviews", "roam_calendar", "roam_trip_scope"].sort();
+/** The fifteen owners the change edits. The city ranking and the card consumer are 4388's. */
+const EDITED = ["roam_trip_action", "roam_admission_command", "roam_command_access", "roam_coordinate", "roam_resolve_interruption", "roam_host_invites", "roam_party_view",
+  "roam_party_conflict", "roam_transition_guard", "roam_recovery_candidates", "roam_retire_competing_reviews", "roam_calendar", "roam_trip_scope", "trail_mixed_native", "trail_retire_unsubmitted"].sort();
 
 describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB }, () => {
   let w: World;
@@ -1266,7 +1602,7 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
       assert.equal((await r.service.one<Json>("SELECT public.roam_coordinate($1,$2,'reserve',$3) v", [s.principal, s.link, args])).state, "reserved");
       return s;
     };
-    const queued = await r.stop(), begun = await reserved(), sent = await r.stop(), free = await r.stop();
+    const queued = await r.stop(), begun = await reserved(), sent = await r.stop(), free = await r.stop(), helped = await r.stop();
     const scope = (s: { booker: string; link: string }) => r.service.one<string>("SELECT public.roam_coordinate($1,$2,'proposal','{}')->>'scope'", [s.booker, s.link]);
     const seen = new Map([[queued.link, await scope(queued)], [begun.link, await scope(begun)]]);
     // This one's request is made while its block is still on its way, so the record of the block is left over.
@@ -1276,8 +1612,9 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     assert.equal(await (await r.worker(sent)).run(), "submitted");
     await blocker.all("COMMIT");
     for (const s of [queued, begun]) await x.block(s.guest, s.booker);
+    await x.block(helped.guest, helped.principal); await x.unblock(helped.guest, helped.principal);
     for (const s of [queued, begun, sent]) await x.unblock(s.guest, s.booker);
-    assert.deepEqual((await w.root.all<Json>("SELECT link FROM public.roam_block_endings")).map((e) => e.link).sort(), [queued.link, begun.link, sent.link].sort(), "nobody has looked yet");
+    assert.deepEqual((await w.root.all<Json>("SELECT link FROM public.roam_block_endings")).map((e) => e.link).sort(), [queued.link, begun.link, sent.link, helped.link].sort(), "nobody has looked yet");
     const before = [await facts(sent), await facts(free)];
     // The same for a review that a withdrawal ended and nobody has opened since.
     const left = await (await x.fresh()).approve(), older = await x.review(left, (await left.stop.rival()).outing);
@@ -1298,8 +1635,11 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
       assert.equal(await s.request(), null, closed);
       assert.deepEqual(await r.service.one("SELECT public.roam_core_enqueue($1,$2,$3) v", [s.booker, s.link, JSON.stringify({ checkpoint: 1, scope: seen.get(s.link) })]),
         { error: "party_review_required" }, "a delegation that was still on its way");
-      assert.equal((await s.enqueue()).state, "queued", "the booker can delegate again");
+      assert.deepEqual(await x.trip(s.link, s.booker, "submit"), { error: "party_review_required" }, "the approvals are over too");
+      for (const who of s.people) assert.equal((await x.trip(s.link, who, "consent", { checkpoint: 1 })).myConsent, true);
+      assert.equal((await s.enqueue()).state, "queued", "the party can approve and the booker can delegate again");
     }
+    assert.deepEqual([(await helped.durable()).delegations, (await helped.durable()).consented.length], [0, 2], "a block with the coordinator ended only that permission");
     assert.equal(await (await r.worker(free)).run(), "submitted");
   });
 
@@ -1314,8 +1654,8 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     await w.root.all("UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [removed.trip, removed.guest]);
     assert.equal((await moving.move()).outcome, "moved");
     assert.equal((await moving.consent(moving.booker, 2)).consentCount, 1);
-    const delegated = await r.stop(), free = await r.stop();
-    await x.block(delegated.guest, delegated.booker);
+    const delegated = await r.stop(), free = await r.stop(), helped = await r.stop();
+    await x.block(delegated.guest, delegated.booker); await x.block(helped.guest, helped.principal);
     const moment = await x.inMoment(), apart = await x.inMoment();
     await x.block(moment.people.owner, moment.people.guest);
     await x.block(apart.people.owner, apart.people.host); // no member is kept out
@@ -1339,6 +1679,11 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     await x.unblock(delegated.guest, delegated.booker);
     assert.equal(await (await r.worker(delegated)).run(), "needs_review");
     assert.equal(await delegated.request(), null, "the permission from before the block is not used");
+    assert.deepEqual([(await delegated.durable()).consented, (await free.durable()).consented.length], [[], 2], "nor are the approvals");
+    assert.deepEqual(await x.trip(delegated.link, delegated.booker, "submit"), { error: "party_review_required" });
+    await x.unblock(helped.guest, helped.principal);
+    assert.equal(await (await r.worker(helped)).run(), "needs_review");
+    assert.deepEqual([await helped.request(), (await helped.durable()).consented.length], [null, 2], "a block with the coordinator ended only that permission");
     assert.equal(await (await r.worker(free)).run(), "submitted", "a permission nobody blocked still works");
     await x.unblock(moment.people.owner, moment.people.guest);
     assert.equal(await (await r.worker(moment.s)).run(), "needs_review");

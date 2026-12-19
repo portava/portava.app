@@ -546,7 +546,7 @@ describe("committed owner checks for the release through 4391", () => {
     for (const b of changed.blocks) assert.ok(sqlOf(b.file).includes(b.text));
   });
   it("selects only the last recorded coordinator and account protocol", () => {
-    for (const [n, expected] of [["4323","4d02ec8"],["4330","3122364"],["4334","6acdc28"],["4343","e51ac01"],["4363","a9efc98"],["4391","1b4da8e"]] as const) {
+    for (const [n, expected] of [["4323","4d02ec8"],["4330","3122364"],["4334","6acdc28"],["4343","e51ac01"],["4363","a9efc98"],["4391","48d699e"]] as const) {
       const result = plan(ORDER.filter(f => f.slice(0,4) <= n));
       const checks = result.blocks.filter(b => b.file.startsWith("4323_"));
       assert.equal(checks.length, 2);

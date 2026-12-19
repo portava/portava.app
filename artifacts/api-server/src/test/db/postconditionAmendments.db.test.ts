@@ -231,8 +231,18 @@ describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
       "party_view(roam_parties,roam_occurrences,timestamptz)", "party_conflict(roam_occurrences,uuid,uuid)",
       "transition_guard(roam_occurrences,text,uuid,jsonb,uuid)", "recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)",
       "retire_competing_reviews(uuid,uuid,uuid)", "record_withdrawal(roam_trip_links,roam_occurrences,uuid)",
-      "person_freed(uuid,uuid)", "block_ends_delegation()", "trip_scope(roam_trip_links)", "store_review_endings(uuid[])", "settle_withdrawal()",
+      "person_freed(uuid,uuid)", "block_ends_delegation()", "command_access(roam_occurrences,uuid,text,uuid)", "trip_scope(roam_trip_links)", "store_review_endings(uuid[])", "settle_withdrawal()",
+      "block_reach(roam_trip_links,uuid,uuid)", "apply_block_endings(roam_trip_links)",
     ].map(owner => ["4391", `ALTER FUNCTION public.roam_${owner} SET work_mem='8MB';`, `grants: public.roam_${owner.split("(")[0]}(`] as const),
+    ...["mixed_native(trail_mixed_recoveries)", "retire_unsubmitted(trail_mixed_recoveries,jsonb)"]
+      .map(owner => ["4391", `ALTER FUNCTION public.trail_${owner} SET work_mem='8MB';`, `grants: public.trail_${owner.split("(")[0]}(`] as const),
+    ...["ADD FOREIGN KEY (review) REFERENCES public.roam_trip_links", "ADD UNIQUE (review)", "ADD PRIMARY KEY (review)"]
+      .map(key => ["4391", `ALTER TABLE public.roam_review_endings ${key};`, "A key would make a withdrawal or a block wait"] as const),
+    ["4391", "ALTER TABLE public.roam_block_endings ADD FOREIGN KEY (link) REFERENCES public.roam_trip_links;", "A key would make a withdrawal or a block wait"],
+    ["4391", "CREATE UNIQUE INDEX ON public.roam_block_endings(link);", "A key would make a withdrawal or a block wait"],
+    ...["roam_review_endings_review", "roam_review_endings_ended_by", "roam_block_endings_link", "roam_unsent_review_people"]
+      .map(index => ["4391", `DROP INDEX public.${index};`, "A lookup of ended reviews has no valid index"] as const),
+    ["4391", "UPDATE pg_index SET indisvalid=false WHERE indexrelid='public.roam_unsent_review_people'::regclass;", "A lookup of ended reviews has no valid index"],
     ["4391", "GRANT EXECUTE ON FUNCTION public.roam_person_freed(uuid,uuid) TO service_role;", "Unexpected committed definition"],
     ["4391", "ALTER TABLE public.blocks DISABLE TRIGGER roam_block_ends_delegation;", "Unexpected committed block trigger"],
     ["4391", `CREATE OR REPLACE TRIGGER roam_retire_alternates AFTER UPDATE OF state ON public.roam_parties

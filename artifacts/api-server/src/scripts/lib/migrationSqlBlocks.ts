@@ -740,18 +740,18 @@ const committedChecks: Record<string, { sha256: string; line: number; owners: Co
     owners: [
     ],
   },
-  // Its guard expects the twelve owners it replaces. Afterwards, check what it installed.
+  // Its guard expects the fifteen owners it replaces. Afterwards, check what it installed.
   // The length of the hold is still to be decided, so roam_withdrawal_hold_seconds() is checked below without its value.
   "4391_roam_withdrawal_hold.sql": {
-    sha256: "0aed2c92ea5c963aa77f8c7806d4ad6a0aae83c52e584d3c1a62673e29ca825a", line: 18,
+    sha256: "b2ad05e1d368a4e13d6ebbf1f8814d217e6f8f45a2da58d82b96563ce36c19cf", line: 19,
     owners: [
-      ["public.roam_trip_action(uuid,uuid,text,jsonb)", "d0a89361d87046aea4f3ff7a76b652ffc52868a0f4f96e30b5a995cc34964791"],
+      ["public.roam_trip_action(uuid,uuid,text,jsonb)", "ad91bf3ec8f62791724fbbb4316acc94f3164cb3b602919f45efa09c57e06572"],
       ["public.roam_admission_command(uuid,uuid,uuid,jsonb)", "ed2a8a34336643923e68e568a2b4f52ffaa3c7ed01fbc2ba0618e45620f52b99"],
-      ["public.roam_coordinate(uuid,uuid,text,jsonb)", "1b4da8ecfc0daff2b158e7424df1362ee29425211c542b35a717a9a80f28e0e6"],
+      ["public.roam_coordinate(uuid,uuid,text,jsonb)", "48d699ee4ec024ce0ab2aee122dfe8a7e91c4a5a4ba3f688ea9c59c7e8484040"],
       ["public.roam_calendar(uuid,text,uuid)", "124c33c3382f58c84ee6dfe40365eb8619d8bd68f387b41fdfcdc9b26abbf0b5"],
       ["public.roam_resolve_interruption(uuid,uuid,uuid)", "f95be4ae716546ee718cdb8d18ecae3b23cf1c4e988edcdfb6785f03f200fffd"],
       ["public.roam_host_invites(uuid,uuid,jsonb)", "d095e03e50604bce77707eb2bd8e61f0419a3a2cd03eff47a4008a3010852295"],
-      ["public.roam_my_withdrawals(uuid)", "015597f24846d73febd1f29438f4fc65e23c270d308afe40e525f7a8f3bf80b5"],
+      ["public.roam_my_withdrawals(uuid)", "cd81bf235f530144d263c1528342222b71d4dcaf50c2ee488ac86737362e04d6"],
       ["public.roam_party_view(public.roam_parties,public.roam_occurrences,timestamptz)", "06e998f4af9ccb40b231233ed83cc835ee4e10ccee9c431eb32ba604e2ee6900", "private"],
       ["public.roam_party_conflict(public.roam_occurrences,uuid,uuid)", "c03b554ba6deafd778a0431b84746de133e81ff3f0db28c023fe80a4e94be05d", "private"],
       ["public.roam_transition_guard(public.roam_occurrences,text,uuid,jsonb,uuid)", "1c0a64af8f5ec7b92ee7dac475dea818d422df03106069334c3229dd1859509e", "private"],
@@ -759,16 +759,21 @@ const committedChecks: Record<string, { sha256: string; line: number; owners: Co
       ["public.roam_retire_competing_reviews(uuid,uuid,uuid)", "126200da3c78d0c2edd2ed4510da825cc2bfdd344f3fea8f5377671cd2801d96", "private"],
       ["public.roam_record_withdrawal(public.roam_trip_links,public.roam_occurrences,uuid)", "b07549242f08c128ed854989672fe1dbc4845ec12c0c48594ae06292473a6637", "private"],
       ["public.roam_person_freed(uuid,uuid)", "515dd7d81d0e2ccf8b65c31fedd2a85dda091e9970161dbdac83225e5b17baaa", "private"],
-      ["public.roam_block_ends_delegation()", "0e5524a17bb5480bdd17106e611ec88d0af3d2a2fe02f1715a9d61f4be065d5d", "private"],
+      ["public.roam_block_ends_delegation()", "956270f33873545cc202b63f83402af560528afa70e7524f98c04f3f63d0cee1", "private"],
+      ["public.roam_command_access(public.roam_occurrences,uuid,text,uuid)", "9a533652700a62f95570aad0fe1a7a99e788c8e77a6f970d3bd9a75dbc5f7d4f", "private"],
       ["public.roam_trip_scope(public.roam_trip_links)", "9d8a72ec0094a142c04def874f78448901c772ab66eac02816c36f8c2d23b7c5", "private"],
       ["public.roam_store_review_endings(uuid[])", "d5b205f25111e0384408ae5b311ab2dd5b184c89e5d02df790e9883167e2ce09", "private"],
-      ["public.roam_settle_withdrawal()", "544a94cd11568c997e8e202c9dbd83e09f33b99c04a0aa5d2b1734e74e6f113c", "private"],
+      ["public.roam_settle_withdrawal()", "a92f298db1d78b426ae52f02da8116c763ab8260c2060002d73d1ff4f5e551c1", "private"],
+      ["public.roam_block_reach(public.roam_trip_links,uuid,uuid)", "d4e071e193b912fa8c3819326cf5e3a5007a001c1eb4aff1e6aa6c44a29cfa10", "private"],
+      ["public.roam_apply_block_endings(public.roam_trip_links)", "1d7612c16df479a4de04554679957883b0c78607c55e109ba0e501bfe811a7dc", "private"],
+      ["public.trail_mixed_native(public.trail_mixed_recoveries)", "644e1497cc564c605adbdfe9aca60016cf7871003d6f1d997a26e19c6f416daf"],
+      ["public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "ec9b6a1b9a1d1cb2312266c0d364d549301a67acd1efab7add945095603de700", "private"],
     ],
   },
 };
 const laterOwners: Record<string, readonly (readonly [string, string])[]> = {
   "4323_roam_coordinator_expiry.sql": [
-    ["4391_roam_withdrawal_hold.sql", "1b4da8ecfc0daff2b158e7424df1362ee29425211c542b35a717a9a80f28e0e6"],
+    ["4391_roam_withdrawal_hold.sql", "48d699ee4ec024ce0ab2aee122dfe8a7e91c4a5a4ba3f688ea9c59c7e8484040"],
     ["4363_roam_dispatch_withdrawal.sql", "a9efc98fbbd64326ca7ae561a3e15f3a3b0b24bc6eab75c0fc62bbfea3f67cf5"],
     ["4343_roam_trip_access.sql", "e51ac01aa75cc25607ed68c4550b3fc065561afb0e99c4b1754f33a0af168530"],
     ["4334_trail_dispatch_owner.sql", "6acdc28db5cbff4fd779cacb4e1d17e31587321cc8c323525d0d31efaee6bdfa"],
@@ -842,6 +847,17 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
         WHERE c.conrelid='public.roam_consent_withdrawals'::regclass AND c.contype='f' AND c.confdeltype='c' AND c.convalidated
           AND ((a.attname='person' AND c.confrelid='public.profiles'::regclass) OR (a.attname='link' AND c.confrelid='public.roam_trip_links'::regclass))) <> 2
       THEN RAISE EXCEPTION 'A withdrawal would outlive its review or its person'; END IF;
+      IF EXISTS (SELECT FROM pg_constraint c WHERE c.conrelid IN ('public.roam_review_endings'::regclass,'public.roam_block_endings'::regclass) AND c.contype IN ('f','p','u','x'))
+        OR EXISTS (SELECT FROM pg_index i WHERE i.indrelid IN ('public.roam_review_endings'::regclass,'public.roam_block_endings'::regclass) AND (i.indisunique OR i.indisexclusion))
+      THEN RAISE EXCEPTION 'A key would make a withdrawal or a block wait'; END IF;
+      IF EXISTS (SELECT FROM (VALUES
+        ('public.roam_review_endings_review','public.roam_review_endings',' USING btree (review)'),
+        ('public.roam_review_endings_ended_by','public.roam_review_endings',' USING btree (ended_by)'),
+        ('public.roam_block_endings_link','public.roam_block_endings',' USING btree (link)'),
+        ('public.roam_unsent_review_people','public.roam_trip_links',' USING gin (people) WHERE ((receipt IS NULL) AND (retired_by_request IS NULL))')
+      ) AS wanted(name,of,terms) WHERE NOT EXISTS (SELECT FROM pg_index i WHERE i.indexrelid=to_regclass(wanted.name) AND i.indrelid=to_regclass(wanted.of)
+        AND i.indisvalid AND i.indisready AND right(pg_get_indexdef(i.indexrelid),length(wanted.terms))=wanted.terms))
+      THEN RAISE EXCEPTION 'A lookup of ended reviews has no valid index'; END IF;
       IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.roam_withdrawal_hold_seconds()') AND p.prorettype='integer'::regtype
         AND NOT EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) AS api(role) WHERE has_function_privilege(api.role,p.oid,'EXECUTE')))
       THEN RAISE EXCEPTION 'Unexpected definition or grants of the hold length'; END IF;

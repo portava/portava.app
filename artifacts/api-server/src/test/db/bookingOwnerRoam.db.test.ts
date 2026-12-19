@@ -745,9 +745,9 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     await held.arrived();
     await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.guest, s.booker]);
     let d = await s.durable();
-    // The block only records that the review's permission has ended. The coordinator applies it at its next call.
-    assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_block_endings WHERE link=$1", [s.link]), 1);
-    assert.deepEqual([d.consented.length, d.delegations], [2, 1], "the block changes nobody's approval");
+    // The block only records that the review's approvals and permission have ended. The next call for the review applies it.
+    assert.deepEqual(await w.root.all("SELECT approvals FROM public.roam_block_endings WHERE link=$1", [s.link]), [{ approvals: true }]);
+    assert.deepEqual([d.consented.length, d.delegations], [2, 1], "nothing is stored on the review itself yet");
     // The link is out of scope while the block stands. A withdrawal is taken all the same, and answers with nothing else.
     for (const who of [s.guest, s.booker]) assert.deepEqual(await s.action(who, "revoke"), { id: s.link, myConsent: false, revoked: true });
     assert.deepEqual(await s.action(s.guest, "consent", { checkpoint: 1 }), { error: "not_found" });

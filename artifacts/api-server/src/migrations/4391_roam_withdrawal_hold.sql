@@ -3,9 +3,10 @@ BEGIN;
 -- A. A member can always withdraw consent and a booker can always withdraw a request. A guest who withdraws from a
 --    submitted party is no longer committed to that outing, and is checked for overlap again before re-approving.
 -- B. After a withdrawal from an approved party its places are held for roam_withdrawal_hold_seconds(), then released.
--- C. A block that keeps a member out of the outing ends an unsent coordinator delegation for good: between two members,
---    or between a member and the host or, for a shared moment, the moment's owner.
---    While the block stands nobody can send the request, not even a booker whose own submission was already waiting.
+-- C. A block ends every booking permission that was not used yet, for good. Between two members, or between a member and
+--    the host or the moment's owner, it ends the members' approvals of every unsent review and the coordinator's
+--    permission. While it stands nobody can send the request, not even a booker whose own submission was already waiting.
+--    Between a member and the coordinator it ends that coordinator's permission. A request already sent stays.
 -- The saved calendar (4389) says confirmed only while check-in and the trip review accept the whole party.
 -- A hold after a withdrawal is state='reconfirm' with the party already on the outing's CURRENT checkpoint. A host
 -- move leaves the party on an older checkpoint, so no other path makes that pair. Every existing reader already
@@ -32,6 +33,9 @@ BEGIN
   ('public.roam_transition_guard(public.roam_occurrences,text,uuid,jsonb,uuid)',false,'a3dcac875207b7de1e766958ace07702fbfe670b0f455af7c83082a85e35273d',NULL),
   ('public.roam_recovery_candidates(uuid,uuid,uuid,uuid,text,timestamptz,jsonb)',false,'c209300a68d2c6c4967bb094024c6708de771591377a092791c698ff2528ebd0',NULL),
   ('public.roam_retire_competing_reviews(uuid,uuid,uuid)',false,'f2e82be7f47d2f69ee2cc5e1e8ecb51e894671d9a5c3ad7979844b1cdafe65f9',NULL),
+  ('public.trail_mixed_native(public.trail_mixed_recoveries)',true,'201dca05aafc5cf2444f730d504162799927cf7f676edbeee2062367a061cae1',NULL),
+  ('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)',false,'e6e625c812bf62f6f763cee5927cc8d942aff4a0a4ed35b5079ed01220bcf91a',NULL),
+  ('public.roam_command_access(public.roam_occurrences,uuid,text,uuid)',false,'16a875e56d201aa1fcfda2cad7821bf2cc75e75c92bd5da39e79dc5884905d7b',NULL),
   ('public.roam_trip_scope(public.roam_trip_links)',false,'845c162dda4b6e42228c40e2f193ed713560046e49068ba61304f8d04ccf964b',NULL)
  ) AS owners(signature,definer,digest,standalone) LOOP
   IF NOT EXISTS(SELECT FROM pg_proc WHERE oid=item.signature::regprocedure AND prosecdef=item.definer
@@ -147,8 +151,9 @@ BEGIN
   AND n.created_at>t-make_interval(secs=>public.roam_withdrawal_hold_seconds())
   AND n.event_type='roam.party_places_held' AND n.metadata->>'requestId'=l.id::text);
 END $$;
--- A party that is approved again no longer needs its notice. One that closes stores the endings it caused, which a
--- paired replacement looks for. The name sorts after roam_retire_alternates, so the stop's 4330 lock still comes first.
+-- A party that is approved again no longer needs its notice. One that closes stores the endings it caused. It holds the
+-- outing, so it takes only the reviews that nobody has locked. The others stay recorded, which every reader honours, and
+-- are stored when they are next used. The name sorts after roam_retire_alternates, so the stop's 4330 lock comes first.
 CREATE FUNCTION public.roam_settle_withdrawal() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 BEGIN
@@ -158,7 +163,9 @@ BEGIN
     AND n.event_type='roam.party_places_held' AND n.metadata->>'requestId'=NEW.request_id::text AND n.dismissed_at IS NULL
    FOR NO KEY UPDATE SKIP LOCKED);
  ELSE
-  PERFORM public.roam_store_review_endings(ARRAY(SELECT e.review FROM public.roam_review_endings e WHERE e.ended_by=OLD.request_id));
+  PERFORM public.roam_store_review_endings(ARRAY(SELECT l.id FROM public.roam_trip_links l WHERE l.id IN (
+   SELECT e.review FROM public.roam_review_endings e WHERE e.ended_by=OLD.request_id) FOR NO KEY UPDATE SKIP LOCKED));
+  DELETE FROM public.roam_review_endings e WHERE e.ended_by=OLD.request_id AND NOT EXISTS(SELECT FROM public.roam_trip_links l WHERE l.id=e.review);
  END IF;
  RETURN NULL;
 END $$;
@@ -169,6 +176,56 @@ CREATE TRIGGER roam_settle_withdrawal AFTER UPDATE OF state ON public.roam_parti
 REVOKE ALL ON FUNCTION public.roam_withdrawal_hold_seconds(),public.roam_person_freed(uuid,uuid),
  public.roam_store_review_endings(uuid[]),public.roam_settle_withdrawal(),
  public.roam_record_withdrawal(public.roam_trip_links,public.roam_occurrences,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- A block must never wait for a booking or fail because of one. So it only records the unsent reviews it ends, and takes
+-- no lock on a review, an outing or an account. No foreign key and no unique key: checking one could wait for the review
+-- or for another block. Removing the block does not remove the record. approvals: the block also ended the members'
+-- approvals; otherwise it was with the coordinator and ended only that permission.
+CREATE TABLE public.roam_block_endings (link uuid NOT NULL,approvals boolean NOT NULL);
+CREATE INDEX roam_block_endings_link ON public.roam_block_endings(link);
+ALTER TABLE public.roam_block_endings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.roam_block_endings FROM PUBLIC,anon,authenticated,service_role;
+-- What a block between these two people ends in a review: true for the approvals and the coordinator's permission, false
+-- for that permission only, and NULL for nothing. A manager can host an outing in somebody else's moment; a block with
+-- the moment's owner closes the outing just the same.
+CREATE FUNCTION public.roam_block_reach(l public.roam_trip_links,one uuid,other uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT CASE
+  WHEN NOT l.people && ARRAY[one,other] THEN NULL
+  WHEN EXISTS(SELECT FROM public.roam_occurrences o LEFT JOIN public.shared_moments moment ON moment.id=o.moment_id
+   WHERE o.id=l.outing_id AND one=ANY(l.people||o.host_id||moment.owner_id) AND other=ANY(l.people||o.host_id||moment.owner_id)) THEN true
+  WHEN EXISTS(SELECT FROM (SELECT c.principal FROM public.trip_plan_items s JOIN public.roam_trip_coordinators c ON c.trip=s.trip_id WHERE s.id=l.stop_id
+    UNION ALL SELECT g.principal FROM public.roam_delegations g WHERE g.link=l.id) c
+   WHERE (one=ANY(l.people) AND other=c.principal) OR (other=ANY(l.people) AND one=c.principal)) THEN false END
+$$;
+-- Applies the record to the review itself. The caller holds the review's lock. Everybody can approve again afterwards.
+CREATE FUNCTION public.roam_apply_block_endings(l public.roam_trip_links) RETURNS public.roam_trip_links
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE whole boolean;
+BEGIN
+ WITH gone AS (DELETE FROM public.roam_block_endings e WHERE e.link=l.id RETURNING e.approvals) SELECT bool_or(gone.approvals) INTO whole FROM gone;
+ IF whole IS NOT NULL AND l.receipt IS NULL THEN
+  UPDATE public.roam_trip_links SET consented=CASE WHEN whole THEN '{}' ELSE consented END,roster_revision=gen_random_uuid() WHERE id=l.id RETURNING * INTO l;
+  PERFORM public.roam_fence_delegation(l.id);
+ END IF;
+ RETURN l;
+END $$;
+CREATE FUNCTION public.roam_block_ends_delegation() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+BEGIN
+ INSERT INTO public.roam_block_endings(link,approvals)
+ SELECT l.id,ended.approvals FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
+  CROSS JOIN LATERAL (SELECT public.roam_block_reach(l,NEW.blocker_id,NEW.blocked_id) AS approvals) ended
+  -- One waiting record per review that says as much is enough. One that is being removed now is locked, skipped, and written again.
+  LEFT JOIN LATERAL (SELECT true AS kept FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals>=ended.approvals LIMIT 1 FOR KEY SHARE SKIP LOCKED) known ON true
+  WHERE l.receipt IS NULL AND l.retired_by_request IS NULL AND l.people && ARRAY[NEW.blocker_id,NEW.blocked_id]
+   AND o.active AND o.ends_at>clock_timestamp() AND ended.approvals IS NOT NULL AND known.kept IS NULL;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.roam_block_ends_delegation(),public.roam_block_reach(public.roam_trip_links,uuid,uuid),
+ public.roam_apply_block_endings(public.roam_trip_links) FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER roam_block_ends_delegation AFTER INSERT ON public.blocks
+ FOR EACH ROW EXECUTE FUNCTION public.roam_block_ends_delegation();
 
 DO $patch$
 DECLARE change record; body text;
@@ -228,7 +285,22 @@ BEGIN
   PERFORM public.roam_store_review_endings(ARRAY[l.id]);
   SELECT * INTO l FROM public.roam_trip_links WHERE id=link_key;
  END IF;
+ l:=public.roam_apply_block_endings(l);
  SELECT * INTO s FROM public.trip_plan_items WHERE id=l.stop_id FOR SHARE;$b$),
+  -- After a host move an approval puts this review in the place of another one. An ended one must give it up first.
+  -- All of them are locked in id order and before the outing.
+  ('public.roam_trip_action(uuid,uuid,text,jsonb)',
+   $a$SELECT * INTO l FROM public.roam_trip_links WHERE id=link_key FOR UPDATE;$a$,
+   $b$IF op='consent' THEN
+  SELECT array_agg(k.id) INTO selected FROM public.roam_trip_links mine JOIN public.roam_trip_links k ON k.id<>mine.id
+    AND k.stop_id=mine.stop_id AND k.stop_version=mine.stop_version AND k.outing_id=mine.outing_id AND k.booker=mine.booker
+   JOIN public.roam_review_endings e ON e.review=k.id WHERE mine.id=link_key AND actor=ANY(mine.people);
+  IF selected IS NOT NULL THEN
+   PERFORM 1 FROM public.roam_trip_links k WHERE k.id=ANY(selected||link_key) ORDER BY k.id FOR UPDATE;
+   PERFORM public.roam_store_review_endings(selected);
+  END IF;
+ END IF;
+ SELECT * INTO l FROM public.roam_trip_links WHERE id=link_key FOR UPDATE;$b$),
   ('public.roam_trip_action(uuid,uuid,text,jsonb)',
    $a$IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"not_found"}'; END IF;$a$,
    $b$authorized:=public.roam_trip_scope(l);
@@ -267,6 +339,28 @@ BEGIN
    $a$IF EXISTS(SELECT FROM unnest(l.people) person WHERE public.roam_party_conflict(o,person,NULL)) THEN$a$,
    $b$IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"not_found"}'; END IF;
    IF EXISTS(SELECT FROM unnest(l.people) person WHERE public.roam_party_conflict(o,person,NULL)) THEN$b$),
+  -- The admission can wait too. Look once more after the last write and take the whole request back if the permission is gone.
+  ('public.roam_trip_action(uuid,uuid,text,jsonb)',
+   $a$IF o.venue IS NOT NULL THEN
+    INSERT INTO public.roam_reviewed_cards(outing_id,viewer,party,checkpoint,venue,city,expires_at,lane)
+    SELECT o.id,actor,cardinality(l.people),l.checkpoint,o.venue,v.city,least(o.meet_until,o.request_until),'trip' FROM public.places v WHERE v.id=o.venue RETURNING roam_reviewed_cards.token INTO token;
+   END IF;
+   result:=public.roam_admission_command(o.id,actor,l.id,jsonb_strip_nulls(jsonb_build_object('action','request','checkpoint',l.checkpoint,'party',cardinality(l.people),'card',token)));
+   IF result?'error' THEN RETURN result; END IF;
+   UPDATE public.roam_trip_links SET receipt=result WHERE id=l.id RETURNING * INTO l;$a$,
+   $b$BEGIN
+   IF o.venue IS NOT NULL THEN
+    INSERT INTO public.roam_reviewed_cards(outing_id,viewer,party,checkpoint,venue,city,expires_at,lane)
+    SELECT o.id,actor,cardinality(l.people),l.checkpoint,o.venue,v.city,least(o.meet_until,o.request_until),'trip' FROM public.places v WHERE v.id=o.venue RETURNING roam_reviewed_cards.token INTO token;
+   END IF;
+   result:=public.roam_admission_command(o.id,actor,l.id,jsonb_strip_nulls(jsonb_build_object('action','request','checkpoint',l.checkpoint,'party',cardinality(l.people),'card',token)));
+   IF result?'error' THEN RETURN result; END IF;
+   UPDATE public.roam_trip_links SET receipt=result WHERE id=l.id RETURNING * INTO l;
+   IF NOT public.roam_trip_scope(l) OR EXISTS(SELECT FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals) THEN RAISE SQLSTATE 'R4391'; END IF;
+   EXCEPTION WHEN SQLSTATE 'R4391' THEN
+    IF public.roam_trip_scope(l) THEN RETURN '{"error":"party_review_required"}'; END IF;
+    RETURN '{"error":"not_found"}';
+   END;$b$),
   ('public.roam_admission_command(uuid,uuid,uuid,jsonb)',
    $a$IF NOT FOUND OR NOT public.roam_can_view(o,p_actor) THEN RETURN '{"error":"not_found"}'; END IF;$a$,
    $b$IF NOT FOUND OR NOT (public.roam_can_view(o,p_actor) OR (op='withdraw' AND subject=p_actor AND EXISTS(
@@ -286,23 +380,35 @@ BEGIN
    $a$detail:=public.roam_read_admission(o.id,p_actor,NULL);$a$,
    $b$IF NOT public.roam_can_view(o,p_actor) THEN RETURN jsonb_build_object('receipt',saved.outcome,'current',NULL::jsonb); END IF;
  detail:=public.roam_read_admission(o.id,p_actor,NULL);$b$),
-  -- A block only records which unsent reviews it ends. The coordinator applies that here, under the review's own lock.
+  -- A block only records which unsent reviews it ends. That is applied here, under the review's own lock.
   ('public.roam_coordinate(uuid,uuid,text,jsonb)',
    $a$IF op='undelegate' AND actor=l.booker THEN$a$,
-   $b$DELETE FROM public.roam_block_endings WHERE link=l.id;
- IF FOUND AND l.receipt IS NULL THEN
-  UPDATE public.roam_trip_links SET roster_revision=gen_random_uuid() WHERE id=l.id RETURNING * INTO l;
-  PERFORM public.roam_fence_delegation(l.id);
- ELSIF FOUND AND op='review' THEN
+   $b$IF EXISTS(SELECT FROM public.roam_block_endings WHERE link=l.id) THEN
+  l:=public.roam_apply_block_endings(l);
   -- A submission proves its permission through this read before it commits.
-  RETURN '{"error":"party_review_required"}';
+  IF op='review' AND l.receipt IS NOT NULL THEN RETURN '{"error":"party_review_required"}'; END IF;
  END IF;
  IF op='undelegate' AND actor=l.booker THEN$b$),
+  -- While a member and the coordinator have a block this coordinator is given nothing and sends nothing, as if the trip
+  -- had none. What was already sent can still be read and closed.
+  ('public.roam_coordinate(uuid,uuid,text,jsonb)',
+   $a$IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"review_selection_again"}';END IF;$a$,
+   $b$IF (op IN ('proposal','delegate','review') OR (op IN ('reserve','execute') AND l.receipt IS NULL)) AND EXISTS(SELECT FROM public.blocks b
+   WHERE (b.blocker_id=grant_row.principal AND b.blocked_id=ANY(l.people)) OR (b.blocked_id=grant_row.principal AND b.blocker_id=ANY(l.people))) THEN RETURN '{"error":"forbidden"}'; END IF;
+ IF NOT public.roam_trip_scope(l) THEN RETURN '{"error":"review_selection_again"}';END IF;$b$),
   ('public.roam_coordinate(uuid,uuid,text,jsonb)',
    $a$-- reserve and execute can wait again inside the native owner, including on$a$,
    $b$-- A block stored while this call waited ends the permission too, even if it has already been removed.
- IF op='execute' AND l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_block_endings WHERE link=l.id) THEN RAISE SQLSTATE 'R4323'; END IF;
+ -- The submission applies the record itself if it was already there. Then the permission is gone and no record is left.
+ IF op='execute' AND l.receipt IS NULL AND (EXISTS(SELECT FROM public.roam_block_endings WHERE link=l.id)
+  OR NOT EXISTS(SELECT FROM public.roam_delegations WHERE link=l.id AND principal=actor AND review=digest)) THEN RAISE SQLSTATE 'R4323'; END IF;
  -- reserve and execute can wait again inside the native owner, including on$b$),
+  -- A booker can also send a request under the review's own id without sending the review. Approvals that a block ended
+  -- do not count there either, also while that is only recorded.
+  ('public.roam_command_access(public.roam_occurrences,uuid,text,uuid)',
+   $a$OR NOT public.roam_trip_scope(l)) THEN RETURN '{"error":"party_review_required"}'; END IF;$a$,
+   $b$OR NOT public.roam_trip_scope(l)
+   OR (l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals))) THEN RETURN '{"error":"party_review_required"}'; END IF;$b$),
   -- The saved calendar. Check-in's own rule decides whether the party review is valid. Trips' reader of finished
   -- approvals adds a party that checked in before the host moved, which that rule does not cover.
   ('public.roam_calendar(uuid,text,uuid)',
@@ -325,7 +431,23 @@ BEGIN
   -- During a hold the booker still reads the party as approved.
   ('public.roam_admission_command(uuid,uuid,uuid,jsonb)',
    $a$WHEN entry.party<>qty THEN 'party_mismatch' ELSE entry.state END$a$,
-   $b$WHEN entry.party<>qty THEN 'party_mismatch' WHEN entry.state='reconfirm' THEN 'approved' ELSE entry.state END$b$)
+   $b$WHEN entry.party<>qty THEN 'party_mismatch' WHEN entry.state='reconfirm' THEN 'approved' ELSE entry.state END$b$),
+  -- A paired replacement waits for the original party. Somebody who was freed, or whose other party ran out of time, is
+  -- not taken by that other party.
+  ('public.trail_mixed_native(public.trail_mixed_recoveries)',
+   $a$AND other.state IN ('pending','approved','checked_in','held','reconfirm','waitlisted')
+ AND (other.booker_id=ANY(l.people) OR linked.people&&l.people)),$a$,
+   $b$AND (other.state IN ('approved','checked_in') OR (other.state IN ('pending','held','reconfirm','waitlisted') AND other.deadline>clock_timestamp()))
+ AND (other.booker_id=ANY(l.people) OR EXISTS(SELECT FROM unnest(linked.people) person WHERE person=ANY(l.people) AND NOT public.roam_person_freed(linked.id,person)))),$b$),
+  -- Its unused review can be ended and only recorded so far. It is stored here, under the lock this call already takes.
+  ('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)',
+   $a$AND l.retired_by_request=(original->>'link')::uuid FOR UPDATE OF l,j NOWAIT;$a$,
+   $b$AND (l.retired_by_request=(original->>'link')::uuid OR (l.retired_by_request IS NULL AND EXISTS(
+  SELECT FROM public.roam_review_endings e WHERE e.review=l.id AND e.ended_by=(original->>'link')::uuid))) FOR UPDATE OF l,j NOWAIT;$b$),
+  ('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)',
+   $a$PERFORM public.roam_fence_delegation(link_id);$a$,
+   $b$PERFORM public.roam_store_review_endings(ARRAY[link_id]);
+ PERFORM public.roam_fence_delegation(link_id);$b$)
  ) AS edits(signature,old_text,new_text) LOOP
   body:=pg_get_functiondef(change.signature::regprocedure);
   IF length(body)-length(replace(body,change.old_text,''))<>length(change.old_text)
@@ -349,7 +471,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
   SELECT 'consent' AS kind,l.id,o.id AS outing,l.checkpoint,o.starts_at
   FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
   WHERE actor=ANY(l.people) AND l.retired_by_request IS NULL
-   AND (l.receipt IS NOT NULL OR NOT EXISTS(SELECT FROM public.roam_review_endings e WHERE e.review=l.id)) AND o.active AND o.ends_at>statement_timestamp()
+   AND (l.receipt IS NOT NULL OR NOT (EXISTS(SELECT FROM public.roam_review_endings e WHERE e.review=l.id)
+    OR EXISTS(SELECT FROM public.roam_block_endings e WHERE e.link=l.id AND e.approvals))) AND o.active AND o.ends_at>statement_timestamp()
    AND NOT (l.booker=actor AND l.receipt IS NOT NULL)
    -- A guest can lose the approval (a moved meeting, a changed trip) and still be counted in the party.
    AND (actor=ANY(l.consented) OR (l.receipt IS NOT NULL AND NOT public.roam_person_freed(l.id,actor)))
@@ -366,44 +489,18 @@ $$;
 REVOKE ALL ON FUNCTION public.roam_my_withdrawals(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.roam_my_withdrawals(uuid) TO service_role;
 
--- A block must never wait for a booking or fail because of one. So it only records the unsent reviews it ends, and takes
--- no lock on a review, an outing or an account. No foreign key: checking it would wait for the review. Removing the
--- block does not remove the record. A request already made stays.
-CREATE TABLE public.roam_block_endings (link uuid NOT NULL);
-CREATE INDEX roam_block_endings_link ON public.roam_block_endings(link);
-ALTER TABLE public.roam_block_endings ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.roam_block_endings FROM PUBLIC,anon,authenticated,service_role;
-CREATE FUNCTION public.roam_block_ends_delegation() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
-BEGIN
- INSERT INTO public.roam_block_endings(link)
- SELECT l.id FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
-  -- A manager can host an outing in somebody else's moment. A block with its owner closes the outing just the same.
-  LEFT JOIN public.shared_moments moment ON moment.id=o.moment_id
-  -- One waiting record per review is enough. A record the coordinator is removing now is locked, skipped, and written again.
-  LEFT JOIN LATERAL (SELECT true AS kept FROM public.roam_block_endings e WHERE e.link=l.id LIMIT 1 FOR KEY SHARE SKIP LOCKED) known ON true
-  WHERE l.receipt IS NULL AND l.retired_by_request IS NULL AND l.people && ARRAY[NEW.blocker_id,NEW.blocked_id]
-   AND o.active AND o.ends_at>clock_timestamp()
-   AND NEW.blocker_id=ANY(l.people||o.host_id||moment.owner_id) AND NEW.blocked_id=ANY(l.people||o.host_id||moment.owner_id)
-   AND known.kept IS NULL;
- RETURN NULL;
-END $$;
-REVOKE ALL ON FUNCTION public.roam_block_ends_delegation() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER roam_block_ends_delegation AFTER INSERT ON public.blocks
- FOR EACH ROW EXECUTE FUNCTION public.roam_block_ends_delegation();
-
 -- Blocks that stand at installation. One that was already removed left no record.
 DO $standing$
 DECLARE item record;
 BEGIN
- FOR item IN SELECT l.id FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
-  LEFT JOIN public.shared_moments moment ON moment.id=o.moment_id
+ FOR item IN SELECT l.id,(SELECT bool_or(public.roam_block_reach(l,b.blocker_id,b.blocked_id)) FROM public.blocks b
+   WHERE l.people && ARRAY[b.blocker_id,b.blocked_id]) AS approvals
+  FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
   WHERE l.receipt IS NULL AND l.retired_by_request IS NULL AND o.active AND o.ends_at>clock_timestamp()
-   AND EXISTS(SELECT FROM public.blocks b WHERE l.people && ARRAY[b.blocker_id,b.blocked_id]
-    AND b.blocker_id=ANY(l.people||o.host_id||moment.owner_id) AND b.blocked_id=ANY(l.people||o.host_id||moment.owner_id))
   ORDER BY l.id FOR UPDATE OF l LOOP
-  UPDATE public.roam_trip_links SET roster_revision=gen_random_uuid() WHERE id=item.id;
-  PERFORM public.roam_fence_delegation(item.id);
+  CONTINUE WHEN item.approvals IS NULL;
+  INSERT INTO public.roam_block_endings(link,approvals) VALUES(item.id,item.approvals);
+  PERFORM public.roam_apply_block_endings(l) FROM public.roam_trip_links l WHERE l.id=item.id;
  END LOOP;
 END $standing$;
 

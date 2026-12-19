@@ -19,6 +19,7 @@ const ITEM = {
 };
 
 let reply: { data: unknown; error: unknown };
+let first: { data: unknown; error: unknown }[]; // answered before `reply`, in this order
 let enabled: boolean;
 let calls: { name: string; args: unknown }[];
 
@@ -39,7 +40,7 @@ function client() {
     },
     async rpc(name: string, args: unknown) {
       calls.push({ name, args });
-      return reply;
+      return first.shift() ?? reply;
     },
   };
 }
@@ -61,6 +62,7 @@ after(() => {
 });
 beforeEach(() => {
   reply = { data: { items: [ITEM] }, error: null };
+  first = [];
   enabled = true;
   calls = [];
   _setTestClient(client(), true);
@@ -137,4 +139,47 @@ describe("GET /roam/my-withdrawals", () => {
       assert.deepEqual(sent, status === 200 ? ["/rest/v1/rpc/roam_my_withdrawals"] : []);
     });
   }
+});
+
+describe("a withdrawal that PostgreSQL ended because of a deadlock", () => {
+  const KEY = "e1000000-0000-4000-a000-000000000001";
+  const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+    method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const own = (action: string) => () => post(`/roam/outings/${ITEM.outing}/actions`, { action, key: KEY, checkpoint: 1, requestId: ITEM.id });
+  const link = (action: string) => () => post(`/roam/trip-links/${ITEM.id}`, action === "consent" ? { action, checkpoint: 1 } : { action });
+  const deadlock = { data: null, error: { code: "40P01", message: "deadlock detected" } };
+  const withdrawals = [["the booker's withdrawal", own("withdraw")], ["a guest's withdrawal of approval", link("revoke")]] as const;
+
+  for (const [what, send] of withdrawals) {
+    it(`${what} is asked for once more, with the same key`, async () => {
+      first = [deadlock];
+      reply = { data: { outcome: "withdrawn" }, error: null };
+      const response = await send();
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { outcome: "withdrawn" });
+      assert.equal(calls.length, 2);
+      assert.deepEqual(calls[1], calls[0]);
+      if (calls[0]!.name === "roam_admission_command") assert.equal((calls[0]!.args as { p_key: string }).p_key, KEY);
+    });
+
+    it(`${what} is not asked for a third time`, async () => {
+      reply = deadlock;
+      assert.equal((await send()).status, 500);
+      assert.equal(calls.length, 2);
+    });
+
+    // A lost connection or a timeout says nothing about what was stored.
+    for (const code of ["57014", "08006", "", undefined]) it(`${what} is not repeated after another failure: ${code ?? "no code"}`, async () => {
+      first = [{ data: null, error: { code, message: "failed" } }];
+      assert.equal((await send()).status, 500);
+      assert.equal(calls.length, 1);
+    });
+  }
+
+  for (const [what, send] of [["a check-in", own("checkin")], ["an approval", link("consent")], ["a submission", link("submit")]] as const) it(`${what} is not repeated`, async () => {
+    first = [deadlock];
+    assert.equal((await send()).status, 500);
+    assert.equal(calls.length, 1);
+  });
 });

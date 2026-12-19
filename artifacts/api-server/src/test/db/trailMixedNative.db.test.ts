@@ -25,6 +25,14 @@ it("separates service release from the original payment and retains the confirme
   const read = `
     SET LOCAL session_replication_role = origin;
     SELECT public.trail_mixed_native(m) FROM public.trail_mixed_recoveries m WHERE id='${id}';`;
+  // Another party on the same outing that names the booker: its state, its limit, whether the booker left it, and whether
+  // that keeps the original party's place taken.
+  const friend = randomUUID(), otherLink = randomUUID();
+  const others: Array<[state: string, deadline: string, freed: boolean, taken: boolean]> = [
+    ["approved", "1 hour", false, true], ["approved", "1 hour", true, false], ["reconfirm", "1 hour", false, true], ["reconfirm", "1 hour", true, false],
+    ["reconfirm", "-1 second", false, false], ["pending", "-1 second", false, false], ["pending", "1 hour", false, true],
+    ["checked_in", "-1 second", false, true], ["checked_in", "-1 second", true, false], ["withdrawn", "1 hour", false, false],
+  ];
   const labels = ["not_required", "pending", "authorized", "captured", "partial", "refunded", "failed"];
   const rows = exec(`BEGIN;
     SET LOCAL session_replication_role = replica;
@@ -52,6 +60,17 @@ it("separates service release from the original payment and retains the confirme
     INSERT INTO roam_parties(outing_id,booker_id,request_id,party,state,checkpoint,deadline)
       VALUES ('${outing}','${booker}','${link}',1,'withdrawn',1,'2030-05-02 10:15+00');
     ${read}
+    ${others.map(([state,deadline,freed]) => `
+      SET LOCAL session_replication_role = replica;
+      INSERT INTO roam_trip_links(id,stop_id,stop_version,outing_id,checkpoint,booker,people,receipt)
+        VALUES ('${otherLink}','${stop}',1,'${outing}',1,'${friend}',ARRAY['${friend}','${booker}']::uuid[],'{}');
+      INSERT INTO roam_parties(outing_id,booker_id,request_id,party,state,checkpoint,deadline)
+        VALUES ('${outing}','${friend}','${otherLink}',2,'${state}',1,clock_timestamp()+interval '${deadline}');
+      ${freed ? `INSERT INTO roam_consent_withdrawals(link,person) VALUES ('${otherLink}','${booker}');` : ""}
+      ${read}
+      SET LOCAL session_replication_role = replica;
+      DELETE FROM roam_consent_withdrawals WHERE link='${otherLink}';
+      DELETE FROM roam_parties WHERE request_id='${otherLink}'; DELETE FROM roam_trip_links WHERE id='${otherLink}';`).join("")}
     SET LOCAL session_replication_role = replica;
     UPDATE rab_owner_operations SET state='no_effect',receipt=NULL WHERE id='${rab}';
     ${labels.map(label => `
@@ -59,8 +78,9 @@ it("separates service release from the original payment and retains the confirme
       UPDATE rent_buddy_bookings SET status='declined',payment_status='${label}' WHERE id='${booking}';
       ${read}`).join("")}
     ROLLBACK;`).map(line => JSON.parse(line));
-  assert.equal(rows.length, 2 + labels.length);
-  const [active, cancelled, ...noEffect] = rows;
+  assert.equal(rows.length, 2 + others.length + labels.length);
+  const [active, cancelled] = rows, elsewhere = rows.slice(2, 2 + others.length), noEffect = rows.slice(2 + others.length);
+  assert.deepEqual(elsewhere.map(row => row.roamReleased), others.map(([, , , taken]) => !taken));
   assert.equal(active.assigned, true);
   assert.equal(active.rabReleased, false);
   assert.notEqual(active.roamReleased, true);
