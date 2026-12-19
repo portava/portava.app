@@ -41,7 +41,7 @@ import {
   TRIP_LIFECYCLE_STATES,
   type LifecycleInputs,
 } from "../domain/trips/services/TripLifecycle.js";
-import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js";
+import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -1551,7 +1551,7 @@ router.get("/trips/invite-link/:token/preview", async (req, res) => {
     .maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
 
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: false })) return; // before anything about the trip is said
 
   const tripStatus = (trip as any).status as string | null;
   const endDate    = (trip as any).end_date as string | null;
@@ -1649,12 +1649,12 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
   // Block check against owner
   const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id, status, end_date, timezone, max_members").eq("id", tripId).maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: true })) return; // the create route's rule, asked of the creator
   const blocked = await isBlocked(sc, user.id, (trip as any).owner_id);
   if (blocked) { sendError(res, "forbidden", "Blocked"); return; }
 
   if (tripHasEnded(trip)) {
-    res.status(410).json({ error: "gone", message: "This trip is no longer active" });
+    res.status(410).json({ error: "gone", reason: "trip_inactive", message: "This trip is no longer active" });
     return;
   }
 

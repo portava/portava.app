@@ -1128,6 +1128,20 @@ const EXEMPT = [
       'the origin or token ever comes from the environment, the exemption is void and this file must import ' +
       'the guard.',
   },
+  {
+    file: 'src/test/db/tripInviteAccess.http.db.test.ts',
+    reason:
+      'Registered database test for trip invite links over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'scripts/local-db/run-tests.sh does run it, by file pattern; no script names it, so this check cannot ' +
+      'see that. Add pinnedTestEnv if it joins REQUIRED_DB_SUITES. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
 
   {
     file: 'src/test/mediaAccessFailClosed.test.ts',

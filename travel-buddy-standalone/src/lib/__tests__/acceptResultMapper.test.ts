@@ -45,8 +45,14 @@ describe('mapAcceptResultToAction() — handleAccept branch coverage', () => {
     const action = mapAcceptResultToAction(result({ error: 'gone' }), PREVIEW_TRIP);
     assert.equal(action.kind, 'set_gone');
     if (action.kind === 'set_gone') {
-      assert.equal(action.message, 'This trip is no longer active.');
+      assert.equal(action.message, 'This invite link no longer works. Please ask the trip owner for a new one.');
     }
+  });
+
+  // The trip ended between preview and accept: a new link would not help.
+  it('says the trip is over when error=gone and reason=trip_inactive', () => {
+    const action = mapAcceptResultToAction(result({ error: 'gone', reason: 'trip_inactive' }), PREVIEW_TRIP);
+    assert.deepEqual(action, { kind: 'set_gone', message: 'This trip is no longer active.' });
   });
 
   // error:'gone' with a different reason must also not trigger reload.
