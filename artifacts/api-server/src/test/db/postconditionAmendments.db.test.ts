@@ -290,7 +290,7 @@ it("3932 rejects a restored KYC override even if disabled and still checks the f
 describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
   const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
   const plan = planPostconditionAmendments({
-    files: files.filter(f => /^(2190|2973)_/.test(f)), applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+    files: files.filter(f => /^(2190|2973|4385)_/.test(f)), applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });
   for (const [prefix, change, failure] of [
     ["2190", "ALTER TABLE public.memory_relations DISABLE TRIGGER trg_memory_relations_owner_matches;", "ownership trigger"],
@@ -298,12 +298,16 @@ describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
     ["2190", "GRANT EXECUTE ON FUNCTION public.memory_import_batches_enabled() TO anon;", "memory function"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.rab_open_pilot_rescue(uuid,text) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.roam_activity_rows(uuid,text,integer,uuid[]) TO authenticated;", "2973"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_over(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_end_withdrawn() TO service_role;", "private helper"],
+    ["4385", "ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) SECURITY INVOKER;", "not the reviewed definition"],
+    ["4385", "GRANT EXECUTE ON FUNCTION public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb) TO authenticated;", "wrong access"],
     ["2973", `CREATE FUNCTION public.test_required_service_rpc() RETURNS integer
         LANGUAGE SQL VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS 'SELECT 1';
       REVOKE ALL ON FUNCTION public.test_required_service_rpc() FROM PUBLIC, anon, authenticated, service_role;`, "postcondition 3"],
   ] as const) {
     it(prefix + " rejects " + change, () => {
-      const block = plan.blocks.find(b => b.file.startsWith(prefix) && [318, 419].includes(b.line))!;
+      const block = plan.blocks.find(b => b.file.startsWith(prefix) && [318, 419, 165].includes(b.line))!;
       assert.equal(run(block.text).status, 0);
       const result = run(change + "\n" + block.text);
       assert.notEqual(result.status, 0);

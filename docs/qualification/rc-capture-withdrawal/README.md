@@ -357,3 +357,8 @@ payments on any other than the synthetic one.
 - The sweep runs in every API process, one batch of 20 a minute in each.
 - 4385 and 4395 pin the definitions they replace. A later migration that changes the same two
   functions has to be rolled back first.
+- The certification after an apply re-runs the final checks of earlier migrations. 4395 makes two of them
+  untrue as written: 2973 (two of its helpers may not be called by the API's role) and 4385 (it extends two
+  pinned definitions). `migrationSqlBlocks.ts` declares both, pinned to 4395's name and sha256. If 4395 gets
+  another number, change it there, in `v2MigrationContracts.ts`, `v2SchemaCapability.ts`, the rollback script,
+  the tests and DRAIN.md. Measured on the whole chain, 845 final checks: 4395 adds no failure.
