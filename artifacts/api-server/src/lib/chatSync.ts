@@ -338,8 +338,8 @@ export async function syncCircleChatMembers(
     ((currentMembers ?? []) as any[]).map((m) => [m.user_id, m]),
   );
 
-  // 4. Upsert accepted members.
-  for (const { user_id, role } of allAccepted) {
+  const mayJoin = await maySitInCircleChat(sc, circleOwnerId, [...acceptedSet], new Set([...currentById.values()].filter((m) => m.left_at === null).map((m) => m.user_id))); if (!mayJoin.ok) { console.error(`syncCircleChatMembers: invitation read failed for circle ${circleOwnerId}: ${mayJoin.message}`); return null; } // a newcomer must have accepted (lib/circleConsent.ts)
+  for (const { user_id, role } of allAccepted.filter((m) => mayJoin.ids.has(m.user_id))) { // 4. Upsert them.
     const ex = currentById.get(user_id);
     if (!ex) {
       const { error: insErr } = await sc.from('message_thread_members').insert({
@@ -421,3 +421,4 @@ export function withTripOwner<T extends { user_id: string; role: "admin" | "memb
   const rest = accepted.filter((r) => r.user_id !== ownerId);
   return [{ user_id: ownerId, role: "admin" as const }, ...rest];
 }
+import { maySitInCircleChat } from './circleConsent.js';

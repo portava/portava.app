@@ -353,3 +353,7 @@ describe("census-media §50.16 — 3801: no client role reads when a post was re
     assert.equal(ok.status, 0, `control: 3362's end state is accepted:\n${ok.stderr}`);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("posts", "post_media");

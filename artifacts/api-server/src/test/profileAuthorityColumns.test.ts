@@ -279,18 +279,18 @@ describe("rule 6 — every profiles authority column is server-only", () => {
   });
 
   it("R6-2: WITHOUT 3742 it names exactly the 18 granted authority columns, both roles, both models, and the seven unguarded ones", () => {
-    const open = clientUpdatableAuthorityColumns(chain([THE_FILE]), baselineSql);
+    const open = clientUpdatableAuthorityColumns(chain([THE_FILE, "4399_client_database_access.sql"]), baselineSql); // 4399 closes every client write as well
     assert.deepEqual(open.map((c) => c.column), REVOKED.filter((c) => c !== "role"));
     for (const c of open) {
       assert.deepEqual(c.roles, ["anon", "authenticated"], c.column);
       assert.deepEqual(c.models, ["default-acl", "production"], c.column);
     }
-    const gaps = unguardedAuthorityColumns(chain([THE_FILE]), baselineSql).filter((g) => !g.pending);
+    const gaps = unguardedAuthorityColumns(chain([THE_FILE, "4399_client_database_access.sql"]), baselineSql).filter((g) => !g.pending);
     assert.deepEqual(sorted(gaps.map((g) => g.column)), GUARDED);
   });
 
   it("R6-3: without 3740 AND 3742 the default-ACL build exposes role too (table-level UPDATE); production does not", () => {
-    const open = clientUpdatableAuthorityColumns(chain([THE_FILE, "3740_client_grant_excess_boundary.sql"]), baselineSql);
+    const open = clientUpdatableAuthorityColumns(chain([THE_FILE, "3740_client_grant_excess_boundary.sql", "4399_client_database_access.sql"]), baselineSql);
     const role = open.find((c) => c.column === "role");
     assert.deepEqual(role?.models, ["default-acl"]);
   });

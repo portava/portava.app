@@ -295,6 +295,20 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
       `got ${JSON.stringify(p.degradedReads)}`);
   });
 
+  it("the VIEWER's own circle counts only with the target's accepted invitation; unreadable invitations are declared", async () => {
+    // A membership row alone does not show that the person in it agreed.
+    const accepted = { owner_id: VIEWER, recipient_id: TARGET, status: "accepted" };
+    const mine = (circle_invites: any[]) => baseRows({ circle_memberships: [{ user_id: VIEWER, other_id: TARGET }], circle_invites });
+    for (const [invites, counts] of [[[accepted], true], [[], false], [[{ ...accepted, status: "pending" }], false]] as const) {
+      const p = ran(await resolve(mine([...invites])));
+      assert.equal(p.context.sharedCircle, counts, JSON.stringify(invites));
+      assert.ok(!p.degradedReads?.includes("circle_memberships"));
+    }
+    const unread = ran(await resolve(mine([accepted]), { circle_invites: DB_ERROR }));
+    assert.equal(unread.context.sharedCircle, false);
+    assert.ok(unread.degradedReads?.includes("circle_memberships"));
+  });
+
   it("PAIR — circle_memberships readable WITH a row → sharedCircle true, NOT degraded", async () => {
     const p = ran(await resolve(baseRows({
       circle_memberships: [{ user_id: TARGET, other_id: VIEWER }],

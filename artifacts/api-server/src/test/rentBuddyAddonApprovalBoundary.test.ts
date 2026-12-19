@@ -100,26 +100,16 @@ describe("rent_buddy_addons approval boundary", { skip: !CREDS_AVAILABLE }, () =
     assert.equal(a?.admin_approved, false);
     assert.equal(a?.title, "Photo pack", "content change must not apply either");
   });
-  it("owner CAN edit add-on content (title, price_usd, is_active)", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Deluxe pack", price_usd: 25, is_active: false }).eq("id", addonId);
-    assert.ifError(error);
-    const a = await readAddon(addonId);
-    assert.equal(a?.title, "Deluxe pack");
-    assert.equal(Number(a?.price_usd), 25);
+  it("owner cannot edit add-on content directly either: the API does (4399)", async () => {
+    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Deluxe pack", price_usd: 25 }).eq("id", addonId);
+    assertDenied(error, "update-content");
+    assert.notEqual((await readAddon(addonId))?.title, "Deluxe pack");
   });
-  it("owner CAN create own add-on, but it cannot forge approval", async () => {
-    const uc = userClient(ownerToken);
-    // The owner can create a content-only add-on. admin_approved is NOT in the
-    // client INSERT grant, so its value is the platform DEFAULT (which on this
-    // table is true) — the client has no say over it. We deliberately do NOT
-    // assert a particular default: the boundary is that the client cannot CHOOSE
-    // the value (proven by the denied forge below and the denied UPDATE above),
-    // not what the platform default happens to be.
-    const { data, error } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, title: "New addon", price_usd: 10 }).select("id, admin_approved").single();
-    assert.ifError(error);
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
-    const { error: fErr } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, title: "forge", price_usd: 10, admin_approved: true });
-    assertDenied(fErr, "insert-forge admin_approved");
+  it("owner cannot create an add-on directly, with a forged approval or without (4399)", async () => {
+    for (const forged of [{}, { admin_approved: true }]) {
+      const { error } = await userClient(ownerToken).from(TABLE).insert({ buddy_id: ownerBuddyId, title: "New addon", price_usd: 10, ...forged });
+      assertDenied(error, "insert");
+    }
   });
   it("owner cannot approve another buddy's add-on", async () => {
     const { data: other } = await adminClient().from(TABLE).insert({ buddy_id: strangerBuddyId, title: "theirs", price_usd: 5 }).select("id").single();

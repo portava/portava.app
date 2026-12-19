@@ -30,7 +30,7 @@ async function refuses(sql: string, match: RegExp) {
 }
 
 describe("B2-RECS-A 3871/3873/3896 rollback proofs", { skip: PRESSED_SKIP_REASON }, () => {
-  before(async () => { db = await openPressedLayoverDb({ without: ["3908"] }); });
+  before(async () => { db = await openPressedLayoverDb({ without: ["3908"] }); await db.exec("GRANT SELECT ON public.layover_certified_computations TO authenticated"); }); // 3873 checks for the grant of its own time, which 4399 took
   after(async () => { await db?.close(); });
   for (const [migration, recipe, flag] of files) {
     it(`${migration}: rollback restores catalog/rows, repeats without effect, and forward reapplies`, async () => {
@@ -101,6 +101,7 @@ describe("L192 vocabulary and authorization on the real layover_sessions schema"
     assert.equal((await schema.query<any>(`SELECT relrowsecurity FROM pg_class WHERE oid='public.layover_sessions'::regclass`))[0].relrowsecurity, true);
     const owner = await schema.seedUser("session_owner"), other = await schema.seedUser("session_other"), sid = randomUUID();
     await schema.exec(`INSERT INTO public.layover_sessions (id,user_id,arrival_time,departure_time) VALUES ('${sid}','${owner.id}',now(),now()+interval '5 hours')`);
+    await schema.exec("GRANT SELECT ON public.layover_sessions TO authenticated"); // the row policy behind the rights 4399 took
     assert.equal((await schema.asUser(owner.id, `SELECT id FROM public.layover_sessions WHERE id='${sid}'`)).length, 1);
     assert.equal((await schema.asUser(other.id, `SELECT id FROM public.layover_sessions WHERE id='${sid}'`)).length, 0);
     await assert.rejects(schema.asUser(owner.id, `UPDATE public.layover_sessions SET active_snapshot_id='fake' WHERE id='${sid}' RETURNING id`), /permission|server|authoritative|42501/i);

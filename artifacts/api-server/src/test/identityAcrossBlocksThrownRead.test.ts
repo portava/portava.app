@@ -229,6 +229,7 @@ function crewWorld(): Record<string, any[]> {
     trips: [{ id: TRIP, owner_id: ALICE, start_date: DAY, end_date: DAY }],
     trip_members: people.map((u, i) => ({ trip_id: TRIP, user_id: u, role: i === 0 ? "owner" : "member", status: "accepted" })),
     circle_memberships: [BOB, CARL].map((o) => ({ user_id: ALICE, other_id: o })),
+    circle_invites: [BOB, CARL].map((o) => ({ owner_id: ALICE, recipient_id: o, status: "accepted" })),
     profiles: people.map((u) => ({ id: u, handle: PROFILES[u].handle, name: PROFILES[u].name, avatar_url: `https://cdn.example/${PROFILES[u].handle}.jpg` })),
     profile_privacy_settings: [],
     trip_availability: people.map((u) => ({ trip_id: TRIP, user_id: u, open_days: { [DAY]: ["evening"] } })),

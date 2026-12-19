@@ -298,7 +298,7 @@ describe("CTG-08 — the canonical relationship model, consumed not re-invented"
   it("a shared circle is the canonical `same_circle`", async () => {
     const db = makeDb({
       trip_members: [],
-      circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }],
+      circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }], circle_invites: [{ owner_id: ALICE_ID, recipient_id: BOB_ID, status: "accepted" }],
     });
     const v: any = await sharesSocialContext(makeClient(db), ALICE_ID, BOB_ID);
     assert.equal(v.shares, true, JSON.stringify(v));

@@ -89,6 +89,7 @@ describe("L175/L192 independent acceptance and falsifying controls",{skip:PRESSE
  it("owner-only session RLS rejects cross-user reads and both owner/foreign direct writes; an opened policy mutant is killed",async()=>{
   const sid=(await startSession(app,owner)).id;
   assert.equal((await db.query<{enabled:boolean}>("SELECT relrowsecurity AS enabled FROM pg_class WHERE oid='public.layover_sessions'::regclass"))[0]!.enabled,true);
+  await db.exec("GRANT SELECT ON public.layover_sessions TO authenticated"); // the row policy behind the rights 4399 took
   assert.equal((await db.asUser(owner.id,`SELECT id FROM public.layover_sessions WHERE id='${sid}'`)).length,1);
   const privateRead=async()=>assert.equal((await db.asUser(other.id,`SELECT id FROM public.layover_sessions WHERE id='${sid}'`)).length,0,"foreign session must remain private");await privateRead();
   for(const who of [owner,other])await assert.rejects(db.asUser(who.id,`UPDATE public.layover_sessions SET state='EXECUTING' WHERE id='${sid}' RETURNING id`),/permission denied|server|42501/i);

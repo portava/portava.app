@@ -42,7 +42,7 @@ function world(flagOn: boolean): FakeClientSpec {
     rows: {
       feature_flags: flagOn ? [{ flag: "nearby_reachable_enabled", enabled: true }] : [],
       blocks: [],
-      circle_memberships: [{ user_id: VIEWER, other_id: CREWMATE }],
+      circle_memberships: [{ user_id: VIEWER, other_id: CREWMATE }], circle_invites: [{ owner_id: VIEWER, recipient_id: CREWMATE, status: "accepted" }],
       trip_members: [
         { trip_id: TRIP, user_id: VIEWER, status: "accepted" },
         { trip_id: TRIP, user_id: CREWMATE, status: "accepted" },
@@ -173,6 +173,22 @@ describe("GET /api/nearby/reachable", () => {
     assert.equal(body.error, "degraded_unavailable");
     assert.equal(body.retryable, true);
     assert.equal("people" in body, false, "a refusal must not look like an answer");
+  });
+
+  it("somebody the viewer put in the circle without their acceptance is not shown; unreadable invitations refuse", async () => {
+    // A membership row alone does not show that the person in it agreed. No shared trip here.
+    const spec = world(true);
+    const circleOnly = (circle_invites: Record<string, unknown>[]) => ({ ...spec, rows: { ...spec.rows, trip_members: [], circle_invites } });
+    const accepted = { owner_id: VIEWER, recipient_id: CREWMATE, status: "accepted" };
+    for (const [invites, shown] of [[[accepted], 1], [[], 0], [[{ ...accepted, status: "pending" }], 0]] as const) {
+      _setTestClient(makeFailClosedClient(circleOnly([...invites])) as any, true);
+      const { status, body } = await call();
+      assert.deepEqual([status, body.people.length], [200, shown], JSON.stringify(body));
+    }
+    _setTestClient(makeFailClosedClient({ ...circleOnly([accepted]), failOn: (ctx) => (ctx.table === "circle_invites" ? { message: "down", code: "57P01" } : null) }) as any, true);
+    const refused = await call();
+    assert.equal(refused.status, 503);
+    assert.equal("people" in refused.body, false);
   });
 
   it("the refusal log names the stage and no position", async () => {

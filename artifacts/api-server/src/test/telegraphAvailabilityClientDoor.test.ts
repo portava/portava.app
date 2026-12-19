@@ -151,7 +151,7 @@ describe("P-T1 / P-T1a — the chain's end state: no client role reads an owner'
   });
 
   it("A-1 (anti-vacuity): WITHOUT 3653 and 3762 the chain leaves both client roles reading all three — the defect", () => {
-    const state = endState(chainFiles([F3653, F3762]));
+    const state = endState(chainFiles([F3653, F3762, "4399_client_database_access.sql"])); // 4399 closes every client right on them as well
     for (const role of CLIENT_ROLES) {
       const e = effective(state, role);
       assert.equal(e.openToMeetSelect, true, `${role}: profiles.open_to_meet should be readable without 3762 (baseline + 3740)`);

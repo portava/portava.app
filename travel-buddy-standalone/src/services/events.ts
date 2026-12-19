@@ -306,6 +306,18 @@ export async function listMyEvents(
   return result;
 }
 
+/** Every event this person is going to, all pages. A page that fails is a failure: the list is never cut short in silence. */
+export async function listAllJoinedEvents(): Promise<ApiResult<{ events: EventListItem[] }>> {
+  const events: EventListItem[] = [];
+  for (let page = 1; ; page++) {
+    const result = await apiCall<{ events: EventListItem[] }>(`/api/events/joined?page=${page}&limit=50`);
+    if (!result.ok) return result;
+    if (!Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+    events.push(...result.data.events);
+    if (result.data.events.length < 50) return { ok: true, data: { events } };
+  }
+}
+
 // ── Get event detail ──────────────────────────────────────────────────────────
 
 // A successful HTTP response can still mix snapshots from either side of

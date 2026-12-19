@@ -131,22 +131,23 @@ describe("post_media moderation boundary", { skip: !CREDS_AVAILABLE }, () => {
     assert.equal(m?.moderation_status, "pending");
     assert.equal(m?.public_url, "orig", "descriptor change must not apply either");
   });
-  it("owner CAN edit media descriptor (public_url, sort_order, width)", async () => {
+  it("owner cannot edit the media descriptor directly either: the API does (4399)", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).update({ public_url: "edited", sort_order: 3, width: 640 }).eq("id", mediaId);
-    assert.ifError(error);
+    assertDenied(error, "update-content");
     const m = await readMedia(mediaId);
-    assert.equal(m?.public_url, "edited");
-    assert.equal(m?.sort_order, 3);
+    assert.notEqual(m?.public_url, "edited");
+    assert.notEqual(m?.sort_order, 3);
   });
-  it("owner CAN insert own media, but cannot forge moderation/processing", async () => {
+  it("owner cannot insert media directly, with a forged moderation status or without (4399)", async () => {
     const uc = userClient(ownerToken);
     const { data, error } = await uc.from(TABLE).insert({ post_id: postId, user_id: ownerId, media_type: "image", mime_type: "image/png", storage_path: `${ownerId}/pmmb-u2.png`, public_url: "u2" }).select("id, moderation_status, processing_status").single();
-    assert.ifError(error);
-    assert.notEqual((data as any)?.moderation_status, "approved", "self-inserted media must not be pre-approved");
-    assert.notEqual((data as any)?.processing_status, "ready", "self-inserted media must not be pre-ready");
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
+    assertDenied(error, "insert");
+    assert.equal(data, null);
     const { error: fErr } = await uc.from(TABLE).insert({ post_id: postId, user_id: ownerId, media_type: "image", mime_type: "image/png", storage_path: `${ownerId}/pmmb-forge.png`, moderation_status: "approved" });
     assertDenied(fErr, "insert-forge moderation_status");
+    const { data: left, error: lErr } = await adminClient().from(TABLE).select("id").eq("post_id", postId).in("storage_path", [`${ownerId}/pmmb-u2.png`, `${ownerId}/pmmb-forge.png`]);
+    assert.ifError(lErr);
+    assert.deepEqual(left, []);
   });
   it("owner cannot attach media to another user's post (impersonation)", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).insert({ post_id: strangerPostId, user_id: ownerId, media_type: "image", mime_type: "image/png" });

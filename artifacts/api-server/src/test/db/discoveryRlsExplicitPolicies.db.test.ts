@@ -459,3 +459,7 @@ function firstColumn(t: string): string {
   };
   return special[t] ?? "id";
 }
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("discovery_place_reports", "discovery_place_saves", "discovery_places", "rank_events", "trail_follows", "trails", "content_trails", "trail_edges");

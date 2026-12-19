@@ -133,7 +133,7 @@ function makeFakeClient(opts: FakeOpts) {
         } else if (table === "rent_buddy_saved") {
           data = opts.savedRows ?? [];
         } else if (table === "rent_buddy_safety_checkins") {
-          data = opts.checkinRows ?? [];
+          data = (opts.checkinRows ?? []).filter((r: any) => !("user_id" in eqs) || r.user_id === eqs.user_id);
         } else if (table === "rent_buddy_safety_events") {
           data = opts.safetyEventRows ?? [];
         } else {
@@ -1015,6 +1015,15 @@ describe("GET safety-checkins — rows arrive in ascending created_at order", ()
       [...timestamps].sort(),
       "checkins must arrive in ascending created_at order",
     );
+  });
+
+  it("shows each person their OWN check-ins, not the other person's and not an outsider's", async () => {
+    const checkinRows = [TRAVELER_ID, BUDDY_USER_ID, STRANGER_ID].map((user_id) => ({ id: user_id, booking_id: BOOKING_ID, user_id, created_at: "2026-08-01T10:00:00.000Z" }));
+    for (const userId of [TRAVELER_ID, BUDDY_USER_ID]) {
+      const fake = makeFakeClient({ userId, bookingStatus: "in_progress", completingUserHasBuddyProfile: userId === BUDDY_USER_ID, checkinRows });
+      const res = await call("GET", `/api/rent-a-buddy/bookings/${BOOKING_ID}/safety-checkins`, fake);
+      assert.deepEqual(((await res.json()) as any).checkins.map((c: any) => c.id), [userId]);
+    }
   });
 });
 
