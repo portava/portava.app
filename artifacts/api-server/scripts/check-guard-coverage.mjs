@@ -730,6 +730,20 @@ const EXEMPT = [
       'EXEMPT means unguarded by the hosted-project front door, not safe for arbitrary future transports.',
   })),
   {
+    file: 'src/test/notificationWorkerOnly.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test of the worker-only entry, run by the existing command with its rechecked loopback URL ' +
+      'and dummy-key pin. It names the two variables only to SET them in the environment of child processes it ' +
+      'starts itself (scripts/runNotificationWorker.ts): to the address of a stand-in HTTP server this file opens ' +
+      'on 127.0.0.1, to the closed loopback port 9, or to the empty string; the key is the literal "dummy". It ' +
+      'never reads the operator\'s values and creates no client in its own process. Each child creates a real ' +
+      'service client whose only target is that loopback address. The hosted-project guard cannot be the front ' +
+      'door here: this command sets none of the variables the guard asserts, and the guard refuses without them. ' +
+      'EXEMPT means unguarded by the hosted-project front door, not safe: if a child is ever handed an address ' +
+      'that is not loopback, the exemption is void and the file must import the guard.',
+  },
+  {
     file: 'src/test/memoryMediaBinding.test.ts',
     reason:
       'Synthetic Memory binding test registered in the pretest lifecycle command; this named-workflow ' +

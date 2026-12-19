@@ -5342,6 +5342,30 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([again.item.status, again.item.last_error, again.sends.length], ["failed", OUTCOME_UNKNOWN, 0]);
   });
 
+  // ── Worker-only mode (owner decision B): a stop reaches a pass that is already running ──
+  it("B: a worker told to stop takes no row; a row it took before the stop goes back unsent, with no attempt counted", async () => {
+    const queueWrites = (l: ReturnType<typeof life>) => l.db.updateCalls.filter((c) => c.table === "push_retry_queue").map((c) => c.patch as Record<string, unknown>);
+    const never = life([], { data: ORDINARY });
+    await new PushRetryQueue(never.db as never, () => true).processQueue();
+    assert.equal(queueWrites(never).filter((p) => p.status === "processing").length, 0, "no claim");
+    assert.equal(never.sends.length, 0);
+
+    // The stop arrives between the claim and the send.
+    let asked = 0;
+    const late = life([], { data: ORDINARY });
+    await new PushRetryQueue(late.db as never, () => ++asked > 1).processQueue();
+    const writes = queueWrites(late);
+    assert.equal(writes.filter((p) => p.status === "processing").length, 1, "the row was taken before the stop");
+    assert.equal(late.sends.length, 0, "nothing is sent after the stop");
+    assert.ok(writes.every((p) => p.attempt_count === undefined), "no attempt is counted");
+    assert.equal(writes.at(-1)!.status, "queued", "the row goes back for the next worker");
+
+    // Without a stop the same row is sent: the check itself changes nothing.
+    const usual = life([], { data: ORDINARY });
+    await new PushRetryQueue(usual.db as never, () => false).processQueue();
+    assert.equal(usual.sends.length, 1);
+  });
+
   // ── Owner decision F (2026-12-18) ─────────────────────────────────────────
   const NO_TICKET = { sent: 1, errors: [], unconfirmed: true, ticketsMissing: 1 };
   const attemptWrites = (db: ReturnType<typeof makeFakeClient>) => db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => c.patch);
