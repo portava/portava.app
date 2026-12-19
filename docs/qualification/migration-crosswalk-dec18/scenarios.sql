@@ -71,7 +71,7 @@ END $$;
 SELECT has_table_privilege('service_role','public.ranking_debug_samples','SELECT'), has_table_privilege('service_role','public.ranking_debug_samples','INSERT'), EXISTS(SELECT FROM public.feature_flags WHERE flag='ranking_debug_samples_purge_enabled');
 -- check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)
 SELECT has_table_privilege('service_role','public.discovery_admin_audit_events','SELECT'), has_table_privilege('service_role','public.recommendations','SELECT'), has_table_privilege('service_role','public.discovery_shadow_serves','SELECT'), has_table_privilege('service_role','public.creator_rule_versions','INSERT');
--- check: the release admin console reads Trail audit history as the service role
+-- check: a direct read of Trail audit history as the service role (the release admin console before 59b39c6f3)
 SET LOCAL ROLE service_role;
 SELECT detail FROM public.discovery_admin_audit_events WHERE subject_id='cw-trail';
 -- check: a new Trail audit row keeps its detail and key

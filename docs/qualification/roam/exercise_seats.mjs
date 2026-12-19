@@ -934,6 +934,10 @@ async function exerciseSeats() {
   const original = pendingState();
   assert.ok(original);
   const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
+  // 4391 patches owners that 4363 and earlier restore. Take it off first and put it back last.
+  const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
+  const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
+  const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
   const refused = migrate(withdrawalDown);
   assert.notEqual(refused.status,0);
   assert.match(refused.stderr,/Pause the Roam owner/);
@@ -944,6 +948,10 @@ async function exerciseSeats() {
   try {
     sql(sharedFlag+"false where flag='shared_moments_enabled'");
     const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+    if (holdInstalled) {
+      const held=migrate(holdDown);
+      assert.equal(held.status,0,held.stderr);
+    }
     const withdrawal=migrate(withdrawalDown);
     assert.equal(withdrawal.status,0,withdrawal.stderr);
     const rosterDown=migrate("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
@@ -982,6 +990,10 @@ async function exerciseSeats() {
     assert.equal(rosterUp.status,0,rosterUp.stderr);
     const withdrawalUp=migrate("src/migrations/4363_roam_dispatch_withdrawal.sql");
     assert.equal(withdrawalUp.status,0,withdrawalUp.stderr);
+    if (holdInstalled) {
+      const held=migrate(holdUp);
+      assert.equal(held.status,0,held.stderr);
+    }
     assert.equal(pendingState(), reclaimed);
     log("Two workers preserved the pending reservation during flag and schema rollback", {
       workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,

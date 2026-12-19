@@ -22,6 +22,8 @@ jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
 }));
 // NOTE: use local replies only. The real evidence service checks these replies.
 jest.mock('../../../src/services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+// NOTE: intentional stub, the list of Roam withdrawals reads the network; TripDetail.roamWithdrawals covers it.
+jest.mock('../../../src/features/roam/InterruptedRoamActions.tsx', () => ({ InterruptedRoamActions: () => null }));
 import { recordCardEvidence } from '../../../src/services/eventMenuEvidence.ts';
 import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';

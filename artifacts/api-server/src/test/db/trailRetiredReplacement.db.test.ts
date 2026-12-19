@@ -45,7 +45,7 @@ function seed(p: ReturnType<typeof pair>) {
     INSERT INTO roam_core_jobs(operation,link,principal,review) VALUES ('${p.roam}','${p.link}','${principal}',repeat('b',64));`;
 }
 
-function attempt(change = "") {
+function attempt(change = "", also = "") {
   return exec(`BEGIN;
     SET LOCAL session_replication_role=replica;
     INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${stop}','${trip}','Museum');
@@ -67,6 +67,7 @@ function attempt(change = "") {
       'job',(SELECT state FROM roam_core_jobs WHERE operation='${next.roam}'),
       'history',(SELECT registration->>'id' FROM trail_retired_replacements WHERE id='${next.id}'),
       'active',EXISTS(SELECT FROM trail_mixed_recoveries WHERE previous='${first.id}'));
+    ${also}
     ROLLBACK;`).map((row) => JSON.parse(row));
 }
 
@@ -79,6 +80,23 @@ it(
       {},
       { original: { original: true }, state: "no_effect", job: "fenced", history: next.id, active: false },
     ]);
+  },
+);
+
+it(
+  "retires a replacement whose review a withdrawal ended, also when that ending is only recorded",
+  { skip: !HAVE_DB },
+  () => {
+    // Storing the ending checks the review's booker, so this one needs a profile.
+    const unstored = `INSERT INTO profiles(id,handle,name) VALUES ('${actor}','${actor.slice(0, 8)}','Traveler'); UPDATE roam_trip_links SET retired_by_request=NULL WHERE id='${next.link}';`;
+    const ended = (by: string) => `${unstored} INSERT INTO roam_review_endings(review,ended_by) VALUES ('${next.link}','${by}');`;
+    assert.deepEqual(attempt(ended(first.link), `SELECT jsonb_build_array(retired_by_request,(SELECT count(*) FROM roam_review_endings WHERE review='${next.link}'))
+      FROM roam_trip_links WHERE id='${next.link}';`).slice(2), [
+      { original: { original: true }, state: "no_effect", job: "fenced", history: next.id, active: false },
+      [first.link, 0],
+    ]);
+    // Ended by some other request, it says nothing about this pair.
+    assert.equal(attempt(ended(randomUUID()))[2].active, true);
   },
 );
 

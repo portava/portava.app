@@ -1,0 +1,24 @@
+kind,object,table,"how it runs, or what it does",why it needs none of the four,orders
+function,creator_attribution_rule_version_is_published(),creator_rule_versions,"runs as the caller, and the server role may call it","reads published rates. That privilege stays, and only the insert is withheld",all
+function,creator_type_coverage_snapshot(),creator_rule_versions,"runs as the caller, and the server role may call it","reads published rates. That privilege stays, and only the insert is withheld",pr827 pr827-first shared-ci release-first merged shared-ci-4383
+function,discovery_admin_audit_append_only(),discovery_admin_audit_events,"runs as the caller, and the server role may call it",names the table in an error message,all
+function,"discovery_admin_replay(text,text,text,jsonb)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",reads the table. 4053 makes it run as its owner when it adds the limit,release
+function,discovery_shadow_serves_append_only(),discovery_shadow_serves,"runs as the caller, and the server role may call it",names the table in an error message,all
+function,"discovery_stop_measurements(timestamp with time zone,timestamp with time zone)",discovery_shadow_serves,"runs as the caller, and the server role may call it","looks up client privileges and policies by table name, and reads no row of it",all
+function,"discovery_stop_measurements(timestamp with time zone,timestamp with time zone)",recommendations,"runs as the caller, and the server role may call it","looks up client privileges and policies by table name, and reads no row of it",all
+function,"event_menu_qualified_signals(uuid[],bigint,bigint)",recommendations,"runs as the caller, and the server role may call it",recommendations is the name of a step inside its own query,release pr827-first shared-ci release-first merged shared-ci-4383
+function,guard_discovery_admin_audit_retention(),discovery_admin_audit_events,trigger that runs as the writer,names the table in an error message,pr827 pr827-first shared-ci release-first merged shared-ci-4383
+function,guard_trail_audit_redaction(),discovery_admin_audit_events,trigger that runs as the writer,names the table in an error message,pr827 pr827-first shared-ci release-first merged shared-ci-4383
+function,record_discovery_serve_request(jsonb),recommendations,"runs as the caller, and the server role may call it",only inserts. ON CONFLICT DO NOTHING without a target needs no read,all
+function,"trail_admin_curate(uuid,text,uuid,text,text,uuid,text,text)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",only inserts an audit row. The insert privilege stays,all
+function,"trail_admin_merge(uuid,uuid,uuid,text,text)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",only inserts an audit row. The insert privilege stays,all
+function,"trail_admin_move_lifecycle(uuid,text,uuid,text,text)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",only inserts an audit row. The insert privilege stays,all
+function,"trail_admin_review_edge(uuid,uuid,text,text,uuid,text,text)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",only inserts an audit row. The insert privilege stays,all
+function,"trend_integrity_review_record(text,text,text,jsonb,uuid,text,text)",discovery_admin_audit_events,"runs as the caller, and the server role may call it",only inserts an audit row. The insert privilege stays,all
+server source,services/creators/CreatorAttributionService.ts,creator_rule_versions,select,,release code
+server source,services/trails/trailAdmin.ts,discovery_admin_audit_events,select,,release code
+server source,services/accountDeletion/DeletionDryRun.ts (only tests start it),discovery_shadow_serves,"count, by a computed name",,release code
+server source,lib/discoveryShadow.ts,discovery_shadow_serves,insert,,release code
+server source,lib/discoveryShadowDivergenceRead.ts,discovery_shadow_serves,select,,release code
+server source,services/ranking/DiscoveryRankingService.ts,ranking_debug_samples,insert,,release code
+server source,routes/adminRankingConfig.ts,ranking_debug_samples,select,,release code

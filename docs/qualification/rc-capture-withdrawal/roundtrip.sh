@@ -4,6 +4,7 @@
 # back, refuse a repeat, and compare the whole schema with the one before. Leaves
 # fence_before (never had it) and fence_after (has it) for the suites. Throwaway
 # servers only: it creates databases and refuses a server that already has them.
+# 4395 and the order of the two rollbacks: roundtrip-4395.sh.
 set -euo pipefail
 PG=${1:?server url}; OUT=${2:?evidence directory}; TEMPLATE=${3:-portava_local}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)

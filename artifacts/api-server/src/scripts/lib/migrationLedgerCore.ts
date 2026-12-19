@@ -231,8 +231,9 @@ export function formatLedgerReport(
       out.push(
         `  ${drift.unverifiable.length} row(s) carry no comparable checksum and were NOT ` +
           `checked for content drift — ${drift.unverifiable.length === 1 ? "it is" : "they are"} ` +
-          `pre-ledger backfill row(s) seeded by 2254, which assert only that the file existed, ` +
-          `never that it was applied.`,
+          `backfill row(s), which assert only that the file existed, never that it was applied. ` +
+          `2254 seeded one for every file from before the ledger, and the applier writes one for ` +
+          `every file that ORDER_OVERRIDES.json skips.`,
       );
     }
     return out.join("\n");
@@ -313,7 +314,7 @@ export function formatLedgerReport(
   out.push(
     `   ${ctx.diskCount} file(s) on disk, ${ctx.ledgerCount} ledger row(s) on ${ctx.projectRef}; ` +
       `${drift.comparedChecksums} checksum(s) compared, ` +
-      `${drift.unverifiable.length} not comparable (pre-ledger backfill).`,
+      `${drift.unverifiable.length} not comparable (backfill).`,
   );
   out.push("");
 

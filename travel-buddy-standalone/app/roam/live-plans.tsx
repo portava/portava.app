@@ -39,12 +39,18 @@ import {
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
+  if (!userId) return <Text>Live Plans are unavailable.</Text>;
+  // People can withdraw from what they already joined while Live Plans are off.
   if (
-    !userId ||
     !isEnabled("shared_moments_enabled") ||
     !isEnabled("roam_public_live_plans_enabled")
   )
-    return <Text>Live Plans are unavailable.</Text>;
+    return (
+      <View>
+        <Text>Live Plans are unavailable.</Text>
+        <InterruptedRoamActions />
+      </View>
+    );
   return (
     <Panel key={userId} assisted={isEnabled("roam_assisted_offers_enabled")} />
   );

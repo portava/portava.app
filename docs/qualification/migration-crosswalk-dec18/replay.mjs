@@ -21,7 +21,7 @@ import {
 import { localDatabase } from './local-database.mjs';
 import { controlProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
-import { overrides, overridesFor, overridesWithG, readTrees } from './trees.mjs';
+import { overrides, overridesFor, overridesWith4383, readTrees, WITHDRAWALS } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -49,9 +49,10 @@ const ARMS = {
     { tree: 'pr827', keep: () => true }, release(),
   ],
   'shared-ci': [release(throughDec15), { tree: 'pr827', keep: () => true }, release()],
-  // The same history, then what the report proposes for it: one tree that holds both
-  // sets of files, with 4383 left out (proposal G). The planner must accept this plan.
-  'shared-ci-g': [release(throughDec15), { tree: 'pr827', keep: () => true }, { tree: 'merged', keep: () => true, leaveOut4383: true }],
+  // The control. Decision D1 leaves 4383 out of every order above. This one runs it anyway, from
+  // a tree that holds both sets of files. The planner has to refuse it, the four limits have to
+  // disappear, and the final checks of 4059 and 4075 have to fail.
+  'shared-ci-4383': [release(throughDec15), { tree: 'pr827', keep: () => true }, { tree: 'merged', keep: () => true, run4383: true }],
 };
 if (!ARMS[arm]) die(`unknown arm "${arm}"; expected ${Object.keys(ARMS).join(', ')}`);
 
@@ -199,7 +200,7 @@ let prior = catalogMap(catalogText(false));
 for (const [i, stage] of ARMS[arm].entries()) {
   const onDisk = treeFiles[stage.tree].filter(stage.keep).map((filename) => ({ filename, sql: trees.read(filename) }));
   const receipts = ledgerRows();
-  const inForce = overridesFor(onDisk.map((m) => m.filename), stage.leaveOut4383 ? overridesWithG : overrides);
+  const inForce = overridesFor(onDisk.map((m) => m.filename), stage.run4383 ? overridesWith4383 : overrides);
   const plan = planApply(onDisk, receipts, [], inForce);
   const byName = new Map(onDisk.map((m) => [m.filename, m.sql]));
   const label = `${i + 1}-${stage.tree}`;
@@ -214,9 +215,8 @@ for (const [i, stage] of ARMS[arm].entries()) {
   const rec = { stage: label, pending: plan.pending, proven: plan.skipped.length, unproven: plan.unproven.length, orphaned: plan.orphaned, drifted: plan.drifted, ambiguous: assertUnambiguousOrder(plan.pending), commandRefuses: serviceGrantConflicts(plan.pending, receipts), applied: 0 };
   result.stages.push(rec);
   console.log(`${arm} stage ${label}: ${plan.pending.length} pending, ${plan.skipped.length} proven, ${plan.unproven.length} unproven, ${plan.orphaned.length} orphaned, ${plan.drifted.length} drifted`);
-  // The command also refuses 4383 beside PR 827's withdrawals. The orders that show what
-  // 4383 does have to run it anyway; the proposed path must not be refused.
-  if (rec.ambiguous.length || plan.drifted.length || (stage.leaveOut4383 && rec.commandRefuses.length)) { failed = true; rec.refused = 'planner refused the plan'; break; }
+  if (stage.run4383 && JSON.stringify(rec.commandRefuses) !== JSON.stringify(WITHDRAWALS)) die(`the planner must refuse 4383 beside all four limits, and refused it for: ${rec.commandRefuses.join(', ') || 'none'}`);
+  if (rec.ambiguous.length || plan.drifted.length || (!stage.run4383 && rec.commandRefuses.length)) { failed = true; rec.refused = 'planner refused the plan'; break; }
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of plan.pending) {
@@ -226,11 +226,6 @@ for (const [i, stage] of ARMS[arm].entries()) {
       const before = psql(readFileSync(resolve(HERE, `../../../db/rollback/2026-12-18-${number}-${owner}-before.sql`), 'utf8'));
       if (!before.trim()) die(`${number} pre-apply snapshot missing`);
       writeFileSync(join(OUT, `before-${number}.json`), before);
-    }
-    if (arm === 'shared-ci' && filename === '4383_restore_service_grants.sql') {
-      const before = psql(readFileSync(resolve(HERE, '../../../db/rollback/2026-12-18-4383-service-grants-before.sql'), 'utf8'));
-      if (!before.trim()) die('4383 pre-apply ACL snapshot missing');
-      writeFileSync(join(OUT, 'before-4383.json'), before);
     }
     const t0 = Date.now();
     const counters = dmlCounters();
@@ -255,9 +250,10 @@ save();
 if (VERIFY && !failed && arm.startsWith('shared-ci')) {
   const stopsAt = (label) => readFileSync(join(OUT, `verify-${label}.txt`), 'utf8').split('\n').filter((l) => l.startsWith('STOP'));
   const [before, after] = result.stages.slice(-2).map((s) => stopsAt(s.stage));
-  for (const l of after.filter((l) => !before.includes(l))) { console.error(`::error::verify-target.sql reports a new STOP after a correct apply: ${l}`); process.exitCode = 1; }
-  const d1 = after.filter((l) => l.includes('4383'));
-  if (d1.length) { console.error(`::error::verify-target.sql still stops on 4383 after the apply: ${d1.join(' // ')}`); process.exitCode = 1; }
+  // After the control it has to stop for exactly the four privileges that 4383 gave back.
+  const limits = after.filter((l) => l.startsWith('STOP | service_role ')), wanted = arm === 'shared-ci-4383' ? WITHDRAWALS.length : 0;
+  if (limits.length !== wanted) { console.error(`::error::verify-target.sql stops on ${limits.length} service role privileges, expected ${wanted}: ${limits.join(' // ')}`); process.exitCode = 1; }
+  for (const l of after.filter((l) => !before.includes(l) && !limits.includes(l))) { console.error(`::error::verify-target.sql reports a new STOP after a correct apply: ${l}`); process.exitCode = 1; }
 }
 const attempt = (sql) => { try { return psql(`BEGIN;\n${sql}\nROLLBACK;`, ['-v', 'VERBOSITY=verbose']).trim().split('\n').join(' / '); } catch (e) { return `error ${/ERROR:\s+(.*?)(?= \| |$)/.exec(e.message)?.[1] ?? e.message}`; } };
 const helpers = readFileSync(join(HERE, 'scenarios.sql'), 'utf8').split(/^-- check: /m)[0];
@@ -312,7 +308,7 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
     ['a receipt from an unknown branch', `INSERT INTO ${ledger}(filename, checksum, applied_by) VALUES ('4365_unknown.sql', repeat('1', 64), 'manual')`, () => `DELETE FROM ${ledger} WHERE filename = '4365_unknown.sql'`],
     ['a disabled trigger', 'ALTER TABLE public.notifications DISABLE TRIGGER mention_notice_consent', () => 'ALTER TABLE public.notifications ENABLE TRIGGER mention_notice_consent'],
     ['a function body changed outside the ledger', body.replace(/\bBEGIN\b/, 'BEGIN /* changed */'), () => body],
-    ['a grant changed outside the ledger', 'REVOKE SELECT ON public.recommendations FROM service_role', () => 'GRANT SELECT ON public.recommendations TO service_role'],
+    ['a grant changed outside the ledger', 'GRANT SELECT ON public.recommendations TO service_role', () => 'REVOKE SELECT ON public.recommendations FROM service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
   // Two roles that cannot see enough must be told to stop, not to review. Row security hides the

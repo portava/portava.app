@@ -1,5 +1,6 @@
 -- PROPOSAL A, not a migration: no number is claimed and nothing applies it.
--- For decision D1 = "PR 827's boundaries stand". Must run after 4383 in every order.
+-- Decision D1 (2026-12-18) keeps PR 827's limits, and ORDER_OVERRIDES.json leaves 4383 out,
+-- so a normal rollout does not need this. It is for a database where 4383 has already run.
 -- 4383 grants back four service-role privileges that 4053, 4059, 4075 and 4076
 -- remove on purpose. This takes them away again, and only where PR 827's
 -- replacement readers exist:
@@ -7,8 +8,8 @@
 --                 applied there later, their own REVOKEs run then.
 --   all of them   the four privileges are removed.
 --   some of them  PR 827 is only partly applied, so this refuses.
--- Needs the merged server to use those readers first: the release still reads
--- discovery_admin_audit_events directly (services/trails/trailAdmin.ts:153).
+-- The release server already uses those readers where they exist
+-- (services/trails/trailAdmin.ts, lib/discoveryShadowDivergenceRead.ts).
 -- Also needs PR 827's auditor changes, or the live audits go red: its exemptions in
 -- scripts/auditMigrationsVsLive.ts, and its scripts/auditShadowAppendOnly.ts and
 -- scripts/reportDiscoveryDivergence.ts, which read the bounded view.

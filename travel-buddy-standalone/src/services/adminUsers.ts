@@ -72,7 +72,7 @@ export interface TrustRestrictionRow {
 export interface UserLookupResult {
   profile: AdminProfile;
   accountStates: AccountStateRow[];
-  openReports: number;
+  openReports: number | null; // null: the account is your own, see `ownAccount`
   onboardingStatus: { completed: boolean; completedAt: string | null } | null;
 }
 
@@ -85,7 +85,7 @@ export interface UserSummary {
   profile: AdminProfile;
   accountStates: AccountStateRow[];
   moderationActions: ModerationActionRow[];
-  reportsReceived: UserReportRow[];
+  reportsReceived: UserReportRow[]; ownAccount?: true; // the administrator reads their own account: reports about them are left out
   reportsFiled: UserReportRow[];
   trustRestrictions: TrustRestrictionRow[];
   blockCount: number;

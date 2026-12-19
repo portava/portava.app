@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows } from './evidence-rows.mjs';
+import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows, startersOf } from './evidence-rows.mjs';
 
 const text = (rows) => rows.map((r) => r.join(' ~ ')).join('\n');
 const changed = (before, after) => { const d = differences(text(before), text(after)); return [d.added.length, d.gone.length]; };
@@ -62,4 +62,15 @@ test('final checks: what one history breaks in the other is listed, with the cle
   const worse = structuredClone(runs); worse.release.lists.release.failed.push({ check: '3.sql:1', message: 'm' });
   assert.ok(differences(text(rows), text(finalCheckRows(worse, ['shared-ci']))).added.some((l) => l.startsWith('release ~ whole ledger ~ release ~ 3.sql:1')));
   assert.equal(rows.filter((r) => r[1].startsWith('last apply')).length, 2);
+});
+
+test('what can start a file is found through any kind of import and through other files', () => {
+  const target = 'services/accountDeletion/DeletionDryRun.ts';
+  const base = { [target]: '', 'services/accountDeletion/verification.ts': "import { a } from './DeletionDryRun.js';", 'routes/other.ts': "import { b } from '../lib/x.js';" };
+  const from = (text, file = 'routes/account.ts') => startersOf({ ...base, [file]: text }, [target]).filter((f) => f === file);
+  assert.deepEqual(startersOf(base, [target]), ['services/accountDeletion/verification.ts']);
+  for (const text of ["import { x } from '../services/accountDeletion/DeletionDryRun.js';", "import {\n  x,\n  y,\n} from \"../services/accountDeletion/DeletionDryRun.js\";",
+    "const m = await import('../services/accountDeletion/DeletionDryRun.js');", "import '../services/accountDeletion/DeletionDryRun.js';", "export * from '../services/accountDeletion/DeletionDryRun.js';",
+    "import { verify } from '../services/accountDeletion/verification.js';", "void import(`../services/accountDeletion/verification.js`);"]) assert.deepEqual(from(text), ['routes/account.ts'], text);
+  for (const text of ["import type { Report } from '../services/accountDeletion/DeletionDryRun.js';", "import { x } from '../services/other/DeletionDryRun.js';", "import { x } from '../lib/x.js';"]) assert.deepEqual(from(text), [], text);
 });

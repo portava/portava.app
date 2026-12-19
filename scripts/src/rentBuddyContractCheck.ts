@@ -95,6 +95,9 @@ const REQUIRED_ROUTES: Array<[string, string]> = [
   ["get",    "/api/rent-a-buddy/admin/applications"],
   // Admin — safety & support
   ["get",    "/api/rent-a-buddy/admin/safety/flags"],
+  ["get",    "/api/rent-a-buddy/admin/safety/events"],
+  ["get",    "/api/rent-a-buddy/admin/safety/events/count"],
+  ["patch",  "/api/rent-a-buddy/admin/safety/events/:eventId"],
   // Admin — buddy reports (canonical path; app.ts rewrites /api/admin/buddy-reports → here)
   ["get",    "/api/rent-a-buddy/admin/buddy-reports"],
   // Admin — booking dispute resolution

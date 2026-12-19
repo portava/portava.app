@@ -990,9 +990,9 @@ describe("GET safety-checkins — rows arrive in ascending created_at order", ()
     // Rows supplied newest-first; the route's .order("created_at", { ascending: true })
     // must re-sort them so the response arrives oldest-first.
     const checkinRows = [
-      { id: "c3", booking_id: BOOKING_ID, created_at: "2026-08-01T12:00:00.000Z" },
-      { id: "c1", booking_id: BOOKING_ID, created_at: "2026-08-01T10:00:00.000Z" },
-      { id: "c2", booking_id: BOOKING_ID, created_at: "2026-08-01T11:00:00.000Z" },
+      { id: "c3", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T12:00:00.000Z" },
+      { id: "c1", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T10:00:00.000Z" },
+      { id: "c2", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T11:00:00.000Z" },
     ];
     const fake = makeFakeClient({
       userId: TRAVELER_ID,
@@ -1201,9 +1201,9 @@ describe("GET safety-events — rows arrive in ascending created_at order", () =
     // Rows supplied newest-first; the route's .order("created_at", { ascending: true })
     // must re-sort them so the response arrives oldest-first.
     const safetyEventRows = [
-      { id: "e3", booking_id: BOOKING_ID, created_at: "2026-08-01T12:00:00.000Z" },
-      { id: "e1", booking_id: BOOKING_ID, created_at: "2026-08-01T10:00:00.000Z" },
-      { id: "e2", booking_id: BOOKING_ID, created_at: "2026-08-01T11:00:00.000Z" },
+      { id: "e3", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T12:00:00.000Z" },
+      { id: "e1", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T10:00:00.000Z" },
+      { id: "e2", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T11:00:00.000Z" },
     ];
     const fake = makeFakeClient({
       userId: TRAVELER_ID,
@@ -1843,7 +1843,7 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
 // builds each row from an allowlist (routes/rentABuddySpec.ts toPartySafetyEvent).
 import { toPartySafetyEvent } from "../routes/rentABuddySpec.js";
 
-describe("D-B-RESNOTE: safety events reach a party without the moderator's admin_notes", () => {
+describe("D-B-RESNOTE: safety events reach their author without the moderator's admin_notes, and nobody else on the booking (owner, 2026-12-18)", () => {
   const NOTE = "MODERATOR ONLY: escalated to trust team";
   const ROW = {
     id: "se-1", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, target_user_id: null, event_type: "end_early",
@@ -1851,16 +1851,17 @@ describe("D-B-RESNOTE: safety events reach a party without the moderator's admin
   };
 
   for (const [who, userId, hasBuddyProfile] of [["traveler", TRAVELER_ID, false], ["buddy", BUDDY_USER_ID, true]] as const) {
-    it(`the ${who} gets every event, and no admin_notes`, async () => {
+    it(`the ${who} gets ${userId === ROW.actor_user_id ? "the event they reported" : "no event the other person reported"}, and no admin_notes`, async () => {
       const fake = makeFakeClient({ userId, bookingStatus: "in_progress", completingUserHasBuddyProfile: hasBuddyProfile, safetyEventRows: [ROW] });
       const res = await call("GET", `/api/rent-a-buddy/bookings/${BOOKING_ID}/safety-events`, fake);
       assert.equal(res.status, 200);
       const text = await res.text();
       const body = JSON.parse(text);
+      assert.doesNotMatch(text, /MODERATOR ONLY/);
+      if (userId !== ROW.actor_user_id) return assert.deepEqual(body.safetyEvents, []);
       assert.equal(body.safetyEvents.length, 1);
       assert.equal(body.safetyEvents[0].event_type, "end_early");
       assert.equal("admin_notes" in body.safetyEvents[0], false);
-      assert.doesNotMatch(text, /MODERATOR ONLY/);
     });
   }
 

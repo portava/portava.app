@@ -125,6 +125,17 @@ it('offers retry after an interrupted preview and handles an expired invite with
   expect(mockReplace).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['the trip ended', { reason: 'trip_inactive' }, 'This trip is no longer active.'],
+  ['the link was cancelled', {}, 'This invite link no longer works. Please ask the trip owner for a new one.'],
+])('says so when %s between preview and accept', async (_what, extra, text) => {
+  request.mockResolvedValueOnce(preview('Current')).mockResolvedValueOnce(answer({ error: 'gone', message: 'For the log', ...extra }, 410));
+  const ui = await render(<InviteLinkScreen />);
+  await fireEvent.press(await ui.findByText('Accept Invite'));
+  expect(ui.getByText(text)).toBeTruthy();
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
 it('reconciles a lost response with the already-member acknowledgement', async () => {
   request.mockResolvedValueOnce(preview('existing'))
     .mockRejectedValueOnce(new Error('lost acknowledgement'))
