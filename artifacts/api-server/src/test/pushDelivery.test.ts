@@ -29,7 +29,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 
-import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
+import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS, RETRY_AFTER_UNREADABLE_MS } from "../lib/push.js";
 import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
 import { PAGE_AGAIN_AFTER_MS, PAGER_RETRY_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
 import { _setTestClient } from "../lib/http.js";
@@ -37,13 +37,6 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import notificationsRouter from "../routes/notifications.js";
 
-// These tests were written when InvalidCredentials deleted the address, and use it to drive the
-// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
-// this file that say so run with the setting as shipped.
-import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid } from "../lib/push.js";
-import { before as _beforeAll, after as _afterAll } from "node:test";
-_beforeAll(() => _keepOnInvalid(false));
-_afterAll(() => _keepOnInvalid(null));
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -132,6 +125,7 @@ function makeFakeClient(state: FakeState = {}) {
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
     let pendingDelete        = false;
+    let claimTurned          = false;
     const filters: Array<(r: any) => boolean> = [];
     let countMode = false;
 
@@ -142,13 +136,17 @@ function makeFakeClient(state: FakeState = {}) {
       },
       insert(row: any) {
         pendingInsert = row;
-        if (!inserted[table]) inserted[table] = [];
-        if (Array.isArray(row)) inserted[table].push(...row);
-        else inserted[table].push(row);
+        // A first dispatch's started claim (status processing) is not a queued retry: it is kept apart.
+        const key = table === "push_retry_queue" && row?.status === "processing" ? "push_retry_queue:started" : table;
+        if (!inserted[key]) inserted[key] = [];
+        if (Array.isArray(row)) inserted[key].push(...row);
+        else inserted[key].push(row);
         return b;
       },
       update(patch: any) {
         pendingUpdate = patch;
+        // The started claim turned into the retry, in one write: that is the queued retry.
+        if (table === "push_retry_queue" && patch?.status === "queued") { (inserted[table] ??= []).push(patch); claimTurned = true; }
         if (!updatePatches[table]) updatePatches[table] = [];
         updatePatches[table].push(patch);
         return b;
@@ -192,9 +190,10 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: { id: `${table}-new`, ...row }, error: null, count: null };
       }
       if (pendingUpdate) {
-        return { data: getFiltered(), error: null, count: null };
+        return { data: claimTurned ? [{ id: "push_retry_queue-new" }] : getFiltered(), error: null, count: null };
       }
       if (pendingDelete) {
+        if (table === "push_retry_queue") (deleted["push_retry_queue:started"] ??= []).push({});
         const matched = getFiltered();
         if (!deleted[table]) deleted[table] = [];
         deleted[table].push(...matched);
@@ -840,10 +839,11 @@ describe("NotificationRouter — stale token cleanup on DeviceNotRegistered", ()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 16. NotificationRouter — InvalidCredentials deletes the token (same as DeviceNotRegistered)
+// 16. NotificationRouter — InvalidCredentials keeps the token (unlike DeviceNotRegistered)
 // ─────────────────────────────────────────────────────────────────────────────
-describe("NotificationRouter — stale token cleanup on InvalidCredentials", () => {
-  it("deletes the token from notification_devices on InvalidCredentials", async () => {
+describe("NotificationRouter — no stale token cleanup on InvalidCredentials", () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials deletes the address.
+  it("keeps the token in notification_devices on InvalidCredentials (owner decision J)", async () => {
     const INVALID_TOKEN = "ExponentPushToken[invalidCreds]";
     const GOOD_TOKEN    = "ExponentPushToken[goodDevice2]";
 
@@ -862,7 +862,8 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     });
 
     const state: FakeState = {
-      profiles: [{ id: USER_ID, role: "user", expo_push_token: null }],
+      // The address is also the legacy one, so a wrong clearing of profiles would show.
+      profiles: [{ id: USER_ID, role: "user", expo_push_token: INVALID_TOKEN }],
       notificationDevices: [
         { id: "dev-good2",   user_id: USER_ID, push_token: GOOD_TOKEN,    platform: "expo" },
         { id: "dev-invalid", user_id: USER_ID, push_token: INVALID_TOKEN, platform: "expo" },
@@ -879,9 +880,20 @@ describe("NotificationRouter — stale token cleanup on InvalidCredentials", () 
     await router.route(makeNotification() as any);
 
     const deletedDevices = client.__deleted["notification_devices"] ?? [];
-    assert.ok(
+    assert.equal(
       deletedDevices.some((d: any) => d.push_token === INVALID_TOKEN),
-      "the InvalidCredentials token must be removed from notification_devices",
+      false,
+      "the InvalidCredentials token must NOT be removed from notification_devices",
+    );
+    assert.equal(
+      (client.__updatePatches["profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
+    );
+    assert.equal(
+      (client.__updatePatches["rent_buddy_profiles"] ?? []).some((p: any) => "expo_push_token" in p && p.expo_push_token === null),
+      false,
+      "rent_buddy_profiles.expo_push_token must NOT be set to null for the InvalidCredentials token",
     );
     assert.equal(
       deletedDevices.some((d: any) => d.push_token === GOOD_TOKEN),
@@ -1187,7 +1199,13 @@ describe("sendPushNotification — a request the provider refused", () => {
   for (const [value, wait] of [
     ["90", 90000], ["Fri, 18 Dec 2026 10:02:00 GMT", 120000],
     ["Fri, 18 Dec 2026 09:59:00 GMT", undefined], ["-1", undefined],
-    ["1.5", undefined], ["999999999999999999", undefined], ["", undefined],
+    ["", undefined],
+    // A wait that was sent and cannot be read as a time, or is too large to be one, is longer
+    // than every limit (the push expires): it used to count as no wait, and the retry went out
+    // after five seconds, earlier than the provider may have said.
+    ["1.5", RETRY_AFTER_UNREADABLE_MS], ["899.5", RETRY_AFTER_UNREADABLE_MS], ["600, 600", RETRY_AFTER_UNREADABLE_MS],
+    ["999999999999999999", RETRY_AFTER_UNREADABLE_MS], ["1000000000000000", RETRY_AFTER_UNREADABLE_MS],
+    ["1000000000000000000000000000000", RETRY_AFTER_UNREADABLE_MS], ["Friday, 18-Dec-26 10:02:00 GMT", RETRY_AFTER_UNREADABLE_MS],
   ] as const) {
     it(`parses Retry-After ${value} on a transient refusal`, async () => {
       _setTestFetch(async () => new Response("", { status: 503, headers: {
@@ -1457,11 +1475,12 @@ describe("NotificationRouter — after queueing a retry", () => {
     featureFlags: { notifications_enabled: true, push_notifications_enabled: true },
   });
 
+  // The dead address was InvalidCredentials before owner decision J (2026-12-18); only DeviceNotRegistered is dead now.
   it("dead addresses named by the answered request are cleared although another request is queued for retry", async () => {
     _setTestFetch((async (_url: unknown, init: { body: string }) => {
       const n = JSON.parse(init.body).length;
       return n === 100
-        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "InvalidCredentials" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
+        ? new Response(JSON.stringify({ data: Array.from({ length: n }, (_, i) => (i === 7 ? { status: "error", message: "gone", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: `t-${i}` })) }), { status: 200 })
         : new Response("busy", { status: 503 });
     }) as never);
     const client = makeFakeClient(state(101));

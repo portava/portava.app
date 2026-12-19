@@ -573,3 +573,28 @@ describe("storeNeedHelpHostAlert — the asker does not wait on a slow store", (
     assert.deepEqual([stored.length, pushed.length], [1, 1]);
   });
 });
+
+// Review of 923fe290f. The app words a 5xx of ours as "Alert status unknown" unless its error is
+// one the route writes BEFORE it looks for the host (needHelpCopy.ts BEFORE_HOST_STEP). This pins
+// that the app's list is exactly the route's 5xx refusals before the host step, so a refusal added
+// there later cannot silently be worded as unknown, nor one after it as "not sent".
+describe("need-help: the 5xx refusals before the host step are the ones the app calls 'not sent'", () => {
+  it("the route's list and the app's list are the same", async () => {
+    const { readFileSync } = await import("node:fs");
+    const route = readFileSync(new URL("../routes/circle.ts", import.meta.url), "utf8");
+    const start = route.indexOf('router.post("/circle/contexts/:type/:id/need-help"');
+    const hostStep = route.indexOf("let hostAlert: NeedHelpHostAlert", start);
+    const end = route.indexOf("\nrouter.", hostStep);
+    assert.ok(start > 0 && hostStep > start && end > hostStep, "the route and its host step are found");
+    const http = readFileSync(new URL("../lib/http.ts", import.meta.url), "utf8");
+    const statusOf = (code: string) => Number(new RegExp(`^\\s*${code}: (\\d+),`, "m").exec(http)?.[1]);
+    const codes = (text: string) => [...text.matchAll(/sendError\(res, "([a-z_]+)"/g)].map((m) => m[1]);
+    const before = [...new Set(codes(route.slice(start, hostStep)).filter((c) => statusOf(c) >= 500))].sort();
+    const app = readFileSync(new URL("../../../../travel-buddy-standalone/src/components/circle/needHelpCopy.ts", import.meta.url), "utf8");
+    const listed = /BEFORE_HOST_STEP[^=]*= new Set\(\[([^\]]*)\]/.exec(app)?.[1].split(",").map((x) => x.trim().replace(/'/g, "")).sort();
+    assert.deepEqual(listed, before);
+    assert.deepEqual(before, ["db_error", "server_not_configured"]);
+    // After the host step began the route writes no refusal of its own: it always answers 200 with a reason.
+    assert.deepEqual(codes(route.slice(hostStep, end)), []);
+  });
+});

@@ -69,7 +69,10 @@ describe('MAP-F08 postNeedHelp', () => {
     [200, { acknowledged: false, reason: 'not_sent' }, ['not_sent', 'Alert not sent', true]],
     [200, { acknowledged: false, reason: 'delivery_uncertain' }, ['delivery_uncertain', 'Alert status unknown', false]],
     [200, { acknowledged: false }, ['unreadable_answer', 'Alert status unknown', false]],
-    [500, { error: 'internal' }, ['internal', 'Alert not sent', true]],
+    // Review of 923fe290f: a 500 of ours may follow a stored alert, unless it is one of the route's two refusals before the host step. (This row pinned "not sent".)
+    [500, { error: 'internal' }, ['internal', 'Alert status unknown', false]],
+    [500, { error: 'db_error' }, ['db_error', 'Alert not sent', true]],
+    [503, { error: 'server_not_configured' }, ['server_not_configured', 'Alert not sent', true]],
     [500, null, ['unreadable_answer', 'Alert status unknown', false]],
     [502, { error: 'bad gateway' }, ['unreadable_answer', 'Alert status unknown', false]],
     [504, null, ['unreadable_answer', 'Alert status unknown', false]],

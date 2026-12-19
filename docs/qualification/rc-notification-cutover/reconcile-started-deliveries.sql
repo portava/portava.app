@@ -3,7 +3,8 @@
 -- retrying   Live queue owns the retry. Use retry_owned after checking it.
 -- recorded   Completed local outcome. A positive ticket only proves provider
 --            acceptance of that destination. Never infer device delivery.
--- uncertain  No conclusive result, an old unverified success or an orphaned
+-- uncertain  No conclusive result, an old unverified success, a success the
+--            provider gave no ticket for (accepted_unconfirmed) or an orphaned
 --            pending attempt. Review against provider and incident evidence.
 -- See README for resolve_notification_dispatch. Never clear a claim to replay.
 SELECT p.notification_id,
@@ -21,7 +22,7 @@ SELECT p.notification_id,
          WHEN p.started_at IS NULL THEN 'waiting'
          WHEN EXISTS (SELECT 1 FROM public.push_retry_queue q
                       WHERE q.notification_id = p.notification_id AND q.status IN ('queued', 'processing')) THEN 'retrying'
-         WHEN bool_or(a.channel = 'push' AND (a.status = 'pending' OR
+         WHEN bool_or(a.channel = 'push' AND (a.status IN ('pending', 'accepted_unconfirmed') OR
                       (a.status = 'sent' AND a.metadata->'pushTicketAccepted' IS DISTINCT FROM 'true'::jsonb))) THEN 'uncertain'
          WHEN bool_or(a.channel = 'push' AND a.status IN ('sent', 'delivered', 'suppressed', 'failed')) THEN 'recorded'
          ELSE 'uncertain'

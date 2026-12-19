@@ -22,15 +22,9 @@ import { _setTestRetryAlarm, _setTestResendWhenUnknown, SWITCH_UNREADABLE_TOO_LO
 import { THREAD_SAFETY_SOURCE, SAFE_RETURN_SOURCE, _setTestEndWhenNoLongerTrue } from "../lib/pushRetrySafety.js";
 import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, pushLifetimeMs, pushIsBacked, WAIT_TOO_LONG, ATTEMPTS_USED_UP, PUSH_NOT_WANTED_NOW, ACCEPTED_UNCONFIRMED, NO_STATUS_YET, PUSH_USEFUL_FOR_MS, OUTCOME_UNKNOWN, RESEND_WHEN_ACCEPTANCE_UNKNOWN, pushRetryClass, _setTestClearDeadTokens, _setTestNow, _setTestCleanupWarn, _setTestSendPush, _formatDeadTokenErrors } from "../lib/pushRetryQueue.js";
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
+import { providerWaitTooLong, _setTestRetryGate, _setTestPushStillWanted, SINGLE_ATTEMPT } from "../lib/pushRetryQueue.js";
 import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
 
-// These tests were written when InvalidCredentials deleted the address, and use it to drive the
-// cleanup machinery. Owner decision J (2026-12-18) keeps the address; the cases at the end of
-// this file that say so run with the setting as shipped.
-import { _setTestKeepAddressOnInvalidCredentials as _keepOnInvalid, _setTestKeepAddressOnInvalidCredentials } from "../lib/push.js";
-import { before as _beforeAll, after as _afterAll } from "node:test";
-_beforeAll(() => _keepOnInvalid(false));
-_afterAll(() => _keepOnInvalid(null));
 // The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
 // exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
 _allowRetryAudience(async () => true);
@@ -85,7 +79,7 @@ interface FakeClientOpts {
   /** What the recipient's device rows hold now (a safety retry reads them). Omitted: the addresses queued for that person. */
   currentAddresses?: () => string[] | { message: string };
   /** Answers for other tables a retry reads (message_thread_members, safe_return_sessions): the `data` of the reply. */
-  tables?: Record<string, () => unknown>;
+  tables?: Record<string, (query: { eq: Record<string, unknown>; gt: Record<string, unknown> }) => unknown>;
   /** How many of the next final writes (status sent or failed) are stored while their reply is lost. */
   loseFinalReplies?: number;
   /** How many of the next final writes are lost before they are stored. */
@@ -94,6 +88,10 @@ interface FakeClientOpts {
   failQueueReads?: number;
   /** The push switch cannot be read. */
   pushSwitchUnreadable?: boolean;
+  /** Tables whose reads fail with this error. */
+  tableErrors?: Record<string, { message: string }>;
+  /** How many of the next put-back writes (status queued, under a claim) fail. */
+  dropPutBacks?: number;
 }
 
 function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeClientOpts = {}) {
@@ -111,6 +109,8 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
     const inFilters:  Record<string, unknown[]>  = {};
     const lteFilters: Record<string, unknown>   = {};
     const ltFilters:  Record<string, unknown>   = {};
+    const gtFilters:  Record<string, unknown>   = {};
+    let orFilter: string | null = null; void orFilter;
 
     const b: Record<string, unknown> = {
       select(_cols?: string)          { hasSelect = true; return b; },
@@ -128,12 +128,15 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       neq()                           { return b; },
       order()                         { return b; },
       is()                            { return b; },
-      gt()                            { return b; },
+      gt(col: string, val: unknown)   { gtFilters[col] = val; return b; },
+      gte()                           { return b; },
+      or(expr: string)                { orFilter = expr; return b; },
       limit()                         { return b; },
       lt(col: string, val: unknown)   { ltFilters[col]  = val; return b; },
       lte(col: string, val: unknown)  { lteFilters[col] = val; return b; },
       // maybeSingle() is used by isFlagEnabled for the feature_flags SELECT.
       maybeSingle() { return resolve(); },
+      single() { return resolve(); },
       then(onF: (v: unknown) => unknown, onR: (e: unknown) => unknown) {
         return resolve().then(onF, onR);
       },
@@ -142,6 +145,8 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
     /** Apply all recorded filters (eq, lte, lt) to a row — used for SELECT and UPDATE+select. */
     function matchesFilters(r: Record<string, unknown>): boolean {
       for (const [k, v] of Object.entries(eqFilters)) {
+        // A JSON text path, as the owed-alarm pass asks it: payload->>alarmOwed = 'true'.
+        if (k.startsWith("payload->>")) { if (String((r.payload as Record<string, unknown> | undefined)?.[k.slice(10)]) !== v) return false; continue; }
         if (r[k] !== v) return false;
       }
       for (const [k, v] of Object.entries(lteFilters)) {
@@ -180,6 +185,9 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         // The claim step: UPDATE push_retry_queue … .eq("status","queued") .lte("next_retry_at",now) … .select()
         // Returns only queueRows that pass all filters (eq + lte + lt) so processItem() works on
         // the correct set — rows with a future next_retry_at are excluded.
+        if (tableName === "push_retry_queue" && pendingUpdate.status === "queued" && "claim_nonce" in eqFilters && (opts.dropPutBacks ?? 0) > 0) {
+          opts.dropPutBacks!--; updateCalls.pop(); return { data: null, error: { message: "connection reset" } as never };
+        }
         if (tableName === "push_retry_queue" && hasSelect) {
           const final = pendingUpdate.status === "sent" || pendingUpdate.status === "failed";
           if (final && (opts.dropFinalWrites ?? 0) > 0) { opts.dropFinalWrites!--; updateCalls.pop(); return { data: null, error: { message: "connection reset" } as never }; }
@@ -214,7 +222,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       }
       // SELECT (no pending mutation)
       if (tableName === "push_retry_queue") {
-        if ((opts.failQueueReads ?? 0) > 0) { opts.failQueueReads!--; return { data: null, error: { message: "read timed out" } as never }; }
+        if ((opts.failQueueReads ?? 0) > 0 && !("payload->>alarmOwed" in eqFilters)) { opts.failQueueReads!--; return { data: null, error: { message: "read timed out" } as never }; }
         const matched = queueRows.filter(matchesFilters);
           for (const row of matched) Object.assign(row, pendingUpdate);
         return { data: matched, error: null };
@@ -227,7 +235,8 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         if (opts.pushSwitchUnreadable) return { data: null, error: { message: "flags unreadable" } as never };
         return { data: { enabled: pushEnabled }, error: null };
       }
-      if (opts.tables?.[tableName]) return { data: opts.tables[tableName]!() as never, error: null };
+      if (opts.tableErrors?.[tableName]) return { data: null, error: opts.tableErrors[tableName] as never };
+      if (opts.tables?.[tableName]) return { data: opts.tables[tableName]!({ eq: eqFilters, gt: gtFilters }) as never, error: null };
       return { data: [], error: null };
     }
 
@@ -244,6 +253,31 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
     /** Every delete() call recorded in order, with eq and in filters. */
     get deleteCalls()  { return deleteCalls; },
   };
+}
+
+/**
+ * Owner decision J (2026-12-18): an InvalidCredentials address is kept.
+ * Fails when any update of profiles / rent_buddy_profiles or any delete on
+ * notification_devices names the given address.
+ */
+function assertAddressKept(
+  client: { updateCalls: UpdateCall[]; deleteCalls: DeleteCall[] },
+  token: string,
+  label: string,
+): void {
+  const names = (c: UpdateCall | DeleteCall) =>
+    Object.values(c.inFilters).some((vals) => vals.includes(token)) ||
+    Object.values(c.filters).includes(token);
+  for (const table of ["profiles", "rent_buddy_profiles"]) {
+    assert.ok(
+      !client.updateCalls.some((c) => c.table === table && names(c)),
+      `${table}.expo_push_token must NOT be cleared for ${label}`,
+    );
+  }
+  assert.ok(
+    !client.deleteCalls.some((c) => c.table === "notification_devices" && names(c)),
+    `notification_devices row must NOT be deleted for ${label}`,
+  );
 }
 
 // ── Fetch mock helpers ─────────────────────────────────────────────────────────
@@ -689,8 +723,8 @@ function expoPartialSuccessFetch(): typeof fetch {
 
 /**
  * Expo returns a 200 with two tickets: the first token delivered ('ok'),
- * the second is InvalidCredentials (dead).  Mirrors expoPartialSuccessFetch()
- * but uses InvalidCredentials as the dead-token error code.
+ * the second is InvalidCredentials.  Mirrors expoPartialSuccessFetch()
+ * but the refused address is InvalidCredentials, which is kept (owner decision J).
  */
 function expoPartialSuccessICFetch(): typeof fetch {
   return async () =>
@@ -877,7 +911,8 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     );
   });
 
-  it("clears InvalidCredentials tokens from all three tables and finalises as 'failed'", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials clears the address.
+  it("keeps InvalidCredentials tokens in all three tables and finalises as 'failed' (owner decision J)", async () => {
     const queueRow = {
       id:                  QUEUE_ROW_ID,
       user_id:             USER_ID,
@@ -897,19 +932,20 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoDeadTokenFetch("InvalidCredentials"));
     await queue.processQueue();
 
-    // All three tables must have been cleaned up
+    // No address is cleared at all: the only one in the row is kept.
     assert.ok(
-      client.updateCalls.some((c) => c.table === "profiles" && c.patch.expo_push_token === null),
-      "profiles.expo_push_token must be cleared for InvalidCredentials token",
+      !client.updateCalls.some((c) => c.table === "profiles" && c.patch.expo_push_token === null),
+      "profiles.expo_push_token must NOT be cleared for InvalidCredentials token",
     );
     assert.ok(
-      client.deleteCalls.some((c) => c.table === "notification_devices"),
-      "notification_devices row must be deleted for InvalidCredentials token",
+      !client.deleteCalls.some((c) => c.table === "notification_devices"),
+      "notification_devices row must NOT be deleted for InvalidCredentials token",
     );
     assert.ok(
-      client.updateCalls.some((c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null),
-      "rent_buddy_profiles.expo_push_token must be cleared for InvalidCredentials token",
+      !client.updateCalls.some((c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null),
+      "rent_buddy_profiles.expo_push_token must NOT be cleared for InvalidCredentials token",
     );
+    assertAddressKept(client, PUSH_TOKEN, "the InvalidCredentials token");
 
     // Row must be finalised as failed, never re-queued
     const prqUpdates = client.updateCalls.filter((c) => c.table === "push_retry_queue");
@@ -921,7 +957,7 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     assert.equal(
       failedUpdateIC.patch.last_error,
       "InvalidCredentials \u00d7 1",
-      "last_error must name the specific dead-token error code and count",
+      "last_error must name the specific error code and count",
     );
     assert.ok(
       !prqUpdates.some((c) => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID),
@@ -929,10 +965,11 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     );
   });
 
-  it("records InvalidCredentials in last_error when dead token is found on the final attempt (attempt_count=2)", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials clears the address.
+  it("records InvalidCredentials in last_error and keeps the address when it is reported on the final attempt (attempt_count=2) (owner decision J)", async () => {
     // attempt_count=2 means two prior failures; this run is attempt 3 — the final attempt.
     // Expo returns InvalidCredentials, which is non-retryable regardless of remaining attempts.
-    // last_error on the finalised 'failed' row must name the dead-token code ("InvalidCredentials × 1"),
+    // last_error on the finalised 'failed' row must name the code ("InvalidCredentials × 1"),
     // not be empty or swallowed.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
@@ -969,7 +1006,7 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       "last_error must be 'InvalidCredentials × 1' when InvalidCredentials token is found on the final attempt",
     );
 
-    // Must NOT be re-queued — token is permanently dead and max_attempts reached
+    // Must NOT be re-queued — the error is not retryable and max_attempts is reached
     const requeued = prqUpdates.find(
       (c) => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID,
     );
@@ -985,38 +1022,24 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     assert.equal(
       ndaUpdate.patch.error_message,
       "InvalidCredentials \u00d7 1",
-      "delivery_attempt error_message must match last_error ('InvalidCredentials × 1') on dead-token final attempt",
+      "delivery_attempt error_message must match last_error ('InvalidCredentials × 1') on the InvalidCredentials final attempt",
     );
 
-    // ── Dead-token cleanup must have run for all three tables ─────────────────
-    // clearDeadTokens is gated only on deadTokens.length > 0, not attempt count.
-    // Verify it fired even though this was the final (exhausted) attempt.
+    // ── The address must be kept in all three tables ──────────────────────────
+    // InvalidCredentials is the provider side's fault; the final attempt changes nothing about that.
     assert.ok(
-      client.updateCalls.some(
-        (c) => c.table === "profiles" &&
-               c.patch.expo_push_token === null &&
-               Array.isArray(c.inFilters["expo_push_token"]) &&
-               (c.inFilters["expo_push_token"] as string[]).includes(DEAD_TOKEN_IC),
-      ),
-      "profiles.expo_push_token must be nulled for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
+      !client.updateCalls.some((c) => c.table === "profiles" && c.patch.expo_push_token === null),
+      "profiles.expo_push_token must NOT be cleared for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
     );
     assert.ok(
-      client.deleteCalls.some(
-        (c) => c.table === "notification_devices" &&
-               Array.isArray(c.inFilters["push_token"]) &&
-               (c.inFilters["push_token"] as string[]).includes(DEAD_TOKEN_IC),
-      ),
-      "notification_devices row must be deleted for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
+      !client.deleteCalls.some((c) => c.table === "notification_devices"),
+      "notification_devices row must NOT be deleted for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
     );
     assert.ok(
-      client.updateCalls.some(
-        (c) => c.table === "rent_buddy_profiles" &&
-               c.patch.expo_push_token === null &&
-               Array.isArray(c.inFilters["expo_push_token"]) &&
-               (c.inFilters["expo_push_token"] as string[]).includes(DEAD_TOKEN_IC),
-      ),
-      "rent_buddy_profiles.expo_push_token must be nulled for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
+      !client.updateCalls.some((c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null),
+      "rent_buddy_profiles.expo_push_token must NOT be cleared for DEAD_TOKEN_IC on the final InvalidCredentials attempt",
     );
+    assertAddressKept(client, DEAD_TOKEN_IC, "DEAD_TOKEN_IC on the final InvalidCredentials attempt");
   });
 
   /**
@@ -1045,10 +1068,12 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       ) as unknown as Response;
   }
 
-  it("names both DeviceNotRegistered and InvalidCredentials codes in last_error for a mixed-failure batch", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("names both DeviceNotRegistered and InvalidCredentials codes in last_error for a mixed-failure batch; clears only the DeviceNotRegistered token (owner decision J)", async () => {
     // Two tokens in the batch; Expo reports one DeviceNotRegistered (PUSH_TOKEN)
-    // and one InvalidCredentials (DEAD_TOKEN).  Both are non-retryable dead tokens,
-    // so: both wiped from all three tables, row finalised 'failed', NOT re-queued,
+    // and one InvalidCredentials (DEAD_TOKEN).  Neither is retryable, but only
+    // DeviceNotRegistered means a dead address. So: PUSH_TOKEN wiped from all three
+    // tables, DEAD_TOKEN kept, row finalised 'failed', NOT re-queued,
     // and last_error must contain both codes with their counts.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
@@ -1069,34 +1094,34 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoMixedDeadTokenFetch());
     await queue.processQueue();
 
-    // ── Both tokens must be wiped from all three tables ───────────────────────
+    // ── Only the DeviceNotRegistered token is wiped from all three tables ─────
 
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for both dead tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN].sort(),
-      "profiles update must target both dead tokens",
+      [PUSH_TOKEN],
+      "profiles update must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for both dead tokens");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN].sort(),
-      "notification_devices delete must target both dead tokens",
+      [PUSH_TOKEN],
+      "notification_devices delete must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for both dead tokens");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN].sort(),
-      "rent_buddy_profiles update must target both dead tokens",
+      [PUSH_TOKEN],
+      "rent_buddy_profiles update must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     // ── Queue row must be finalised as 'failed' — never re-queued ─────────────
@@ -1117,10 +1142,10 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       `last_error must include "InvalidCredentials × 1"; got: ${lastError}`,
     );
 
-    // Must NOT be re-queued — all tokens are permanently dead
+    // Must NOT be re-queued — neither error is retryable
     assert.ok(
       !prqUpdates.some((c) => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID),
-      "must NOT re-queue a row where all tokens are permanently dead (mixed error codes)",
+      "must NOT re-queue a row where no token's error is retryable (mixed error codes)",
     );
 
     // ── Delivery attempt must also be finalised as 'failed' ───────────────────
@@ -1129,7 +1154,7 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     const ndaUpdate = ndaUpdates[ndaUpdates.length - 1];
     assert.equal(ndaUpdate.patch.status, "failed",   "delivery_attempt status must be 'failed'");
     assert.equal(ndaUpdate.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
-    // error_message must carry both dead-token codes — a regression in finalise() that
+    // error_message must carry both codes — a regression in finalise() that
     // truncates or drops error_message would pass the last_error assertions above but fail here.
     assert.ok(
       (ndaUpdate.patch.error_message as string).includes("DeviceNotRegistered \u00d7 1"),
@@ -1139,6 +1164,9 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       (ndaUpdate.patch.error_message as string).includes("InvalidCredentials \u00d7 1"),
       `delivery_attempt error_message must include "InvalidCredentials × 1"; got: ${ndaUpdate.patch.error_message}`,
     );
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN, "the InvalidCredentials token");
   });
 
   it("mirrors both dead-token codes in delivery_attempt error_message on a non-final attempt (attempt_count=1)", async () => {
@@ -1208,11 +1236,12 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     );
   });
 
-  it("names both DeviceNotRegistered and InvalidCredentials in last_error on the final attempt (attempt_count=2)", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("names both DeviceNotRegistered and InvalidCredentials in last_error on the final attempt (attempt_count=2); clears only the DeviceNotRegistered token (owner decision J)", async () => {
     // attempt_count=2 means two prior failures; this run is attempt 3 — the final attempt.
     // Two tokens: one DeviceNotRegistered (DEAD_TOKEN), one InvalidCredentials (DEAD_TOKEN_IC).
-    // Both are non-retryable dead-token codes, so:
-    //   • both wiped from all three storage tables
+    // Neither code is retryable, but only DeviceNotRegistered means a dead address, so:
+    //   • DEAD_TOKEN wiped from all three storage tables; DEAD_TOKEN_IC kept
     //   • queue row finalised as 'failed' (not re-queued)
     //   • last_error must contain BOTH "DeviceNotRegistered × 1" and "InvalidCredentials × 1"
     const queueRow = {
@@ -1234,34 +1263,34 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoMixedDeadTokenFetch());
     await queue.processQueue();
 
-    // ── Both tokens must be wiped from all three tables ───────────────────────
+    // ── Only the DeviceNotRegistered token is wiped from all three tables ─────
 
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for both dead tokens on final attempt");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "profiles update must target both dead tokens",
+      [DEAD_TOKEN],
+      "profiles update must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for both dead tokens on final attempt");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target both dead tokens",
+      [DEAD_TOKEN],
+      "notification_devices delete must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for both dead tokens on final attempt");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target both dead tokens",
+      [DEAD_TOKEN],
+      "rent_buddy_profiles update must target the DeviceNotRegistered token only; the InvalidCredentials address is kept",
     );
 
     // ── Queue row must be finalised as 'failed' — NOT re-queued ──────────────
@@ -1310,6 +1339,9 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       ndaErrorMsg.includes("InvalidCredentials \u00d7 1"),
       `delivery_attempt error_message must include "InvalidCredentials × 1"; got: ${ndaErrorMsg}`,
     );
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 
   /**
@@ -1426,7 +1458,8 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       ) as unknown as Response;
   }
 
-  it("accumulates three-token mixed batch (DeviceNotRegistered × 2 + InvalidCredentials × 1) into correct last_error on the final attempt", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("accumulates three-token mixed batch (DeviceNotRegistered × 2 + InvalidCredentials × 1) into correct last_error on the final attempt; clears only the two DeviceNotRegistered tokens (owner decision J)", async () => {
     // attempt_count=2 means two prior failures; this run is attempt 3 — the final attempt.
     // Three tokens: DEAD_TOKEN → DeviceNotRegistered, LIVE_TOKEN_B → DeviceNotRegistered,
     // DEAD_TOKEN_IC → InvalidCredentials.
@@ -1437,7 +1470,7 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     //   • produce last_error = "DeviceNotRegistered × 2, InvalidCredentials × 1"
     //     (insertion order preserved by the accumulator)
     //
-    // Because all tokens are dead and max_attempts is exhausted, the row must be
+    // Because no token was delivered and max_attempts is exhausted, the row must be
     // finalised as 'failed' — never re-queued.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
@@ -1458,34 +1491,34 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoThreeTokenMixedFetch());
     await queue.processQueue();
 
-    // ── All three dead tokens must be wiped from all three storage tables ──────
+    // ── Only the two DeviceNotRegistered tokens are wiped from all three storage tables ──
 
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for all three dead tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, LIVE_TOKEN_B, DEAD_TOKEN_IC].sort(),
-      "profiles update must target all three dead tokens",
+      [DEAD_TOKEN, LIVE_TOKEN_B].sort(),
+      "profiles update must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for all three dead tokens");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [DEAD_TOKEN, LIVE_TOKEN_B, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target all three dead tokens",
+      [DEAD_TOKEN, LIVE_TOKEN_B].sort(),
+      "notification_devices delete must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for all three dead tokens");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, LIVE_TOKEN_B, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target all three dead tokens",
+      [DEAD_TOKEN, LIVE_TOKEN_B].sort(),
+      "rent_buddy_profiles update must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     // ── Queue row must be finalised as 'failed' — never re-queued ─────────────
@@ -1542,13 +1575,17 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       { retryAttempts: 3 },
       "delivery_attempt metadata must record retryAttempts: 3 on the final attempt",
     );
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 
   /**
    * Expo returns a 200 with three tickets: the first token delivers ('ok'),
    * the second is DeviceNotRegistered, and the third is InvalidCredentials.
    * result.sent > 0, so the queue row must finalise as 'sent' — not 'failed'.
-   * Both dead tokens must still be wiped from all three storage tables.
+   * The DeviceNotRegistered token must still be wiped from all three storage
+   * tables; the InvalidCredentials address is kept (owner decision J).
    */
   function expoMixedPartialSuccessFetch(): typeof fetch {
     return async () =>
@@ -1572,15 +1609,16 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
       ) as unknown as Response;
   }
 
-  it("finalises as 'sent' — not 'failed' — when one token delivers and two others are dead (DeviceNotRegistered + InvalidCredentials)", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("finalises as 'sent' — not 'failed' — when one token delivers, one is dead (DeviceNotRegistered) and one is kept (InvalidCredentials, owner decision J)", async () => {
     // Three tokens in the batch:
     //   PUSH_TOKEN    → "ok" (delivered)
     //   DEAD_TOKEN    → DeviceNotRegistered (permanently dead)
-    //   DEAD_TOKEN_IC → InvalidCredentials  (permanently dead)
+    //   DEAD_TOKEN_IC → InvalidCredentials  (refused, but the address is kept)
     //
     // Because result.sent > 0 the queue row must finalise as 'sent'.
-    // The dead-token clearing path must still wipe both dead tokens from
-    // all three storage tables before the 'sent' finalisation.
+    // The dead-token clearing path must still wipe DEAD_TOKEN from all three
+    // storage tables before the 'sent' finalisation, and leave DEAD_TOKEN_IC alone.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
       user_id:             USER_ID,
@@ -1600,37 +1638,37 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoMixedPartialSuccessFetch());
     await queue.processQueue();
 
-    // ── Both dead tokens must be wiped from all three tables ──────────────────
+    // ── Only the DeviceNotRegistered token is wiped from all three tables ─────
 
-    // profiles.expo_push_token nulled via update().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // profiles.expo_push_token nulled via update().in([DEAD_TOKEN])
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for both dead tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "profiles update must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "profiles update must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
-    // notification_devices rows deleted via delete().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // notification_devices rows deleted via delete().in([DEAD_TOKEN])
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for both dead tokens");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "notification_devices delete must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
-    // rent_buddy_profiles.expo_push_token nulled via update().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // rent_buddy_profiles.expo_push_token nulled via update().in([DEAD_TOKEN])
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for both dead tokens");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the DeviceNotRegistered token only");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "rent_buddy_profiles update must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
     // ── Queue row must be finalised as 'sent', not 'failed' ───────────────────
@@ -1659,9 +1697,13 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     const ndaUpdate = ndaUpdates[ndaUpdates.length - 1];
     assert.equal(ndaUpdate.patch.status, "sent",    "delivery_attempt status must be 'sent'");
     assert.equal(ndaUpdate.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 
-  it("finalises as 'sent' on the FINAL allowed attempt when one token delivers and two others are dead (attempt_count=2)", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("finalises as 'sent' on the FINAL allowed attempt when one token delivers, one is dead (DeviceNotRegistered) and one is kept (InvalidCredentials, owner decision J) (attempt_count=2)", async () => {
     // attempt_count=2 means two prior failures; this run is attempt 3 — the final attempt.
     // Three tokens: PUSH_TOKEN delivers ok, DEAD_TOKEN is DeviceNotRegistered,
     // DEAD_TOKEN_IC is InvalidCredentials.
@@ -1669,7 +1711,7 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     // The critical path: newAttemptCount (3) === maxAttempts (3), so
     // `newAttemptCount < maxAttempts` is false — the row would fall through to
     // "failed" if result.sent > 0 were not checked first.
-    // Assert: both dead tokens wiped; row → 'sent'; NOT 'failed'; NOT re-queued;
+    // Assert: DEAD_TOKEN wiped, DEAD_TOKEN_IC kept; row → 'sent'; NOT 'failed'; NOT re-queued;
     //         delivery_attempt → 'sent'; attempt_count === 3.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
@@ -1690,34 +1732,34 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoMixedPartialSuccessFetch());
     await queue.processQueue();
 
-    // ── Both dead tokens must be wiped from all three tables ──────────────────
+    // ── Only the DeviceNotRegistered token is wiped from all three tables ─────
 
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for both dead tokens on final attempt");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "profiles update must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "profiles update must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for both dead tokens on final attempt");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "notification_devices delete must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for both dead tokens on final attempt");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the DeviceNotRegistered token only on final attempt");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target both dead tokens — not the live one",
+      [DEAD_TOKEN],
+      "rent_buddy_profiles update must target the DeviceNotRegistered token only — not the live one, not the kept InvalidCredentials one",
     );
 
     // ── Queue row must be finalised as 'sent' — NOT 'failed', NOT re-queued ───
@@ -1745,6 +1787,9 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     const ndaUpdate2 = ndaUpdates2[ndaUpdates2.length - 1];
     assert.equal(ndaUpdate2.patch.status, "sent",    "delivery_attempt status must be 'sent' on final-attempt partial success");
     assert.equal(ndaUpdate2.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 
   it("finalises as 'sent' on the FINAL allowed attempt when one of two tokens delivers and the other is dead (attempt_count=2)", async () => {
@@ -1834,14 +1879,15 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     assert.equal(ndaUpdate.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
   });
 
-  it("finalises as 'sent' on the FINAL allowed attempt when one of two tokens delivers and the other is InvalidCredentials (attempt_count=2)", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that InvalidCredentials clears the address.
+  it("finalises as 'sent' on the FINAL allowed attempt when one of two tokens delivers and the other is InvalidCredentials, whose address is kept (attempt_count=2) (owner decision J)", async () => {
     // attempt_count=2 means two prior failures; this run is attempt 3 — the final attempt.
     // Two tokens: PUSH_TOKEN delivers ok, DEAD_TOKEN_IC is InvalidCredentials.
     //
-    // InvalidCredentials goes through the same clearDeadTokens path as DeviceNotRegistered.
+    // InvalidCredentials does not go through clearDeadTokens: the address is kept.
     // The critical assertion is that result.sent > 0 is checked first, so the row is
     // finalised as 'sent' — NOT 'failed' — even though newAttemptCount === maxAttempts.
-    // Assert: DEAD_TOKEN_IC wiped from all three tables; queue row → 'sent'; NOT 'failed';
+    // Assert: DEAD_TOKEN_IC kept in all three tables; queue row → 'sent'; NOT 'failed';
     //         NOT re-queued; delivery_attempt → 'sent'; attempt_count === 3.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
@@ -1863,35 +1909,21 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
     _setTestFetch(expoPartialSuccessICFetch());
     await queue.processQueue();
 
-    // ── DEAD_TOKEN_IC must be wiped from all three tables ─────────────────────
-
-    const profileUpdate = client.updateCalls.find(
-      (c) => c.table === "profiles" && c.patch.expo_push_token === null,
+    // ── DEAD_TOKEN_IC must be kept in all three tables ────────────────────────
+    assert.ok(
+      !client.updateCalls.some((c) => c.table === "profiles" && c.patch.expo_push_token === null),
+      "profiles.expo_push_token must NOT be cleared for the InvalidCredentials token on final attempt",
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the InvalidCredentials dead token on final attempt");
-    assert.deepEqual(
-      profileUpdate.inFilters["expo_push_token"],
-      [DEAD_TOKEN_IC],
-      "profiles update must target only the dead token — not the live one",
+    assert.ok(
+      !client.deleteCalls.some((c) => c.table === "notification_devices"),
+      "notification_devices row must NOT be deleted for the InvalidCredentials token on final attempt",
     );
-
-    const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for the InvalidCredentials dead token on final attempt");
-    assert.deepEqual(
-      deviceDelete.inFilters["push_token"],
-      [DEAD_TOKEN_IC],
-      "notification_devices delete must target only the dead token — not the live one",
+    assert.ok(
+      !client.updateCalls.some((c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null),
+      "rent_buddy_profiles.expo_push_token must NOT be cleared for the InvalidCredentials token on final attempt",
     );
-
-    const rentUpdate = client.updateCalls.find(
-      (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
-    );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the InvalidCredentials dead token on final attempt");
-    assert.deepEqual(
-      rentUpdate.inFilters["expo_push_token"],
-      [DEAD_TOKEN_IC],
-      "rent_buddy_profiles update must target only the dead token — not the live one",
-    );
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token on final attempt");
+    assertAddressKept(client, PUSH_TOKEN, "the live token");
 
     // ── Queue row must be finalised as 'sent' — NOT 'failed', NOT re-queued ───
 
@@ -1904,13 +1936,13 @@ describe("PushRetryQueue.processQueue() — dead-token clearing on retry", () =>
 
     // Must NOT be marked 'failed' — result.sent > 0 takes priority even on the final attempt
     const failedUpdate = prqUpdates.find((c) => c.patch.status === "failed");
-    assert.ok(!failedUpdate, "must NOT mark the queue row 'failed' when partial delivery succeeded on the final attempt (InvalidCredentials dead token)");
+    assert.ok(!failedUpdate, "must NOT mark the queue row 'failed' when partial delivery succeeded on the final attempt (InvalidCredentials token)");
 
     // Must NOT be re-queued — newAttemptCount === maxAttempts, so re-queue guard is false
     const requeued = prqUpdates.find(
       (c) => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID,
     );
-    assert.ok(!requeued, "must NOT re-queue the row on the final attempt when partial delivery succeeded (InvalidCredentials dead token)");
+    assert.ok(!requeued, "must NOT re-queue the row on the final attempt when partial delivery succeeded (InvalidCredentials token)");
 
     // ── Delivery attempt must also be marked 'sent' ───────────────────────────
     const ndaUpdates = client.updateCalls.filter((c) => c.table === "notification_delivery_attempts");
@@ -2578,8 +2610,9 @@ describe("PushRetryQueue.processQueue() — three-token batch, only the dead tok
  *   DEAD_TOKEN    → DeviceNotRegistered
  *   DEAD_TOKEN_IC → InvalidCredentials
  *
- * Both dead-token error codes must be collected into a single
- * clearDeadTokens call. The two live tokens must not appear in any
+ * Only the DeviceNotRegistered token goes into the single clearDeadTokens
+ * call; the InvalidCredentials address is kept (owner decision J).
+ * The two live tokens must not appear in any
  * in-filter across profiles / notification_devices / rent_buddy_profiles.
  */
 function expoTwoOkTwoDeadMixedFetch(): typeof fetch {
@@ -2606,10 +2639,12 @@ function expoTwoOkTwoDeadMixedFetch(): typeof fetch {
 }
 
 describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, one DeviceNotRegistered, one InvalidCredentials)", () => {
-  it("wipes only the two dead tokens from all three tables and leaves both live tokens untouched", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("wipes only the DeviceNotRegistered token from all three tables; the InvalidCredentials address and both live tokens are untouched (owner decision J)", async () => {
     // Four tokens: PUSH_TOKEN and LIVE_TOKEN_B are live; DEAD_TOKEN is
     // DeviceNotRegistered, DEAD_TOKEN_IC is InvalidCredentials.
     // Expo delivers two ok tickets and two error tickets (one each code).
+    // Only DEAD_TOKEN is a dead address; DEAD_TOKEN_IC is kept.
     const queueRow = {
       id:                  QUEUE_ROW_ID,
       user_id:             USER_ID,
@@ -2629,18 +2664,18 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
     _setTestFetch(expoTwoOkTwoDeadMixedFetch());
     await queue.processQueue();
 
-    // ── Dead-token cleanup must target exactly the two dead tokens ────────────
+    // ── Dead-token cleanup must target exactly the DeviceNotRegistered token ──
 
-    // profiles.expo_push_token nulled via update().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // profiles.expo_push_token nulled via update().in([DEAD_TOKEN])
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for dead tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the DeviceNotRegistered token");
     const profileTokens = [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort();
     assert.deepEqual(
       profileTokens,
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "profiles update must target exactly the two dead tokens",
+      [DEAD_TOKEN],
+      "profiles update must target exactly the DeviceNotRegistered token; the InvalidCredentials address is kept",
     );
     assert.ok(
       !profileTokens.includes(PUSH_TOKEN),
@@ -2651,14 +2686,14 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
       "LIVE_TOKEN_B (live) must NOT appear in profiles dead-token cleanup",
     );
 
-    // notification_devices rows deleted via delete().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // notification_devices rows deleted via delete().in([DEAD_TOKEN])
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for dead tokens");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the DeviceNotRegistered token");
     const deviceTokens = [...(deviceDelete.inFilters["push_token"] as string[])].sort();
     assert.deepEqual(
       deviceTokens,
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target exactly the two dead tokens",
+      [DEAD_TOKEN],
+      "notification_devices delete must target exactly the DeviceNotRegistered token; the InvalidCredentials address is kept",
     );
     assert.ok(
       !deviceTokens.includes(PUSH_TOKEN),
@@ -2669,16 +2704,16 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
       "LIVE_TOKEN_B (live) must NOT appear in notification_devices dead-token delete",
     );
 
-    // rent_buddy_profiles.expo_push_token nulled via update().in([DEAD_TOKEN, DEAD_TOKEN_IC])
+    // rent_buddy_profiles.expo_push_token nulled via update().in([DEAD_TOKEN])
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for dead tokens");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the DeviceNotRegistered token");
     const rentTokens = [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort();
     assert.deepEqual(
       rentTokens,
-      [DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target exactly the two dead tokens",
+      [DEAD_TOKEN],
+      "rent_buddy_profiles update must target exactly the DeviceNotRegistered token; the InvalidCredentials address is kept",
     );
     assert.ok(
       !rentTokens.includes(PUSH_TOKEN),
@@ -2690,22 +2725,23 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
     );
 
     // ── clearDeadTokens must have been called exactly once (one batch) ────────
-    // Verified indirectly: exactly one nulling update per table means both dead
-    // tokens were passed in a single clearDeadTokens call, not two separate ones.
+    // Verified indirectly: exactly one nulling update per table.
+    // Two dead tokens in ONE call is covered by the "all-dead batch (every token
+    // DeviceNotRegistered)" test above.
     const profileDeadUpdates = client.updateCalls.filter(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
     assert.equal(
       profileDeadUpdates.length,
       1,
-      "clearDeadTokens must be called exactly once — both dead tokens in a single batch",
+      "clearDeadTokens must be called exactly once",
     );
 
     const deviceDeadDeletes = client.deleteCalls.filter((c) => c.table === "notification_devices");
     assert.equal(
       deviceDeadDeletes.length,
       1,
-      "notification_devices delete must occur exactly once — both dead tokens in a single batch",
+      "notification_devices delete must occur exactly once",
     );
 
     const rentDeadUpdates = client.updateCalls.filter(
@@ -2714,7 +2750,7 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
     assert.equal(
       rentDeadUpdates.length,
       1,
-      "rent_buddy_profiles update must occur exactly once — both dead tokens in a single batch",
+      "rent_buddy_profiles update must occur exactly once",
     );
 
     // ── Queue row must be finalised as 'sent' (two tokens delivered) ──────────
@@ -2738,6 +2774,9 @@ describe("PushRetryQueue.processQueue() — mixed four-token batch (two live, on
     const ndaUpdate2 = ndaUpdates2[ndaUpdates2.length - 1];
     assert.equal(ndaUpdate2.patch.status, "sent",    "delivery_attempt status must be 'sent'");
     assert.equal(ndaUpdate2.filters.id,   ATTEMPT_ID, "delivery_attempt update must target the correct id");
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 });
 
@@ -2839,7 +2878,7 @@ describe("PushRetryQueue.processQueue() — three tokens, all same error code", 
  * Expo returns a 200 with three error tickets:
  *   PUSH_TOKEN    → DeviceNotRegistered (dead)
  *   DEAD_TOKEN    → DeviceNotRegistered (dead)
- *   DEAD_TOKEN_IC → InvalidCredentials  (dead)
+ *   DEAD_TOKEN_IC → InvalidCredentials  (kept, owner decision J)
  *
  * The grouping reduce must accumulate the repeated DeviceNotRegistered code
  * to produce "DeviceNotRegistered × 2" — not "DeviceNotRegistered × 1" twice.
@@ -2871,7 +2910,8 @@ function expoDuplicateErrorCodeFetch(): typeof fetch {
 }
 
 describe("PushRetryQueue.processQueue() — duplicate error code (2× DeviceNotRegistered + 1× InvalidCredentials)", () => {
-  it("produces 'DeviceNotRegistered × 2' and 'InvalidCredentials × 1' in last_error and wipes all three tokens", async () => {
+  // Before owner decision J (2026-12-18) this test pinned that the InvalidCredentials address is cleared too.
+  it("produces 'DeviceNotRegistered × 2' and 'InvalidCredentials × 1' in last_error and wipes only the two DeviceNotRegistered tokens (owner decision J)", async () => {
     // Three tokens; Expo reports DeviceNotRegistered for the first two and
     // InvalidCredentials for the third.  The reduce accumulator must count the
     // repeated DeviceNotRegistered as 2 rather than resetting to 1 on each entry.
@@ -2894,40 +2934,40 @@ describe("PushRetryQueue.processQueue() — duplicate error code (2× DeviceNotR
     _setTestFetch(expoDuplicateErrorCodeFetch());
     await queue.processQueue();
 
-    // ── All three tokens must be wiped from all three tables ──────────────────
+    // ── Only the two DeviceNotRegistered tokens are wiped from all three tables ──
 
     const profileUpdate = client.updateCalls.find(
       (c) => c.table === "profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for all three dead tokens");
+    assert.ok(profileUpdate, "profiles.expo_push_token must be nulled for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(profileUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "profiles update must target all three dead tokens",
+      [PUSH_TOKEN, DEAD_TOKEN].sort(),
+      "profiles update must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     const deviceDelete = client.deleteCalls.find((c) => c.table === "notification_devices");
-    assert.ok(deviceDelete, "notification_devices rows must be deleted for all three dead tokens");
+    assert.ok(deviceDelete, "notification_devices rows must be deleted for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(deviceDelete.inFilters["push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "notification_devices delete must target all three dead tokens",
+      [PUSH_TOKEN, DEAD_TOKEN].sort(),
+      "notification_devices delete must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     const rentUpdate = client.updateCalls.find(
       (c) => c.table === "rent_buddy_profiles" && c.patch.expo_push_token === null,
     );
-    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for all three dead tokens");
+    assert.ok(rentUpdate, "rent_buddy_profiles.expo_push_token must be nulled for the two DeviceNotRegistered tokens only");
     assert.deepEqual(
       [...(rentUpdate.inFilters["expo_push_token"] as string[])].sort(),
-      [PUSH_TOKEN, DEAD_TOKEN, DEAD_TOKEN_IC].sort(),
-      "rent_buddy_profiles update must target all three dead tokens",
+      [PUSH_TOKEN, DEAD_TOKEN].sort(),
+      "rent_buddy_profiles update must target the two DeviceNotRegistered tokens only; the InvalidCredentials address is kept",
     );
 
     // ── Queue row must be finalised as 'failed' — never re-queued ─────────────
     const prqUpdates = client.updateCalls.filter((c) => c.table === "push_retry_queue");
     const failedUpdate = prqUpdates.find((c) => c.patch.status === "failed");
-    assert.ok(failedUpdate, "push_retry_queue must be finalised as 'failed' for all-dead batch");
+    assert.ok(failedUpdate, "push_retry_queue must be finalised as 'failed' when no token was delivered");
     assert.equal(failedUpdate.filters.id, QUEUE_ROW_ID, "failed update must target the correct queue row");
 
     // last_error must reflect the accumulated counts:
@@ -2949,10 +2989,10 @@ describe("PushRetryQueue.processQueue() — duplicate error code (2× DeviceNotR
       `last_error must NOT contain "DeviceNotRegistered × 1" — the count must be accumulated to 2; got: ${lastError}`,
     );
 
-    // Must NOT be re-queued — dead tokens are permanently invalid
+    // Must NOT be re-queued — neither error is retryable
     assert.ok(
       !prqUpdates.some((c) => c.patch.status === "queued" && c.filters.id === QUEUE_ROW_ID),
-      "must NOT re-queue a row where all tokens are permanently dead",
+      "must NOT re-queue a row where no token's error is retryable",
     );
 
     // ── Delivery attempt must also be finalised as 'failed' ───────────────────
@@ -2972,6 +3012,9 @@ describe("PushRetryQueue.processQueue() — duplicate error code (2× DeviceNotR
       ndaErrorMsg.includes("InvalidCredentials \u00d7 1"),
       `delivery_attempt error_message must include "InvalidCredentials × 1"; got: ${ndaErrorMsg}`,
     );
+
+    // Owner decision J: the InvalidCredentials address is kept. No clearing call may name it.
+    assertAddressKept(client, DEAD_TOKEN_IC, "the InvalidCredentials token");
   });
 });
 
@@ -4353,7 +4396,18 @@ describe("PushRetryQueue.processQueue() — a retry the provider refused", () =>
   });
   const refuse = (status: number): typeof fetch => async () => new Response("refused", { status }) as unknown as Response;
 
-  for (const [header, delay] of [["90", 90], ["1", 15], ["invalid", 15]] as const) {
+  for (const header of ["invalid", "899.5", "600, 600", "1000000000000000"]) {
+    it(`Retry-After ${header} cannot be read as a wait: the push expires, it is not asked again after 15 s`, async () => {
+      // Review of fce629af8: these counted as no wait, and the second request went out early.
+      const client = makeFakeClient([row(1)]);
+      _setTestFetch(async () => new Response("", { status: 429, headers: { "Retry-After": header } }));
+      await new PushRetryQueue(client as never).processQueue();
+      const own = client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID);
+      assert.deepEqual([own.some((c) => c.patch.status === "queued"), own.at(-1)!.patch.status, own.at(-1)!.patch.last_error], [false, "failed", WAIT_TOO_LONG]);
+    });
+  }
+
+  for (const [header, delay] of [["90", 90], ["1", 15]] as const) {
     it(`respects Retry-After ${header} without shortening retry 2`, async () => {
       const client = makeFakeClient([row(1)]);
       _setTestFetch(async () => new Response("", { status: 429, headers: { "Retry-After": header } }));
@@ -4474,24 +4528,32 @@ describe("PushRetryQueue — the provider's Retry-After: kept up to 15 minutes, 
     created_at: new Date(Date.now() - 1_000).toISOString(), next_retry_at: new Date(Date.now() - 1_000).toISOString(), ...extra,
   });
   const waitOf = (iso: unknown, from: number) => new Date(iso as string).getTime() - from;
-  const lastOwn = (client: ReturnType<typeof makeFakeClient>) => client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).at(-1);
+  // The last write that sets a state: a lost safety push is followed by one more write, which takes its owed-alarm mark off.
+  const lastOwn = (client: ReturnType<typeof makeFakeClient>) => client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID && c.patch.status !== undefined).at(-1);
   afterEach(() => { _setTestSendPush(null); _setTestRetryAlarm(null); });
 
   it("the limit is 15 minutes", () => { assert.equal(MAX_PROVIDER_WAIT_MS, 15 * 60 * 1_000); });
 
-  it("a first enqueue told to wait six hours is stored marked and due at once, and the worker ends it without sending", async () => {
+  it("a first enqueue told to wait six hours stores no row at all; a row an earlier build stored with the mark is ended without sending", async () => {
+    // Review of fce629af8: the row was stored marked and due at once, and a worker of an older
+    // server, which does not know the mark, sent it five seconds later.
     const client = makeFakeClient([]);
-    const before = Date.now();
-    await new PushRetryQueue(client as never).enqueue({
-      notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: ATTEMPT_ID, retryAfterMs: SIX_HOURS,
-    });
-    const stored = client.insertedRows["push_retry_queue"]![0]!;
-    assert.ok(waitOf(stored.next_retry_at, before) <= 7_000, "not held for the limit and then asked again early");
-    assert.equal((stored.payload as { waitTooLong?: boolean }).waitTooLong, true);
+    for (const retryAfterMs of [SIX_HOURS, MAX_PROVIDER_WAIT_MS + 1, Number.MAX_SAFE_INTEGER]) {
+      assert.equal(await new PushRetryQueue(client as never).enqueue({
+        notificationId: null, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: ATTEMPT_ID, retryAfterMs,
+      }), true);
+    }
+    assert.deepEqual(client.insertedRows["push_retry_queue"] ?? [], []);
+    assert.equal(providerWaitTooLong(SIX_HOURS, BASE_PAYLOAD, Date.now()), true);
+    // The full fifteen minutes fit inside a notice's life. A push with nothing behind it lives
+    // five minutes (decision E), so the same wait ends it.
+    assert.equal(providerWaitTooLong(MAX_PROVIDER_WAIT_MS, BASE_PAYLOAD, Date.now(), { notificationId: NOTIF_ID }), false);
+    assert.equal(providerWaitTooLong(MAX_PROVIDER_WAIT_MS, BASE_PAYLOAD, Date.now(), {}), true);
+    assert.equal(providerWaitTooLong(undefined, BASE_PAYLOAD, Date.now()), false);
 
     let sends = 0;
     _setTestSendPush(async (tokens) => { sends++; return { sent: tokens.length, errors: [] }; });
-    const worker = makeFakeClient([row({ payload: stored.payload })]);
+    const worker = makeFakeClient([row({ payload: { ...BASE_PAYLOAD, waitTooLong: true } })]);
     await new PushRetryQueue(worker as never).processQueue();
     assert.deepEqual([sends, lastOwn(worker)?.patch.status, lastOwn(worker)?.patch.last_error], [0, "failed", WAIT_TOO_LONG]);
     assert.deepEqual(worker.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => c.patch.status), ["failed"]);
@@ -4540,10 +4602,17 @@ describe("PushRetryQueue — the provider's Retry-After: kept up to 15 minutes, 
     await new PushRetryQueue(client as never).processQueue();
     assert.deepEqual([lastOwn(client)?.patch.status, lastOwn(client)?.patch.last_error, alarms.length, alarms[0]?.reason], ["failed", WAIT_TOO_LONG, 1, WAIT_TOO_LONG]);
 
-    // And the row marked at the first dispatch.
+    // And a row an earlier build stored with the mark.
     const marked = makeFakeClient([row({ payload: { ...BASE_PAYLOAD, data: SAFE, waitTooLong: true } })]);
     await new PushRetryQueue(marked as never).processQueue();
     assert.deepEqual([lastOwn(marked)?.patch.last_error, alarms.length], [WAIT_TOO_LONG, 2]);
+
+    // Review of fce629af8: the notice is looked at first. One the person has dismissed ends as
+    // that decision, with no alarm; it used to raise the alarm for an alert nobody was waiting for.
+    const dismissed = makeFakeClient([row({ notification_id: NOTIF_ID, payload: { ...BASE_PAYLOAD, data: SAFE, waitTooLong: true } })],
+      { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: "2026-12-18T10:00:00.000Z", expires_at: null } });
+    await new PushRetryQueue(dismissed as never).processQueue();
+    assert.deepEqual([lastOwn(dismissed)?.patch.status, lastOwn(dismissed)?.patch.last_error, alarms.length], ["failed", "notice dismissed, expired or gone before the retry", 2]);
   });
 });
 
@@ -4665,9 +4734,9 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
     assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(46)), { sends: 0, status: "failed", error: ONE_ATTEMPT });
     assert.deepEqual(await run(row({ eventType: "call.incoming" }), at(4)), { sends: 0, status: "failed", error: ONE_ATTEMPT });
     const stored = makeFakeClient([]);
-    assert.equal(await new PushRetryQueue(stored as never).enqueue({
-      notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { eventType: "call.incoming" } }, deliveryAttemptId: ATTEMPT_ID,
-    }), true);
+    for (const call of [{ payload: { ...BASE_PAYLOAD, data: { eventType: "call.incoming" } } }, { payload: BASE_PAYLOAD, eventType: "call.incoming" }]) {
+      assert.equal(await new PushRetryQueue(stored as never).enqueue({ notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], deliveryAttemptId: null, ...call }), true);
+    }
     assert.equal((stored.insertedRows["push_retry_queue"] ?? []).length, 0, "a call is never queued");
     assert.equal((await run(row({ eventType: "trip.updated" }), at(899))).sends, 1);
     assert.deepEqual(await run(row({ eventType: "trip.updated" }), at(901)), { sends: 0, status: "failed", error: TOO_OLD });
@@ -4727,12 +4796,21 @@ describe("PushRetryQueue — a retry asks again who may receive it, and how old 
 
   it("E: enqueue stores the event time, and a provider wait is measured against the lifetime from it", async () => {
     const client = makeFakeClient([]);
-    const eventAt = new Date(Date.now() - 10 * 60_000).toISOString();
-    await new PushRetryQueue(client as never).enqueue({
-      notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: ATTEMPT_ID, retryAfterMs: 6 * 60_000, eventAt,
-    });
+    const queue = new PushRetryQueue(client as never);
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const about = { notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, deliveryAttemptId: ATTEMPT_ID, retryAfterMs: 6 * 60_000 };
+    // Five minutes old, asked to wait six more: inside the fifteen. Stored with its event time.
+    assert.equal(await queue.enqueue({ ...about, eventAt: minutesAgo(5) }), true);
     const stored = client.insertedRows["push_retry_queue"]![0]!.payload as { eventAt?: string; waitTooLong?: boolean };
-    assert.deepEqual([stored.eventAt, stored.waitTooLong], [eventAt, true], "ten minutes old, asked to wait six more: past the fifteen");
+    assert.deepEqual([Date.parse(stored.eventAt!) < Date.now() - 4 * 60_000, stored.waitTooLong], [true, undefined]);
+    // Ten minutes old, asked to wait six more: past the fifteen. Review of fce629af8: nothing is
+    // stored for it (it used to be stored marked `waitTooLong` and due at once).
+    assert.equal(await queue.enqueue({ ...about, eventAt: minutesAgo(10) }), true);
+    assert.equal(client.insertedRows["push_retry_queue"]!.length, 1, "no second row");
+    // The router asks the same question before it stores anything, with the same event time.
+    assert.equal(providerWaitTooLong(6 * 60_000, BASE_PAYLOAD as never, Date.now(), { eventAt: minutesAgo(10), notificationId: NOTIF_ID }), true);
+    assert.equal(providerWaitTooLong(6 * 60_000, BASE_PAYLOAD as never, Date.now(), { eventAt: minutesAgo(5), notificationId: NOTIF_ID }), false);
+    assert.deepEqual([providerWaitTooLong(4 * 60_000, BASE_PAYLOAD as never, Date.now(), {}), providerWaitTooLong(6 * 60_000, BASE_PAYLOAD as never, Date.now(), {})], [false, true], "nothing behind it: five minutes");
   });
 });
 
@@ -5156,13 +5234,15 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const { THREAD_HELP_REQUEST_EVENT } = await import("../lib/pushRetrySafety.js");
     assert.equal(THREAD_HELP_REQUEST_EVENT, SAFETY_ALERT_EVENT);
     const row = [{ user_id: USER_ID, archived_at: "2026-12-18T10:00:01.000Z" }];
-    const notice = (event_type: string) => ({ id: NOTIF_ID, user_id: USER_ID, event_type, source_type: THREAD_SAFETY_SOURCE, source_id: "thread-1", dismissed_at: null, expires_at: null });
+    // Each notice names its message; the conversation holds no newer safety message.
+    const messages = (q: { eq: Record<string, unknown> }) => (q.eq.id ? { id: "m-1", created_at: "2026-12-18T10:00:00.000Z" } : []);
+    const notice = (event_type: string) => ({ id: NOTIF_ID, user_id: USER_ID, event_type, source_type: THREAD_SAFETY_SOURCE, source_id: "thread-1", dismissed_at: null, expires_at: null, metadata: { causal_event_id: "MESSAGE:m-1" } });
 
-    const help = life([], { fake: { notice: notice("telegraph.sos"), tables: { message_thread_members: () => row } }, noticeId: NOTIF_ID });
+    const help = life([], { fake: { notice: notice("telegraph.sos"), tables: { message_thread_members: () => row, messages } }, noticeId: NOTIF_ID });
     await help.run(60);
     assert.deepEqual([help.item.status, help.item.last_error, help.sends.length, help.alarms.length], ["failed", "recipient has archived the conversation", 0, 0]);
 
-    const clear = life([], { fake: { notice: notice("telegraph.safety_all_clear"), tables: { message_thread_members: () => row } }, noticeId: NOTIF_ID });
+    const clear = life([], { fake: { notice: notice("telegraph.safety_all_clear"), tables: { message_thread_members: () => row, messages } }, noticeId: NOTIF_ID });
     await clear.run(60);
     assert.deepEqual([clear.item.status, clear.sends.length], ["sent", 1], "someone who archived after the alert still learns it is over");
 
@@ -5481,11 +5561,38 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([urgent.item.status, urgent.sends.length], ["sent", 1]);
   });
 
-  it("E: a push the first dispatch never put through the preference filter (no priority in its payload) is not checked here either", async () => {
-    const call = life([], { data: { ...ORDINARY, priority: undefined } }); // was a call; a queued call is no longer sent at all
-    const reads = withPreferences(call, { prefs: { push_enabled: false } });
-    await call.run(5);
-    assert.deepEqual([call.item.status, call.sends.length, reads], ["sent", 1, []]);
+  it("E: a push sent without a notice (no priority in its payload) is checked as an ordinary push; a withdrawal is not held back", async () => {
+    // Review of fce629af8: such a push got 503, the person then switched push off, and the retry
+    // was still sent. Eight product files send this way (lib/pushWithRetry.ts).
+    const direct = life([], { data: { type: "event_updated" } });
+    withPreferences(direct, { prefs: { push_enabled: false } });
+    await direct.run(5);
+    assert.deepEqual([direct.item.status, direct.item.last_error, direct.sends.length, direct.item.attempt_count], ["failed", PUSH_NOT_WANTED_NOW, 0, 1]);
+
+    const wanted = life([], { data: { type: "event_updated" } });
+    withPreferences(wanted, { prefs: { push_enabled: true } });
+    await wanted.run(5);
+    assert.deepEqual([wanted.item.status, wanted.sends.length], ["sent", 1]);
+
+    // Preferences unreadable: an unread choice is not consent, so it waits without using an attempt.
+    const unread = life([], { data: { type: "event_updated" } });
+    withPreferences(unread, { unreadable: true });
+    await unread.run(30);
+    assert.deepEqual([unread.item.status, unread.sends.length, unread.item.attempt_count], ["queued", 0, 1]);
+
+    // A safety push sent this way is urgent: it goes out whatever the preferences say, also unread.
+    for (const o of [{ prefs: { push_enabled: false } }, { unreadable: true }]) {
+      const alert = life([], { data: { category: "safety" } });
+      withPreferences(alert, o);
+      await alert.run(5);
+      assert.deepEqual([alert.item.status, alert.sends.length], ["sent", 1], JSON.stringify(o));
+    }
+
+    // What the caller said the push is about is used: a muted category ends it.
+    const about = life([], { data: { type: "trip_update" }, marks: { noticeCategory: "trip", noticePriority: "normal" } });
+    withPreferences(about, { prefs: { push_enabled: true }, categories: [{ category: "trip", push_enabled: false, in_app_enabled: true }] });
+    await about.run(5);
+    assert.deepEqual([about.item.status, about.item.last_error, about.sends.length], ["failed", PUSH_NOT_WANTED_NOW, 0]);
   });
 
   it("E: a safety alert that expires with no address having accepted it leaves an operational failure record and the alarm; a deliberate end and an ordinary push leave none", async () => {
@@ -5549,7 +5656,6 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
   });
 
   it("J: InvalidCredentials keeps the address (the setting as shipped); DeviceNotRegistered still clears it", async () => {
-    _setTestKeepAddressOnInvalidCredentials(null);
     try {
       const cleared: string[][] = [];
       _setTestClearDeadTokens(async (_db, tokens) => { cleared.push([...tokens]); });
@@ -5559,7 +5665,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
       const gone = life([{ sent: 0, errors: [{ token: PUSH_TOKEN, error: "DeviceNotRegistered" }] }], { data: ORDINARY });
       await gone.run(10);
       assert.deepEqual(cleared, [[PUSH_TOKEN]]);
-    } finally { _setTestKeepAddressOnInvalidCredentials(false); _setTestClearDeadTokens(null); }
+    } finally { _setTestClearDeadTokens(null); }
   });
 
   // ── Review of 42928f715 ────────────────────────────────────────────────────
@@ -5573,19 +5679,20 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 
   it("switch unreadable: the due rows are asked for by safety category, oldest first", async () => {
     const asked = life([], { fake: { pushSwitchUnreadable: true } });
-    const seen: Array<{ inFilters: Record<string, unknown[]>; ordered: unknown[] }> = [];
+    const seen: Array<{ inFilters: Record<string, unknown[]>; ordered: unknown[]; either?: string }> = [];
     const from = asked.db.from;
     (asked.db as { from: unknown }).from = (table: string) => {
       const b = from(table) as Record<string, (...a: unknown[]) => unknown>;
       if (table !== "push_retry_queue") return b;
-      const rec = { inFilters: {} as Record<string, unknown[]>, ordered: [] as unknown[] };
-      const inner = { in: b.in!, order: b.order!, update: b.update! };
-      b.in = (col: unknown, vals: unknown) => { rec.inFilters[String(col)] = vals as unknown[]; return inner.in(col, vals); };
+      const rec = { inFilters: {} as Record<string, unknown[]>, ordered: [] as unknown[], either: "" };
+      const inner = { or: b.or!, order: b.order!, update: b.update! };
+      b.or = (expr: unknown) => { rec.either = String(expr); return inner.or(expr); };
       b.order = (...a: unknown[]) => { rec.ordered = a; seen.push(rec); return inner.order(...a); };
       return b;
     };
     await new PushRetryQueue(asked.db as never).processQueue();
-    assert.deepEqual(seen.map((x) => [x.inFilters["payload->data->>category"], x.ordered]), [[["safety", "safe_return"], ["created_at", { ascending: true }]]]);
+    // The class the first dispatch stored, or (rows from before it was stored) the safety categories.
+    assert.deepEqual(seen.map((x) => [x.either, x.ordered]), [["payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)", ["created_at", { ascending: true }]]]);
   });
 
   it("switch unreadable: two workers on one overdue safety row end it once, with one alarm", async () => {
@@ -5728,6 +5835,471 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const unreadable = life([], { fake: fake(), noticeId: NOTIF_ID, data });
     await unreadable.run(60);
     assert.deepEqual([unreadable.item.status, unreadable.sends.length], ["sent", 1]);
+  });
+  // ── Review of fce629af8 ────────────────────────────────────────────────────
+  // Rule I can silence a safety alert, and six single changes to it broke no test.
+  const SAFE_RETURN_NOTICE = { id: NOTIF_ID, user_id: USER_ID, source_type: SAFE_RETURN_SOURCE, source_id: "session-1", event_type: "safe_return.missed", dismissed_at: null, expires_at: null };
+  const MISSED = { category: "safe_return", eventType: "safe_return.missed", priority: "urgent" };
+
+  it("I: Safe Return — only a check-in or a cancellation ends the alert; missed, active, pending, a missing session and an unreadable one are sent", async () => {
+    for (const [status, ends] of [["safe", true], ["cancelled", true], ["missed", false], ["active", false], ["pending", false], [undefined, false]] as const) {
+      const run = life([], { fake: { notice: SAFE_RETURN_NOTICE, tables: { safe_return_sessions: () => (status ? { status } : null) } }, noticeId: NOTIF_ID, data: MISSED });
+      await run.run(60);
+      assert.deepEqual([run.item.status, run.item.last_error ?? null, run.sends.length, run.alarms.length],
+        ends ? ["failed", "the traveller has checked in since", 0, 0] : ["sent", null, 1, 0], String(status));
+    }
+    const unread = life([], { fake: { notice: SAFE_RETURN_NOTICE, tableErrors: { safe_return_sessions: { message: "read timed out" } } }, noticeId: NOTIF_ID, data: MISSED });
+    await unread.run(60);
+    assert.deepEqual([unread.item.status, unread.sends.length], ["sent", 1], "a session that cannot be read never silences its alert");
+  });
+
+  // A conversation's safety messages as the database holds them, and the two reads the rule makes:
+  // the notice's own message by id, then the conversation's newer safety rows.
+  const THREAD = "thread-1";
+  const signal = (id: string, kind: string, at: string, thread = THREAD) => ({
+    id, thread_id: thread, sender_id: "someone", created_at: at, deleted_at: null, msg_type: "safety", subtype: kind,
+    body: JSON.stringify({ kind: "SAFETY", envelopeVersion: "1", payload: { kind, label: kind } }),
+  });
+  const conversation = (rows: Array<ReturnType<typeof signal>>, o: { ownUnreadable?: boolean; laterUnreadable?: boolean } = {}) => {
+    const asked: Array<Record<string, unknown>> = [];
+    const messages = (q: { eq: Record<string, unknown>; gt: Record<string, unknown> }) => {
+      asked.push({ ...q.eq, ...("created_at" in q.gt ? { after: q.gt.created_at } : {}) });
+      if (q.eq.id) return o.ownUnreadable ? null : rows.find((r) => r.id === q.eq.id) ?? null;
+      if (o.laterUnreadable) return null;
+      return rows.filter((r) => r.thread_id === q.eq.thread_id && r.created_at > String(q.gt.created_at));
+    };
+    return { asked, tables: { message_thread_members: () => [{ user_id: USER_ID, archived_at: null }], messages } };
+  };
+  const threadNotice = (event_type: string, messageId: string | null) => ({
+    id: NOTIF_ID, user_id: USER_ID, event_type, source_type: THREAD_SAFETY_SOURCE, source_id: THREAD, dismissed_at: null, expires_at: null,
+    created_at: "2026-12-18T10:00:09.000Z", metadata: messageId ? { causal_event_id: `MESSAGE:${messageId}` } : {},
+  });
+  const HELP = { category: "safe_return", eventType: "telegraph.sos", priority: "urgent" };
+  const CLEAR = { category: "safe_return", eventType: "telegraph.safety_all_clear", priority: "normal" };
+
+  it("I: a help request ends only for an ALL CLEAR posted after its own message in the same conversation", async () => {
+    const { ALL_CLEAR_SINCE } = await import("../lib/pushRetrySafety.js");
+    const help = signal("help-1", "need_help", "2026-12-18T10:00:05.000Z");
+    const outcome = async (rows: Array<ReturnType<typeof signal>>, o: Parameters<typeof conversation>[1] = {}, messageId: string | null = "help-1") => {
+      const c = conversation(rows, o);
+      const run = life([], { fake: { notice: threadNotice("telegraph.sos", messageId), tables: c.tables }, noticeId: NOTIF_ID, data: HELP });
+      await run.run(60);
+      return { end: [run.item.status, run.item.last_error ?? null, run.sends.length, run.alarms.length], asked: c.asked };
+    };
+    // Posted after: ended, without the alarm.
+    const cleared = await outcome([help, signal("clear-2", "all_clear", "2026-12-18T10:00:20.000Z")]);
+    assert.deepEqual(cleared.end, ["failed", ALL_CLEAR_SINCE, 0, 0]);
+    assert.deepEqual(cleared.asked, [{ id: "help-1" }, { thread_id: THREAD, after: "2026-12-18T10:00:05.000Z" }], "its own message, then that conversation's newer rows");
+    // An OLDER ALL CLEAR does not end a newer help request, whenever its notice was stored
+    // (reproduced in the review: stored a second later, it silenced the new request).
+    assert.deepEqual((await outcome([signal("clear-0", "all_clear", "2026-12-18T10:00:01.000Z"), help])).end, ["sent", null, 1, 0]);
+    // Another conversation's ALL CLEAR, a later check-in and a later heads-up end nothing.
+    assert.deepEqual((await outcome([help, signal("clear-x", "all_clear", "2026-12-18T10:00:20.000Z", "another-thread")])).end, ["sent", null, 1, 0]);
+    assert.deepEqual((await outcome([help, signal("ok-2", "check_in", "2026-12-18T10:00:20.000Z"), signal("hu-2", "heads_up", "2026-12-18T10:00:21.000Z")])).end, ["sent", null, 1, 0]);
+    // Whatever cannot be read: the help request is sent.
+    const withClear = [help, signal("clear-2", "all_clear", "2026-12-18T10:00:20.000Z")];
+    assert.deepEqual((await outcome(withClear, { laterUnreadable: true })).end, ["sent", null, 1, 0], "newer rows unreadable");
+    assert.deepEqual((await outcome(withClear, { ownUnreadable: true })).end, ["sent", null, 1, 0], "its own message unreadable");
+    assert.deepEqual((await outcome(withClear, {}, null)).end, ["sent", null, 1, 0], "the notice names no message");
+    // With the rule off nothing ends.
+    _setTestEndWhenNoLongerTrue(false);
+    assert.deepEqual((await outcome(withClear)).end, ["sent", null, 1, 0]);
+  });
+
+  it("I: a waiting ALL CLEAR is not delivered after a newer help request; when the order cannot be read it waits and is not sent blind", async () => {
+    // Reproduced in the review: the ALL CLEAR was held for 300 s, a new help request was
+    // delivered meanwhile, and "posted ALL CLEAR" arrived last.
+    const { HELP_REQUEST_SINCE } = await import("../lib/pushRetrySafety.js");
+    const clear = signal("clear-1", "all_clear", "2026-12-18T10:00:05.000Z");
+    const outcome = async (rows: Array<ReturnType<typeof signal> | Record<string, unknown>>, o: Parameters<typeof conversation>[1] = {}, messageId: string | null = "clear-1") => {
+      const run = life([], { fake: { notice: threadNotice("telegraph.safety_all_clear", messageId), tables: conversation(rows as never, o).tables }, noticeId: NOTIF_ID, data: CLEAR });
+      await run.run(60);
+      return [run.item.status, run.item.last_error ?? null, run.sends.length, run.alarms.length, run.item.attempt_count];
+    };
+    assert.deepEqual(await outcome([clear]), ["sent", null, 1, 0, 2]);
+    assert.deepEqual(await outcome([signal("help-0", "need_help", "2026-12-18T10:00:01.000Z"), clear]), ["sent", null, 1, 0, 2], "the request it answers is older");
+    assert.deepEqual(await outcome([clear, signal("help-2", "need_help", "2026-12-18T10:00:30.000Z")]), ["failed", HELP_REQUEST_SINCE, 0, 0, 1]);
+    // A "need help" sent as a quick state raises the same mode.
+    const quick = { id: "quick-2", thread_id: THREAD, sender_id: "someone", created_at: "2026-12-18T10:00:30.000Z", deleted_at: null, msg_type: "coordination", subtype: "need_help",
+      body: JSON.stringify({ kind: "COORDINATION", envelopeVersion: "1", payload: { state: "NEED_HELP" } }) };
+    assert.equal((await outcome([clear, quick]))[1], HELP_REQUEST_SINCE);
+    assert.deepEqual(await outcome([clear, signal("ok-2", "check_in", "2026-12-18T10:00:30.000Z")]), ["sent", null, 1, 0, 2], "a check-in raises nothing");
+    for (const o of [{ laterUnreadable: true }, { ownUnreadable: true }]) {
+      assert.deepEqual(await outcome([clear], o), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0, 0, 1], JSON.stringify(o));
+    }
+    assert.deepEqual((await outcome([clear], {}, null)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], "no message named: not sent blind");
+  });
+
+  it("an ordinary conversation notice is not retried to somebody who left or muted the conversation since; a safety-mode one ignores the mute", async () => {
+    const { LEFT_CONVERSATION, MUTED_CONVERSATION, THREAD_MESSAGE_SOURCES } = await import("../lib/pushRetrySafety.js");
+    const { MESSAGE_NOTIFICATION_SOURCE, SAFETY_MESSAGE_NOTIFICATION_SOURCE } = await import("../services/telegraph/messageNotifications.js");
+    assert.ok(THREAD_MESSAGE_SOURCES.includes(MESSAGE_NOTIFICATION_SOURCE) && THREAD_MESSAGE_SOURCES.includes(SAFETY_MESSAGE_NOTIFICATION_SOURCE));
+    const MESSAGE = { category: "message", eventType: "telegraph.message", priority: "normal" };
+    const member = (over: Record<string, unknown> = {}) => [{ user_id: USER_ID, muted_at: null, notification_level: "all", muted_until: null, archived_at: null, ...over }];
+    const outcome = async (rows: unknown, source = "thread", cause = "MESSAGE") => {
+      const notice = { id: NOTIF_ID, user_id: USER_ID, event_type: "telegraph.message", category: "message", priority: "normal", source_type: source, source_id: THREAD, dismissed_at: null, expires_at: null, metadata: { cause } };
+      const run = life([], { fake: { notice, tables: { message_thread_members: () => rows } }, noticeId: NOTIF_ID, data: MESSAGE });
+      withPreferences(run, { prefs: { push_enabled: true } });
+      await run.run(30);
+      return [run.item.status, run.item.last_error ?? null, run.sends.length, run.item.attempt_count];
+    };
+    assert.deepEqual(await outcome(member()), ["sent", null, 1, 2]);
+    assert.deepEqual(await outcome([]), ["failed", LEFT_CONVERSATION, 0, 1]);
+    assert.deepEqual(await outcome(member({ muted_at: "2026-12-18T10:00:02.000Z", notification_level: "muted" })), ["failed", MUTED_CONVERSATION, 0, 1]);
+    assert.deepEqual(await outcome(member({ muted_until: "2999-01-01T00:00:00.000Z" })), ["failed", MUTED_CONVERSATION, 0, 1], "muted for a while");
+    assert.deepEqual(await outcome(member({ notification_level: "mentions" })), ["failed", MUTED_CONVERSATION, 0, 1], "mentions only");
+    assert.deepEqual((await outcome(null)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], "an unreadable choice is not consent");
+    // The requester's own messages while help is requested are filed under SAFETY: a mute does not stop them, leaving does.
+    assert.deepEqual(await outcome(member({ muted_at: "2026-12-18T10:00:02.000Z", notification_level: "muted" }), "thread_safety", "SAFETY"), ["sent", null, 1, 2]);
+    assert.deepEqual(await outcome([], "thread_safety", "SAFETY"), ["failed", LEFT_CONVERSATION, 0, 1]);
+    // Any other notice is not asked about a conversation at all.
+    assert.deepEqual(await outcome([], "trip", "MESSAGE"), ["sent", null, 1, 2]);
+  });
+
+  // The first dispatch's gate, read again (decision E). The stand-in serves the gate's own tables.
+  function withGate(run: ReturnType<typeof life>, o: { quiet?: boolean; mutedTopics?: string[]; categoryBlocked?: boolean; blocks?: unknown; blocksError?: boolean; flagsError?: boolean } = {}) {
+    const from = run.db.from;
+    const reads: string[] = [];
+    (run.db as { from: unknown }).from = (table: string) => {
+      const answer = (data: unknown, error: unknown = null) => {
+        const chain: Record<string, unknown> = {
+          select: () => chain, eq: (col: string, v: unknown) => { if (col === "flag") flag = String(v); return chain; }, or: () => chain, in: () => chain, limit: () => chain, insert: () => { reads.push(`insert:${table}`); return chain; },
+          maybeSingle: async () => resolved(), then: (ok: (v: unknown) => unknown) => Promise.resolve(resolved()).then(ok),
+        };
+        let flag = "";
+        const resolved = () => (typeof data === "function" ? (data as (f: string) => unknown)(flag) : { data, error });
+        return chain;
+      };
+      if (table === "compass_user_preferences") { reads.push(table); return answer({ compass_enabled: true, muted_topics: o.mutedTopics ?? [] }); }
+      if (table === "notification_preferences") { reads.push(table); return answer({ push_enabled: true, timezone: "UTC", quiet_hours_enabled: o.quiet === true, quiet_start: "00:00", quiet_end: "23:59" }); }
+      if (table === "notification_category_preferences") return answer([]);
+      if (table === "compass_notification_decisions") return answer(null);
+      if (table === "blocks") { reads.push(table); return answer(o.blocksError ? null : o.blocks ?? [], o.blocksError ? { message: "blocks unreadable" } : null); }
+      if (table === "user_account_states") return answer([]);
+      if (table === "feature_flags") {
+        const real = from(table) as Record<string, (...a: unknown[]) => unknown>;
+        return answer((flag: string) => flag.startsWith("COMPASS_")
+          ? (reads.push(flag), o.flagsError ? { data: null, error: { message: "flags unreadable" } } : { data: { enabled: o.categoryBlocked === true }, error: null })
+          : (real.select!() as Record<string, (...a: unknown[]) => unknown>).eq!("flag", flag) && { data: { enabled: true }, error: null });
+      }
+      return from(table);
+    };
+    return reads;
+  }
+  const routedNotice = (over: Record<string, unknown> = {}) => ({ id: NOTIF_ID, user_id: USER_ID, category: "admin", event_type: "admin.account_notice", priority: "urgent", source_type: null, source_id: null, dismissed_at: null, expires_at: null, metadata: {}, ...over });
+  const ADMIN = { category: "admin", eventType: "admin.account_notice", priority: "urgent", notificationId: NOTIF_ID };
+
+  it("E: the first dispatch's gate is asked again before a retry: quiet hours, a blocked sender, a category blocked for everyone; nothing is recorded", async () => {
+    // Reproduced in the review: an admin notice is exempt from the preference filter, the first
+    // dispatch suppressed it in quiet hours ("quiet_hours_active"), and the retry sent it.
+    const { GATE_QUIET_NOW, GATE_SENDER_BLOCKED, GATE_REFUSES_NOW } = await import("../lib/pushRetrySafety.js");
+    const outcome = async (gate: Parameters<typeof withGate>[1], data: Record<string, unknown> = ADMIN, notice = routedNotice()) => {
+      const run = life([], { fake: { notice }, noticeId: NOTIF_ID, data });
+      const reads = withGate(run, gate);
+      await run.run(30);
+      return { end: [run.item.status, run.item.last_error ?? null, run.sends.length, run.alarms.length, run.item.attempt_count], reads };
+    };
+    const open = await outcome({});
+    assert.deepEqual(open.end, ["sent", null, 1, 0, 2]);
+    assert.ok(open.reads.includes("compass_user_preferences"), "the gate did run");
+    assert.ok(!open.reads.some((r) => r.startsWith("insert:")), "read-only: no decision record is written for a retry");
+    assert.deepEqual((await outcome({ quiet: true })).end, ["failed", GATE_QUIET_NOW, 0, 0, 1]);
+    assert.deepEqual((await outcome({ categoryBlocked: true })).end, ["failed", GATE_REFUSES_NOW, 0, 0, 1]);
+    const SENDER = "dd000000-0009-0009-0009-000000000009";
+    assert.deepEqual((await outcome({ blocks: [{ blocker_id: USER_ID }] }, { ...ADMIN, senderId: SENDER })).end, ["failed", GATE_SENDER_BLOCKED, 0, 0, 1]);
+    // A block state that cannot be read: nothing is sent and no attempt is used.
+    assert.deepEqual((await outcome({ blocksError: true }, { ...ADMIN, senderId: SENDER })).end.slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0]);
+    // The exemption is the first dispatch's own: a Safe Return alert is sent in quiet hours.
+    const alert = await outcome({ quiet: true }, { ...MISSED, notificationId: NOTIF_ID }, routedNotice({ category: "safe_return", event_type: "safe_return.missed" }));
+    assert.deepEqual(alert.end, ["sent", null, 1, 0, 2]);
+    // The gate goes by the notice's own category and event, not by what metadata put in the data.
+    const relabelled = await outcome({ quiet: true }, { ...ADMIN, category: "safe_return", eventType: "telegraph.sos" });
+    assert.deepEqual(relabelled.end, ["failed", GATE_QUIET_NOW, 0, 0, 1]);
+    const blockAsked = await outcome({ categoryBlocked: true }, { ...ADMIN, category: "best_video" });
+    assert.deepEqual([blockAsked.end[1], blockAsked.reads.filter((r) => r.startsWith("COMPASS_"))], [GATE_REFUSES_NOW, ["COMPASS_ADMIN_SAFETY_BLOCK"]], "the block asked about is the notice's category");
+    // A push that never went through the gate (no notice id in its data) is not put through it now.
+    const direct = life([], { data: { type: "event_updated" } });
+    const directReads = withGate(direct, { quiet: true });
+    _setTestPushStillWanted(async () => true);
+    await direct.run(30);
+    _setTestPushStillWanted(null);
+    assert.deepEqual([direct.item.status, direct.sends.length, directReads.includes("compass_user_preferences")], ["sent", 1, false]);
+  });
+
+  it("E: the preference check goes by the notice's own category and priority, not by the copies metadata can overwrite", async () => {
+    // Reproduced in the review: metadata.category 'best_video' on a passport notice; the person
+    // had muted passport, and the retry was still sent.
+    const muted = { prefs: { push_enabled: true }, categories: [{ category: "passport", push_enabled: false, in_app_enabled: true }] };
+    const data = { category: "best_video", eventType: "passport.featured", priority: "normal", notificationId: NOTIF_ID };
+    const byNotice = life([], { fake: { notice: routedNotice({ category: "passport", event_type: "passport.featured", priority: "normal" }) }, noticeId: NOTIF_ID, data });
+    withPreferences(byNotice, muted);
+    _setTestRetryGate(async () => null);
+    await byNotice.run(30);
+    assert.deepEqual([byNotice.item.status, byNotice.item.last_error, byNotice.sends.length], ["failed", PUSH_NOT_WANTED_NOW, 0]);
+    // The notice is gone from the row (deleted): what the router stored with the retry decides.
+    const byMarks = life([], { data: { ...data, notificationId: undefined }, marks: { noticeCategory: "passport", noticePriority: "normal" } });
+    withPreferences(byMarks, muted);
+    await byMarks.run(30);
+    assert.deepEqual([byMarks.item.status, byMarks.item.last_error, byMarks.sends.length], ["failed", PUSH_NOT_WANTED_NOW, 0]);
+    // A producer cannot make an ordinary notice urgent through its metadata either.
+    const loud = life([], { fake: { notice: routedNotice({ category: "passport", event_type: "passport.featured", priority: "normal" }) }, noticeId: NOTIF_ID, data: { ...data, category: "admin", priority: "urgent" } });
+    withPreferences(loud, muted);
+    await loud.run(30);
+    _setTestRetryGate(null);
+    assert.deepEqual([loud.item.status, loud.sends.length], ["failed", 0]);
+  });
+
+  it("E: a push about an event that was sent without a notice reads the event again before a retry", async () => {
+    const { EVENT_NO_LONGER_STANDS } = await import("../lib/pushRetrySafety.js");
+    const EVENT = "ee000000-0001-0001-0001-000000000001";
+    const outcome = async (type: string, state: string | null, error = false) => {
+      const asked: unknown[] = [];
+      const run = life([], { data: { type, eventId: EVENT }, fake: { tables: { events: (q) => { asked.push(q.eq.id); return state ? { state } : null; } }, ...(error ? { tableErrors: { events: { message: "read timed out" } } } : {}) } });
+      withPreferences(run, { prefs: { push_enabled: true } });
+      await run.run(30);
+      return [run.item.status, run.item.last_error ?? null, run.sends.length, run.item.attempt_count, asked[0] ?? null];
+    };
+    for (const type of ["event_updated", "review_prompt", "event_waitlist_offer"]) {
+      assert.deepEqual(await outcome(type, "open"), ["sent", null, 1, 2, EVENT], type);
+      assert.deepEqual(await outcome(type, "cancelled"), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], type);
+      assert.deepEqual(await outcome(type, null), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], `${type}, event gone`);
+    }
+    assert.deepEqual(await outcome("event_cancelled", "cancelled"), ["sent", null, 1, 2, EVENT]);
+    assert.deepEqual(await outcome("event_cancelled", "open"), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], "the cancellation was taken back");
+    assert.deepEqual((await outcome("event_updated", "open", true)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0]);
+    assert.deepEqual(await outcome("something_else", "cancelled"), ["sent", null, 1, 2, null], "only the event pushes ask");
+  });
+
+  it("the safety class is decided in one place, from the band or the category, and the stored answer wins over the push's data", async () => {
+    const { retryClassFor } = await import("../lib/push.js");
+    const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
+    const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
+    const p0 = TEMPLATES.filter((t) => bandFor(t.eventType) === "P0_SAFETY");
+    assert.ok(p0.length >= 6, "the ladder's safety band is not empty");
+    for (const t of p0) {
+      assert.equal(retryClassFor({ category: t.category, eventType: t.eventType }), "safety", t.eventType);
+      // Whatever category such an event is filed under: a Buddy safety alert to administrators is `admin`.
+      assert.equal(retryClassFor({ category: "admin", eventType: t.eventType }), "safety", `${t.eventType} filed under admin`);
+    }
+    assert.equal(retryClassFor({ category: "admin", eventType: "admin.account_notice" }), "other");
+    assert.equal(retryClassFor({ category: "booking", eventType: "rent_buddy.dispute_opened" }), "other");
+    assert.equal(retryClassFor({ category: "trip", eventType: "layover.return.leave_now" }), "other", "layover warnings keep the ordinary rules");
+    assert.equal(retryClassFor({ category: "safety", eventType: "anything" }), "safety");
+
+    // Stored with the row by the first dispatch, from the notice's own fields.
+    const client = makeFakeClient([]);
+    await new PushRetryQueue(client as never).enqueue({
+      notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], deliveryAttemptId: null,
+      payload: { ...BASE_PAYLOAD, data: { category: "best_video", eventType: "flight_delay", priority: "low" } },
+      category: "admin", eventType: p0[0]!.eventType, priority: "urgent",
+    });
+    const stored = client.insertedRows["push_retry_queue"]![0]!.payload as Record<string, unknown>;
+    assert.deepEqual([stored.retryClass, stored.eventKind, stored.noticeCategory, stored.noticePriority], ["safety", p0[0]!.eventType, "admin", "urgent"]);
+    assert.equal(pushRetryClass(stored as never), "safety");
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: { category: "safe_return" }, retryClass: "other" } as never), "other");
+    assert.equal(pushRetryClass({ ...BASE_PAYLOAD, data: { category: "admin", eventType: p0[0]!.eventType } }), "safety", "a row stored before the class was: decided from its data");
+
+    // Such a row gets the safety rules: sent again after a lost reply, and the alarm when it is lost.
+    const again = life([LOST], { data: { category: "admin", eventType: "rent_buddy.safety_alert_open", priority: "urgent" }, marks: { retryClass: "safety" } });
+    await again.run(600);
+    assert.deepEqual([again.item.status, again.sends.length], ["sent", 2]);
+    const refused = life([R403], { data: { category: "admin", eventType: "rent_buddy.safety_alert_open", priority: "urgent" }, marks: { retryClass: "safety" } });
+    await refused.run(5);
+    assert.deepEqual([refused.item.status, refused.alarms.length], ["failed", 1]);
+    // None of the marks travels to the provider.
+    assert.deepEqual(Object.keys(again.sends[0]!.payload).filter((k) => ["retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed"].includes(k)), []);
+  });
+
+  it("a lost safety push records that its alarm is owed in the final write itself, and a later pass reports what a dead worker left", async () => {
+    // Reproduced in the review: the worker died between the final queue write and the attempt
+    // write. The row was failed, the attempt pending for ever, and no alarm came.
+    const lostNow = life([R403]);
+    await lostNow.run(5);
+    const final = lostNow.db.updateCalls.find((c) => c.table === "push_retry_queue" && c.patch.status === "failed")!;
+    assert.equal((final.patch.payload as { alarmOwed?: boolean }).alarmOwed, true, "written with the end of the row, in one statement");
+    const cleared = lostNow.db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters["payload->>alarmOwed"] === "true");
+    assert.deepEqual([lostNow.alarms.length, cleared.map((c) => [c.filters.status, (c.patch.payload as { alarmOwed?: boolean }).alarmOwed])], [1, [["failed", undefined]]], "raised once, and then the mark is taken off the final row");
+    // Nothing else owes an alarm: a delivered push, a deliberate end, an ordinary push.
+    const dismissed = life([], { fake: { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: "2026-12-18T10:00:00.000Z", expires_at: null } }, noticeId: NOTIF_ID });
+    await dismissed.run(5);
+    const ordinary = life([R403], { data: ORDINARY });
+    await ordinary.run(5);
+    for (const run of [dismissed, ordinary]) {
+      assert.ok(!run.db.updateCalls.some((c) => c.table === "push_retry_queue" && (c.patch.payload as { alarmOwed?: boolean } | undefined)?.alarmOwed), "no mark");
+    }
+
+    // What the dead worker left: a final row with the mark, and its attempt still pending.
+    const left = (updatedSecondsAgo: number, fake: FakeClientOpts = {}) => {
+      const run = life([], { fake });
+      Object.assign(run.item, {
+        status: "failed", last_error: "push provider refused the request (HTTP 403)", attempt_count: 2, claim_nonce: "dead-worker",
+        updated_at: new Date(Date.parse(QUEUED_AT) - updatedSecondsAgo * 1_000).toISOString(),
+        payload: { ...(run.item.payload as object), alarmOwed: true },
+      });
+      return run;
+    };
+    const attempts = (run: ReturnType<typeof life>) => run.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.patch.status, c.patch.error_message, c.filters.status]);
+    const found = left(120);
+    await new PushRetryQueue(found.db as never).processQueue();
+    assert.deepEqual([found.alarms.length, found.alarms[0]!.outcome, found.sends.length], [1, "undelivered", 0]);
+    assert.match(found.alarmTexts[0]!, /ALARM .* a later pass does/);
+    assert.deepEqual(attempts(found), [["failed", "push provider refused the request (HTTP 403)", "pending"]], "only an attempt that is still pending is written");
+    assert.equal((found.item.payload as { alarmOwed?: boolean }).alarmOwed, undefined);
+    // The attempt reads as a lost safety alert, as the one a living worker writes does (decision J's record).
+    assert.deepEqual(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { operationalFailure?: boolean }).operationalFailure), [true]);
+    await new PushRetryQueue(found.db as never).processQueue();
+    assert.equal(found.alarms.length, 1, "reported once");
+
+    // Inside the grace time the row belongs to a worker that is still finishing.
+    const fresh = left(10);
+    await new PushRetryQueue(fresh.db as never).processQueue();
+    assert.equal(fresh.alarms.length, 0);
+    // An alarm is not a send: it is reported with push switched off, and while the switch cannot be read.
+    for (const fake of [{ pushEnabled: false }, { pushSwitchUnreadable: true }]) {
+      const off = left(120, fake);
+      await new PushRetryQueue(off.db as never).processQueue();
+      assert.deepEqual([off.alarms.length, off.sends.length], [1, 0], JSON.stringify(fake));
+    }
+    // Two workers on one such row: one alarm.
+    const shared = left(120);
+    await Promise.all([new PushRetryQueue(shared.db as never).processQueue(), new PushRetryQueue(shared.db as never).processQueue()]);
+    assert.equal(shared.alarms.length, 1);
+    // A row whose outcome was unknown says so.
+    const unknown = left(120);
+    (unknown.item.payload as Record<string, unknown>).asked = true;
+    await new PushRetryQueue(unknown.db as never).processQueue();
+    assert.equal(unknown.alarms[0]!.outcome, "unknown");
+  });
+
+  it("a put-back write that fails is made once more, so the wait the provider asked for is kept", async () => {
+    // Reproduced in the review: the provider asked for 600 s, the put-back failed once, stale
+    // recovery made the row due, and the safety push was sent again after 131 s.
+    const R429_WAIT = { sent: 0, errors: [], retryable: true, refusedStatus: 429, retryAfterMs: 600_000 };
+    const kept = life([R429_WAIT], { fake: { dropPutBacks: 1 } });
+    await kept.run(5);
+    assert.deepEqual([kept.item.status, Date.parse(String(kept.item.next_retry_at)) - Date.parse(QUEUED_AT)], ["queued", 600_000]);
+    // Both writes lost: the row stays claimed and stale recovery takes it (the wait is then lost; the README says so).
+    const twice = life([R429_WAIT], { fake: { dropPutBacks: 2 } });
+    await twice.run(5);
+    assert.equal(twice.item.status, "processing");
+  });
+
+  it("an unreadable device registry uses no attempt for an ordinary push either; its lifetime ends the wait", async () => {
+    // Reproduced in the review: two failed reads within 25 s ended an ordinary push as failed after one request.
+    const state = { failing: true };
+    const unreadable = (run: ReturnType<typeof life>) => {
+      const from = run.db.from;
+      (run.db as { from: unknown }).from = (table: string) => {
+        if (!state.failing || (table !== "notification_devices" && table !== "profiles")) return from(table);
+        const reply = { data: null, error: { message: "registry unreadable" }, count: null };
+        const chain: Record<string, unknown> = { select: () => chain, in: () => chain, eq: () => chain, maybeSingle: async () => reply, then: (ok: (v: unknown) => unknown) => Promise.resolve(reply).then(ok) };
+        return chain;
+      };
+      return run;
+    };
+    const run = unreadable(life([], { data: ORDINARY }));
+    await run.run(120);
+    assert.deepEqual([run.item.status, run.item.attempt_count, run.sends.length], ["queued", 1, 0]);
+    state.failing = false;
+    await run.run(600);
+    assert.deepEqual([run.item.status, run.item.attempt_count, run.sends.length], ["sent", 2, 1]);
+    // Unreadable for longer than the push is useful: ended as too old, not as "no destination".
+    state.failing = true;
+    const stale = unreadable(life([], { data: ORDINARY }));
+    stale.item.created_at = new Date(Date.parse(QUEUED_AT) - 2 * 3_600_000).toISOString();
+    await stale.run(5);
+    assert.deepEqual([stale.item.status, stale.item.last_error, stale.sends.length], ["failed", "queued too long ago to be worth sending", 0]);
+    void SINGLE_ATTEMPT;
+  });
+
+  it("a started claim left by a dead first dispatch is finished by the worker: sent when nothing was recorded, ended unsent when the outcome was", async () => {
+    const { FIRST_DISPATCH_RECORDED } = await import("../lib/pushRetryQueue.js");
+    const left = (recorded: unknown, fake: FakeClientOpts = {}, replies: unknown[] = []) => {
+      const asked: Array<Record<string, unknown>> = [];
+      const run = life(replies as never, { noticeId: NOTIF_ID, marks: { firstDispatch: true, asked: true, retryClass: "safety" },
+        fake: { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null }, tables: { notification_delivery_attempts: (q) => { asked.push(q.eq); return recorded; } }, ...fake } });
+      run.item.delivery_attempt_id = null; // a started claim has no attempt of its own
+      return Object.assign(run, { asked });
+    };
+    const attemptInserts = (run: ReturnType<typeof life>) => (run.db.insertedRows["notification_delivery_attempts"] ?? []) as Array<Record<string, any>>;
+    // Nothing recorded: the dispatch died before or during its request. Sent, and the record is written now.
+    const none = left([]);
+    await none.run(5);
+    assert.deepEqual([none.item.status, none.sends.length, none.alarms.length], ["sent", 1, 0]);
+    assert.deepEqual(none.asked[0], { notification_id: NOTIF_ID, channel: "push" });
+    assert.deepEqual(attemptInserts(none).map((a) => [a.notification_id, a.user_id, a.channel, a.status, a.metadata.firstDispatchDied]), [[NOTIF_ID, USER_ID, "push", "sent", true]]);
+    assert.ok(!("firstDispatch" in none.sends[0]!.payload), "the mark does not travel to the provider");
+    // A pending attempt is the dead dispatch's own: it gets the result, and no second record is written.
+    const pending = left([{ id: "attempt-of-the-dispatch", status: "pending" }]);
+    await pending.run(5);
+    assert.deepEqual([pending.item.status, pending.sends.length, attemptInserts(pending).length], ["sent", 1, 0]);
+    assert.deepEqual(pending.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.filters.id, c.patch.status]), [["attempt-of-the-dispatch", "sent"]]);
+    // An outcome was recorded: only the claim's removal was lost. Nothing is sent, and there is no alarm.
+    for (const status of ["sent", "failed", "accepted_unconfirmed", "suppressed"]) {
+      const done = left([{ id: "a", status }]);
+      await done.run(5);
+      assert.deepEqual([done.item.status, done.item.last_error, done.sends.length, done.alarms.length, attemptInserts(done).length, done.item.attempt_count],
+        ["failed", FIRST_DISPATCH_RECORDED, 0, 0, 0, 1], status);
+      assert.equal(done.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").length, 0, "the recorded attempt is left as it is");
+    }
+    // The record cannot be read: a safety push that may have reached nobody is sent.
+    const unread = left(null, { tableErrors: { notification_delivery_attempts: { message: "read timed out" } } });
+    await unread.run(5);
+    assert.deepEqual([unread.item.status, unread.sends.length], ["sent", 1]);
+    // A claim that is lost for good raises the alarm like any lost safety push, and records why.
+    const lost = left([], {}, [R403]);
+    await lost.run(5);
+    assert.deepEqual([lost.item.status, lost.alarms.length, attemptInserts(lost).map((a) => a.status)], ["failed", 1, ["failed"]]);
+    // A row without the mark never asks.
+    const plain = life([], {});
+    const from = plain.db.from; let read = 0;
+    (plain.db as { from: unknown }).from = (t: string) => { if (t === "notification_delivery_attempts") read++; return from(t); };
+    await plain.run(5);
+    assert.deepEqual([plain.item.status, read > 0 && (plain.db.insertedRows["notification_delivery_attempts"] ?? []).length], ["sent", 0]);
+  });
+
+  it("startFirstDispatch stores a claimed row, endFirstDispatch removes it under its nonce, and enqueue turns it into the retry in one write", async () => {
+    const { FIRST_DISPATCH_STARTED } = await import("../lib/pushRetryQueue.js");
+    const client = makeFakeClient([]);
+    const queue = new PushRetryQueue(client as never);
+    const about = { notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { category: "safe_return" } }, eventType: "safe_return.missed", category: "safe_return", priority: "urgent" };
+    const started = await queue.startFirstDispatch(about);
+    const row = client.insertedRows["push_retry_queue"]![0]! as Record<string, any>;
+    assert.ok(started && /^[0-9a-f-]{36}$/.test(started.nonce));
+    assert.deepEqual([row.status, row.claim_nonce, row.attempt_count, row.last_error, row.delivery_attempt_id, row.notification_id], ["processing", started!.nonce, 1, FIRST_DISPATCH_STARTED, null, NOTIF_ID]);
+    assert.deepEqual([row.payload.firstDispatch, row.payload.asked, row.payload.retryClass, row.payload.eventKind, row.payload.noticeCategory], [true, true, "safety", "safe_return.missed", "safe_return"]);
+    // Turned into the retry: one update under the claim, no second row.
+    assert.equal(await queue.enqueue({ ...about, deliveryAttemptId: "attempt-1", started, lastError: "transient failure on initial attempt" }), true);
+    assert.equal(client.insertedRows["push_retry_queue"]!.length, 1, "no second row");
+    const turned = client.updateCalls.filter((c) => c.table === "push_retry_queue").at(-1)!;
+    assert.deepEqual([turned.filters.id, turned.filters.claim_nonce, turned.filters.status, turned.patch.status, turned.patch.delivery_attempt_id], [started!.id, started!.nonce, "processing", "queued", "attempt-1"]);
+    assert.deepEqual([(turned.patch.payload as any).firstDispatch, (turned.patch.payload as any).asked, (turned.patch.payload as any).retryClass], [undefined, undefined, "safety"]);
+    // Removed under its nonce and only while it is still the dispatch's own.
+    await queue.endFirstDispatch(started!);
+    assert.deepEqual([client.deleteCalls.at(-1)!.table, client.deleteCalls.at(-1)!.filters], ["push_retry_queue", { id: started!.id, claim_nonce: started!.nonce, status: "processing" }]);
+  });
+
+  it("F: the second final write can be the one that shows the database has no such status; the row still ends as failed, never as sent", async () => {
+    // Reproduced in the review on a database without 4400: the first final write failed for
+    // another reason, the second was refused by the check, and the safety push was sent again.
+    const run = life([NO_TICKET]);
+    const from = run.db.from;
+    const tried: string[] = [];
+    (run.db as { from: unknown }).from = (table: string) => {
+      const b = from(table) as Record<string, (...a: unknown[]) => unknown>;
+      const update = b.update!;
+      b.update = (patch: unknown) => {
+        if (table !== "push_retry_queue" || (patch as { status?: string }).status !== ACCEPTED_UNCONFIRMED) return update(patch);
+        tried.push(tried.length === 0 ? "connection reset" : "23514");
+        const error = tried.length === 1 ? { message: "connection reset" } : { code: "23514", message: "violates check constraint" };
+        const chain: Record<string, unknown> = { eq: () => chain, select: async () => ({ data: null, error }) };
+        return chain;
+      };
+      return b;
+    };
+    await run.run(3_000);
+    assert.deepEqual([tried, run.item.status, run.item.last_error, run.sends.length], [["connection reset", "23514"], "failed", NO_STATUS_YET, 1]);
+    assert.deepEqual(attemptWrites(run.db).map((p) => p.status), [ACCEPTED_UNCONFIRMED]);
   });
 });
 

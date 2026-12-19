@@ -252,17 +252,25 @@ function refusedPush(response: Response): PushResult {
   let delay: number;
   if (/^\d+$/.test(value)) {
     delay = Number(value) * 1000;
+  } else if (/^-\d+$/.test(value)) {
+    return result; // a wait that is already over
   } else {
     const target = Date.parse(value);
-    if (!Number.isFinite(target) || new Date(target).toUTCString() !== value) return result;
+    // The provider asked for a wait and it cannot be read (a fraction, a list, another date
+    // format). Asking again after five seconds could be earlier than it said, so the wait counts
+    // as longer than any limit (owner decision D): the push expires instead.
+    if (!Number.isFinite(target) || new Date(target).toUTCString() !== value) { result.retryAfterMs = RETRY_AFTER_UNREADABLE_MS; return result; }
     const serverTime = Date.parse(response.headers.get("date") ?? "");
     delay = target - (Number.isFinite(serverTime) ? serverTime : now);
   }
-  if (Number.isSafeInteger(delay) && delay > 0 && now + delay < Date.UTC(10000, 0)) {
-    result.retryAfterMs = delay;
+  if (delay > 0) {
+    // A number too large to be a time counts the same way: too long, not no wait.
+    result.retryAfterMs = Number.isSafeInteger(delay) && now + delay < Date.UTC(10000, 0) ? delay : RETRY_AFTER_UNREADABLE_MS;
   }
   return result;
 }
+/** A Retry-After that was sent and could not be read as a time, or is too large to be one. Longer than every limit, so the push expires. */
+export const RETRY_AFTER_UNREADABLE_MS = Number.MAX_SAFE_INTEGER;
 
 /** A positive Expo ticket is evidence of provider acceptance only. */
 export function pushEvidence(result: PushResult): { pushTicketAccepted?: true; pushTicketIds?: string[] } {
@@ -386,25 +394,37 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
   return merged;
 }
 
+// Imported here, not at the top: the census documents cite lines of this file by number.
+import { bandFor } from "../domain/telegraph/policies/attentionLadder.js";
 /**
  * The two classes a retry is treated by. Safety is what must not be lost: the
- * categories `safety` and `safe_return` (Safe Return, SOS, need-help). Urgent
+ * categories `safety` and `safe_return` (Safe Return, SOS, need-help), and every
+ * event the attention ladder puts in its P0_SAFETY band whatever its category
+ * (a Buddy safety alert to administrators is filed under `admin`). Urgent
  * priority alone does not make a push safety: booking disputes, no-shows,
  * admin notices and layover warnings are urgent and keep the ordinary rules.
+ *
+ * `retryClassFor` is the one place that decides it, from the notice's own
+ * category and event type. The router stores its answer with a queued retry
+ * (`retryClass`), and `pushRetryClass` reads that first: the category and event
+ * type in a push's data can be a producer's own (metadata is spread over them).
  */
 export type PushRetryClass = "safety" | "other";
+export function retryClassFor(about: { category?: unknown; eventType?: unknown }): PushRetryClass {
+  if (about.category === "safety" || about.category === "safe_return") return "safety";
+  return typeof about.eventType === "string" && bandFor(about.eventType) === "P0_SAFETY" ? "safety" : "other";
+}
 export function pushRetryClass(payload: PushPayload | undefined): PushRetryClass {
-  const data = payload?.data as { category?: unknown } | undefined;
-  return data?.category === "safety" || data?.category === "safe_return" ? "safety" : "other";
+  const stored = (payload as { retryClass?: unknown } | undefined)?.retryClass;
+  if (stored === "safety" || stored === "other") return stored;
+  return retryClassFor((payload?.data ?? {}) as { category?: unknown; eventType?: unknown });
 }
 
 /**
- * OFF, AND NOT DECIDED. A 200 reply can refuse single messages with
- * MessageRateExceeded. Today such a push is not retried, safety alerts
- * included, and notificationRouterCredentials.test.ts pins that ("does NOT
- * delete tokens or enqueue when Expo returns MessageRateExceeded", with an
- * urgent safety notice). `true` queues a retry of the refused addresses for a
- * safety push; turning it on means changing that pinned expectation.
+ * Owner decision H (2026-12-18), ON. A 200 reply can refuse single messages
+ * with MessageRateExceeded. Nothing was accepted for those addresses, so a
+ * safety push queues a retry of exactly them; the provider's wait and the
+ * push's lifetime apply. An ordinary push is not retried for it.
  */
 export const RETRY_RATE_LIMITED_SAFETY_PUSH = true; // owner decision H, 2026-12-18
 let retryRateLimitedSafetyPush: boolean = RETRY_RATE_LIMITED_SAFETY_PUSH;
@@ -417,17 +437,12 @@ export function isExpoPushAddress(token: unknown): token is string {
 }
 
 /**
- * Owner decision J (2026-12-18): wrong project credentials are the provider side's fault, not
- * the address's. An address is deleted only when the provider says the device is gone
- * (`DeviceNotRegistered`). `InvalidCredentials` used to delete it too; after the credentials
- * were repaired, everybody pushed to in the meantime stayed unreachable until their app
- * registered again. `false` restores that older behaviour; the tests written for it set it.
+ * Does this per-address error mean the address itself is dead and may be deleted? Only when
+ * the provider says the device is gone (`DeviceNotRegistered`). Owner decision J (2026-12-18):
+ * `InvalidCredentials` is wrong project credentials, the provider side's fault. It used to
+ * delete the address too, and after the credentials were repaired everybody pushed to in the
+ * meantime stayed unreachable until their app registered again.
  */
-export const KEEP_ADDRESS_ON_INVALID_CREDENTIALS = true;
-let keepAddressOnInvalidCredentials: boolean = KEEP_ADDRESS_ON_INVALID_CREDENTIALS;
-/** @internal Only call from tests. Pass null to restore the setting. */
-export function _setTestKeepAddressOnInvalidCredentials(v: boolean | null): void { keepAddressOnInvalidCredentials = v ?? KEEP_ADDRESS_ON_INVALID_CREDENTIALS; }
-/** Does this per-address error mean the address itself is dead and may be deleted? */
 export function addressIsGone(errorCode: string): boolean {
-  return errorCode === "DeviceNotRegistered" || (!keepAddressOnInvalidCredentials && errorCode === "InvalidCredentials");
+  return errorCode === "DeviceNotRegistered";
 }

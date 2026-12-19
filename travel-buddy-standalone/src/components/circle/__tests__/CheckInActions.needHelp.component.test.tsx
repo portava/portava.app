@@ -78,7 +78,12 @@ describe('CheckInActions — need help', () => {
     ['not_sent', 200, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
     ['delivery_uncertain', 200, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
     ['host_unreachable', 200, 'Alert not sent', 'Your host can’t receive alerts right now. Contact them directly or open Safe Return.', false],
-    ['internal', 500, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
+    // Review of 923fe290f: a 500 our server writes after the host step began may follow a stored alert.
+    // Only the route's two refusals before that step are known "not sent". (This row pinned "not sent".)
+    ['internal', 500, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['internal_error', 503, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
+    ['db_error', 500, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
+    ['server_not_configured', 503, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
     ['not_configured', undefined, 'Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true],
     // Review of 352c344f1 (high): the alert may have been stored, so these are never "not sent" and offer no second press.
     ['no_answer', undefined, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],

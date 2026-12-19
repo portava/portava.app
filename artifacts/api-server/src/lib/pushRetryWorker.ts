@@ -67,6 +67,8 @@ export interface PushRetryHealth {
   failed_count:      number;
   oldest_queued_at:  string | null;
   last_succeeded_at: string | null;
+  /** Push attempts of the last 24 hours that ended as accepted_unconfirmed (success from the provider, no ticket). */
+  accepted_unconfirmed_24h: number;
 }
 
 /**
@@ -82,19 +84,23 @@ export async function queryPushRetryHealth(): Promise<PushRetryHealth | null> {
     { count: failedCount, error: e2 },
     { data: oldestRows,   error: e3 },
     { data: lastSentRows, error: e4 },
+    { count: unconfirmedCount, error: e5 },
   ] = await Promise.all([
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "queued") as any,
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "failed") as any,
     db.from("push_retry_queue").select("created_at").eq("status", "queued").order("created_at", { ascending: true }).limit(1) as any,
     db.from("push_retry_queue").select("updated_at").eq("status", "sent").order("updated_at", { ascending: false }).limit(1) as any,
+    // Owner decision F: pushes the provider answered with success and no ticket, first dispatches and retries, in the last 24 hours.
+    db.from("notification_delivery_attempts").select("*", { count: "exact", head: true }).eq("channel", "push").eq("status", "accepted_unconfirmed").gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString()) as any,
   ]);
 
-  if (e1 ?? e2 ?? e3 ?? e4) return null;
+  if (e1 ?? e2 ?? e3 ?? e4 ?? e5) return null;
 
   return {
     queued_count:      queuedCount ?? 0,
     failed_count:      failedCount ?? 0,
     oldest_queued_at:  (oldestRows  as any[])?.[0]?.created_at  ?? null,
     last_succeeded_at: (lastSentRows as any[])?.[0]?.updated_at ?? null,
+    accepted_unconfirmed_24h: unconfirmedCount ?? 0,
   };
 }
