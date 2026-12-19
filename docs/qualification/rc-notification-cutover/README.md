@@ -154,13 +154,29 @@ What changed:
   "uncertain" by `reconcile-started-deliveries.sql`, and refused as a
   conclusive record by `resolve_notification_dispatch` (database case D5c).
 
+- **A server that dies during the first dispatch of a safety push.** Before
+  the provider is asked, the router stores a row of the retry queue that is
+  already claimed (`processing`, with a nonce, `payload.firstDispatch`). Once
+  the outcome is recorded the row is removed; after a retryable failure it
+  becomes the retry in one write. A server that dies in between leaves the row,
+  and after the two-minute stale-claim time a worker takes it like a dead
+  worker's claim, with every check of a retry: nothing recorded, it sends the
+  alert and writes the attempt (`firstDispatchDied`); a pending attempt, it
+  sends and completes that attempt; an outcome already recorded, it ends the
+  row without sending. This holds for every producer that reaches the router
+  (Safe Return, a conversation's help request, Need Help), not only for the
+  internal send endpoint. Database case K1 kills real processes at four points.
+  Cost: one insert and one delete per safety push. If the row cannot be stored
+  the alert is sent as before, without this cover. Ordinary pushes store none.
+
 Limits that remain: a worker that dies after every send still repeats a safety
 push once per two-minute recovery until its useful time ends (ordinary pushes:
-one send). There is no upper limit on how long an unreadable check can hold a
-safety row other than its useful time. D4 (a server that dies during the first
-dispatch) covers routed notices only as "started, needs reconciliation"; for a
-Safe Return alert, a conversation help request and Need Help nothing sends it
-again. That is the next commit on this branch.
+one send). A server killed between the provider's acceptance and the record
+sends a safety alert a second time (K1, step 3; decision G accepts it). The
+started claim waits out the stale-claim time, so such an alert is late by two
+minutes plus the worker's interval. There is no upper limit on how long an
+unreadable check can hold a safety row other than its useful time. A direct
+sender's safety push that never reaches the router has no started claim.
 
 **A. Is there an application rollback past 4387?** Decision 9 keeps the two
 gates through a rollback. With them in place the upgraded server is refused by

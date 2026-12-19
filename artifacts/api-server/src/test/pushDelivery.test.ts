@@ -123,6 +123,7 @@ function makeFakeClient(state: FakeState = {}) {
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
     let pendingDelete        = false;
+    let claimTurned          = false;
     const filters: Array<(r: any) => boolean> = [];
     let countMode = false;
 
@@ -133,13 +134,17 @@ function makeFakeClient(state: FakeState = {}) {
       },
       insert(row: any) {
         pendingInsert = row;
-        if (!inserted[table]) inserted[table] = [];
-        if (Array.isArray(row)) inserted[table].push(...row);
-        else inserted[table].push(row);
+        // A first dispatch's started claim (status processing) is not a queued retry: it is kept apart.
+        const key = table === "push_retry_queue" && row?.status === "processing" ? "push_retry_queue:started" : table;
+        if (!inserted[key]) inserted[key] = [];
+        if (Array.isArray(row)) inserted[key].push(...row);
+        else inserted[key].push(row);
         return b;
       },
       update(patch: any) {
         pendingUpdate = patch;
+        // The started claim turned into the retry, in one write: that is the queued retry.
+        if (table === "push_retry_queue" && patch?.status === "queued") { (inserted[table] ??= []).push(patch); claimTurned = true; }
         if (!updatePatches[table]) updatePatches[table] = [];
         updatePatches[table].push(patch);
         return b;
@@ -183,9 +188,10 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: { id: `${table}-new`, ...row }, error: null, count: null };
       }
       if (pendingUpdate) {
-        return { data: getFiltered(), error: null, count: null };
+        return { data: claimTurned ? [{ id: "push_retry_queue-new" }] : getFiltered(), error: null, count: null };
       }
       if (pendingDelete) {
+        if (table === "push_retry_queue") (deleted["push_retry_queue:started"] ??= []).push({});
         const matched = getFiltered();
         if (!deleted[table]) deleted[table] = [];
         deleted[table].push(...matched);

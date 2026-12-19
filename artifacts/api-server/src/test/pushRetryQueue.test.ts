@@ -128,12 +128,14 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       order()                         { return b; },
       is()                            { return b; },
       gt(col: string, val: unknown)   { gtFilters[col] = val; return b; },
+      gte()                           { return b; },
       or(expr: string)                { orFilter = expr; return b; },
       limit()                         { return b; },
       lt(col: string, val: unknown)   { ltFilters[col]  = val; return b; },
       lte(col: string, val: unknown)  { lteFilters[col] = val; return b; },
       // maybeSingle() is used by isFlagEnabled for the feature_flags SELECT.
       maybeSingle() { return resolve(); },
+      single() { return resolve(); },
       then(onF: (v: unknown) => unknown, onR: (e: unknown) => unknown) {
         return resolve().then(onF, onR);
       },
@@ -6020,6 +6022,73 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     await stale.run(5);
     assert.deepEqual([stale.item.status, stale.item.last_error, stale.sends.length], ["failed", "queued too long ago to be worth sending", 0]);
     void SINGLE_ATTEMPT;
+  });
+
+  it("a started claim left by a dead first dispatch is finished by the worker: sent when nothing was recorded, ended unsent when the outcome was", async () => {
+    const { FIRST_DISPATCH_RECORDED } = await import("../lib/pushRetryQueue.js");
+    const left = (recorded: unknown, fake: FakeClientOpts = {}, replies: unknown[] = []) => {
+      const asked: Array<Record<string, unknown>> = [];
+      const run = life(replies as never, { noticeId: NOTIF_ID, marks: { firstDispatch: true, asked: true, retryClass: "safety" },
+        fake: { notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: null, expires_at: null }, tables: { notification_delivery_attempts: (q) => { asked.push(q.eq); return recorded; } }, ...fake } });
+      run.item.delivery_attempt_id = null; // a started claim has no attempt of its own
+      return Object.assign(run, { asked });
+    };
+    const attemptInserts = (run: ReturnType<typeof life>) => (run.db.insertedRows["notification_delivery_attempts"] ?? []) as Array<Record<string, any>>;
+    // Nothing recorded: the dispatch died before or during its request. Sent, and the record is written now.
+    const none = left([]);
+    await none.run(5);
+    assert.deepEqual([none.item.status, none.sends.length, none.alarms.length], ["sent", 1, 0]);
+    assert.deepEqual(none.asked[0], { notification_id: NOTIF_ID, channel: "push" });
+    assert.deepEqual(attemptInserts(none).map((a) => [a.notification_id, a.user_id, a.channel, a.status, a.metadata.firstDispatchDied]), [[NOTIF_ID, USER_ID, "push", "sent", true]]);
+    assert.ok(!("firstDispatch" in none.sends[0]!.payload), "the mark does not travel to the provider");
+    // A pending attempt is the dead dispatch's own: it gets the result, and no second record is written.
+    const pending = left([{ id: "attempt-of-the-dispatch", status: "pending" }]);
+    await pending.run(5);
+    assert.deepEqual([pending.item.status, pending.sends.length, attemptInserts(pending).length], ["sent", 1, 0]);
+    assert.deepEqual(pending.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.filters.id, c.patch.status]), [["attempt-of-the-dispatch", "sent"]]);
+    // An outcome was recorded: only the claim's removal was lost. Nothing is sent, and there is no alarm.
+    for (const status of ["sent", "failed", "accepted_unconfirmed", "suppressed"]) {
+      const done = left([{ id: "a", status }]);
+      await done.run(5);
+      assert.deepEqual([done.item.status, done.item.last_error, done.sends.length, done.alarms.length, attemptInserts(done).length, done.item.attempt_count],
+        ["failed", FIRST_DISPATCH_RECORDED, 0, 0, 0, 1], status);
+      assert.equal(done.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").length, 0, "the recorded attempt is left as it is");
+    }
+    // The record cannot be read: a safety push that may have reached nobody is sent.
+    const unread = left(null, { tableErrors: { notification_delivery_attempts: { message: "read timed out" } } });
+    await unread.run(5);
+    assert.deepEqual([unread.item.status, unread.sends.length], ["sent", 1]);
+    // A claim that is lost for good raises the alarm like any lost safety push, and records why.
+    const lost = left([], {}, [R403]);
+    await lost.run(5);
+    assert.deepEqual([lost.item.status, lost.alarms.length, attemptInserts(lost).map((a) => a.status)], ["failed", 1, ["failed"]]);
+    // A row without the mark never asks.
+    const plain = life([], {});
+    const from = plain.db.from; let read = 0;
+    (plain.db as { from: unknown }).from = (t: string) => { if (t === "notification_delivery_attempts") read++; return from(t); };
+    await plain.run(5);
+    assert.deepEqual([plain.item.status, read > 0 && (plain.db.insertedRows["notification_delivery_attempts"] ?? []).length], ["sent", 0]);
+  });
+
+  it("startFirstDispatch stores a claimed row, endFirstDispatch removes it under its nonce, and enqueue turns it into the retry in one write", async () => {
+    const { FIRST_DISPATCH_STARTED } = await import("../lib/pushRetryQueue.js");
+    const client = makeFakeClient([]);
+    const queue = new PushRetryQueue(client as never);
+    const about = { notificationId: NOTIF_ID, userId: USER_ID, tokens: [PUSH_TOKEN], payload: { ...BASE_PAYLOAD, data: { category: "safe_return" } }, eventType: "safe_return.missed", category: "safe_return", priority: "urgent" };
+    const started = await queue.startFirstDispatch(about);
+    const row = client.insertedRows["push_retry_queue"]![0]! as Record<string, any>;
+    assert.ok(started && /^[0-9a-f-]{36}$/.test(started.nonce));
+    assert.deepEqual([row.status, row.claim_nonce, row.attempt_count, row.last_error, row.delivery_attempt_id, row.notification_id], ["processing", started!.nonce, 1, FIRST_DISPATCH_STARTED, null, NOTIF_ID]);
+    assert.deepEqual([row.payload.firstDispatch, row.payload.asked, row.payload.retryClass, row.payload.eventKind, row.payload.noticeCategory], [true, true, "safety", "safe_return.missed", "safe_return"]);
+    // Turned into the retry: one update under the claim, no second row.
+    assert.equal(await queue.enqueue({ ...about, deliveryAttemptId: "attempt-1", started, lastError: "transient failure on initial attempt" }), true);
+    assert.equal(client.insertedRows["push_retry_queue"]!.length, 1, "no second row");
+    const turned = client.updateCalls.filter((c) => c.table === "push_retry_queue").at(-1)!;
+    assert.deepEqual([turned.filters.id, turned.filters.claim_nonce, turned.filters.status, turned.patch.status, turned.patch.delivery_attempt_id], [started!.id, started!.nonce, "processing", "queued", "attempt-1"]);
+    assert.deepEqual([(turned.patch.payload as any).firstDispatch, (turned.patch.payload as any).asked, (turned.patch.payload as any).retryClass], [undefined, undefined, "safety"]);
+    // Removed under its nonce and only while it is still the dispatch's own.
+    await queue.endFirstDispatch(started!);
+    assert.deepEqual([client.deleteCalls.at(-1)!.table, client.deleteCalls.at(-1)!.filters], ["push_retry_queue", { id: started!.id, claim_nonce: started!.nonce, status: "processing" }]);
   });
 
   it("F: the second final write can be the one that shows the database has no such status; the row still ends as failed, never as sent", async () => {

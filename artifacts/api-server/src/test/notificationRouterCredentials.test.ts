@@ -108,6 +108,8 @@ interface FakeDbOpts {
   profilesUpdateError?: Error | null;
   /** Only push_notifications_enabled reads as on; every other flag as off. */
   onlyPushSwitchOn?: boolean;
+  /** The started claim of a first dispatch cannot be stored. */
+  startedClaimError?: boolean;
   /** When set, rent_buddy_profiles UPDATE returns this error instead of succeeding. */
   rentBuddyUpdateError?: Error | null;
 }
@@ -121,6 +123,11 @@ interface FakeDb {
   rentBuddyTokensNulled: string[][];
   /** Rows inserted into push_retry_queue. */
   retryQueueInserts: any[];
+  /** Started claims of first dispatches: stored (status processing) and removed. */
+  startedClaims: any[];
+  endedClaims: number[];
+  /** Started claims turned into the queued retry by an update (also listed in retryQueueInserts). */
+  turnedClaims: any[];
   /** Rows inserted into notification_delivery_attempts. */
   deliveryAttempts: any[];
   /** Raw Supabase-like client. */
@@ -143,6 +150,9 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
   const profilesNulled: string[] = [];
   const rentBuddyTokensNulled: string[][] = [];
   const retryQueueInserts: any[] = [];
+  const startedClaims: any[] = [];
+  const endedClaims: number[] = [];
+  const turnedClaims: any[] = [];
   const deliveryAttempts: any[] = [];
 
   /** Return a promise-like chain that resolves when awaited. */
@@ -230,13 +240,16 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
         // ── INSERT ────────────────────────────────────────────────────────────
         insert(row: any) {
           if (table === "push_retry_queue") {
-            retryQueueInserts.push(row);
+            // A first dispatch's started claim (status processing) is not a queued retry.
+            (row?.status === "processing" ? startedClaims : retryQueueInserts).push(row);
           } else if (table === "notification_delivery_attempts") {
             deliveryAttempts.push(row);
           }
           // Must be thenable (logDecision calls .insert({}).then(...))
           // AND support .insert(row).select('id').single() (logAttemptReturnId)
-          const insertResult = { data: { id: "attempt-1" }, error: null };
+          const insertResult = table === "push_retry_queue" && row?.status === "processing" && opts.startedClaimError
+            ? (startedClaims.pop(), { data: null, error: { message: "queue unavailable" } })
+            : { data: { id: "attempt-1" }, error: null };
           const p = Promise.resolve(insertResult);
           return Object.assign(p, {
             select(_cols: string) {
@@ -251,6 +264,12 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
 
         // ── DELETE ────────────────────────────────────────────────────────────
         delete() {
+          if (table === "push_retry_queue") {
+            // endFirstDispatch: delete().eq(id).eq(claim_nonce).eq(status)
+            endedClaims.push(1);
+            const done: any = { eq: () => done, then: (ok: any, no: any) => Promise.resolve({ error: null }).then(ok, no) };
+            return done;
+          }
           return {
             eq(_col: string, _val: any) {
               return {
@@ -270,6 +289,12 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
 
         // ── UPDATE ────────────────────────────────────────────────────────────
         update(_vals: any) {
+          if (table === "push_retry_queue") {
+            // enqueue with a started claim: the claim becomes the queued retry, in one write.
+            if (_vals?.status === "queued") { retryQueueInserts.push(_vals); turnedClaims.push(_vals); }
+            const done: any = { eq: () => done, select: () => Promise.resolve({ data: [{ id: "claim-1" }], error: null }) };
+            return done;
+          }
           return {
             eq(_col: string, val: any) {
               if (table === "profiles") {
@@ -295,7 +320,7 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
     },
   };
 
-  return { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, deliveryAttempts, client };
+  return { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, startedClaims, endedClaims, turnedClaims, deliveryAttempts, client };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -1440,5 +1465,45 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     assert.deepEqual(plain.db.retryQueueInserts.map((r) => [r.payload.retryClass, r.payload.outcomeUnknown]), [["other", true]]);
     await send({ category: "admin", eventType: "admin.account_notice", priority: "urgent" }, refused(401));
     assert.equal(alarms.length, 0);
+  });
+
+  it("a safety push stores its started claim before the provider is asked, and removes it once the outcome is recorded", async () => {
+    // Review of fce629af8: a server that died during the first dispatch left no trace of a directly routed safety push.
+    const claimsAtRequest: number[] = [];
+    const watch = (db: ReturnType<typeof makeFakeDb>, reply: any) => { _setTestFetch((async (...a: any[]) => { claimsAtRequest.push(db.startedClaims.length); return reply(...a); }) as any); };
+    const routed = async (notice: Partial<NotificationRow>, reply: any, dbOpts: FakeDbOpts = {}) => {
+      const db = makeFakeDb({ onlyPushSwitchOn: true, ...dbOpts });
+      watch(db, reply);
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, ...notice } as NotificationRow).catch(() => {});
+      return db;
+    };
+    const SAFE = { category: "safe_return", eventType: "safe_return.missed" };
+    // Delivered: stored before the request, removed after the attempt was written, nothing left to retry.
+    const sent = await routed(SAFE, okFetch);
+    assert.deepEqual([claimsAtRequest, sent.startedClaims.length, sent.endedClaims.length, sent.retryQueueInserts.length], [[1], 1, 1, 0]);
+    const claim = sent.startedClaims[0];
+    assert.deepEqual([claim.status, typeof claim.claim_nonce, claim.attempt_count, claim.notification_id, claim.delivery_attempt_id], ["processing", "string", 1, NOTIF_ID, null]);
+    assert.deepEqual([claim.payload.firstDispatch, claim.payload.asked, claim.payload.retryClass, claim.payload.eventKind], [true, true, "safety", "safe_return.missed"]);
+    assert.deepEqual(sent.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status), ["sent"]);
+    // Refused for good, and a wait that is too long: the outcome is recorded, so the claim is removed.
+    for (const reply of [refused(401), refused(429, { "Retry-After": "3600" })]) {
+      const over = await routed(SAFE, reply);
+      assert.deepEqual([over.startedClaims.length, over.endedClaims.length, over.retryQueueInserts.length, over.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status)], [1, 1, 0, ["failed"]]);
+    }
+    // 503: the claim becomes the retry in one write. It is not removed and no second row is stored.
+    const retried = await routed(SAFE, refused(503));
+    assert.deepEqual([retried.startedClaims.length, retried.endedClaims.length, retried.retryQueueInserts.length, retried.turnedClaims.length], [1, 0, 1, 1]);
+    assert.deepEqual([retried.retryQueueInserts[0].status, retried.retryQueueInserts[0].delivery_attempt_id, retried.retryQueueInserts[0].payload.firstDispatch], ["queued", "attempt-1", undefined]);
+    // The claim cannot be stored: the alert is sent all the same, and a 503 is queued as it was before.
+    claimsAtRequest.length = 0;
+    const unstored = await routed(SAFE, okFetch, { startedClaimError: true });
+    assert.deepEqual([claimsAtRequest, unstored.endedClaims.length, unstored.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status)], [[0], 0, ["sent"]]);
+    const unstoredRetry = await routed(SAFE, refused(503), { startedClaimError: true });
+    assert.deepEqual([unstoredRetry.retryQueueInserts.length, unstoredRetry.retryQueueInserts[0].status, unstoredRetry.turnedClaims.length], [1, "queued", 0]);
+    // An ordinary push and a call store none.
+    for (const notice of [{ category: "admin", eventType: "trip.updated", priority: "urgent" }, { category: "admin", eventType: "call.incoming", priority: "urgent" }]) {
+      const plain = await routed(notice as Partial<NotificationRow>, okFetch);
+      assert.deepEqual([plain.startedClaims.length, plain.endedClaims.length], [0, 0], notice.eventType);
+    }
   });
 });

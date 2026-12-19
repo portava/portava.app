@@ -1183,6 +1183,81 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(retryRow(late.id), [{ status: "failed", last_error: "queued too long ago to be worth sending" }]);
   });
 
+  it("K1 a server killed during the first dispatch of a directly routed safety alert leaves its started claim, and a worker finishes it", async (t) => {
+    // Review of fce629af8: the real Safe Return producer hands its alert straight to the router.
+    // Killed before the request there was no queue row, no claim and no alarm, and nothing sent it later.
+    const claimRows = (id: string) => rows<{ status: string; last_error: string | null; first: string | null; attempt_count: number }>(
+      `SELECT status, last_error, payload->>'firstDispatch' AS first, attempt_count FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const attempts = (id: string) => rows<{ status: string; died: string | null }>(
+      `SELECT status, metadata->>'firstDispatchDied' AS died FROM public.notification_delivery_attempts WHERE user_id='${id}' AND channel='push' ORDER BY created_at`);
+    const STARTED = "first dispatch started; its outcome is not recorded yet";
+    const traveller = person("k1_traveller");
+    /** One alert from a worker that is killed at `point`. Returns the contact and when the claim was stored. */
+    async function killedAt(label: string, point: string, mode: "die-before" | "die-after", refusals = 0) {
+      const contact = person(label);
+      const victim = await startWorker(`victim-${label}`);
+      victim.arm(point, mode);
+      sinkRefusals = refusals;
+      const at = Date.now();
+      void control(victim, "trusted-circle", { travellerId: traveller.id, contactId: contact.id, sessionId: randomUUID() }).catch(() => {});
+      await victim.reached(point);
+      await victim.exited;
+      sinkRefusals = 0;
+      return { contact, at };
+    }
+    const runAt = (ms: number) => Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const received = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+
+    // 1. Killed before the provider was asked.
+    const before = await killedAt("k1_before", "push", "die-before");
+    assert.deepEqual(claimRows(before.contact.id), [{ status: "processing", last_error: STARTED, first: "true", attempt_count: 1 }]);
+    assert.deepEqual([received(before.contact), attempts(before.contact.id).length], [0, 0]);
+    await runAt(before.at + 100_000);
+    assert.equal(received(before.contact), 0, "inside the stale-claim time the claim is its dispatch's own");
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(before.contact), 1, "sent once by the worker that took the claim");
+    assert.deepEqual(claimRows(before.contact.id).map((r) => [r.status, r.attempt_count]), [["sent", 2]]);
+    assert.deepEqual(attempts(before.contact.id), [{ status: "sent", died: "true" }], "the record the dead dispatch never wrote");
+
+    // 2. The provider refused (503); killed before the retry was stored.
+    const refused = await killedAt("k1_refused", "turned", "die-before", 1);
+    assert.deepEqual(claimRows(refused.contact.id).map((r) => [r.status, r.last_error]), [["processing", STARTED]]);
+    assert.deepEqual(attempts(refused.contact.id).map((a) => a.status), ["pending"]);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(refused.contact), 1);
+    assert.deepEqual(attempts(refused.contact.id), [{ status: "sent", died: null }], "the dispatch's own pending attempt gets the result");
+
+    // 3. The provider accepted; killed before anything was recorded. Whether it arrived cannot be
+    // known from the database, so the safety alert is sent again (owner decision G).
+    const accepted = await killedAt("k1_accepted", "push", "die-after");
+    assert.equal(received(accepted.contact), 1);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(accepted.contact), 2);
+    t.diagnostic("a server killed between the provider's acceptance and the record: the contact's device is sent the alert twice");
+
+    // 4. Delivered and recorded; killed before the claim was removed. Nothing is sent again.
+    const recorded = await killedAt("k1_recorded", "claim-end", "die-before");
+    assert.deepEqual([received(recorded.contact), attempts(recorded.contact.id).map((a) => a.status)], [1, ["sent"]]);
+    await runAt(Date.now() + 121_000);
+    assert.equal(received(recorded.contact), 1, "the recorded outcome stands");
+    assert.deepEqual(claimRows(recorded.contact.id).map((r) => [r.status, r.last_error]),
+      [["failed", "the first dispatch recorded its outcome; only its started claim was left"]]);
+    assert.deepEqual(attempts(recorded.contact.id).map((a) => a.status), ["sent"]);
+
+    // 5. Nobody killed: no row is left behind, and an ordinary notice never stores a claim.
+    const fine = person("k1_fine");
+    await control(G1, "trusted-circle", { travellerId: traveller.id, contactId: fine.id, sessionId: randomUUID() });
+    await until("the alert to be delivered and its claim removed", () => received(fine) === 1 && claimRows(fine.id).length === 0 && attempts(fine.id).length === 1);
+    assert.deepEqual([received(fine), claimRows(fine.id).length, attempts(fine.id).map((a) => a.status)], [1, 0, ["sent"]]);
+    const ordinary = person("k1_ordinary");
+    G1.arm("push", "hold");
+    assert.equal((await send(G1, notice(ordinary.id))).status, 201);
+    await G1.reached("push");
+    assert.equal(claimRows(ordinary.id).length, 0, "while its request is under way an ordinary push has no row");
+    G1.release("push");
+    await settled(ordinary.id);
+  });
+
   it("S9 a real trusted-circle alert outlives a provider outage of several minutes, and its retry asks nothing the first dispatch did not", async () => {
     const queueRow = (id: string) => rows<{ status: string; attempt_count: number; last_error: string | null; next_retry_at: string; marker: string | null; category: string | null }>(
       `SELECT status, attempt_count, last_error, next_retry_at, payload->>'audienceChecked' AS marker, payload->'data'->>'category' AS category

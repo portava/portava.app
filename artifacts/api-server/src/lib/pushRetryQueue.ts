@@ -312,8 +312,15 @@ export function _setTestRetryGate(fn: typeof gateRefusesNow | null): void { _tes
 let _testPushStillWantedFn: typeof pushStillWanted | null = null;
 export function _setTestPushStillWanted(fn: typeof pushStillWanted | null): void { _testPushStillWantedFn = fn; }
 
+/** `last_error` of a first dispatch's started claim while that dispatch is under way. */
+export const FIRST_DISPATCH_STARTED = "first dispatch started; its outcome is not recorded yet";
+/** A started claim found after its dispatch had recorded an outcome: only the claim's removal was lost. */
+export const FIRST_DISPATCH_RECORDED = "the first dispatch recorded its outcome; only its started claim was left";
+/** The started claim of one first dispatch: the row and the nonce it is held under. */
+export interface StartedDispatch { id: string; nonce: string }
+
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
-  PUSH_NOT_WANTED_NOW,
+  PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED,
   NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
   "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS,
 ]);
@@ -364,8 +371,10 @@ interface RetryMarks {
   noticePriority?: string;
   /** Written by the final write of a lost safety push: its alarm is still owed. Taken off once the alarm was raised. */
   alarmOwed?: boolean;
+  /** The row is the started claim of a safety push's first dispatch (startFirstDispatch). */
+  firstDispatch?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch"] as const;
 /** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
 const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
@@ -402,6 +411,8 @@ export interface EnqueueOpts {
    * retry still happens but the delivery-attempt status will not be updated.
    */
   deliveryAttemptId: string | null;
+  /** The first dispatch's started claim (startFirstDispatch): it becomes the retry row, in one write. */
+  started?: StartedDispatch | null;
   lastError?: string;
   retryAfterMs?: number;
   /** Addresses the provider took on the first dispatch. A safety retry leaves them out. */
@@ -488,7 +499,7 @@ export class PushRetryQueue {
     const retryClass = retryClassFor({ category: noticeCategory ?? data.category, eventType: eventKind ?? data.eventType });
 
     try {
-      const { error } = await this.db.from("push_retry_queue").insert({
+      const row = {
         notification_id:     opts.notificationId,
         user_id:             opts.userId,
         tokens:              opts.tokens,
@@ -507,14 +518,69 @@ export class PushRetryQueue {
         last_error:          opts.lastError ?? null,
         status:              "queued",
         delivery_attempt_id: opts.deliveryAttemptId,
-      });
-      if (error) throw error;
+      };
+      if (opts.started) {
+        // The first dispatch's started claim becomes the retry in one write, so there is no
+        // moment with two rows (two sends) or with none (a lost push).
+        const { data, error } = await this.db.from("push_retry_queue").update({ ...row, updated_at: new Date(started).toISOString() })
+          .eq("id", opts.started.id).eq("claim_nonce", opts.started.nonce).eq("status", "processing").select("id");
+        if (error) throw error;
+        // Not under this claim any more: stale recovery took the row and a worker has it.
+        if (!data?.length) logger.warn({ id: opts.started.id, notificationId: opts.notificationId }, "push retry: the started claim was taken over before its dispatch ended; the worker that has it decides");
+      } else {
+        const { error } = await this.db.from("push_retry_queue").insert(row);
+        if (error) throw error;
+      }
     } catch {
       logger.error({ notificationId: opts.notificationId, deliveryAttemptId: opts.deliveryAttemptId }, "push retry: enqueue unconfirmed");
       return false;
     }
     logger.info({ userId: opts.userId, notificationId: opts.notificationId, nextRetryAt }, "push retry: enqueued for retry");
     return true;
+  }
+
+  /**
+   * A safety push leaves a trace before its first provider request: a row of this queue that
+   * is already claimed (`processing`, with a nonce), as a worker's claim is. The dispatch
+   * removes it once the outcome is recorded (endFirstDispatch) or turns it into the retry
+   * (enqueue with `started`). A server that dies in between leaves the row, stale recovery
+   * takes it after two minutes like any dead worker's claim, and a worker sends the push with
+   * every check of a retry. Null when the row could not be stored: the push is sent anyway,
+   * as it was before, and has no such trace.
+   */
+  async startFirstDispatch(opts: Pick<EnqueueOpts, "notificationId" | "userId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority">): Promise<StartedDispatch | null> {
+    const nonce = randomUUID();
+    const now = getNow();
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").insert({
+        notification_id: opts.notificationId, user_id: opts.userId, tokens: opts.tokens,
+        payload: {
+          ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
+          // `asked`: the provider may have been asked by the time anybody else reads this row.
+          asked: true, firstDispatch: true, retryClass: "safety",
+          ...(opts.eventType ? { eventKind: opts.eventType } : {}), ...(opts.category ? { noticeCategory: opts.category } : {}), ...(opts.priority ? { noticePriority: opts.priority } : {}),
+        },
+        attempt_count: 1, max_attempts: MAX_ATTEMPTS, next_retry_at: now, updated_at: now,
+        last_error: FIRST_DISPATCH_STARTED, status: "processing", claim_nonce: nonce, delivery_attempt_id: null,
+      }).select("id").single();
+      const id = (data as { id?: unknown } | null)?.id;
+      if (error || typeof id !== "string") throw error ?? new Error("no id returned");
+      return { id, nonce };
+    } catch (err) {
+      logger.warn({ err, notificationId: opts.notificationId }, "push retry: the started claim of a safety push could not be stored; the push is sent without one");
+      return null;
+    }
+  }
+
+  /** The first dispatch recorded its outcome: its started claim is removed. Tried twice; a claim that stays is ended by a worker without a send. */
+  async endFirstDispatch(started: StartedDispatch): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { error } = await this.db.from("push_retry_queue").delete().eq("id", started.id).eq("claim_nonce", started.nonce).eq("status", "processing");
+        if (!error) return;
+      } catch { /* tried again below */ }
+    }
+    logger.warn({ id: started.id }, "push retry: could not remove a started claim; a worker ends it when it finds the recorded outcome");
   }
 
   /**
@@ -643,8 +709,9 @@ export class PushRetryQueue {
       payload,
       attempt_count:       prevAttemptCount,
       max_attempts:        maxAttempts,
-      delivery_attempt_id: deliveryAttemptId,
+      delivery_attempt_id: storedAttemptId,
     } = item;
+    let deliveryAttemptId: string | null = storedAttemptId;
 
     const newAttemptCount: number = prevAttemptCount + 1;
     const retryClass = pushRetryClass(payload);
@@ -684,7 +751,8 @@ export class PushRetryQueue {
       // failed with its attempt pending and nobody was told. The alarm is not raised before the
       // final write: when that write fails the row is taken up again and may still be delivered.
       const owed = lost ? { payload: { ...payload, ...(providerAsked || marks.asked === true ? { asked: true } : {}), alarmOwed: true } } : {};
-      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence, outcome, owed);
+      const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason, unknown ? { pushOutcome: "unknown" } : evidence, outcome, owed,
+        marks.firstDispatch === true && noticeId ? { notificationId: noticeId, userId } : null);
       if (confirmed === false || confirmed === "unfinished" || !lost) return;
       // "unconfirmed": the final write had no usable reply and the row could not be read back
       // either. The row may be final with its attempt still pending; the alarm is raised now, and
@@ -797,6 +865,17 @@ export class PushRetryQueue {
         if (over) { await end("failed", prevAttemptCount, over); return; }
       }
       const notice = await getNotice();
+      if (marks.firstDispatch === true && noticeId) {
+        // A started claim that outlived its dispatch. If that dispatch recorded an outcome
+        // since, only the claim's removal was lost and nothing is sent. A pending attempt is
+        // the dispatch's own (it died before the retry was stored) and gets this row's result.
+        // Unreadable: the push is sent, since this is a safety push that may have reached nobody.
+        const { data: recorded, error: recordedErr } = await this.db.from("notification_delivery_attempts").select("id, status")
+          .eq("notification_id", noticeId).eq("channel", "push").gte("created_at", item.created_at).order("created_at", { ascending: false }).limit(1);
+        const last = recordedErr || !Array.isArray(recorded) ? null : (recorded[0] as { id?: string; status?: string } | undefined) ?? null;
+        if (last?.status === "pending") deliveryAttemptId = last.id ?? null;
+        else if (last) { await end("failed", prevAttemptCount, FIRST_DISPATCH_RECORDED); return; }
+      }
       if (isSingleAttempt(payload, notice?.event_type)) { await end("failed", prevAttemptCount, SINGLE_ATTEMPT); return; }
       // A kind with its own limit (a call rings for 45 s) is timed from when its notice was made,
       // on the database's clock. Everything else is timed from when the retry was queued.
@@ -1062,6 +1141,8 @@ export class PushRetryQueue {
     attemptStatus: FinalState = outcome,
     /** Further columns of the same final write (the owed-alarm mark of a lost safety push). */
     extra: Record<string, unknown> = {},
+    /** A started claim whose dispatch wrote no attempt: whose attempt to record with this result. */
+    attemptFor: { notificationId: string; userId: string } | null = null,
   ): Promise<boolean | "unconfirmed" | "unfinished"> {
     const now = new Date().toISOString();
 
@@ -1079,7 +1160,7 @@ export class PushRetryQueue {
     if (outcome === ACCEPTED_UNCONFIRMED && (completion.error as { code?: string } | null)?.code === "23514") {
       // Migration 4400 is not applied here (or was rolled back). The attempt table has no such
       // limit, so the attempt still says accepted_unconfirmed; the queue row ends as failed.
-      return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra);
+      return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra, attemptFor);
     }
     if (completion.error || !completion.data?.length) {
       // The write may be stored although its reply was lost. Read the row back: when it holds
@@ -1093,7 +1174,7 @@ export class PushRetryQueue {
           .eq("id", queueId).eq("status", "processing").eq("claim_nonce", claim).select("id");
         if (outcome === ACCEPTED_UNCONFIRMED && (again.error as { code?: string } | null)?.code === "23514") {
           // The first write failed for another reason, and this one shows that the database has no such status (no migration 4400).
-          return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra);
+          return this.finalise(queueId, claim, "failed", deliveryAttemptId, attemptCount, NO_STATUS_YET, evidence, ACCEPTED_UNCONFIRMED, extra, attemptFor);
         }
         stored = !again.error && again.data?.length ? "stored" : await this.finalStateStored(queueId, claim, outcome);
       }
@@ -1103,6 +1184,15 @@ export class PushRetryQueue {
       }
     }
 
+    if (!deliveryAttemptId && attemptFor && errorMessage !== FIRST_DISPATCH_RECORDED) {
+      // A started claim whose dispatch wrote no attempt: the record of this push is written here.
+      const of = attemptFor;
+      const { error } = await this.db.from("notification_delivery_attempts").insert({
+        notification_id: of.notificationId, user_id: of.userId, channel: "push", status: attemptStatus,
+        error_message: errorMessage ?? null, metadata: { retryAttempts: attemptCount, firstDispatchDied: true, ...evidence },
+      });
+      if (error) logger.warn({ err: error, queueId }, "push retry: could not record the attempt of a first dispatch that died");
+    }
     if (deliveryAttemptId) {
       const { error } = await this.db
         .from("notification_delivery_attempts")

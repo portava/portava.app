@@ -110,6 +110,10 @@ function pointOf(method: string, path: string, body: string): string | null {
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
   if (method === "DELETE" && path === "/notification_dispatch_pending") return "retire";
+  // A safety push's first dispatch: its started claim stored, turned into the retry, removed.
+  if (method === "POST" && path === "/push_retry_queue" && body.includes('"firstDispatch":true')) return "started";
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"delivery_attempt_id"')) return "turned";
+  if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
   return null;
