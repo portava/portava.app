@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
 /**
  * Account deletion cascade + scheduled worker (audit P1 item 7)
  *
@@ -23,7 +23,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import profileRouter from "../routes/profile.js";
 import { removeClaimedAssetFixture, accountMediaFixture, accountId, otherId, source, translation } from "./helpers/accountMediaDeletionFixture.js";
 
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { storedKey } from "./helpers/storageAddress.js";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -142,14 +142,14 @@ function makeClient(opts: {
       const failing = opts.rpcError && opts.rpcError === fn;
       if (!failing && fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
       if (!failing && fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
-      if (!failing && fn === 'advance_media_object_purge') return purge(args);
+      if (!failing && fn === 'advance_media_object_purge') return purge(args); if (!failing && fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
       if (!failing && fn === 'settle_account_auth_deletion' && !authDeleted.includes(USER_ID)) return {data:{ok:false,error:'auth_deletion_unsettled'},error:null};
       if (!failing) { const receipt = authorization(fn, args); if (receipt) return receipt; }
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
     storage: {
       from: (bucket: string) => ({
-        info: async (path: string) => objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}},
+        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}}; },
         remove: async (paths: string[]) => {
           if (opts.storageError) return { data: null, error: { message: opts.storageError } };
           storageRemoved.push({ bucket, paths });
@@ -299,14 +299,14 @@ describe("executeAccountDeletion — full cascade", () => {
     const c = makeClient({
       rows: {
         post_media: [
-          { storage_bucket: "post-media", storage_path: "p/1.jpg", thumbnail_storage_path: "p/1_t.jpg" },
+          { storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg`, thumbnail_storage_path: `${USER_ID}/p/1_t.jpg` },
         ],
         media_assets: [{ id: "33333333-3333-4333-8333-333333333333", owner_user_id: USER_ID, uploader_user_id: null,
           version: 4, media_type: "image", size_bytes: 128, deleted_at: null, updated_at: "2026-10-16T00:00:00.000Z",
           moderation_status: "approved", processing_status: "ready", purge_status: "not_requested",
-          storage_bucket: "post-media", storage_path: "m/2.jpg", thumbnail_path: null }],
+          storage_bucket: "post-media", storage_path: `${USER_ID}/m/2.jpg`, thumbnail_path: null }],
         profiles: [{
-          avatar_url: `https://x/storage/v1/object/public/${PROFILE_MEDIA_BUCKET}/av.jpg`,
+          avatar_url: `https://x/storage/v1/object/public/${PROFILE_MEDIA_BUCKET}/avatars/${USER_ID}/av.jpg`,
           cover_photo_url: null,
         }],
       },
@@ -331,10 +331,10 @@ describe("executeAccountDeletion — full cascade", () => {
 
     // Storage objects removed, including thumbnails and the profile avatar.
     const removed = c._storageRemoved.flatMap((r) => r.paths);
-    assert.ok(removed.includes("p/1.jpg"));
-    assert.ok(removed.includes("p/1_t.jpg"));
-    assert.ok(removed.includes("m/2.jpg"));
-    assert.ok(removed.includes("av.jpg"));
+    assert.ok(removed.includes(`${USER_ID}/p/1.jpg`));
+    assert.ok(removed.includes(`${USER_ID}/p/1_t.jpg`));
+    assert.ok(removed.includes(`${USER_ID}/m/2.jpg`));
+    assert.ok(removed.includes(`avatars/${USER_ID}/av.jpg`));
 
     // Auth user removed — this is what drops the email address.
     assert.deepEqual(c._authDeleted, [USER_ID]);
@@ -353,7 +353,7 @@ describe("executeAccountDeletion — full cascade", () => {
 
   it("collects storage paths BEFORE deleting the rows that hold them", async () => {
     const c = makeClient({
-      rows: { post_media: [{ storage_bucket: "post-media", storage_path: "p/1.jpg" }] },
+      rows: { post_media: [{ storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg` }] },
     });
     const out = await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS });
 
@@ -400,7 +400,7 @@ describe("executeAccountDeletion — full cascade", () => {
 
   it("does not abort the run when Storage is unavailable", async () => {
     const c = makeClient({
-      rows: { post_media: [{ storage_bucket: "post-media", storage_path: "p/1.jpg" }] },
+      rows: { post_media: [{ storage_bucket: "post-media", storage_path: `${USER_ID}/p/1.jpg` }] },
       storageError: "bucket unavailable",
     });
 
@@ -519,6 +519,13 @@ describe("executeAccountDeletion — full cascade", () => {
     assert.ok(opFor(c, "posts", "delete"));
     assert.equal(opFor(c, "profiles", "update"), undefined);
     assert.deepEqual(c._authDeleted, []);
+  });
+
+  it("contentOnly keeps no record of the identity vendor, so it asks for a redaction by hand", async () => {
+    const c = makeClient({ rows: { identity_verifications: [{ id: "v", user_id: USER_ID, provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }] } });
+    const { warnings } = await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true });
+    assert.ok(warnings.some((text) => text.includes("redact by hand: vs_synthetic")), JSON.stringify(warnings));
+    assert.deepEqual(opFor(c, "identity_verifications", "delete")!.filters, [["eq", "user_id", USER_ID]]);
   });
 });
 

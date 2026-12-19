@@ -153,9 +153,9 @@ export async function persistResult(
     updated_at:     new Date().toISOString(),
   };
   // THE REDACTION HANDLE IS NOT A SUCCESS FIELD. `provider_verification_ref` is
-  // the only handle anyone holds on the VENDOR's copy of the government ID, and
-  // services/identityVerification/providerErasure.ts reads that column and
-  // nothing else — a null one is reported as "nothing to redact". A failed,
+  // the handle on the VENDOR's copy of the government ID that the vendor itself
+  // reports, and services/identityVerification/providerErasure.ts asks by it. It
+  // falls back to the session id only while this column is empty. A failed,
   // expired or canceled attempt uploaded the same document as a verified one,
   // so persisting the handle only on success left those copies unredactable
   // permanently, by us and by the user. Both adapters set it for every state

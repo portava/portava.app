@@ -538,9 +538,30 @@ export async function liftOwnRestrictionOnAppeal(
   }
 }
 
-/** Deletion must retain events referenced by a restriction, including a lifted
- * one. The caller scopes this query to its owned event IDs and handles errors
- * as an unreadable hold. Do not apply active-restriction filtering here. */
-export function restrictionSourcesForErasure(sc: SupabaseClient) {
-  return sc.from("trust_restrictions").select("source_event_id");
+export type TrustEventCitationRead =
+  | { state: "ok"; cited: boolean }
+  | { state: "unavailable"; code: string | null };
+
+/**
+ * Does any restriction still name one of these Trust events as its source?
+ * `source_event_id` refuses to let its event go, so an account deletion asks
+ * before it erases anything. It needs neither the row nor whose it is, and
+ * `listRestrictionsForAudit` could not say: it lists one person's latest rows.
+ *
+ * Lifted and expired restrictions count, because their rows refuse as well.
+ * An unreadable table is `unavailable`, never "no". `code` is the database's
+ * own, so the caller can tell a missing right from an outage. The caller logs.
+ */
+export async function restrictionsCiteTrustEvents(
+  db: SupabaseClient,
+  eventIds: readonly string[],
+): Promise<TrustEventCitationRead> {
+  if (eventIds.length === 0) return { state: "ok", cited: false };
+  const { data, error } = await db
+    .from("trust_restrictions")
+    .select("source_event_id")
+    .in("source_event_id", [...eventIds])
+    .limit(1);
+  if (error || !Array.isArray(data)) return { state: "unavailable", code: (error as any)?.code ?? null };
+  return { state: "ok", cited: data.length > 0 };
 }

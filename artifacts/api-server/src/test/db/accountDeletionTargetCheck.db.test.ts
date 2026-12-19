@@ -90,8 +90,10 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,user_id,'USD',100,1,0 FROM user_deletion_requests;`);
     assert.deepEqual([found.verdict, found.open_deletions_with_unread_records], ['review_receipts', { trail_trip_funding: 1 }]);
   });
+  /** 4397 gives the service role this one read. A target without it is the case here. */
+  const BEFORE_4397 = 'REVOKE SELECT (buddy) ON public.rab_rescue_responses FROM service_role;';
   it('flags an open Buddy profile even with zero rescue replies when the worker cannot check the hold', () => {
-    const owner = `${row('pending')} INSERT INTO public.rent_buddy_profiles(user_id,city)
+    const owner = `${BEFORE_4397} ${row('pending')} INSERT INTO public.rent_buddy_profiles(user_id,city)
       SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests WHERE status='pending';`;
     const found = check(owner);
     assert.equal(found.verdict, 'review_receipts');
@@ -107,12 +109,66 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   });
   it('counts only open Buddy owners and keeps retired objects blocking even when there are unread holds', () => {
     const world = [
-      row('pending'), row('failed', { retry_count: '1' }), row('executing', claimed("'infinity'")),
+      BEFORE_4397, row('pending'), row('failed', { retry_count: '1' }), row('executing', claimed("'infinity'")),
       row('executed'), "INSERT INTO public.rent_buddy_profiles(user_id,city) SELECT user_id,'SYNTHETIC' FROM public.user_deletion_requests;",
       'ALTER TABLE public.user_deletion_requests ADD COLUMN auth_check_after timestamptz;',
     ].join('\n');
     const found = check(world);
     assert.deepEqual([found.verdict, found.buddy_owners_with_uncheckable_rescue_hold], ['blocked', 3]);
+  });
+  it('counts the rows that name a file whose path is not their person\'s, and only those', () => {
+    const mine = randomUUID(), theirs = randomUUID(), other = randomUUID(), asset = randomUUID();
+    const person = (id: string) => `INSERT INTO auth.users(id,email) VALUES('${id}','${id}@synthetic.invalid'); INSERT INTO profiles(id,handle,name) VALUES('${id}','synth_${id.slice(0, 8)}','SYNTHETIC') ON CONFLICT (id) DO NOTHING;`;
+    // Rows that a restore or an old backfill left are refused to a new writer.
+    const world = (assets: Array<[owner: string, uploader: string, path: string, thumb?: string]>, posts: Array<[path: string, thumb?: string, feed?: string]> = []) => `${person(mine)} ${person(theirs)} SET LOCAL session_replication_role=replica;
+      ${assets.map(([owner, uploader, path, thumb], i) => `INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,width,height) VALUES('${i ? randomUUID() : asset}','${owner}','${uploader}','post-media','${path}',${thumb ? `'${thumb}'` : 'NULL'},'image','image/jpeg',10,10);`).join('\n')}
+      ${posts.length ? `INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${other}','${mine}','SYNTHETIC','private','active');` : ''}
+      ${posts.map(([path, thumb, feed]) => `INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path,thumbnail_storage_path,feed_storage_path) VALUES('${other}','${mine}','image','image/jpeg','${path}',${thumb ? `'${thumb}'` : 'NULL'},${feed ? `'${feed}'` : 'NULL'});`).join('\n')}`;
+    const rows = (...args: Parameters<typeof world>) => { const found = check(world(...args)); return [found.verdict, found.rows_naming_a_file_not_known_to_be_theirs]; };
+    assert.deepEqual(rows([[mine, mine, `_recovered/${asset}/${other}/original.jpg`], [mine, mine, `${mine}/1.jpg`, `${mine}/1.thumb.jpg`], [mine, mine, `stories/${mine}/1.jpg`]],
+      [[`${mine}/1.jpg`, `${mine}/1.thumb.jpg`, `${mine}/1.feed.jpg`], [''], [`covers/${mine}/1.jpg`], [`_recovered/${asset}/${other}/original.jpg`]]), ['clear', {}]);
+    assert.deepEqual(rows([[mine, mine, `${theirs}/1.jpg`], [mine, mine, `${mine}/2.jpg`, `${theirs}/2.thumb.jpg`], [mine, theirs, `${theirs}/3.jpg`], [mine, mine, 'generated-visuals/event/1/hero.webp'],
+      [mine, mine, `_recovered/${other}/${other}/original.jpg`], [mine, mine, `${mine}/../${theirs}/4.jpg`], [mine, mine, `${mine}/5.jpg`], [mine, theirs, `${mine}/6.jpg`]],
+    [[`${theirs}/1.jpg`], [`${mine}/1.jpg`, `${theirs}/1.thumb.jpg`, `${theirs}/1.feed.jpg`], [`${mine}/2.jpg`, undefined, `stories/${theirs}/2.jpg`], [`${mine}/3.jpg`]]),
+    ['review_receipts', { media_records: 7, post_media_rows: 3 }]);
+  });
+  it('counts a media record whose whole list of files the worker would refuse', () => {
+    const mine = randomUUID(), theirs = randomUUID(), asset = randomUUID(), post = randomUUID(), at = `${asset}/${post}`;
+    const person = (id: string) => `INSERT INTO auth.users(id,email) VALUES('${id}','${id}@synthetic.invalid'); INSERT INTO profiles(id,handle,name) VALUES('${id}','synth_${id.slice(0, 8)}','SYNTHETIC') ON CONFLICT (id) DO NOTHING;`;
+    const record = (path: string, owner = mine) => `INSERT INTO media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,width,height) VALUES('${asset}','${owner}','${owner}','post-media','${path}','image','image/jpeg',10,10);`;
+    const shown = (user: string, path: string, columns = '', values = '') => `INSERT INTO posts(id,author_id,content,visibility,status) VALUES('${post}','${user}','SYNTHETIC','private','active');
+      INSERT INTO post_media(post_id,user_id,media_type,mime_type,storage_path${columns}) VALUES('${post}','${user}','image','image/jpeg','${path}'${values});`;
+    const was = (sourcePath: string) => `INSERT INTO media_asset_lifecycle_events(media_asset_id,actor_user_id,event_type,details) VALUES('${asset}','${mine}','retention_original_prepared','${JSON.stringify({ bucket: 'post-media', sourcePath, retainedPath: `_retained/${at}/original` })}');`;
+    const rows = (world: string) => { const found = check(`${person(mine)} ${person(theirs)} SET LOCAL session_replication_role=replica; ${world}`); return [found.verdict, found.rows_naming_a_file_not_known_to_be_theirs]; };
+    const clear = ['clear', {}], records = ['review_receipts', { media_records: 1 }], both = ['review_receipts', { media_records: 1, post_media_rows: 1 }], posts = ['review_receipts', { post_media_rows: 1 }];
+    const foreignCopy = record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',feed_storage_path', `,'${theirs}/1.feed.jpg'`);
+    const stranger = record(`${mine}/1.jpg`) + shown(theirs, `${mine}/1.jpg`);
+    for (const [what, world, expected] of [
+      ['a post of somebody else', stranger, both],
+      ['a copy of somebody else', foreignCopy, both],
+      ['a copy nobody can place', record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',recovery_snapshot', `,'{"thumbnail_url":"x"}'`), records],
+      ['a copy that has its place', record(`${mine}/1.jpg`) + shown(mine, `${mine}/1.jpg`, ',thumbnail_storage_path,recovery_snapshot', `,'${mine}/1.thumb.jpg','{"thumbnail_url":"x"}'`), clear],
+      ['a first file of somebody else', record(`_recovered/${at}/original.jpg`) + was(`${theirs}/1.jpg`), records],
+      ['a first file of their own', record(`_recovered/${at}/original.jpg`) + was(`${mine}/1.jpg`), clear],
+      ['a path with an empty part', record(`${mine}//1.jpg`), records],
+      ['an empty place for the thumbnail', `${record(`${mine}/1.jpg`)} UPDATE media_assets SET thumbnail_path='' WHERE id='${asset}';`, records],
+      ['a path that is too long once every sign in it counts in full', record(`${mine}/${'😀'.repeat(1006)}`), records],
+      ['the longest path with such signs that is accepted', record(`${mine}/${'😀'.repeat(1005)}`), clear],
+      ['a place in Storage that the removal does not accept', record(`${mine}/1.jpg`).replace("'post-media'", "'Post_Media'"), records],
+      ['a size below zero', `${record(`${mine}/1.jpg`)} UPDATE media_assets SET size_bytes=-1 WHERE id='${asset}';`, records],
+      ...['%2e%2e', '%2E', '.%2e', '%2E.'].map(step => [`a path with the escaped step ${step}`, record(`${mine}/${step}/${theirs}/1.jpg`) + shown(mine, `${mine}/${step}/${theirs}/1.jpg`), both]),
+      ['a path with an escaped slash around a step', record(`${mine}/a%2f..%2F1.jpg`) + shown(mine, `${mine}/a%2f..%2F1.jpg`), both],
+      ['a name with a percent sign, an escaped dot or an escaped slash in it', record(`${mine}/50%.jpg`) + shown(mine, `${mine}/1%2ejpg`, ',feed_storage_path', `,'${mine}/a%2Fb.feed.jpg'`), clear],
+      ['a path with a backslash', record(`${mine}/a\\1.jpg`), records],
+      ['a path that leaves its folder', record(`_recovered/${asset}/../../${mine}/1.jpg`), records],
+      ['a restored file of their own', record(`_recovered/${at}/original.jpg`) + shown(mine, `_recovered/${at}/original.jpg`), clear],
+      ['a restored file of somebody else', record(`_recovered/${at}/original.jpg`, theirs) + shown(mine, `_recovered/${at}/original.jpg`), ['review_receipts', { media_records: 1, post_media_rows: 1 }]],
+      ['a restored file whose record is gone', shown(mine, `_recovered/${at}/original.jpg`), clear],
+      ['a path that only looks restored', shown(mine, `_recovered/${asset}/original.jpg`), posts],
+    ] as Array<[string, string, unknown]>) assert.deepEqual(rows(world), expected, what);
+    // A database before 4041 has no list. The record's own two paths still count.
+    const before = 'DROP FUNCTION public.media_permanent_purge_paths(uuid) CASCADE;';
+    for (const [world, expected] of [[record(`${theirs}/1.jpg`), records], [`${record(`${mine}/1.jpg`)} UPDATE media_assets SET thumbnail_path='' WHERE id='${asset}';`, records], [record(`${mine}/1.jpg`), clear], [stranger, posts]] as const) assert.deepEqual(rows(world + before), expected);
   });
   it('finds a dispatched deletion that a Saved collection refuses', () => {
     const found = check(`${row('executing', { ...claimed("'infinity'"), execution_subject_id: "'$id'", failure_code: "'auth_delete_dispatched'" })}

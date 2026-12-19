@@ -4,7 +4,7 @@
  * compares those names with the live schema, and it cannot follow a name that
  * arrives in a variable. The lists in erasureHolds.ts are typed from these maps,
  * so an entry there without a read here does not compile. */
-import { restrictionSourcesForErasure } from "../trust/TrustRestrictionService.js";
+import { restrictionsCiteTrustEvents, type TrustEventCitationRead } from '../trust/TrustRestrictionService.js';
 
 type Read = (sc: any) => any;
 
@@ -13,6 +13,7 @@ export const OWNED_READS = {
   profiles: sc => sc.from('profiles').select('id'),
   trip_subgroups: sc => sc.from('trip_subgroups').select('id'),
   reports: sc => sc.from('reports').select('id'),
+  moderation_reports: sc => sc.from('moderation_reports').select('id'),
   shared_moments: sc => sc.from('shared_moments').select('id'),
   trust_events: sc => sc.from('trust_events').select('id'),
   rent_buddy_profiles: sc => sc.from('rent_buddy_profiles').select('id'),
@@ -31,7 +32,6 @@ export const REFERENCE_READS = {
   trip_plan_items: { subgroup_id: sc => sc.from('trip_plan_items').select('subgroup_id') },
   report_evidence: { report_id: sc => sc.from('report_evidence').select('report_id') },
   live_place_recaps: { moment_id: sc => sc.from('live_place_recaps').select('moment_id') },
-  trust_restrictions: { source_event_id: restrictionSourcesForErasure },
   rent_buddy_bookings: { buddy_id: sc => sc.from('rent_buddy_bookings').select('buddy_id') },
   rab_accepted_segment_terms: { buddy_id: sc => sc.from('rab_accepted_segment_terms').select('buddy_id'), booking_id: sc => sc.from('rab_accepted_segment_terms').select('booking_id') },
   rab_experience_editions: { buddy_id: sc => sc.from('rab_experience_editions').select('buddy_id') },
@@ -71,9 +71,17 @@ export const REFERENCE_READS = {
   rab_review_appeals: { review_id: sc => sc.from('rab_review_appeals').select('review_id') },
   rab_review_effects: { review_id: sc => sc.from('rab_review_effects').select('review_id') },
 } satisfies Record<string, Record<string, Read>>;
-type ReferenceReads = typeof REFERENCE_READS;
-export type Reference = { [T in keyof ReferenceReads]: readonly [table: T, column: keyof ReferenceReads[T] & string] }[keyof ReferenceReads];
-export const readReference = (sc: any, [table, column]: Reference): any => (REFERENCE_READS as Record<string, Record<string, Read>>)[table]![column]!(sc);
+/** The same for a table that another service owns (check:trust-table-ownership). That
+ * service is asked, and it answers yes, no or unavailable, never with a row. */
+export const SERVICE_READS = {
+  trust_restrictions: { source_event_id: restrictionsCiteTrustEvents },
+} satisfies Record<string, Record<string, (sc: any, ids: readonly string[]) => Promise<TrustEventCitationRead>>>;
+type ReferencesIn<M> = { [T in keyof M & string]: readonly [table: T, column: keyof M[T] & string] }[keyof M & string];
+type OwnReference = ReferencesIn<typeof REFERENCE_READS>;
+type ServiceReference = ReferencesIn<typeof SERVICE_READS>;
+export type Reference = OwnReference | ServiceReference;
+export const isServiceReference = (reference: Reference): reference is ServiceReference => reference[0] in SERVICE_READS;
+export const readReference = (sc: any, [table, column]: OwnReference): any => (REFERENCE_READS as Record<string, Record<string, Read>>)[table]![column]!(sc);
 
 /** Ledgers that name the account itself. */
 export const LEDGER_READS = {

@@ -1,10 +1,12 @@
 import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
-import { eraseAccountMedia } from '../services/accountDeletion/accountMediaDeletion.js';
-import { accountMediaFixture, accountId, otherId, assetId, source, translation, dubbing, type Operation } from './helpers/accountMediaDeletionFixture.js';
-import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js';
+import { keyInAddress, leavesItsFolder, otherReadings, purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
+import { eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from '../services/accountDeletion/accountMediaDeletion.js';
+import { erasureHoldRefusal, readErasureHolds } from '../services/accountDeletion/erasureHolds.js';
+import { accountMediaFixture, accountId, otherId, assetId, receiptId, source, translation, dubbing, type Operation, type Row } from './helpers/accountMediaDeletionFixture.js';
+import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js'; import { storedKey } from './helpers/storageAddress.js';
 
 before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
 
@@ -169,10 +171,44 @@ test('bounded full inventory retains remaining sources and request for another p
   assert.equal(fixture.rows.media_assets!.length, 1);
   assert.deepEqual(fixture.state.authDeleted, []);
   assert.deepEqual(mediaDeltas(fixture), [['failed', 100]]);
+  assert.deepEqual(first.steps.find(step => !step.ok), { step: 'erase_canonical_account_media', ok: false, error: MORE_MEDIA_RECORDS });
+  assert.match(erasureHoldRefusal(first)!, /nothing went wrong\. Continue: start the next attempt.*can no longer be recovered/);
+  assert.ok(first.warnings.some(text => /records that are left\..*Continue: start the next attempt/.test(text)), JSON.stringify(first.warnings));
   const retry = await execute(fixture);
   assert.equal(retry.ok, true);
   assert.equal(retry.deletionRequestId, first.deletionRequestId);
   assert.deepEqual(mediaDeltas(fixture), [['failed', 100], ['prepared', 1]]);
+});
+test('exactly as many records as one attempt takes is finished, and an unread rest is no reason to continue', async () => {
+  const all = accountMediaFixture({ media_assets: inventory(100), feature_flags: [] }), done = await execute(all);
+  assert.deepEqual([done.ok, done.deletedCounts.media_assets], [true, 100]);
+  const fixture = accountMediaFixture({ media_assets: inventory(101), feature_flags: [] }); let pages = 0;
+  fixture.state.before = operation => operation.table === 'media_assets' && operation.filters.some(filter => filter[0] === 'gt') && ++pages === 4
+    ? { data: null, error: new Error('Rest unavailable') } : undefined;
+  const outcome = await execute(fixture);
+  assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)!.error, erasureHoldRefusal(outcome)], [false, 'Account Media cleanup unconfirmed; retry required', null]);
+});
+// A removal that is cut off may have happened, and is not sent again. So an attempt
+// that runs short of time ends between two records.
+for (const [what, slow, taken] of [['removals are slow', 'remove_account_media_asset', 5], ['the first look was slow', 'feature_flags', 1]] as const) test(`an attempt stops between two records when ${what}, and says to continue`, async () => {
+  const fixture = accountMediaFixture({ media_assets: inventory(8), feature_flags: [] }); let clock = 0;
+  const time = mock.method(performance, 'now', () => clock);
+  try {
+    fixture.state.before = operation => { if (operation.table === slow) clock += slow === 'feature_flags' ? 50_000 : 10_000; return undefined; };
+    const first = await execute(fixture);
+    assert.deepEqual([first.ok, first.deletedCounts.media_assets, first.steps.find(step => !step.ok)?.error], [false, taken, MORE_MEDIA_RECORDS]);
+    assert.match(erasureHoldRefusal(first)!, /nothing went wrong\. Continue: start the next attempt/);
+    assert.deepEqual(fixture.rows.media_assets, inventory(8).slice(taken), 'the records that are left were not touched');
+    fixture.state.before = () => undefined;
+    assert.equal((await execute(fixture)).ok, true);
+    assert.deepEqual(mediaDeltas(fixture), [['failed', taken], ['prepared', 8 - taken]]);
+  } finally { time.mock.restore(); }
+});
+test('an attempt cut off in the middle of a record does not claim that nothing went wrong', async () => {
+  const fixture = accountMediaFixture({ media_assets: inventory(3), feature_flags: [] }), time = mock.method(performance, 'now', () => 0); let removed = 0;
+  fixture.state.before = operation => (operation.table === 'advance_media_object_purge' && fixture.rows.media_assets!.length < 3 ? new Promise(() => {}) as never : undefined);
+  try { await assert.rejects(eraseAccountMedia(fixture.client, accountId, { timeoutMs: 1500, onVerified: count => { removed = count; } }), /^Error: Account Media cleanup unconfirmed; retry required$/); } finally { time.mock.restore(); }
+  assert.equal(removed, 1);
 });
 test('later page read failure does not clear identity after partial cleanup', async () => {
   const fixture = accountMediaFixture({ media_assets: inventory(26), feature_flags: [] });
@@ -193,7 +229,7 @@ test('later page read failure does not clear identity after partial cleanup', as
 });
 test('failure of the final empty check keeps the removals already verified', async () => {
   const fixture = accountMediaFixture({ media_assets: inventory(2), feature_flags: [] });
-  fixture.state.before = operation => operation.table === 'media_assets' && operation.action === 'select' && operation.columns === 'id'
+  fixture.state.before = operation => operation.table === 'media_assets' && operation.action === 'select' && operation.columns === 'id' && operation.filters.some(([kind]) => kind === 'or')
     ? { data: null, error: new Error('Final check unavailable') } : undefined;
   assert.equal((await execute(fixture)).ok, false);
   assert.deepEqual(fixture.state.authDeleted, []);
@@ -282,4 +318,169 @@ for (const mode of ['deadline', 'abort']) test(`${mode} settles a noncooperating
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(fixture.operations.some(operation => operation.action === 'remove'), false);
   assert.equal(fixture.operations.some(operation => operation.table === 'media_derivative_cancel_asset'), false);
+});
+
+// A backfill can put this person's name on a row that was somebody else's. The
+// row can only go after its file, so nothing may happen until it is corrected.
+const base = `${otherId}/1729700000000`;
+for (const [what, changes] of Object.entries<Row>({
+  'the original of somebody else': { storage_path: `${base}.jpg`, thumbnail_path: null },
+  'a file they sent in under another name, for another owner': { owner_user_id: otherId, storage_path: `${base}.jpg`, thumbnail_path: null },
+  'a file somebody else sent in, for them as the owner': { uploader_user_id: otherId, storage_path: `${base}.jpg`, thumbnail_path: null },
+  'only the thumbnail of somebody else': { thumbnail_path: `${base}.thumb.jpg` },
+  'a file that names nobody': { storage_path: 'generated-visuals/event/1/hero.webp', thumbnail_path: null },
+  'the restored file of another record': { storage_path: `_recovered/${otherId}/${assetId}/original.jpg`, thumbnail_path: null },
+})) {
+  const foreign = () => ({ ...source(), ...changes });
+  test(`a media record that names ${what} stops the deletion before the claim`, async () => {
+    const fixture = accountMediaFixture({ media_assets: [foreign()] }), outcome = await execute(fixture);
+    assert.deepEqual([outcome.ok, outcome.steps[0]!.error], [false, 'erasure_held:foreign_media_file']);
+    assert.equal(fixture.rows.user_deletion_requests![0]!.status, 'pending', 'nothing claimed the request');
+    assert.deepEqual([fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove')], [[foreign()], []]);
+  });
+  test(`a record that comes to name ${what} after that check stops it there`, async () => {
+    const fixture = accountMediaFixture({ media_assets: [source()] });
+    fixture.state.before = operation => {
+      if (operation.table === 'media_assets' && operation.filters.some(([kind]) => kind === 'or')) Object.assign(fixture.rows.media_assets![0]!, changes);
+      return undefined;
+    };
+    const outcome = await execute(fixture);
+    assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [false, { step: 'erase_canonical_account_media', ok: false, error: FOREIGN_MEDIA_FILE }]);
+    assert.ok(outcome.warnings.some(text => /until that is settled/.test(text)), JSON.stringify(outcome.warnings));
+    assert.deepEqual([fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove'), fixture.state.authDeleted], [[foreign()], [], []]);
+  });
+}
+test('a name that Storage reads as the file of a record somebody else makes after that check stops it there', async () => {
+  const mine = { ...source(), storage_path: `${accountId}/a%20b.mp4`, thumbnail_path: null }, theirs = { ...source(), id: receiptId, owner_user_id: otherId, uploader_user_id: otherId, storage_path: `${accountId}/a b.mp4`, thumbnail_path: null };
+  const fixture = accountMediaFixture({ media_assets: [mine] });
+  fixture.state.before = operation => {
+    if (operation.table === 'media_assets' && operation.filters.some(([kind]) => kind === 'or') && fixture.rows.media_assets!.length === 1) fixture.rows.media_assets!.push(theirs);
+    return undefined;
+  };
+  const outcome = await execute(fixture);
+  assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)!.error, fixture.operations.filter(operation => operation.action === 'remove')], [false, FOREIGN_MEDIA_FILE, []]);
+});
+test('a record that names only a copy leads to the original', async () => {
+  const own = `${accountId}/1729700000000`, removedBy = async (storage_path: string) => {
+    const fixture = accountMediaFixture({ media_assets: [{ ...source(), storage_path, thumbnail_path: null }] });
+    assert.equal((await execute(fixture)).ok, true);
+    return [...new Set(fixture.operations.filter(operation => operation.action === 'remove').flatMap(operation => operation.paths!))].sort();
+  };
+  assert.deepEqual(await removedBy(`${own}.mov.poster.jpg`), ['.mov', '.mov.poster.jpg', '.feed.jpg', '.thumb.jpg'].map(ending => own + ending).sort());
+  const guessed = await removedBy(`${own}.feed.jpg`);
+  for (const ending of ['.jpg', '.png', '.webp', '.heic', '.mp4', '.mov', '.webm', '.thumb.jpg', '.feed.jpg']) assert.ok(guessed.includes(own + ending), ending);
+});
+test('a copy that the record names itself is not sent with the copies it does not name', async () => {
+  const own = `${accountId}/1729700000000`, fixture = accountMediaFixture({ media_assets: [{ ...source(), storage_path: `${own}.jpg`, thumbnail_path: `${own}.thumb.jpg` }] });
+  assert.equal((await execute(fixture)).ok, true);
+  const sent = fixture.operations.filter(operation => operation.action === 'remove').map(operation => operation.paths!);
+  assert.deepEqual([sent[0], sent.flat().sort()], [[`${own}.feed.jpg`], ['.feed.jpg', '.jpg', '.thumb.jpg'].map(ending => own + ending)]);
+});
+test('a restored file goes with its own record, although its path names nobody', async () => {
+  const restored = `_recovered/${assetId}/${otherId}/original.mp4`;
+  const fixture = accountMediaFixture({ media_assets: [{ ...source(), storage_path: restored, thumbnail_path: null }] });
+  assert.equal((await execute(fixture)).ok, true);
+  assert.deepEqual(fixture.operations.filter(operation => operation.action === 'remove').flatMap(operation => operation.paths!), [restored]);
+});
+test('which objects may go with a media record', () => {
+  const asset = assetId, at = `${asset}/${receiptId}`, hash = 'a'.repeat(64), cases: Array<[path: unknown, names: PurgePath]> = [
+    [`${accountId}/1.jpg`, 'person'], [`${accountId.toUpperCase()}/1.jpg`, 'person'], [`${accountId}/a/b.jpg`, 'person'], [`memories/${accountId}/1.jpg`, 'person'], [`covers/${accountId}/1.jpg`, 'person'],
+    [`${otherId}/1.jpg`, 'somebody_else'], [`stories/${otherId}/1.jpg`, 'somebody_else'], [`avatars/${otherId}/1.jpg`, 'somebody_else'],
+    [`_recovered/${at}/original.jpg`, 'record'], [`_recovered/${at}/objects/${hash}`, 'record'], [`_retained/${at}/original`, 'record'], [`manual-captions/${asset}/v1-${hash}.json`, 'record'],
+    [`_recovered/${otherId}/${receiptId}/original.jpg`, 'somebody_else'], [`_retained/${otherId}/${receiptId}/original`, 'somebody_else'], ['_recovered', 'somebody_else'], [`_recovered/${asset}/elsewhere/original.jpg`, 'nobody'], [`_recovered/${at}/objects/short`, 'nobody'], [`_recovered/${at}/original.jpg/more`, 'nobody'],
+    [`_recovered/${at}/objects/${hash}/more`, 'nobody'], [`_retained/${at}/original/more`, 'nobody'], [`_retained/${at}/copy`, 'nobody'], [`manual-captions/${asset}/v0-${hash}.json`, 'nobody'], [`manual-captions/${asset}/v1-${hash}.json/more`, 'nobody'],
+    [`manual-captions/${otherId}/v1-${hash}.json`, 'somebody_else'], [`elsewhere/${at}/original.jpg`, 'nobody'], ['generated-visuals/event/1/hero.webp', 'nobody'],
+    [null, 'malformed'], ['', 'malformed'], [7, 'malformed'], [`${accountId}//1.jpg`, 'malformed'], [`/${accountId}/1.jpg`, 'malformed'], [`${accountId}/1.jpg/`, 'malformed'], [`${accountId}\\1.jpg`, 'malformed'], [`${accountId}/\u00001.jpg`, 'malformed'],
+    [`${accountId}/./1.jpg`, 'malformed'], [`${accountId}/../${otherId}/1.jpg`, 'malformed'], [`_recovered/${asset}/../../${otherId}/1.jpg`, 'malformed'], [`${accountId}/${'a'.repeat(2048)}`, 'malformed'], [`${accountId}/${'😀'.repeat(1005)}`, 'person'], [`${accountId}/${'😀'.repeat(1006)}`, 'malformed'],
+    // Escaped the way an address reads them, and names that only contain such signs.
+    ...['%2e%2e', '%2E', '.%2e', '%2E.', 'a%2f..%2fb', 'a%2F%2Fb'].map(step => [`${accountId}/${step}/${otherId}/1.jpg`, 'malformed'] as [string, PurgePath]), [`${accountId}/1.jpg%2F`, 'malformed'],
+    ...['50%.jpg', '1%2ejpg', 'a%2fb.jpg', '%2e%2e%2e', '1.jpg?v=1', '1#2.jpg', '%252e%252e/1.jpg'].map(name => [`${accountId}/${name}`, 'person'] as [string, PurgePath]),
+  ];
+  for (const [path, names] of cases) assert.equal(purgePathOf(path, asset, accountId), names, String(path).slice(0, 120));
+  for (const [path, leaves] of [['a/%2e%2E/b', true], ['a/../b', true], ['%2e/b', true], ['a%2f..', true], ['a//b', false], ['a/b..c', false], ['a/%2e%2e%2e/b', false]] as const) assert.equal(leavesItsFolder(path), leaves, path);
+  for (const name of ['1.jpg', '1?v=1.jpg', '1#2.jpg', '50%.jpg', 'a b+c&d.jpg', '%2e%2e', 'ü.jpg']) {
+    const asked = new URL(`https://storage.invalid/object/info/post-media/${keyInAddress(`${accountId}/${name}`)}`);
+    assert.deepEqual([asked.search, asked.hash, asked.pathname.split('/').slice(4).map(decodeURIComponent).join('/')], ['', '', `${accountId}/${name}`]);
+  }
+  const lettered = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+  for (const path of [lettered, lettered.toUpperCase()]) for (const person of [lettered, lettered.toUpperCase()]) assert.equal(purgePathOf(`${path}/1.jpg`, asset, person), 'person', 'a uuid is the same in either case');
+  for (const [path, record] of [[`_recovered/${at}/original.jpg`, asset], [`_recovered/${at}/objects/${hash}`, asset], [`_retained/${at}/original`, null], [`_recovered/${asset}/../original.jpg`, null], [`_recovered/elsewhere/${receiptId}/original.jpg`, null], [`${accountId}/1.jpg`, null]] as const) assert.equal(restoredRecordOf(path), record, path);
+});
+test('what Storage may call a file instead is the name an address makes of it', () => {
+  const read = (name: string) => otherReadings(`${accountId}/${name}`).map(found => found.slice(accountId.length + 1)).sort();
+  for (const [name, others] of [['1.jpg', []], ['ü b+c.jpg', []], ['50%.jpg', []], ['a%20b.jpg', ['a b.jpg']], ['a%2Bb.jpg', ['a+b.jpg']], ['a?v=1.jpg', ['a']], ['a#1.jpg', ['a']], ['a%3Fb.jpg', ['a?b.jpg']],
+    ['1.jpg ', ['1.jpg']], ['a%20b.jpg?v=2', ['a b.jpg', 'a b.jpg?v=2', 'a%20b.jpg']], ['a%20b%.jpg?v=%20', ['a%20b%.jpg']]] as Array<[string, string[]]>) assert.deepEqual(read(name), others, name);
+  const parts = ['a', '.jpg', ' ', '%20', '%2B', '+', '?', '#', '%', '%25', 'ü', '%C3%BC', '&', "'", '"', '%3F', '%23', '~', '|', '😀']; let seed = 7, compared = 0;
+  const pick = () => parts[(seed = (seed * 1103515245 + 12345) % 2147483648) % parts.length]!;
+  for (let n = 0; n < 5000; n++) {
+    const path = `${accountId}/x${Array.from({ length: 1 + n % 6 }, pick).join('')}`; let stored: string;
+    try { stored = storedKey(path); } catch { continue; } // Storage refuses such an address
+    compared++; assert.ok([path, ...otherReadings(path)].includes(stored), JSON.stringify([path, stored]));
+  }
+  assert.ok(compared > 2000, String(compared));
+});
+// The list is asked for twice: before the claim, and again before the record changes.
+const listing = (answer: (call: number) => { data: unknown; error: unknown } | undefined, media = [source()]) => {
+  const fixture = accountMediaFixture({ media_assets: media }); let calls = 0;
+  fixture.state.before = operation => (operation.table === 'media_permanent_purge_paths' ? answer(++calls) : undefined);
+  return { fixture, calls: () => calls };
+};
+const own = [source().storage_path, source().thumbnail_path], touched = (fixture: ReturnType<typeof accountMediaFixture>) => [fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove'), fixture.state.authDeleted];
+for (const [what, error, refusal] of [
+  ['cannot be read', { code: '57014' }, 'erasure_hold_unreadable'], ['gives no answer', null, 'erasure_hold_unreadable'], ['may not be read', { code: '42501' }, 'erasure_hold_not_permitted'],
+] as const) test(`a file list that ${what} stops the deletion before the claim`, async () => {
+  const { fixture } = listing(() => ({ data: null, error })), outcome = await execute(fixture);
+  assert.deepEqual([outcome.ok, outcome.steps[0]!.error, fixture.rows.user_deletion_requests![0]!.status], [false, refusal, 'pending']);
+  assert.deepEqual(touched(fixture), [[source()], [], []]);
+});
+for (const code of ['PGRST202', '42883']) test(`a database without the file list (${code}) is still asked about the record's own paths`, async () => {
+  const missing = () => ({ data: null, error: { code } }), read = async (media: Row) => readErasureHolds(listing(missing, [media as ReturnType<typeof source>]).fixture.client, accountId);
+  assert.deepEqual(await read(source()), { holds: [], unread: null });
+  assert.deepEqual(await read({ ...source(), thumbnail_path: `${otherId}/1.thumb.jpg` }), { holds: ['foreign_media_file'], unread: null });
+});
+test('a file list that changes after the claim stops the removal before the record changes', async () => {
+  const before = new Map<string, (string | null)[]>([['a file of somebody else', [...own, `${otherId}/1.feed.jpg`]], ['an empty entry', [...own, null]]]);
+  for (const [what, paths] of before) {
+    // Asked before the claim, right after it, and by the removal itself.
+    const { fixture, calls } = listing(call => (call > 2 ? { data: paths, error: null } : undefined)), outcome = await execute(fixture);
+    assert.deepEqual([calls(), outcome.steps.find(step => !step.ok)], [3, { step: 'erase_canonical_account_media', ok: false, error: FOREIGN_MEDIA_FILE }], what);
+    assert.deepEqual(touched(fixture), [[source()], [], []], what);
+  }
+  for (const answer of [{ data: null, error: { code: '57014' } }, { data: [], error: null }]) {
+    const { fixture } = listing(call => (call > 2 ? answer : undefined)), outcome = await execute(fixture);
+    assert.deepEqual(outcome.steps.find(step => !step.ok), { step: 'erase_canonical_account_media', ok: false, error: 'Account Media cleanup unconfirmed; retry required' });
+    assert.deepEqual(touched(fixture), [[source()], [], []]);
+  }
+});
+test('every media record is asked about once, also when there are many', async () => {
+  const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, media = Array.from({ length: 45 }, (_, n) => ({ ...source(), id: id(n), storage_path: `${accountId}/${n}.mp4`, thumbnail_path: null }));
+  media.push({ ...source(otherId, accountId), id: id(45), storage_path: `${accountId}/45.mp4`, thumbnail_path: null } as typeof media[number]);
+  const asked: unknown[] = [], { fixture } = listing(() => undefined, media as ReturnType<typeof source>[]); const { before } = fixture.state;
+  fixture.state.before = operation => { if (operation.table === 'media_permanent_purge_paths') asked.push(operation.values!.p_asset); return before(operation); };
+  assert.deepEqual(await readErasureHolds(fixture.client, accountId), { holds: [], unread: null });
+  assert.deepEqual(asked.sort(), media.map(asset => asset.id));
+});
+test('a restored file whose record belongs to another account is kept, and so is the record', async () => {
+  const path = `_recovered/${assetId}/${receiptId}/original.jpg`, theirs = { ...source(otherId, otherId), storage_path: path, thumbnail_path: null };
+  const fixture = accountMediaFixture({ media_assets: [theirs], post_media: [{ id: assetId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }, { id: receiptId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }] }), outcome = await execute(fixture);
+  assert.ok(outcome.warnings.includes('1 restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage'), JSON.stringify(outcome.warnings));
+  assert.deepEqual([outcome.ok, fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove')], [true, [theirs], []]);
+  assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+});
+test('every restored file is looked up, also when there are many', async () => {
+  const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, path = (n: number) => `_recovered/${id(n)}/${receiptId}/original.jpg`;
+  const fixture = accountMediaFixture({ media_assets: [{ ...source(otherId, otherId), id: id(100), storage_path: path(100), thumbnail_path: null }],
+    post_media: Array.from({ length: 101 }, (_, n) => ({ id: id(n), user_id: accountId, storage_bucket: 'post-media', storage_path: path(n) })) }), outcome = await execute(fixture);
+  assert.ok(outcome.warnings.some(text => text.startsWith('1 restored file(s) named by their posts')), JSON.stringify(outcome.warnings));
+});
+test('a restored file whose record cannot be looked up marks the outcome', async () => {
+  const path = `_recovered/${otherId}/${receiptId}/original.jpg`;
+  for (const reply of [{ data: null, error: new Error('synthetic outage') }, { data: null, error: null }]) {
+    const fixture = accountMediaFixture({ post_media: [{ id: assetId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }] });
+    fixture.state.before = operation => (operation.table === 'media_assets' && operation.columns === 'id' && operation.filters.some(([kind]) => kind === 'in') ? reply : undefined);
+    const outcome = await execute(fixture);
+    assert.equal(outcome.steps.find(step => step.step === 'check_restored_files')!.ok, false);
+    assert.ok(outcome.warnings.includes('Whose restored files some posts name could not be read — those objects may remain in storage'), JSON.stringify(outcome.warnings));
+    assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+  }
 });

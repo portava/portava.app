@@ -7,7 +7,10 @@
  *   dispatched      the request may have been sent. With no answer recorded it is
  *                   never sent again, because a worker that stopped just before
  *                   sending and one that lost the reply leave the same evidence.
- *   accepted        the vendor answered that it accepted the erasure.
+ *   accepted        the vendor answered that it accepted the request. That is not
+ *                   proof that its copy is gone: Stripe answers 200 while the
+ *                   erasure is still being processed, and Persona documents that
+ *                   related records follow later. Nothing here looks again.
  *   not_performed   there is proof nothing was erased: the request never left, or
  *                   the vendor refused it. Only this state allows another send.
  *
@@ -16,11 +19,14 @@
  * derived from the vendor reference and the send number, so two workers cannot
  * both hold the right to send. The opaque vendor reference is kept in the row:
  * without it nobody can ask the vendor about the outcome. The row goes with the
- * profile when the Auth identity is deleted, as every other row about them does. */
+ * profile when the Auth identity is deleted, as every other row about them does.
+ * So the Auth identity is not deleted while a reference here is unsettled. */
 import { createHash, randomUUID } from 'node:crypto';
 import { isPaymentsLiveModeRefusal } from '../../lib/paymentsMode.js';
 
 export const IDENTITY_REDACTION_ACTION = 'account_identity_redaction';
+/** A vendor copy may remain, so the identity deletion was withheld. */
+export const IDENTITY_COPY_UNSETTLED = 'identity_copy_unsettled';
 export interface RedactionTarget { provider: string; reference: string }
 export type RedactionState = 'none' | 'dispatched' | 'accepted' | 'not_performed';
 type Phase = Exclude<RedactionState, 'none'>;
@@ -33,6 +39,12 @@ export interface IdentityRedactionJournal {
   outstanding(): Promise<RedactionTarget[]>;
   /** Send at most once. Resolves only when the vendor is known to have accepted. */
   once(target: RedactionTarget, send: () => Promise<void>): Promise<void>;
+  /** Every reference on record, read again now. An answer this attempt heard
+   * counts even where it could not be stored. */
+  standing(): Promise<Array<RedactionTarget & { state: Phase }>>;
+  /** Answers this attempt heard and still cannot store, after one more try. A
+   * later attempt reads each as silence, so this one has to name them. */
+  unstored(): Promise<Array<RedactionTarget & { answer: 'accepted' | 'not_performed' }>>;
 }
 
 export class RedactionUnresolved extends Error { override name = 'RedactionUnresolved'; }
@@ -92,10 +104,11 @@ export async function readRedactionRows(sc: any, userId: string): Promise<Array<
 export function identityRedactionJournal(sc: any, userId: string, claim: Claim, earlierUnrecorded = false): IdentityRedactionJournal {
   let loaded: Promise<ReturnType<typeof redactionStates>> | undefined;
   const states = () => loaded ??= readRedactionRows(sc, userId).then(redactionStates).catch(error => { throw keepReferences(error); });
+  const accepted: RedactionTarget[] = [], same = (a: RedactionTarget, b: RedactionTarget) => a.provider === b.provider && a.reference === b.reference;
 
   /** True only when this call's own row is known to be stored. */
-  async function append(entry: Entry): Promise<boolean> {
-    const id = entryId(entry), nonce = randomUUID();
+  async function append(entry: Entry, nonce: string = randomUUID()): Promise<boolean> {
+    const id = entryId(entry);
     const { error } = await sc.from('moderation_actions').insert({
       id, target_user_id: userId, performed_by: claim.p_admin, action_type: IDENTITY_REDACTION_ACTION,
       reason: 'Erasure of the identity provider copy during permanent account deletion',
@@ -106,6 +119,22 @@ export function identityRedactionJournal(sc: any, userId: string, claim: Claim, 
     const stored = await sc.from('moderation_actions').select('metadata').eq('id', id).maybeSingle();
     return !stored.error && stored.data?.metadata?.nonce === nonce;
   }
+  /** An answer that is not stored reads as silence, which is never asked about
+   * again. So a failed write is tried again here, before the identity deletion and
+   * when the attempt ends, always as the same row. */
+  const waiting: Array<{ entry: Entry; nonce: string }> = [];
+  async function storeWaiting(): Promise<void> {
+    for (const answer of [...waiting]) {
+      if (await append(answer.entry, answer.nonce).catch(() => false)) waiting.splice(waiting.indexOf(answer), 1);
+    }
+  }
+  async function appendAnswer(entry: Entry): Promise<void> {
+    waiting.push({ entry, nonce: randomUUID() });
+    for (const pause of [0, 100, 400]) {
+      if (pause) await new Promise(resolve => setTimeout(resolve, pause));
+      await storeWaiting(); if (waiting.length === 0) return;
+    }
+  }
 
   return {
     async outstanding() {
@@ -115,17 +144,28 @@ export function identityRedactionJournal(sc: any, userId: string, claim: Claim, 
       const known = (await states()).find(entry => entry.provider === target.provider && entry.reference === target.reference);
       if (known?.state === 'accepted') return;
       if (known?.state === 'dispatched') throw new RedactionUnresolved('already sent once with no recorded answer; not sent again');
-      const entry = { ...target, sequence: (known?.sequence ?? 0) + 1 };
-      if (!await append({ ...entry, phase: 'dispatched' })) throw keepReferences(new RedactionUnresolved('not sent: the dispatch could not be recorded, or another worker holds it'));
+      const entry = { ...target, sequence: (known?.sequence ?? 0) + 1 }, dispatch = { ...entry, phase: 'dispatched' as const }, nonce = randomUUID();
+      // Finding our own nonce in the row proves that this worker holds the right to send.
+      if (!await append(dispatch, nonce) && !await append(dispatch, nonce)) throw keepReferences(new RedactionUnresolved('not sent: the dispatch could not be recorded, or another worker holds it'));
       if (!known && earlierUnrecorded) throw new RedactionUnresolved('not sent: an earlier attempt may have asked already and kept no record');
       try { await send(); }
       catch (error) {
-        if (provesNotPerformed(error)) await append({ ...entry, phase: 'not_performed' });
+        if (provesNotPerformed(error)) await appendAnswer({ ...entry, phase: 'not_performed' });
         throw error;
       }
-      // If this fails the reference reads as unanswered later, which is safe: it
-      // is reported as unknown and never sent again.
-      await append({ ...entry, phase: 'accepted' });
+      accepted.push(target);
+      // If this fails the reference reads as unanswered to a later attempt, which
+      // is safe: it is reported as unknown and never sent again.
+      await appendAnswer({ ...entry, phase: 'accepted' });
+    },
+    async standing() {
+      await storeWaiting();
+      const rows = redactionStates(await readRedactionRows(sc, userId)).filter(row => !accepted.some(target => same(target, row)));
+      return [...rows.map(({ provider, reference, state }) => ({ provider, reference, state })), ...accepted.map(target => ({ ...target, state: 'accepted' as const }))];
+    },
+    async unstored() {
+      await storeWaiting();
+      return waiting.map(({ entry: { provider, reference, phase } }) => ({ provider, reference, answer: phase as 'accepted' | 'not_performed' }));
     },
   };
 }

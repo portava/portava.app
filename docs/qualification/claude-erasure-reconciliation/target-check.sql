@@ -3,9 +3,11 @@
 -- Read-only, and the transaction enforces it. It prints one JSON object of
 -- counts and object names: no person, request, token, path or vendor reference.
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
--- auth, EXECUTE on both account_deletion_terminal_ready functions, and SELECT on
--- user_deletion_requests, collections, any migration ledger, trip_reservations,
--- rent_buddy_profiles and the tables under `open_deletions_with_unread_records`.
+-- auth, EXECUTE on both account_deletion_terminal_ready functions and on
+-- media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
+-- any migration ledger, trip_reservations, rent_buddy_profiles, media_assets,
+-- media_asset_lifecycle_events, post_media and the tables under
+-- `open_deletions_with_unread_records`.
 -- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
 --
@@ -14,7 +16,9 @@
 --                      remove its profile. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
---                       Includes Buddy owners whose rescue hold cannot be checked.
+--                      Includes Buddy owners whose rescue hold cannot be checked,
+--                      media records with a file that would stop the deletion of
+--                      their person, and posts with a file it would leave behind.
 -- `clear`              neither. Check that `receipts` is the number you expect.
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL row_security = off;
@@ -97,11 +101,39 @@ WITH retired AS (
   -- Already dispatched, and refused by the default Saved collection (0071).
   SELECT count(*) AS n FROM receipt r WHERE r.status='executing' AND r.j->>'execution_subject_id' IS NOT NULL
     AND EXISTS(SELECT 1 FROM public.collections c WHERE c.owner_id::text=r.j->>'execution_subject_id' AND c.is_default)
+), media_record AS (
+  -- The worker asks the database for every object of a media record (4041) and holds
+  -- the account, for its owner and its uploader alike, over one entry it may not
+  -- take: an empty one, a malformed one, escaped dots included, or one that carries neither the person's id
+  -- nor the key of that record (purgePaths.ts). An older database has no such list,
+  -- and the list leaves out an empty thumbnail, over which the worker stops as well.
+  -- It also stops over a bucket name, a size or a version that the removal refuses.
+  -- A sign outside the first 65,536 counts twice in a length, as it does there.
+  SELECT (xpath('/row/n/text()',query_to_xml(format($list$SELECT count(DISTINCT m.id) AS n
+      FROM public.media_assets m CROSS JOIN LATERAL (SELECT m.owner_user_id AS person UNION SELECT m.uploader_user_id) p CROSS JOIN LATERAL %s AS f(path)
+      WHERE p.person IS NOT NULL AND (m.storage_bucket !~ '^[a-z0-9][a-z0-9-]{0,62}$' OR m.size_bytes NOT BETWEEN 0 AND 9007199254740991 OR m.version<1
+        OR f.path IS NULL OR char_length(f.path)+char_length(regexp_replace(f.path,'[^\U00010000-\U0010ffff]','','g'))>2048 OR f.path ~ '[\\[:cntrl:]]' OR f.path ~* '(^|/|%%2f)([.]|%%2e){0,2}(/|%%2f|$)'
+        OR (lower(split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END))<>p.person::text
+          AND f.path !~ ('^(_recovered/'||m.id||'/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})|_retained/'||m.id||'/[0-9a-f-]{36}/original|manual-captions/'||m.id||'/v[1-9][0-9]*-[0-9a-f]{64}[.]json)$')))$list$,
+    CASE WHEN to_regprocedure('public.media_permanent_purge_paths(uuid)') IS NULL THEN '(SELECT m.storage_path UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path IS NOT NULL)'
+      ELSE '(SELECT listed FROM public.media_permanent_purge_paths(m.id) listed UNION ALL SELECT m.thumbnail_path WHERE m.thumbnail_path='''')' END),false,true,'')))[1]::text::bigint AS n
+), post_file AS (
+  -- A post's row holds nobody by itself. Its file is kept, and the receipt says so
+  -- where the path does not name the person: a restored file names its record only.
+  SELECT count(DISTINCT m.id) AS n
+  FROM public.post_media m CROSS JOIN LATERAL (VALUES (NULLIF(m.storage_path,'')),(NULLIF(m.thumbnail_storage_path,'')),(NULLIF(m.feed_storage_path,''))) f(path)
+  WHERE m.user_id IS NOT NULL AND f.path IS NOT NULL AND CASE
+    WHEN f.path ~ '^_recovered/[0-9a-f-]{36}/[0-9a-f-]{36}/(original[.][a-z0-9]+|objects/[0-9a-f]{64})$' THEN EXISTS(SELECT 1 FROM public.media_assets a
+      WHERE a.id::text=split_part(f.path,'/',2) AND a.owner_user_id IS DISTINCT FROM m.user_id AND a.uploader_user_id IS DISTINCT FROM m.user_id)
+    ELSE f.path ~* '(^|/|%2f)([.]|%2e){1,2}(/|%2f|$)'
+      OR split_part(f.path,'/',CASE WHEN split_part(f.path,'/',1) IN ('stories','memories','avatars','covers') THEN 2 ELSE 1 END)<>m.user_id::text END
+), foreign_file AS (
+  SELECT 'media_records' AS kind, n FROM media_record WHERE n>0 UNION ALL SELECT 'post_media_rows', n FROM post_file WHERE n>0
 )
 SELECT jsonb_build_object(
   'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows FROM protocol) THEN 'blocked'
     WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0)
-      OR (SELECT n FROM buddy_hold)>0 THEN 'review_receipts' ELSE 'clear' END,
+      OR (SELECT n FROM buddy_hold)>0 OR EXISTS(SELECT 1 FROM foreign_file) THEN 'review_receipts' ELSE 'clear' END,
   'retired_objects', (SELECT COALESCE(jsonb_agg(object ORDER BY object),'[]') FROM retired),
   'worker_gate_ready', (SELECT ready FROM protocol),
   'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
@@ -109,6 +141,7 @@ SELECT jsonb_build_object(
   'receipts_needing_review', (SELECT COALESCE(jsonb_object_agg(needs,n),'{}') FROM (SELECT needs,count(*) AS n FROM classed WHERE needs IS NOT NULL GROUP BY needs) c),
   'open_deletions_with_unread_records', (SELECT COALESCE(jsonb_object_agg(name,n),'{}') FROM unread WHERE n>0),
   'buddy_owners_with_uncheckable_rescue_hold', (SELECT n FROM buddy_hold),
+  'rows_naming_a_file_not_known_to_be_theirs', (SELECT COALESCE(jsonb_object_agg(kind,n),'{}') FROM foreign_file),
   'dispatched_and_held_by_a_saved_collection', (SELECT n FROM blocked_identity),
   'worker_versions', (SELECT COALESCE(jsonb_object_agg(version,n),'{}') FROM (SELECT COALESCE(split_part(worker,'+',1),'none') AS version,count(*) AS n FROM classed GROUP BY 1) v)
 );

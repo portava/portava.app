@@ -49,11 +49,11 @@
  *   * for reviews.photos, one bad element drops ONLY ITSELF: it neither
  *     discards its siblings nor aborts the step.
  *
- * NOT COVERED, DELIBERATELY: passport_memories.photo_url. Those ROWS are not
- * deleted at all — the table sits in deletionDispositions' UNCLASSIFIED_BACKLOG
- * ("NOT a decision") with no D6 classification, so nothing has authorised
- * erasing it. Deleting the bytes under a row that survives would manufacture a
- * broken record and pre-empt a ruling nobody has made.
+ * passport_memories.photo_url was left out on purpose until 2026-12-18, because
+ * its rows survived a deletion and a memory without its photo is a broken record.
+ * They go with the sign-in identity now, so the photo goes too. Content-only
+ * removal keeps that identity, the rows and the photos. The other columns of this
+ * kind are in services/accountDeletion/accountFiles.ts.
  *
  * MUTATION PROOF (performed 2026-08-31) — reverting each collection step in
  * turn, then restoring it. 25 tests in this file:
@@ -757,34 +757,24 @@ describe("account deletion — all four columns in one run", () => {
 
 // ── The one that is NOT closed here, recorded so it cannot be forgotten ──────
 
-describe("account deletion — passport_memories is deliberately untouched", () => {
-  it("neither deletes passport_memories rows nor removes their photo_url objects", async () => {
-    // Documenting a KNOWN GAP, not asserting it is correct. passport_memories
-    // rows survive account deletion outright — the table is in
-    // deletionDispositions' UNCLASSIFIED_BACKLOG, which is explicitly "NOT a
-    // decision", and it carries no D6 classification, so no ruling authorises
-    // erasing it.
-    //
-    // Collecting its bytes ALONE would be worse than the current state: the row
-    // survives, and a surviving passport memory whose photo has been deleted is
-    // a broken record rather than an erasure. Row delete and byte collection
-    // belong in the SAME change, once the table has a fate.
-    //
-    // When that happens, this test fails — which is the point. Replace it with
-    // the positive assertions rather than deleting it.
-    const c = makeClient({
-      rows: {
-        passport_memories: [{ photo_url: `${POST_MEDIA_BUCKET}/${USER_ID}/memory.jpg` }],
-      },
-    });
+describe("account deletion — files named by rows that go with the identity", () => {
+  const rows = () => ({
+    passport_memories: [{ photo_url: `${POST_MEDIA_BUCKET}/${USER_ID}/memory.jpg` }],
+    highlights: [{ media_url: `${POST_MEDIA_BUCKET}/${USER_ID}/highlight.jpg`, media_thumbnail_url: null }],
+  });
 
-    await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+  it("removes the photo of a passport memory and of a highlight with the account", async () => {
+    const c = makeClient({ rows: rows() });
+    const out = await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.equal(out.ok, true, JSON.stringify(out.steps));
+    assert.deepEqual(removedPaths(c).sort(), [`${USER_ID}/highlight.jpg`, `${USER_ID}/memory.jpg`]);
+  });
 
-    assert.equal(indexOfOp(c, "passport_memories", "select"), -1,
-      "passport_memories is not read today");
-    assert.equal(indexOfOp(c, "passport_memories", "delete"), -1,
-      "passport_memories rows are not deleted today — that is the larger open defect");
-    assert.deepEqual(removedPaths(c), [],
-      "and its bytes are deliberately not collected while the row survives");
+  it("leaves them alone when only content is removed, because the rows stay", async () => {
+    const c = makeClient({ rows: rows() });
+    await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true });
+    assert.equal(indexOfOp(c, "passport_memories", "select"), -1);
+    assert.equal(indexOfOp(c, "highlights", "select"), -1);
+    assert.deepEqual(removedPaths(c), []);
   });
 });

@@ -53,7 +53,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const [report, setReport] = useState<({ id: string } & (ReportResult | { state: 'loading' })) | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<{ id: string; message: string; uncertain: boolean } | null>(null);
+  const [actionError, setActionError] = useState<{ id: string; message: string; uncertain: boolean; warnings: string[] } | null>(null);
   const [result, setResult] = useState<DeletionOutcome | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
@@ -152,7 +152,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           await load();
           if (!current(version + 1)) return;
         }
-        setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain });
+        setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
         return;
       }
       if ('steps' in r.data) setResult(r.data);
@@ -178,6 +178,8 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     );
   }
 
+  const failureWarnings = actionError?.warnings.map((w) => <Text key={w} style={a.formError}>Warning: {w}</Text>);
+
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them" />
@@ -189,7 +191,10 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         {recoveredNotice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="deletion-recovered">{recoveredNotice}</Text>}
 
         {data.state === 'ready' && actionError?.uncertain && (
-          <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {actionError.message}</Text>
+          <>
+            <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {actionError.message}</Text>
+            {failureWarnings}
+          </>
         )}
         {result && (
           <View style={a.card} testID="deletion-result">
@@ -246,7 +251,10 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
                 {r.can_reconcile && <AdminButton label="Check deletion result" disabled={disabled || !r.deletion_request_id} testID={`deletion-reconcile-${r.id}`} onPress={() => void submit('reconcile', r)} />}
               </View>
               {actionError?.id === r.id && !actionError.uncertain && (
-                <Text style={a.formError} accessibilityRole="alert">Action not completed: {actionError.message}</Text>
+                <>
+                  <Text style={a.formError} accessibilityRole="alert">Action not completed: {actionError.message}</Text>
+                  {failureWarnings}
+                </>
               )}
             </View>
           );

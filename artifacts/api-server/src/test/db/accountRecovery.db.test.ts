@@ -16,7 +16,7 @@ import {_clearMediaAccessCache} from '../../lib/mediaAccess.js';
 import { _setTestClient } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
-import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { storedKey } from '../helpers/storageAddress.js';
 
 describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, admin: string, adminToken: string, server: Server, base: string;
@@ -749,8 +749,8 @@ it('preserves content-only cleanup without claiming a permanent deletion or losi
       };
       if (property === 'storage') return { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
         list: async () => ({ data: [], error: null }),
-        info: async (path: string) => objects.has(path) ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null }
-          : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } },
+        info: async (given: string) => { const path = storedKey(given); return objects.has(path) ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null }
+          : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
         remove: async (paths: string[]) => { for (const path of paths) { removals.push(path); objects.delete(path); } return { data: [], error: null }; },
       }) };
       return Reflect.get(target, property);

@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { boundedMediaQueueOperation } from "../../lib/media/jobs/queue.js";
 import { purgeDerivedMedia, type DerivativeErasureSource } from "./DerivedMediaLifecycleService.js";
 import { withMediaCleanup } from "./MediaCleanupTransport.js";
-import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js";
+import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, otherNamesOf, purgePathOf } from "../../lib/media/purgePaths.js";
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
@@ -86,7 +86,7 @@ interface RetentionObjectIdentity { id: string; version: string; size: number }
 async function retainedObjectIdentity(sc: SupabaseClient, bucket: string, path: string, size: number | undefined,
   allowAbsent = false,
 ): Promise<RetentionObjectIdentity | null> {
-  const { data, error } = await sc.storage.from(bucket).info(path);
+  const { data, error } = await sc.storage.from(bucket).info(keyInAddress(path));
   // Only the provider's object-missing code proves absence. Bucket failures,
   // authorization errors, proxy 404s and outages are not safe write preconditions.
   if (allowAbsent && !data && error?.status === 404 && error.statusCode === "NoSuchKey") return null;
@@ -102,7 +102,7 @@ async function measureRetainedObject(sc: SupabaseClient, bucket: string, path: s
 ): Promise<RetentionObjectIdentity & { sha256: string }> {
   const original = await retainedObjectIdentity(sc, bucket, path, expectedSize);
   if (!original || expected && (original.id !== expected.id || original.version !== expected.version)) throw new Error("Retained original changed during verification");
-  const download = await sc.storage.from(bucket).download(path).asStream();
+  const download = await sc.storage.from(bucket).download(keyInAddress(path)).asStream();
   if (download.error || !download.data) throw new Error("Retained original bytes unavailable");
   const reader = download.data.getReader(), hash = createHash("sha256");
   let size = 0;
@@ -1185,14 +1185,14 @@ export async function recoverStaleMediaProcessing(
 
 const PURGE_COLUMNS = "id, version, storage_bucket, storage_path, size_bytes, thumbnail_path, owner_user_id, media_type, deleted_at, moderation_status, purge_status, updated_at";
 const PURGE_RETRY_COOLDOWN_MS = 300000;
-const PURGE_STALE_PENDING_MS = 1800000;
+const PURGE_STALE_PENDING_MS = 1800000, PURGE_RETRY_SCAN = 200;
 
 interface PurgeOptions {
   signal?: AbortSignal;
   operationTimeoutMs?: number;
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
-  expectedVersion?: number;
+  expectedVersion?: number; leavingUserId?: string;
 }
 
 interface PurgeSource extends DerivativeErasureSource {
@@ -1222,24 +1222,24 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
       const paths: unknown = manifest.data?.paths, generation: unknown = manifest.data?.generation;
       const requiredPaths = [asset.storage_path, asset.thumbnail_path].filter((path): path is string => typeof path === "string" && path.length > 0);
       // SQL supplies exact locators from canonical records and durable receipts.
-      // Bound extra locators to this owner or this asset's private lifecycle keys;
-      // never interpret a manifest as authority over an arbitrary bucket path.
+      // Bound every one of them to one person or to this asset's private lifecycle
+      // keys; never interpret a manifest as authority over an arbitrary bucket path.
+      // The record's own two locators are no exception. A record can carry one
+      // person's name and the path of another's file, and then that file would go.
+      // The person is the owner, or whoever is leaving when an account is erased: an upload lies in the folder of whoever sent it.
+      // The retry job does not know who is leaving. It marks such a record as failed, and the next attempt of the deletion takes it.
+      const person = options.leavingUserId ?? asset.owner_user_id;
       const validPurgePath = (path: unknown): path is string => {
-        if (typeof path !== "string" || !path || Array.from(path).length > 2048
-          || path.includes("\\") || path.includes("\0") || path.split("/").some(part => part === "." || part === "..")) return false;
-        if (requiredPaths.includes(path) || path.split("/")[0]?.toLowerCase() === asset.owner_user_id) return true;
-        const [namespace, id, operation, kind, object, ...extra] = path.split("/");
-        if (namespace === "manual-captions") return id === assetId && kind === undefined && /^v[1-9][0-9]*-[a-f0-9]{64}\.json$/.test(operation ?? "");
-        if (id !== assetId || !validAssetId(operation) || extra.length) return false;
-        return namespace === "_retained" ? kind === "original" && object === undefined
-          : namespace === "_recovered" && (object === undefined && /^original\.[a-z0-9]+$/.test(kind ?? "")
-            || kind === "objects" && /^[a-f0-9]{64}$/.test(object ?? ""));
+        const names = purgePathOf(path, assetId, person);
+        // A generated cover names nobody. It is this record's own file all the
+        // same, so only the record itself may name one.
+        return names === "person" || names === "record" || names === "nobody" && requiredPaths.includes(path as string);
       };
       if (manifest.error || manifest.data?.ok !== true || manifest.data.bucket !== asset.storage_bucket
         || generation !== null && (typeof generation !== "string" || !validAssetId(generation)) || !Array.isArray(paths) || !paths.length
         || new Set(paths).size !== paths.length || paths.some(path => !validPurgePath(path))
         || requiredPaths.some(path => !paths.includes(path))) throw new Error("Media purge manifest unavailable");
-      const purgePaths = paths as string[];
+      const purgePaths = paths as string[], everyName = async () => { const other = await otherNamesOf(sc, asset, purgePaths, person); return [...purgePaths, ...other.free, ...other.taken]; }; // Storage may have the file under another name
       const validCompletion = (receipt: any, version: number) => receipt && validAssetId(receipt.id)
         && receipt.purgeProtocol === "verified-objects-v1" && receipt.claimVersion === version && receipt.generation === generation
         && receipt.bucket === asset.storage_bucket && receipt.objectCount === purgePaths.length
@@ -1249,7 +1249,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
         const receipt = manifest.data.completion;
         if (!receipt || !Number.isSafeInteger(receipt.claimVersion) || receipt.claimVersion >= asset.version
           || !validCompletion(receipt, receipt.claimVersion)) throw new Error("Media purge completion unconfirmed");
-        for (const path of purgePaths) {
+        for (const path of await everyName()) {
           if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
         }
         return;
@@ -1283,7 +1283,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
       }
       // Prior receipts are evidence of observations, not eternal absence.
       // Recheck all locators before committing completion and its audit together.
-      for (const path of purgePaths) {
+      for (const path of await everyName()) {
         if (await retainedObjectIdentity(sc, asset.storage_bucket, path, undefined, true)) throw new Error("Media purge object recreated");
       }
       const completion = await sc.rpc("advance_media_object_purge", { p_asset: assetId, p_version: claimedVersion, p_phase: "completed" });
@@ -1314,7 +1314,7 @@ async function purgeStorage(client: SupabaseClient, assetId: string, actorUserId
 
 export async function purgeWithdrawnAccountMedia(client: SupabaseClient, assetId: string, ownerUserId: string,
   options: PurgeOptions & { expectedVersion: number }): Promise<void> {
-  if (!validAssetId(assetId) || !validAssetId(ownerUserId) || !validVersion(options.expectedVersion)) throw new Error("Invalid account Media purge identity");
+  if (!validAssetId(assetId) || !validAssetId(ownerUserId) || !validVersion(options.expectedVersion) || options.leavingUserId !== undefined && !validAssetId(options.leavingUserId)) throw new Error("Invalid account Media purge identity");
   await purgeStorage(client, assetId, ownerUserId, options);
 }
 
@@ -1322,29 +1322,29 @@ export async function retryFailedMediaPurges(client: SupabaseClient, options: Pu
   const limit = options.limit ?? 10;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error("Invalid purge retry bound");
   return withMediaCleanup(client, async (sc, signal) => {
-    const result = { attempted: 0, completed: 0, failed: 0, skipped: 0 };
+    const result = { attempted: 0, completed: 0, failed: 0, skipped: 0, refused: 0, pageExhausted: true };
     const candidates: PurgeSource[] = [];
     for (const status of ["failed", "pending"]) {
       signal.throwIfAborted();
       const cutoff = new Date(Date.now() - (status === "failed" ? PURGE_RETRY_COOLDOWN_MS : PURGE_STALE_PENDING_MS)).toISOString();
       const { data: rows, error } = await sc.from("media_assets").select(PURGE_COLUMNS)
         .eq("purge_status", status).lte("updated_at", cutoff).not("deleted_at", "is", null)
-        .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(limit);
+        .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(PURGE_RETRY_SCAN);
       if (error || !Array.isArray(rows)) throw new Error("Media purge retry state unavailable");
-      for (const row of rows) {
-        if (!withdrawnPurgeSource(row)) throw new Error("Invalid media purge retry source");
-        candidates.push(row);
-      }
+      candidates.push(...rows as unknown as PurgeSource[]); if (rows.length >= PURGE_RETRY_SCAN) result.pageExhausted = false;
     }
     candidates.sort((left, right) => left.updated_at.localeCompare(right.updated_at) || left.id.localeCompare(right.id));
-    for (const row of candidates.slice(0, limit)) {
+    for (const row of candidates) {
       signal.throwIfAborted();
+      if (result.attempted >= limit) { result.pageExhausted = false; break; }
+      if (!withdrawnPurgeSource(row)) throw new Error("Invalid media purge retry source");
       const { data: claim, error: claimError } = await sc.from("media_assets")
         .update({ purge_status: "pending", updated_at: new Date(Date.now()).toISOString() })
         .eq("id", row.id).eq("owner_user_id", row.owner_user_id).eq("version", row.version)
         .eq("purge_status", row.purge_status).eq("updated_at", row.updated_at).select("id, version, purge_status").maybeSingle();
-      if (claimError) throw new Error("Media purge retry claim unconfirmed");
-      if (!claim) { result.skipped++; continue; }
+      // Refused: a failed account deletion left it, and only its next attempt may go on (4041). Nobody behind it waits for that, and it is counted apart.
+      if (claimError && !String(claimError.message).includes("media_permanent_deletion_requires_admin")) throw new Error("Media purge retry claim unconfirmed");
+      if (!claim) { result[claimError ? "refused" : "skipped"]++; continue; }
       if (claim.id !== row.id || !validVersion(claim.version) || claim.version <= row.version || claim.purge_status !== "pending") throw new Error("Invalid media purge retry claim");
       result.attempted++;
       try {

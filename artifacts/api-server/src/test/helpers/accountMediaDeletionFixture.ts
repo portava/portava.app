@@ -1,7 +1,7 @@
-import { mediaObjectPurgeFixture } from './mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './mediaObjectPurgeFixture.js';
 import { accountDeletionAuthorizationFixture } from './accountDeletionAuthorizationFixture.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js';
+import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js'; import { storedKey } from './storageAddress.js';
 
 export const accountId = '11111111-1111-4111-8111-111111111111';
 export const otherId = '22222222-2222-4222-8222-222222222222';
@@ -12,9 +12,10 @@ export type Row = Record<string, any>;
 export type Operation = { table: string; action: string; filters: [string, string, unknown][]; values?: Row; paths?: string[]; columns?: string };
 export type Reply = { data: any; error: unknown };
 
+/** An upload goes into the folder of whoever sends it, so that is whose path it has. */
 export function source(owner = accountId, uploader: string | null = accountId): Row {
-  return { id: assetId, owner_user_id: owner, uploader_user_id: uploader, storage_bucket: 'post-media', storage_path: `${owner}/original.mp4`,
-    thumbnail_path: `${owner}/thumb.jpg`, version: 4, media_type: 'video', moderation_status: 'approved', processing_status: 'ready',
+  return { id: assetId, owner_user_id: owner, uploader_user_id: uploader, storage_bucket: 'post-media', storage_path: `${uploader ?? owner}/original.mp4`,
+    thumbnail_path: `${uploader ?? owner}/thumb.jpg`, version: 4, media_type: 'video', moderation_status: 'approved', processing_status: 'ready',
     deleted_at: null, purge_status: 'not_requested', updated_at: timestamp, size_bytes: 128, duration_ms: 2000 };
 }
 
@@ -125,6 +126,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       const intercepted = await state.before(operation);
       if (intercepted) return intercepted;
       if (name === 'advance_media_object_purge') return state.after(operation, purge(values));
+      if (name === 'media_permanent_purge_paths') return state.after(operation, purgePathsFixture(rows.media_assets, values));
       if (name === 'remove_account_media_asset') return removeClaimedAssetFixture(query, values);
       const receipt = authorization(name, values);
       if (receipt) return state.after(operation, receipt);
@@ -143,7 +145,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
     storage: {
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
-        async info(path: string) { return objects.has(`${bucket}/${path}`) ? { data: { id: receiptId, version: 'synthetic', bucketId: bucket, name: path, size: 128 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
+        async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: receiptId, version: 'synthetic', bucketId: bucket, name: path, size: 128 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
         async remove(paths: string[]) {
           const operation: Operation = { table: `storage:${bucket}`, action: 'remove', filters: [], paths };
           operations.push(operation);
@@ -226,6 +228,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
       const operation: Operation = { table: functionName, action: 'rpc', values: parameters, filters: [] };
       operations.push(operation); await state.before(operation);
       try {
+        if (functionName === 'media_permanent_purge_paths') return { data: JSON.parse(await executeSql(`SET ROLE service_role; SELECT COALESCE(json_agg(listed.path),'[]'::json) FROM public.media_permanent_purge_paths(${quote(parameters.p_asset)}) AS listed(path);`)), error: null };
         const data = JSON.parse(await executeSql(`SET ROLE service_role; SELECT to_jsonb(public.${name(functionName)}(${Object.entries(parameters).map(([key, value]) => `${name(key)} => ${quote(value)}`).join(',')}));`) || 'null');
         return { data, error: null };
       } catch (error) { return { data: null, error }; }
@@ -233,7 +236,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
     storage: {
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
-        async info(path: string) { return objects.has(`${bucket}/${path}`) ? { data: { id: '20000000-0000-4000-a000-000000000099', version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
+        async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: '20000000-0000-4000-a000-000000000099', version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null } : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
         async remove(paths: string[]) {
           const operation: Operation = { table: `storage:${bucket}`, action: 'remove', paths, filters: [] };
           operations.push(operation); await state.before(operation);
