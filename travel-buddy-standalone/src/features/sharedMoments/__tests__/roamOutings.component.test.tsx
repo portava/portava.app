@@ -226,3 +226,44 @@ it.each(["held", "reconfirm"] as const)(
     }
   },
 );
+
+it("says places are held after a withdrawal and offers no check-in until the hold is gone", async () => {
+  const mine = { ...party, state: "approved" as const };
+  const started = { ...stop, started: true };
+  list
+    .mockResolvedValueOnce({ outings: [{ ...started, mine: { ...mine, heldUntil: stop.meetUntil } }] })
+    .mockResolvedValue({ outings: [{ ...started, mine }] });
+  await open();
+  const held = `Someone withdrew. Places are held until ${new Date(stop.meetUntil).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`;
+  expect(screen.getByText(held)).toBeTruthy();
+  expect(screen.getByText("Not confirmed for 2")).toBeTruthy();
+  expect(screen.queryByText("Approved for 2")).toBeNull();
+  expect(screen.queryByText("Check in party")).toBeNull();
+  expect(screen.getByText("Withdraw party")).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(screen.getByText("Refresh outings"));
+  });
+  expect(screen.queryByText(held)).toBeNull();
+  expect(screen.getByText("Check in party")).toBeTruthy();
+});
+
+it("stops saying places are held once that time passes while the list stays open", async () => {
+  const limit = Date.now() + 60_000;
+  list.mockResolvedValue({
+    outings: [{ ...stop, mine: { ...party, state: "approved" as const, heldUntil: new Date(limit).toISOString() } }],
+  });
+  await open();
+  expect(screen.getByText(/Places are held until/)).toBeTruthy();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(limit);
+  try {
+    // The phone slept through the timer. Coming back runs the check.
+    const resumed = jest.mocked(AppState.addEventListener).mock.calls.map(([, listener]) => listener);
+    expect(resumed.length).toBeGreaterThan(0);
+    await act(async () => resumed.forEach((listener) => listener("active")));
+    expect(screen.queryByText(/Places are held until/)).toBeNull();
+    expect(screen.getByText(/the time to approve again has passed/)).toBeTruthy();
+    expect(screen.queryByText("Approved for 2")).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
+});

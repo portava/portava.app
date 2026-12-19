@@ -68,10 +68,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
+import { chainOrder, openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
 import { HAVE_DB, useDatabase, psql, rows, type PsqlResult } from "./localDb.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -716,8 +716,8 @@ SELECT 'INSERT_BACK=' || has_table_privilege('authenticated', 'public.rent_buddy
     // Nothing may run on the current chain after this point, and no property may have lost its historical half.
     const halves = (of: RegExp) => historical.filter(([property]) => of.test(property)).length;
     assert.deepEqual([halves(/^W1$/), halves(/^W2$/), halves(/^W5$/), halves(/^W7 can write/), halves(/^W7 cannot write/)], [1, 1, 1, 8, 6]);
-    // Every v2 file, whatever its number: a fixed range misses the files added after it.
-    const history: PressedDb = await openPressedLayoverDb({ without: readdirSync(resolve(__dir, "../../migrations"))
+    // Every v2 file the chain runs, whatever its number: a fixed range misses later files, and the folder also holds skipped ones.
+    const history: PressedDb = await openPressedLayoverDb({ without: (await chainOrder())
       .filter((file) => /^\d{4}_.*\.sql$/.test(file) && Number(file.slice(0, 4)) >= 4200)
       .map((file) => file.slice(0, 4)) });
     try {

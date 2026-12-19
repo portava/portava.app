@@ -106,7 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, ownBookingIds, ownCasesOr500 } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -744,7 +744,7 @@ function mapBooking(row: any) {
     cashBalanceConfirmedByBuddy: row.cash_balance_confirmed_by_buddy,
     cashBalanceConfirmedByTraveler: row.cash_balance_confirmed_by_traveler,
     status: row.status, ...(isOneOf(AWAITING_BUDDY_STATUSES, row.status) ? { answerBy: answerWindowClosesAt(row) } : {}), // when an answer stops being possible (lib/rentBuddyAnswerWindow.ts); a client rechecks a displayed request against it
-    safetyStatus: row.safety_status,
+    // safety_status is for administrators only: mapAdminBooking, at the foot.
     cancelledAt: row.cancelled_at,
     confirmedAt: row.confirmed_at,
     startedAt: row.started_at,
@@ -3717,8 +3717,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     event: isBuddyCompleting ? "buddy_marked_complete" : "completed",
     from_status: "in_progress", to_status: finalStatus,
     metadata: isBuddyCompleting ? { disputeWindowH, disputeWindowExpiresAt } : {},
-  });
-
+  }); await settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus, nowMs }); return res.json({ ok: true, status: finalStatus }); });
+/** Everything that follows a session's end, for /complete and for the safety exit alike: one copy, so the other person cannot tell the two apart. */ async function settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus, nowMs }: EndedSession): Promise<void> {
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
   const { data: profRow } = await serviceClient
     .from("rent_buddy_profiles")
@@ -3759,11 +3759,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
 
   if (isBuddyCompleting) {
     void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_pending_confirmation",
-      `Session finished! Traveler has ${disputeWindowH}h to review or raise a dispute.`);
-    void emitBookingCard(serviceClient, bookingId, auth.user.id, "completed_pending_traveler_confirmation");
+      `Session finished! Traveler has ${disputeWindowH}h to review or raise a dispute.`)
+      .then(() => emitBookingCard(serviceClient, bookingId, auth.user.id, "completed_pending_traveler_confirmation")); // after the message, always: the order must not depend on how the session ended
   } else {
-    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_completed", "Booking completed — hope you had a great time!");
-    void emitBookingCard(serviceClient, bookingId, auth.user.id, "completed");
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_completed", "Booking completed — hope you had a great time!")
+      .then(() => emitBookingCard(serviceClient, bookingId, auth.user.id, "completed"));
   }
 
   // Await invalidation before response — active_booking state changed for both parties
@@ -3877,8 +3877,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
         .is("archived_at", null);
     }
   }
-  return res.json({ ok: true, status: finalStatus });
-});
+  // /complete waits for this and then answers; /safety/end-early answers without waiting.
+}
 
 // ── Bookings — Telegraph thread ───────────────────────────────────────────────
 // POST /api/rent-a-buddy/bookings/:bookingId/thread
@@ -4195,12 +4195,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/confirm-cash", async (req, res) =
       return res.json({ ok: true, disputed: false, notDisputable: true, currentStatus: b.status });
     }
 
-    const { error: cashDisputeInsertErr } = await serviceClient.from("rent_buddy_disputes").insert({
+    const { data: cashDispute, error: cashDisputeInsertErr } = await serviceClient.from("rent_buddy_disputes").insert({
       booking_id: bookingId,
       raised_by: auth.user.id,
       reason: "cash_balance_disagreement",
       status: "open",
-    });
+    }).select("id").maybeSingle();
     if (cashDisputeInsertErr) {
       // The booking IS disputed now; an admin must still be able to find the
       // case. Reported loudly rather than swallowed, which is what a resolved
@@ -4216,7 +4216,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/confirm-cash", async (req, res) =
     recordBookingEvent(serviceClient, req.log, {
       booking_id: bookingId, actor_user_id: auth.user.id, event: "dispute_opened",
       from_status: b.status, to_status: "disputed",
-      metadata: { reason: "cash_balance_disagreement", source: "confirm_cash" },
+      metadata: { reason: "cash_balance_disagreement", source: "confirm_cash", dispute_id: (cashDispute as any)?.id ?? null },
     });
 
     return res.json({ ok: true, disputed: true });
@@ -4848,17 +4848,17 @@ router.post("/rent-a-buddy/bookings/:bookingId/report", async (req, res) => {
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
 
-  await serviceClient.from("rent_buddy_disputes").insert({
+  const { error: reportErr } = await serviceClient.from("rent_buddy_support_reports").insert({ // confidential: never a rent_buddy_disputes row, which both people can read
     booking_id: bookingId,
-    raised_by: auth.user.id,
-    reason,
+    reporter_id: auth.user.id,
+    ...confidentialReportContent(reason, details, party.isTraveler),
     status: "open",
-  });
+  }); if (reportErr) return sendError(res, "db_error", reportErr.message); // never ok:true over a report that did not land
 
-  if (details) {
+  if (typeof details === "string" && details) {
     await scanForPolicyViolations({
       sc: serviceClient,
-      text: details,
+      text: storable(details),
       sourceType: "report",
       bookingId,
       reporterUserId: auth.user.id,
@@ -5044,7 +5044,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/dispute", async (req, res) => {
   const { bookingId } = req.params;
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("traveler_id, buddy_id")
+    .select("traveler_id, buddy_id, status")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -5052,15 +5052,15 @@ router.get("/rent-a-buddy/bookings/:bookingId/dispute", async (req, res) => {
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
 
-  const { data: dispute } = await serviceClient
-    .from("rent_buddy_disputes")
-    .select("id, reason, status, resolution_note, resolved_at, created_at")
-    .eq("booking_id", bookingId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // Every dispute row of the booking, and the events that say which of them
+  // moved it. Taking the newest row first and asking afterwards whether the
+  // caller may see it let a report of an earlier release hide a real dispute.
+  // A failed read is an error, never "there is no dispute".
+  const [rows, moves] = await readDisputeEvidence(serviceClient, bookingId);
+  const disputeReadErr = rows.error ?? moves.error;
+  if (disputeReadErr) return sendError(res, "db_error", disputeReadErr.message);
 
-  return res.json({ dispute: dispute ?? null });
+  return res.json({ dispute: partyDispute(rows.data ?? [], moves.data ?? [], (booking as any).status, auth.user.id) });
 });
 
 router.get("/rent-a-buddy/bookings/:bookingId/refund-eligibility", async (req, res) => {
@@ -5204,36 +5204,36 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
     response: checkinResponse ?? null,
   }); if (checkinErr) { req.log?.error?.({ err: checkinErr, bookingId, checkinType }, "rent_buddy_safety_checkins insert failed"); return res.status(500).json({ error: "db_error", message: "Could not record the check-in." }); }  // never ok:true over a check-in that did not land
 
-  const distressResponses = ["uncomfortable", "end_early", "contact_support", "start_safe_return"];
-  if (distressResponses.includes(checkinResponse ?? "") || distressResponses.includes(checkinType)) {
-    // target_user_id is what the repeat-abuse scanner counts by
-    // (run-risk-scan skips every row whose target is falsy), so without it the
-    // `repeated_distress_checkins` threshold could never fire. The target is the
-    // COUNTER-PARTY: the person raising distress is not the subject of it.
-    //
-    // EXCEPT for an "end_early" signal, which stays untargeted for the same
-    // reason the end-early endpoint does — finishing early is ambiguous
-    // (illness, weather, a changed schedule) and naming the other party would
-    // manufacture an accusation out of a often-blameless event. Better an
-    // uncounted signal than a wrong one.
-    //
-    // buddyUserId is the EMPTY STRING when the buddy profile is missing, and the
-    // column is an FK to profiles.id, so it is coerced to null rather than "".
-    const ambiguousEndEarly =
-      checkinResponse === "end_early" || checkinType === "end_early";
-    const counterparty = party.isBuddy
-      ? ((booking as any).traveler_id as string | null)
-      : (party.buddyUserId || null);
-
-    await serviceClient.from("rent_buddy_safety_events").insert({
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      target_user_id: ambiguousEndEarly ? null : (counterparty ?? null),
-      event_type: "comfort_check_distress",
-      event_status: "open",
-      metadata: { checkin_type: checkinType, response: checkinResponse },
-    });
-  }
+  // Which check-ins mean distress, and the alert they make, is one list for this
+  // route and POST …/check-in (lib/rentBuddyDistress.ts).
+  //
+  // target_user_id is what the repeat-abuse scanner counts by
+  // (run-risk-scan skips every row whose target is falsy), so without it the
+  // `repeated_distress_checkins` threshold could never fire. The target is the
+  // COUNTER-PARTY: the person raising distress is not the subject of it.
+  //
+  // EXCEPT for an "end_early" signal, which stays untargeted for the same
+  // reason the end-early endpoint does — finishing early is ambiguous
+  // (illness, weather, a changed schedule) and naming the other party would
+  // manufacture an accusation out of a often-blameless event. Better an
+  // uncounted signal than a wrong one.
+  //
+  // The answer is about the check-in, which is stored. An alert that could not
+  // be stored does not change it: the server logs that loudly and tries again
+  // from memory every few seconds (storeSafetyAlert), because the person has no
+  // button that would send the alert alone.
+  //
+  // The other route made no alert at all until 2026-12-18, whatever the person
+  // had said there. Both keep the answer they always gave: this one ok:true, the
+  // other one the stored check-in. Neither waits longer than three seconds for
+  // the alert.
+  await alertOnDistress(serviceClient, req.log, {
+    bookingId,
+    booking,
+    actorId: auth.user.id,
+    type: checkinType,
+    response: checkinResponse,
+  });
 
   return res.json({ ok: true });
 });
@@ -5256,29 +5256,29 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", async (req, 
   if (!party) return;
 
   // The safety event is written FIRST and its failure is fatal: this row is the
-  // only notification anyone gets. There is no push and no page — the sole
-  // consumer is the admin queue behind GET /admin/safety/events?status=open. If
+  // alert. Administrators read it in GET /admin/safety/events?status=open, and
+  // the notice that tells them to look is made from it (buddySafetyAlertNotifier). If
   // it does not land, nobody has been told, and answering {ok:true} would tell a
   // traveller who has just said they feel unsafe that the safety team is on it.
   //
   // supabase-js RESOLVES on a rejected write rather than throwing, so this has to
   // be an explicit error check; a try/catch around it would be dead code.
-  const { error: safetyEventError } = await serviceClient
+  const alertId = randomUUID(); const { error: safetyEventError } = await serviceClient
     .from("rent_buddy_safety_events")
-    .insert({
+    .insert({ id: alertId,
       booking_id: bookingId,
       actor_user_id: auth.user.id,
       event_type: "feel_unsafe",
       event_status: "open",
-      metadata: req.body ?? {},
+      metadata: storable(req.body ?? {}),
     });
-  if (safetyEventError) return sendError(res, "db_error", safetyEventError.message);
+  if (safetyEventError) return sendError(res, "db_error", safetyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
 
   // Secondary: flags the booking for the same admin queue. Also checked, because
   // a booking left un-flagged is one the queue cannot correlate.
   const { error: bookingFlagError } = await serviceClient
     .from("rent_buddy_bookings")
-    .update({ safety_status: "uncomfortable", updated_at: new Date().toISOString() })
+    .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
     .eq("id", bookingId);
   if (bookingFlagError) return sendError(res, "db_error", bookingFlagError.message);
 
@@ -5296,7 +5296,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
   // guard is impossible without reading the column.
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("traveler_id, buddy_id, status")
+    .select("traveler_id, buddy_id, status, category, telegraph_thread_id, stay_connected_traveler, stay_connected_buddy")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -5322,7 +5322,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
   //   disputed / no_show_pending — an adjudication is in flight and the admin
   //     route and the sweeper own the outcome.
   if ((booking as any).status !== "in_progress") {
-    return res.status(409).json({
+    const kept = await keptReasonAfterTheEnd({ serviceClient, bookingId, actorId: auth.user.id, status: (booking as any).status, words: req.body, log: req.log, res }); if (kept === "answered") return; return res.status(409).json({ ...kept,
       error: "invalid_transition",
       message: `Cannot end a booking in status '${(booking as any).status}'. Only an in-progress session can be ended early.`,
       currentStatus: (booking as any).status,
@@ -5361,15 +5361,15 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
     return res.status(500).json({ error: "update_failed" });
   }
   if (!updated || (updated as any[]).length === 0) {
-    // Lost the race — something else moved the booking after our read.
-    return res.status(409).json({
+    // Lost the race — something else moved the booking after our read. What the person says is kept all the same.
+    const kept = await keptReasonAfterTheEnd({ serviceClient, bookingId, actorId: auth.user.id, status: null, words: req.body, log: req.log, res }); if (kept === "answered") return; return res.status(409).json({ ...kept,
       error: "invalid_transition",
       message: "The booking changed state. Refresh and try again.",
     });
-  }
+  } const alertId = exitAlertId(bookingId, auth.user.id); exitsBeingStored.add(alertId); recordSafetyExit({ serviceClient, booking, bookingId, auth, isBuddyCompleting: party.isBuddy, disputeWindowH, finalStatus, nowMs }, disputeWindowExpiresAt, req.log); // not awaited: the exit never waits for what the other person is told
 
   // The safety event is the point of this endpoint, so it is written even if the
-  // audit row below fails.
+  // audit row fails.
   //
   // target_user_id is deliberately left NULL. Ending early is genuinely
   // ambiguous — illness, weather, a changed schedule, or the counter-party's
@@ -5381,28 +5381,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
   // never checked, so a failure of THIS row was silent too — the endpoint's whole
   // point vanishing while it answered {ok:true}. supabase-js resolves on a
   // rejected write, so the check has to be explicit.
-  const { error: endEarlyEventError } = await serviceClient
-    .from("rent_buddy_safety_events")
-    .insert({
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      event_type: "end_early",
-      event_status: "open",
-      metadata: req.body ?? {},
-    });
-  if (endEarlyEventError) return sendError(res, "db_error", endEarlyEventError.message);
-
-  // Every other transition in this file writes a booking event; this one did not,
-  // which is what made the abuse above silent. Fire-and-forget: an audit failure
-  // must never block a safety exit.
-  recordBookingEvent(serviceClient, req.log, {
+  // The session is over either way. An alert that is refused, or not stored within
+  // three seconds, is tried again from memory, and the person may press again:
+  // keptReasonAfterTheEnd (at the foot) then stores it.
+  const alert = await storeSafetyAlert(serviceClient, req.log, {
+    id: alertId,
     booking_id: bookingId,
     actor_user_id: auth.user.id,
-    event: "ended_early",
-    from_status: "in_progress",
-    to_status: finalStatus,
-    metadata: party.isBuddy ? { disputeWindowH, disputeWindowExpiresAt } : {},
-  });
+    event_type: "end_early", metadata: storable(req.body ?? {}),
+  }).finally(() => exitsBeingStored.delete(alertId));
+  if (alert === "kept") return exitReportNotStored(res, finalStatus);
+
+  // The booking event, and the message, card, notification and counters that an
+  // ordinary completion has, were started right after the status changed
+  // (recordSafetyExit, at the foot), also when the safety event above failed:
+  // the other person sees the new status either way, and a completion without
+  // its usual signs would tell them that the safety exit was used. Owner,
+  // 2026-12-18: reports are confidential. Nothing here waits for them, and
+  // their failure is logged, because a safety exit must never be delayed or
+  // refused over a notice. The stored event keeps its own name, "ended_early",
+  // for administrators and for the person who left; toPartyBookingEvent shows
+  // the other person the ordinary completion. The other person is not told that
+  // anybody used a safety button, in any answer of this file.
 
   return res.json({ ok: true, status: finalStatus });
 });
@@ -5452,9 +5452,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   // record that a traveller used the duress phrase, and it is checked for the
   // same reason as feel-unsafe: a discarded error meant the phrase was triggered,
   // nothing was recorded, and the traveller still saw the reassuring prompt.
-  const { error: emergencyEventError } = await serviceClient
+  const alertId = randomUUID(); const { error: emergencyEventError } = await serviceClient
     .from("rent_buddy_safety_events")
-    .insert({
+    .insert({ id: alertId,
       booking_id: bookingId,
       actor_user_id: auth.user.id,
       target_user_id: emergencyTargetUserId,
@@ -5462,11 +5462,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
       event_status: "open",
       metadata: { phrase: "I need to check my passport" },
     });
-  if (emergencyEventError) return sendError(res, "db_error", emergencyEventError.message);
+  if (emergencyEventError) return sendError(res, "db_error", emergencyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
 
   const { error: checkRequestedError } = await serviceClient
     .from("rent_buddy_bookings")
-    .update({ safety_status: "check_requested", updated_at: new Date().toISOString() })
+    .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
     .eq("id", bookingId);
   if (checkRequestedError) return sendError(res, "db_error", checkRequestedError.message);
 
@@ -6764,8 +6764,8 @@ router.get("/rent-a-buddy/admin/reviews", async (req, res) => {
     .order("created_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
-  if (error) return sendError(res, "db_error", error.message);
-  return res.json({ reviews: data ?? [], total: count ?? 0, page });
+  if (error) return sendError(res, "db_error", error.message); const notes = await readReviewNotes(serviceClient, data ?? [], admin.userId); if (!notes) return sendError(res, "db_error", "The private notes of these reviews could not be read.", { exposeDetail: true });
+  return res.json({ reviews: notes, total: count ?? 0, page });
 });
 
 router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
@@ -6794,8 +6794,8 @@ router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
   if (dateFrom) query = query.gte("booking_date", dateFrom);
   if (dateTo) query = query.lte("booking_date", dateTo);
 
-  const { data, count } = await query;
-  return res.json({ bookings: (data ?? []).map(mapBooking), total: count ?? 0 });
+  const [{ data, count }, own] = await Promise.all([query, ownBookingIds(req, serviceClient, admin.userId)]);
+  return res.json({ bookings: (data ?? []).map((b: any) => mapAdminBooking(b, own)), total: count ?? 0 });
 });
 
 router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
@@ -6818,9 +6818,9 @@ router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
 
   const totalRevenueUsd = (revenueData ?? []).reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
 
-  const [{ data: bookingsForBreakdown }, { count: openFlagsCount }] = await Promise.all([
+  const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return; const [{ data: bookingsForBreakdown }, { count: openFlagsCount }] = await Promise.all([
     serviceClient.from("rent_buddy_bookings").select("status, city, category"),
-    serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"),
+    leaveOutOwnCases(serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"), own, FLAG_PEOPLE),
   ]);
 
   const statusMap: Record<string, number> = {};
@@ -6870,9 +6870,9 @@ router.get("/rent-a-buddy/admin/safety/flags", async (req, res) => {
     .range((page - 1) * limit, page * limit - 1);
 
   if (severity) query = query.eq("severity", severity);
-  if (status)   query = query.eq("status", status);
+  if (status)   query = query.eq("status", status); const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return;
 
-  const { data, count } = await query;
+  const { data, count, error } = await leaveOutOwnCases(query, own, FLAG_PEOPLE); if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_policy_flags", "reporter_user_id", (q) => q.eq("status", "open"));
   return res.json({ flags: data ?? [], total: count ?? 0 });
 });
 
@@ -6884,10 +6884,10 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   await serviceClient.from("rent_buddy_policy_flags").update({
     status: "dismissed",
@@ -6916,8 +6916,8 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
     .from("rent_buddy_policy_flags")
     .select("*")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   const f = flag as any;
 
@@ -7026,10 +7026,10 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id")
     .eq("id", flagId)
-    .maybeSingle();
-  if (!flag) return res.status(404).json({ error: "not_found" });
+    .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
+  if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
   await serviceClient.from("rent_buddy_policy_flags").update({
     status: "escalated",
@@ -7053,19 +7053,17 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
 router.get("/rent-a-buddy/admin/safety/events", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient } = admin;
+  const { sc: serviceClient, userId: adminId } = admin;
 
-  const page = Math.max(1, Number(req.query.page) || 1);
-  const limit = 50;
-  const status = (req.query.status as string) ?? "open";
-
-  let query = serviceClient
-    .from("rent_buddy_safety_events")
-    .select("*", { count: "exact" })
-    .order("created_at", { ascending: false })
-    .range((page - 1) * limit, page * limit - 1);
-
-  if (status) query = query.eq("event_status", status);
+  // The most urgent kind first, then the newest; a page goes on from the last
+  // alert shown (lib/rentBuddySafetyAlerts.ts). Taking and closing an alert, and
+  // the number of open ones, are in routes/rentABuddySafetyAlerts.ts.
+  const status = ((req.query.status as string) || "open") as SafetyAlertStatus;
+  const after = parseAlertCursor(req.query.after);
+  if (!SAFETY_ALERT_STATUSES.includes(status)) {
+    return sendError(res, "invalid_payload", `status must be one of: ${SAFETY_ALERT_STATUSES.join(", ")}.`);
+  }
+  if (req.query.after && !after) return sendError(res, "invalid_payload", "after must be a cursor this list gave.");
 
   // FAIL LOUD. This is the queue an admin works emergencies out of. With the
   // error unbound, an unreadable rent_buddy_safety_events resolved to
@@ -7073,15 +7071,17 @@ router.get("/rent-a-buddy/admin/safety/events", async (req, res) => {
   // is exactly what a healthy queue looks like, so nobody would go looking, and
   // triggered emergency phrases would sit unread behind a reassuring screen.
   // An empty list must mean the table was read and is empty.
-  const { data, count, error } = await query;
-  if (error) {
+  try {
+    const { own, ...page } = await listSafetyAlerts(serviceClient, { status, adminId, after }); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_safety_events", "actor_user_id", (q) => q.neq("event_status", "resolved"));
+    await logSafetyAlertAccess(serviceClient, req.log, adminId, page.events.map((e) => e.id), "read");
+    return res.json(page);
+  } catch (err) {
     req.log?.error(
-      { err: error.message, status },
+      { err: (err as any)?.cause ?? err, status },
       "rent_buddy_safety_events queue read failed — refusing to render an empty queue",
     );
     return sendError(res, "db_error", "Safety event queue is unavailable", { exposeDetail: true });
   }
-  return res.json({ events: data ?? [], total: count ?? 0 });
 });
 
 // ── Admin — User limits ───────────────────────────────────────────────────────
@@ -7434,7 +7434,7 @@ router.get("/rent-a-buddy/me/eligibility", async (req, res) => {
     ageOk,
     phoneVerified,
     idVerified,
-    riskStatus,
+    riskStatus: partyRiskStatus(riskStatus),
     disclaimers: {
       main: DISCLAIMER_MAIN,
       adultService: DISCLAIMER_ADULT_SERVICE,
@@ -7624,7 +7624,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
   if (!targetUserId) return res.status(400).json({ error: "invalid_payload", message: "targetUserId required" });
 
   const { data: booking } = await serviceClient
-    .from("rent_buddy_bookings").select("id, traveler_id, buddy_id, status, safety_status")
+    .from("rent_buddy_bookings").select("id, traveler_id, buddy_id, status")
     .eq("id", bookingId).maybeSingle();
 
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -7643,12 +7643,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
 
   const bStatus = (booking as any).status;
   if (bStatus === "disputed") {
-    return res.status(403).json({ error: "consent_blocked", message: "Tagging consent is paused while this booking is disputed." });
+    return res.status(403).json({ error: "consent_blocked", message: TAG_CONSENT_UNAVAILABLE });
   }
-  const safetyStatus = (booking as any).safety_status;
-  if (safetyStatus === "emergency") {
-    return res.status(403).json({ error: "consent_blocked", message: "Tagging consent is paused due to an active safety flag." });
-  }
+  // The safety flag is deliberately not read here: any answer that depended on it
+  // would tell the caller that the other person used the safety exit. The request
+  // is stored like any other and stays `pending`; nothing announces it to its
+  // target, and /approve refuses it when that target used the safety exit.
 
   // This row IS the consent record, including a `declined` one. An unreadable
   // rent_buddy_tag_consents resolves as `{ data: null }`, indistinguishable
@@ -7697,7 +7697,7 @@ router.post("/rent-a-buddy/tag-consents/:consentId/approve", async (req, res) =>
 
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
-
+  if (await refuseTagAfterSafetyExit(serviceClient, (consent as any).booking_id, user.id, res)) return;
   await serviceClient.from("rent_buddy_tag_consents").update({
     consent_status: "approved", resolved_at: new Date().toISOString(),
   }).eq("id", consentId);
@@ -7822,7 +7822,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/support/report", async (req, res)
     booking_id: bookingId,
     reporter_id: user.id,
     category,
-    details: details ?? null,
+    details: storable(details ?? null),
     status: "open",
     template_id: templateRow ? (templateRow as any).id : null,
   }).select("id, booking_id, reporter_id, category, details, status, template_id, resolved_at, created_at, updated_at").maybeSingle(); // never admin_notes (D-B-RESNOTE)
@@ -7880,9 +7880,9 @@ router.get("/rent-a-buddy/admin/support/reports", async (req, res) => {
     .order("created_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
-  if (status) query = query.eq("status", status);
-  const { data, count, error } = await query;
-  if (error) return sendError(res, "db_error", error.message);
+  if (status) query = query.eq("status", status); const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_support_reports"); if (!own) return;
+  const { data, count, error } = await leaveOutOwnCases(query, own, SUPPORT_PEOPLE);
+  if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_support_reports", "reporter_id", (q) => q.in("status", ["open", "in_review"]));
   return res.json({ reports: data ?? [], total: count ?? 0 });
 });
 
@@ -7906,7 +7906,7 @@ router.patch("/rent-a-buddy/admin/support/reports/:reportId", async (req, res) =
   if (status) patch.status = status;
   if (adminNotes !== undefined) patch.admin_notes = adminNotes;
   if (status === "resolved" || status === "closed") patch.resolved_at = new Date().toISOString();
-
+  if (await isOwnSupportReport(req, res, serviceClient, admin.userId, reportId)) return;
   const { error: updateErr } = await serviceClient
     .from("rent_buddy_support_reports")
     .update(patch)
@@ -7942,7 +7942,7 @@ router.get("/rent-a-buddy/admin/risk-review", async (req, res) => {
   const { data, count, error } = await serviceClient
     .from("rent_buddy_profiles")
     .select("id, user_id, display_name, city, risk_review_status, risk_review_note, risk_reviewed_at", { count: "exact" })
-    .eq("risk_review_status", status)
+    .eq("risk_review_status", status).neq("user_id", admin.userId) // what other people's reports made of an administrator is a colleague's to judge
     .order("risk_reviewed_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
   if (error) return sendError(res, "db_error", error.message);
@@ -8039,8 +8039,8 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
         error:      "scan_incomplete",
         message:    `Risk scan aborted: safety events for "${pt.eventType}" could not be read. No clean result is implied.`,
         eventType:  pt.eventType,
-        flagged,
-        skipped,
+        flagged: flagged.filter((f) => f.userId !== admin.userId),
+        skipped: skipped.filter((s) => s.userId !== admin.userId),
         scannedAt:  now.toISOString(),
       });
     }
@@ -8119,7 +8119,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
     }
   }
 
-  return res.json({ ok: true, flagged, skipped, scannedAt: now.toISOString() });
+  const others = (r: { userId: string }) => r.userId !== admin.userId; return res.json({ ok: true, flagged: flagged.filter(others), skipped: skipped.filter(others), scannedAt: now.toISOString() }); // never what was reported about oneself
 });
 
 // ── Training checklist ─────────────────────────────────────────────────────────
@@ -8293,7 +8293,7 @@ router.get("/rent-a-buddy/admin/bookings/:bookingId/sensitive", async (req, res)
     .eq("id", bookingId)
     .maybeSingle();
 
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  if (!booking) return res.status(404).json({ error: "not_found" }); const own = await ownBookingIds(req, serviceClient, userId);
 
   await serviceClient.from("rent_buddy_admin_access_logs").insert({
     admin_id: userId,
@@ -8313,7 +8313,7 @@ router.get("/rent-a-buddy/admin/bookings/:bookingId/sensitive", async (req, res)
       bookingDate: b.booking_date,
       notes: b.notes,
       status: b.status,
-      safetyStatus: b.safety_status,
+      ...adminSafetyStatus(b, own),
       paymentMode: b.payment_mode,
       totalUsd: b.total_usd,
       cashBalanceUsd: b.cash_balance_usd,
@@ -8975,7 +8975,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/events", async (req, res) => {
 
   const { data: events } = await serviceClient
     .from("buddy_booking_events")
-    .select("id, event, from_status, to_status, metadata, created_at")
+    .select("id, actor_user_id, event, from_status, to_status, metadata, created_at")
     .eq("booking_id", bookingId)
     .order("created_at", { ascending: true });
 
@@ -8984,7 +8984,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/events", async (req, res) => {
     (e: any) => !(e.metadata as any)?.visibility || (e.metadata as any).visibility !== "admin_only"
   );
 
-  return res.json({ events: publicEvents });
+  return res.json({ events: publicEvents.flatMap((e: any) => toPartyBookingEvent(e, auth.user.id)) });
 });
 
 // ── Booking change-request endpoints (time / service / price / date) ──────────
@@ -9481,6 +9481,298 @@ export function toPartySupportReport(r: any) {
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
 import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,acceptLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js';
+
+// ── Confidential safety reports (owner, 2026-12-18), appended at the foot so every cited line keeps its number ──
+// "Keep safety reports confidential. Only authorized administrators may see the
+// reporter's identity and report contents." What the other person on a booking
+// must know in order to act (a dispute, a no-show claim, the end of a session)
+// stays; everything else a party-facing answer says is built from an ALLOWLIST.
+
+/** The administrator's booking row: what a party sees, plus the safety flag. Only behind requireAdmin. */
+function mapAdminBooking(row: any, own: ReadonlySet<string> | null) {
+  return { ...mapBooking(row), ...adminSafetyStatus(row, own) };
+}
+
+/** The one sentence for a booking on which tagging is closed. */
+const TAG_CONSENT_UNAVAILABLE = "Tagging consent is not available for this booking right now.";
+
+/** A risk level is shown to the person only when it stops them; `watch` and `limited` are for administrators. */
+function partyRiskStatus(status: unknown): string {
+  return status === "suspended" || status === "under_review" ? status : "normal";
+}
+
+/**
+ * POST /bookings/:id/report as a rent_buddy_support_reports row, which only the
+ * administrators' support queue reads. `category` is an enum and the app sends
+ * sentences, so the reason is kept word for word in `details`.
+ */
+function confidentialReportContent(reason: unknown, details: unknown, byTraveler: boolean): { category: string; details: string } {
+  const words = (v: unknown) => storable(v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+  const said = words(reason).trim() ? words(reason) : "other";
+  const text = words(details);
+  // A Map, not an object: "constructor" is a word a person may send, not a category.
+  const category = new Map([
+    ["harassment", "harassment"],
+    ["cash_balance_disagreement", "cash_dispute"],
+    ["route_violation", "route_changed"],
+    ["no_show", byTraveler ? "buddy_no_show" : "traveler_no_show"],
+  ]).get(said) ?? "other";
+  return { category, details: text ? `[${said}] ${text}` : `[${said}]` };
+}
+
+/**
+ * A person's own words as PostgreSQL can keep them. It refuses a NUL character,
+ * and half of an emoji cut off by a length limit, in `text` and in `jsonb` alike,
+ * and then the whole report is lost over one unreadable character.
+ */
+function storable<T>(value: T): T {
+  const clean = (v: any): any =>
+    typeof v === "string" ? v.replaceAll("\0", "").replace(/\p{Surrogate}/gu, "\uFFFD")
+      : Array.isArray(v) ? v.map(clean)
+        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]))
+          : v;
+  return clean(value);
+}
+
+/** Dispute reasons the other person needs in order to answer. Any other reason is an allegation: it reads "other". */
+const PARTY_DISPUTE_REASONS: readonly string[] = ["cash_balance_disagreement", "no_show", "route_violation"];
+
+function partyDisputeReason(reason: unknown, raisedBy: unknown, callerId: string): unknown {
+  return raisedBy === callerId || PARTY_DISPUTE_REASONS.includes(reason as string) ? reason : "other";
+}
+
+/** All dispute rows of a booking, and the events that moved it into dispute, newest first. */
+function readDisputeEvidence(client: any, bookingId: string): Promise<[any, any]> {
+  return Promise.all([
+    client
+      .from("rent_buddy_disputes")
+      .select("id, raised_by, reason, status, resolution_note, resolved_at, created_at")
+      .eq("booking_id", bookingId)
+      .order("created_at", { ascending: false }),
+    client
+      .from("buddy_booking_events")
+      .select("actor_user_id, event, metadata, created_at")
+      .eq("booking_id", bookingId)
+      .in("event", ["dispute_opened", "no_show_escalated"])
+      .order("created_at", { ascending: false }),
+  ]);
+}
+
+/**
+ * The booking's dispute as one party may read it. Until 2026-12-18 a report was
+ * stored in the same table. Such a row never moved its booking to `disputed`,
+ * and only its author may know of it.
+ *
+ * The dispute is the row that an event says moved the booking. A cash dispute's
+ * event did not name its row before 2026-12-18, so that one is matched by who
+ * raised it and why. When no event is left (it is written without waiting), the
+ * caller's own rows are preferred: showing the other person's could reveal a report.
+ */
+function partyDispute(rows: any[], moves: any[], bookingStatus: string, callerId: string) {
+  for (const move of moves) {
+    const id = move.metadata?.dispute_id;
+    const reason = move.event === "no_show_escalated" ? "no_show" : move.metadata?.reason;
+    const moved = rows.find((d) => (id ? d.id === id : d.raised_by === move.actor_user_id && d.reason === reason));
+    if (moved) return toPartyDispute(moved, callerId);
+  }
+  const settled = (d: any) => d.status === "resolved" || d.status === "closed";
+  const mine = (d: any) => d.raised_by === callerId;
+  const found = bookingStatus === "disputed"
+    ? rows.find((d) => !settled(d) && mine(d)) ?? rows.find((d) => !settled(d))
+    : rows.find(settled) ?? rows.find(mine);
+  return found ? toPartyDispute(found, callerId) : null;
+}
+
+/** One dispute row for a party: never who raised it. */
+function toPartyDispute(d: any, callerId: string) {
+  return {
+    id: d.id,
+    reason: partyDisputeReason(d.reason, d.raised_by, callerId),
+    status: d.status,
+    resolution_note: d.resolution_note ?? null,
+    resolved_at: d.resolved_at ?? null,
+    created_at: d.created_at,
+  };
+}
+
+const QUOTE_EVENT_KEYS = ["bookingId", "offerId", "buddyId", "quoteVersion", "generation", "totalMinor", "currency", "action", "expiresAt", "recordedAt"];
+const COMPLETION_EVENT_KEYS = ["disputeWindowH", "disputeWindowExpiresAt"];
+const CHANGE_EVENT_KEYS = ["change_request_id", "change_field", "proposed_value", "decision", "response_note"];
+/**
+ * Every booking event a party may read, with the metadata keys it may carry. An
+ * event or a key that is not here is not shown: a new one has to be added on
+ * purpose (src/test/rentBuddySafetyReportPrivacy.test.ts names the writers).
+ */
+export const PARTY_BOOKING_EVENTS: Readonly<Record<string, readonly string[]>> = {
+  request_created: ["city", "category", "durationH"],
+  request_expired: [],
+  accepted: [],
+  declined: ["decline_reason"],
+  changes_suggested: ["proposed_date", "proposed_time", "proposed_duration_h", "proposed_location", "message"],
+  change_request_raised: CHANGE_EVENT_KEYS,
+  change_request_approved: CHANGE_EVENT_KEYS,
+  change_request_declined: CHANGE_EVENT_KEYS,
+  appointment_accept: QUOTE_EVENT_KEYS,
+  appointment_confirm: QUOTE_EVENT_KEYS,
+  appointment_withdraw: QUOTE_EVENT_KEYS,
+  appointment_release: QUOTE_EVENT_KEYS,
+  cancelled_by_traveler: ["hoursUntil", "cancellation_reason"],
+  cancelled_by_buddy: ["hoursUntil", "cancellation_reason"],
+  verified_meetup: ["seconds", "totalMinor", "generation"],
+  started: [],
+  buddy_marked_complete: COMPLETION_EVENT_KEYS,
+  completed: COMPLETION_EVENT_KEYS,
+  ended_early: COMPLETION_EVENT_KEYS,
+  traveler_confirmed: [],
+  auto_completed: ["reason"],
+  rebook_created: ["original_booking_id"],
+  no_show_reported: ["reported_by", "grace_expires_at"],
+  no_show_escalated: ["reason"],
+  dispute_opened: ["reason", "source"],
+};
+
+/** An array, so that `flatMap` drops an event that is not for a party. */
+function toPartyBookingEvent(e: any, callerId: string): any[] {
+  const keys = Object.hasOwn(PARTY_BOOKING_EVENTS, e.event) ? PARTY_BOOKING_EVENTS[e.event]! : null;
+  if (!keys) return [];
+  const metadata: Record<string, unknown> = {};
+  for (const key of keys) if (e.metadata && key in e.metadata) metadata[key] = e.metadata[key];
+  if (e.event === "dispute_opened") metadata.reason = partyDisputeReason(metadata.reason, e.actor_user_id, callerId);
+  // `ended_early` is written by the safety exit alone, so its name says that a
+  // safety report was made. The other person reads the ordinary completion.
+  const event = e.event !== "ended_early" || e.actor_user_id === callerId ? e.event
+    : e.to_status === "completed" ? "completed" : "buddy_marked_complete";
+  return [{ id: e.id, event, from_status: e.from_status ?? null, to_status: e.to_status ?? null, metadata, created_at: e.created_at }];
+}
+
+/** What settleEndedSession needs. `auth` is the person who ended the session. */
+type EndedSession = {
+  serviceClient: any;
+  booking: any;
+  bookingId: string;
+  auth: { user: { id: string } };
+  isBuddyCompleting: boolean;
+  disputeWindowH: number;
+  finalStatus: string;
+  nowMs: number;
+};
+
+/**
+ * The safety exit, after its compare-and-set has ended the session: the booking
+ * event, then everything an ordinary completion does, in the same order. It is
+ * started, not awaited, and cannot throw. The compare-and-set has exactly one
+ * winner across /complete and /safety/end-early, so nothing is sent twice.
+ *
+ * `counted` says that this ending raised completed_count, which endings before
+ * 2026-12-18 did not: resolve-dispute (rentABuddySpec.ts) takes it back.
+ */
+function recordSafetyExit(ended: EndedSession, disputeWindowExpiresAt: string | null, log: RouteLog): void {
+  const { serviceClient, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus } = ended;
+  recordBookingEvent(serviceClient, log, {
+    booking_id: bookingId, actor_user_id: auth.user.id, event: "ended_early",
+    from_status: "in_progress", to_status: finalStatus,
+    metadata: { counted: true, ...(isBuddyCompleting ? { disputeWindowH, disputeWindowExpiresAt } : {}) },
+  });
+  settleEndedSession(ended).catch((err: unknown) => {
+    log?.error?.({ err, bookingId }, "end-early: the notices of the completion were not all sent");
+  });
+}
+
+/**
+ * Keeps a tagging request from taking effect when its target used the safety
+ * exit on that booking. Only that person ever gets this answer, about their own
+ * exit, so it tells the requester nothing: the request stays `pending`, as it
+ * does whenever nobody answers. Declining and removing stay possible.
+ */
+async function refuseTagAfterSafetyExit(client: any, bookingId: string, targetId: string, res: any): Promise<boolean> {
+  const { data, error } = await client
+    .from("rent_buddy_safety_events")
+    .select("id")
+    .eq("booking_id", bookingId)
+    .eq("actor_user_id", targetId)
+    .eq("event_type", "end_early")
+    .limit(1);
+  if (error) {
+    sendPreconditionUnavailable(res, "We could not check this tagging request. Please try again shortly.");
+    return true;
+  }
+  if (!data?.length) return false;
+  res.status(403).json({ error: "consent_blocked", message: TAG_CONSENT_UNAVAILABLE });
+  return true;
+}
+
+/** The safety exits of this process whose alert is being stored right now: a double tap is not a missing report. */
+const exitsBeingStored = new Set<string>();
+
+/** The session has ended, and only the report is missing. The app says both, and sends it again. */
+function exitReportNotStored(res: any, status: string | null): void {
+  res.status(500).json({
+    error: "report_not_stored", ...(status ? { status } : {}),
+    message: "The session has ended. Your report could not be stored yet. Please send it again.",
+  });
+}
+
+/** Sessions that took place and are over, or are being decided. */
+const OVER: readonly unknown[] = ["completed", "completed_pending_traveler_confirmation", "disputed", "no_show_pending"];
+
+/**
+ * "End the session" pressed when the session is no longer running: the person
+ * repeats a press whose report was not stored, or the session ended a moment
+ * before. What they say is stored, once for each person and booking.
+ *
+ * Only the person who used the safety exit and whose report was missing gets an
+ * answer of their own ("answered"). Everybody else gets the refusal the caller
+ * always gave, with `reportStored` about their OWN report, whether the other
+ * person completed the session normally or left through the safety exit: nothing
+ * here may tell them which. So the exit is recognised by the caller's OWN `ended_early` event, and
+ * never by the safety flag of the booking, which the other person can have caused.
+ */
+async function keptReasonAfterTheEnd(press: {
+  serviceClient: any; bookingId: string; actorId: string; status: string | null; words: unknown; log: RouteLog; res: any;
+}): Promise<"answered" | { reportStored?: boolean }> {
+  const { serviceClient, bookingId, actorId, words, log, res } = press;
+  if (press.status !== null && !OVER.includes(press.status)) return {};
+  const id = exitAlertId(bookingId, actorId);
+  if (exitsBeingStored.has(id)) return {};
+  const { data: before, error } = await serviceClient.from("rent_buddy_safety_events").select("id")
+    .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event_type", "end_early").limit(1);
+  if (error) log?.error?.({ err: error, bookingId }, "end-early: it could not be read whether this person's report is stored — it is stored again under the same id");
+  else if (before?.length) return { reportStored: true };
+
+  const alert = await storeSafetyAlert(serviceClient, log, {
+    id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: storable((words as any) ?? {}),
+  });
+  const stored = { reportStored: alert !== "kept" };
+  if (alert === "already") return stored;
+  const { data: exits, error: exitError } = await serviceClient.from("buddy_booking_events").select("to_status")
+    .eq("booking_id", bookingId).eq("actor_user_id", actorId).eq("event", "ended_early").limit(1);
+  if (exitError) log?.error?.({ err: exitError, bookingId }, "end-early: it could not be read who ended the session — the person gets the ordinary refusal");
+  if (!exits?.length) return stored;
+  if (alert === "kept") exitReportNotStored(res, exits[0].to_status ?? null);
+  else res.json({ ok: true, status: exits[0].to_status });
+  return "answered";
+}
+
+/**
+ * The safety flag as this administrator may read it. On a booking of their own it
+ * would say that the other person pressed a safety button, so there it is always
+ * null, with a mark that depends on whose booking it is and on nothing else.
+ * `own` is null when their bookings could not be read: then every flag is left out.
+ */
+function adminSafetyStatus(row: any, own: ReadonlySet<string> | null): { safetyStatus: unknown; safetyStatusHidden?: true } {
+  return own && !own.has(row.id) ? { safetyStatus: row.safety_status } : { safetyStatus: null, safetyStatusHidden: true };
+}
+
+/** True after an answer: this administrator is on the booking of the report, so for them it does not exist; or that is unknown. */
+async function isOwnSupportReport(req: any, res: any, client: any, adminId: string, reportId: string): Promise<boolean> {
+  const own = await ownCasesOr500(req, res, client, adminId, "rent_buddy_support_reports");
+  if (!own) return true;
+  const { data, error } = await client.from("rent_buddy_support_reports").select("id, booking_id, reporter_id").eq("id", reportId).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  if (data && !isOwnCase(data, own, SUPPORT_PEOPLE)) return false;
+  sendError(res, "not_found", "Report not found");
+  return true;
+}
 
 /**
  * The database refused a replacement because an earlier payment is not settled (4392). Failed attempts whose end is still owed

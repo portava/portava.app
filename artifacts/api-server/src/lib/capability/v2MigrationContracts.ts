@@ -167,7 +167,9 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4388_roam_upcoming_cards.sql", "0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343", ["roam_upcoming_panel()"]],
   ["4389_roam_calendar.sql", "2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901", ["roam_calendar()"]],
   ["4390_roam_last_call.sql", "51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f", ["roam_issue_last_call()"]],
+  ["4391_roam_withdrawal_hold.sql", "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", ["roam_my_withdrawals()"]],
   ["4392_rab_refund_reconciliation.sql", "d3931bb03b129054d6082811b508a6674cde988dd9dd34c0ea810b24ebe4534d", ["rab_finance_operator()", "rab_reconcile_refund()", "rent_buddy_payment_refunds.first_sent_at"]],
   ["4393_rab_loss_share.sql", "cf95460ef819d3ac5347bf3cd4cfa6b62930a6892964877968de0ea2d251e7f3", ["rab_buddy_debt()", "rab_close_failed_refund()", "rab_commit_payment()", "rab_finance_decisions", "rab_payout_balance()", "rab_payout_credits()", "rab_refund_covered()", "rab_settle_dispute()", "rab_standing_chargeback()", "rab_write_off_debt()", "rab_write_off_fare_loss()", "rent_buddy_booking_payments.loss_adjustment_minor", "rent_buddy_payment_refunds.given_up_by_hand_minor", "rent_buddy_payment_refunds.given_up_minor", "rent_buddy_payment_refunds.not_repeated_by", "rent_buddy_payment_refunds.paid_outside_minor"]],
   ["4394_rab_single_payout_path.sql", "89255325b3fc66a881a49509257fba867e75e92003ae5c4a6e5e5d021568cfa9", ["rab_payout_reported()", "rab_reconcile_payout()", "rab_refund_fees_owed()"]],
+  ["4395_trail_payment_cancellation.sql", "e27c6d220262de2e18b33571bc14457d2c76c464995ecbfd0f00035d67abe400", ["trail_claim_fare_capture()", "trail_claim_funded_fare()", "trail_fare_due_releases()", "trail_fare_open_payments()", "trail_fare_operator_cancel()", "trail_fare_payer_told()", "trail_fare_pending_payers()", "trail_fare_unreleased()"]],
 ];

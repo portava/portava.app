@@ -6,6 +6,8 @@ export interface RoamParty {
   party: number;
   checkpoint: number;
   deadline: string;
+  /** Set while places are held, or were held, after a member withdrew. */
+  heldUntil?: string | null;
   state:
     | "checked_in"
     | "pending"
@@ -108,6 +110,21 @@ export const searchRoamMedia = (city: string, query: string) =>
       "&query=" +
       encodeURIComponent(query),
   );
+/** The server answered and did not carry out the request. */
+class RoamRefusal extends Error {}
+/** A change was sent but no usable answer came back. It may have taken effect. */
+export class RoamResultUnknown extends Error {
+  constructor() {
+    super("The result is not known. Check the current state before trying again.");
+  }
+}
+async function changing<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    throw err instanceof RoamRefusal ? err : new RoamResultUnknown();
+  }
+}
 async function call<T>(
   path: string,
   body?: object,
@@ -133,17 +150,20 @@ async function call<T>(
       already_bound: "You already filed a backup request.",
       invalid_window: "Check the host window against the outing deadlines.",
     };
-    throw new Error(
+    throw new RoamRefusal(
       messages[error] ??
         "The outing changed. Refresh to check the current state.",
     );
   }
-  if (!response.ok)
-    throw new Error(
-      response.status === 403 || response.status === 404
-        ? "You no longer have access to this outing."
-        : "The outing could not be checked. Refresh before trying again.",
+  if (response.status === 403 || response.status === 404)
+    throw new RoamRefusal("You no longer have access to this outing.");
+  if (!response.ok) {
+    // A server error or a timeout can follow a change that was already saved.
+    const refused = response.status < 500 && response.status !== 408;
+    throw new (refused ? RoamRefusal : Error)(
+      "The outing could not be checked. Refresh before trying again.",
     );
+  }
   return (await response.json()) as T;
 }
 export const openOutingDetail = (id: string, owner: MessagingOwnerRequest) =>
@@ -175,15 +195,21 @@ export const actOnOuting = (
   command: SeatCommand,
 ) =>
   sendDurableRoamAction(outing.id, (key, owner) =>
-    call<{ outcome: string; party?: number }>(
-      `/api/roam/outings/${outing.id}/actions`,
-      { ...command, key, checkpoint: outing.checkpoint },
-      owner,
+    changing(
+      call<{ outcome: string; party?: number }>(
+        `/api/roam/outings/${outing.id}/actions`,
+        { ...command, key, checkpoint: outing.checkpoint },
+        owner,
+      ),
     ),
   );
+/** `current` is null when the viewer may no longer see the outing. */
 export const resolveRoamAction = (viewer: string, outing: string) =>
   resolveDurableRoamAction(viewer, outing, (key, owner) =>
-    call<{ receipt: { outcome: string; party?: number }; current: RoamOuting }>(
+    call<{
+      receipt: { outcome: string; party?: number };
+      current: RoamOuting | null;
+    }>(
       `/api/roam/outings/${outing}/receipts/${key}/resolve`,
       {},
       owner,
@@ -224,6 +250,24 @@ export const openLivePlans = (
   });
 export const myLivePlans = () =>
   call<{ outings: RoamOuting[] }>("/api/roam/my-live-plans");
+export interface RoamWithdrawal {
+  kind: "consent" | "request";
+  id: string;
+  outing: string;
+  checkpoint: number;
+  startsAt: string;
+}
+export async function myRoamWithdrawals(): Promise<{ items: RoamWithdrawal[] }> {
+  const response = await fetchOwnedApi("/api/roam/my-withdrawals");
+  // A server without this route, or with outings switched off, has nothing to list.
+  if (response.status === 404) return { items: [] };
+  if (!response.ok)
+    throw new Error("The withdrawals could not be checked. Try again.");
+  const { items } = (await response.json()) as { items?: unknown };
+  if (!Array.isArray(items))
+    throw new Error("The withdrawals could not be checked. Try again.");
+  return { items: items as RoamWithdrawal[] };
+}
 export const publishLivePlan = (
   id: string,
   postId: string,
@@ -273,6 +317,9 @@ export interface TripPartyReview {
   reviewedCheckpoint: number;
   memberCheckpoint: number | null;
   memberDeadline?: string | null;
+  heldUntil?: string | null;
+  /** The viewer has no current approval but is still counted in the party. */
+  stillCounted?: boolean;
   outing: string;
   meetUntil: string;
   booker: string;
@@ -287,8 +334,10 @@ export const tripOutingPanel = (trip: string) =>
   call<{ choices: TripOutingChoice[]; links: string[] }>(
     `/api/roam/trips/${trip}`,
   );
-export const tripPartyAction = (link: string, command: object) =>
-  call<TripPartyReview>(`/api/roam/trip-links/${link}`, command);
+export const tripPartyAction = (link: string, command: { action: string; [field: string]: unknown }) => {
+  const answer = call<TripPartyReview>(`/api/roam/trip-links/${link}`, command);
+  return command.action === "read" ? answer : changing(answer);
+};
 export type AssistanceLane = "early" | "last";
 export interface RecoveryCard {
   token: string;

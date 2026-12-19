@@ -5,11 +5,9 @@ public.call_participants,release,column: 4339; column-order: 4339,,insert update
 public.compass_served_recommendations,release,column: 4302; column-order: 4302,,upsert
 public.compass_settings,release,trigger: 4261; trigger-enabled: 4261,,upsert
 public.content_trails,PR 827,policy: 4052,,delete insert update
-public.creator_rule_versions,PR 827,grant-relation: 4076,4383,
 public.devices,release,trigger: 4212; trigger-enabled: 4212,,delete insert update
-public.discovery_admin_audit_events,PR 827,trigger: 4048 4053; column: 4053; grant-relation: 4053; trigger-enabled: 4053,4383,
 public.discovery_place_saves,release,trigger: 4355; trigger-enabled: 4355,4086,delete upsert
-public.discovery_shadow_serves,PR 827,column: 4075; column-order: 4075; grant-relation: 4075; trigger: 4075; trigger-enabled: 4075,4383,insert
+public.discovery_shadow_serves,PR 827,column: 4075; column-order: 4075; grant-relation: 4075; trigger: 4075; trigger-enabled: 4075,,insert
 public.event_attendee_states,release,trigger: 4337 4358; trigger-enabled: 4337 4358,,update upsert
 public.event_cohosts,release,trigger: 4358; trigger-enabled: 4358,,delete update upsert
 public.event_join_requests,release,trigger: 4358; trigger-enabled: 4358,,delete update upsert
@@ -29,7 +27,7 @@ public.posts,release,trigger: 4375; trigger-enabled: 4375,4052 4061 4064 4065,de
 public.profile_privacy_settings,PR 827,trigger: 4067 4071; trigger-enabled: 4067 4071,,upsert
 public.push_retry_queue,release,column: 4387; column-order: 4387; trigger: 4387; trigger-enabled: 4387,,insert update
 public.ranking_debug_samples,PR 827,column: 4054; column-order: 4054; constraint: 4054; grant-relation: 4054,,insert
-public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341 4383,
+public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341,
 public.rent_buddy_earnings_entries,release,trigger: 4204; trigger-enabled: 4204,,upsert
 public.rent_buddy_earnings_ledger,release,trigger: 4204; trigger-enabled: 4204,,update upsert
 public.rent_buddy_offers,release,column: 4220 4224; column-order: 4220 4224; trigger: 4220 4221 4224; trigger-enabled: 4220 4221 4224,,insert update

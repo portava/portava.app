@@ -78,7 +78,7 @@ function makeFakeClient(tables: Record<string, FakeTable>) {
       insert(d: Row) { _insert = d; return obj; },
       update(d: Row) { _update = d; return obj; },
       delete() { return obj; },
-      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; },
+      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; }, neq(c: string, v: any) { filters.push((r) => r[c] != null && r[c] !== v); return obj; },
       in(c: string, v: any[]) { filters.push((r) => v.includes(r[c])); return obj; }, // the report write is guarded to the unresolved states (wave 5)
       order() { return obj; },
       limit() { return obj; },

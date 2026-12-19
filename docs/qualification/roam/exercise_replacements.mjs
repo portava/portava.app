@@ -166,6 +166,10 @@ export async function exerciseReplacements({
   const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
   const withdrawalUp = "src/migrations/4363_roam_dispatch_withdrawal.sql";
   const rosterInstalled = !f.upgradeReplacements;
+  // 4391 patches owners that 4363, 4348 and earlier restore. Take it off first and put it back last.
+  const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
+  const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
+  const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
   const draftDown = "../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql";
   const draftUp = "src/migrations/4346_roam_draft_party.sql";
   const snapshot = pendingState();
@@ -177,6 +181,7 @@ export async function exerciseReplacements({
   }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    if (holdInstalled) install(holdDown);
     // 4353 patches the reader installed by 4332. Keep the owner paused while
     // its legacy enum comparison is present and put back the tested reader.
     if (integrated && !f.upgradeReplacements) {
@@ -221,6 +226,7 @@ export async function exerciseReplacements({
           'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
     }
     if (rosterInstalled) { install(rosterUp); install(draftUp); install(withdrawalUp); }
+    if (holdInstalled) install(holdUp);
     assert.equal(pendingState(),snapshot);
     log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
@@ -333,7 +339,7 @@ export async function exerciseReplacements({
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
   const {exerciseRoster}=await import("./exercise_roster.mjs");
   await exerciseRoster({sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown});
+    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown,holdInstalled,holdUp,holdDown});
   const {exerciseDraftParty}=await import("./exercise_draft_party.mjs");
   if (f.upgradeReplacements) {
     install(draftUp);
@@ -363,6 +369,6 @@ export async function exerciseReplacements({
     // its native 4363 delegation fence.
     install(retirementUp);
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
-    await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,compass,action,cmd,install,migrate,upgrade:f.upgradeReplacements});
+    await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,compass,action,cmd,install,migrate,upgrade:f.upgradeReplacements,holdInstalled,holdUp,holdDown});
   }
 }

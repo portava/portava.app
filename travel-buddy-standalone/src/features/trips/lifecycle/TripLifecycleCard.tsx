@@ -8,14 +8,14 @@
  * complete, unless the screen already offers it). Each action is confirmed,
  * sent once with a key minted for that confirmation, and reported as the
  * server answered it: done, refused by name (a kernel refusal keeps its
- * reason), or not reached — with a retry that reuses the same key.
+ * reason), or not reached — with a retry that reuses the same key. The owner's own pending Trail payment is said apart, in an alert: the screen may close.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert } from 'react-native';
 import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
 import {
   lifecycleActions, runLifecycleAction, fetchTripLifecycle, lifecycleLabel, ACTION_COPY,
   type LifecycleAction, type TripLifecycleRead,
@@ -32,7 +32,7 @@ interface Props {
   /** Test seams. */
   load?: typeof fetchTripLifecycle;
   act?: typeof runLifecycleAction;
-  confirm?: (title: string, body: string, destructive: boolean) => Promise<boolean>;
+  confirm?: (title: string, body: string, destructive: boolean) => Promise<boolean>; notify?: (title: string, body: string) => void;
 }
 
 function alertConfirm(title: string, body: string, destructive: boolean): Promise<boolean> {
@@ -48,7 +48,7 @@ const ICON: Record<LifecycleAction, typeof Archive> = { cancel: Ban, complete: F
 
 export function TripLifecycleCard({
   tripId, isOwner, storedStatus, exclude = [], onChanged,
-  load = fetchTripLifecycle, act = runLifecycleAction, confirm = alertConfirm,
+  load = fetchTripLifecycle, act = runLifecycleAction, confirm = alertConfirm, notify = Alert.alert,
 }: Props) {
   const [read, setRead] = useState<ApiRead<TripLifecycleRead> | undefined>(undefined);
   const [busy, setBusy] = useState<LifecycleAction | null>(null);
@@ -77,10 +77,11 @@ export function TripLifecycleCard({
     setLast({ action, result });
     if (result.state === 'done') {
       delete keys.current[action];
+      if (result.payment) notify(TRAIL_PAYMENT_TITLE[result.payment], TRAIL_PAYMENT_TEXT[result.payment]);
       onChanged?.(action);
       void run();
     }
-  }, [tripId, act, confirm, onChanged, run]);
+  }, [tripId, act, confirm, notify, onChanged, run]);
 
   // Nothing to show a crew member when the lifecycle could not even be read.
   if (!isOwner && read?.state !== 'ok') return null;
@@ -128,6 +129,7 @@ export function TripLifecycleCard({
             <View style={s.inline} testID={`trip-lifecycle-done-${last.action}`}>
               <CheckCircle2 size={12} color={color.success} />
               <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{ACTION_COPY[last.action].done}</Text>
+              {last.result.payment ? <Text style={[s.detail, { color: color.signalStrong, marginTop: 0, flex: 1 }]} testID="trip-lifecycle-payment">{TRAIL_PAYMENT_TEXT[last.result.payment]}</Text> : null}
             </View>
           ) : last?.result.state === 'refused' ? (
             <Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-lifecycle-refused-${last.action}`}>

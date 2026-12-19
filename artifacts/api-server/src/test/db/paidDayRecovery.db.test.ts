@@ -121,7 +121,7 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
     const reading = w.stall("getPaymentIntent"), slowCapture = decide(worker, "ben", "capture", rideHeld);
     await reading.arrived;
     assert.deepEqual(await decide(fresh, "ana", "withdraw", instruction), { withdrawn: true });
-    assert.deepEqual(await decide(fresh, "ben", "withdraw", rideHeld), { withdrawn: true });
+    assert.deepEqual(await decide(fresh, "ben", "withdraw", rideHeld), { withdrawn: true, state: "canceled", hold: "released" });
     reading.release();
     assert.equal(await slowCapture, null);
     for (const by of [worker, fresh]) { assert.equal(await decide(by, "ana", "place_hold", instruction), null); assert.equal(await decide(by, "ben", "capture", rideHeld), null); }
@@ -131,7 +131,7 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
     assert.equal(w.operations.filter((o) => o.method === "capturePaymentIntent").length, 0);
     const stored = await other.stored();
     assert.deepEqual([stored.payments.map((p) => [p.state, p.captured])], [[["canceled", 0]]]);
-    assert.deepEqual(await w.standing(rideHeld), { state: "requires_capture", capturable: 300, captured: 0, refunded: 0 }, "still held: only the desk's release lets it go");
+    assert.deepEqual(await w.standing(rideHeld), { state: "canceled", capturable: 0, captured: 0, refunded: 0 }, "the withdrawal let the hold go; the desk was not asked");
     const closed = await departure(fresh);
     assert.equal(closed.departure_ready, false);
     w.evidence("D2", { before: start, after: await record({ buddy, kayak, ride }, undefined, rideHeld), canceled: { id: other.booking, ...stored }, departure: closed,

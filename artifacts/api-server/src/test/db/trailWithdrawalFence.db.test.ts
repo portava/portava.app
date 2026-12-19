@@ -33,6 +33,9 @@ const PREFLIGHT = read("../../../../../docs/qualification/rc-capture-withdrawal/
 const UNMARK = "ALTER TABLE public.trail_fare_instructions DROP COLUMN capture_claimed_at";
 /** Undone completely, column and marks included: a database that has never had the fence. */
 const ROLLBACK_EMPTY = ROLLBACK.replace("COMMIT;", `${UNMARK};\nCOMMIT;`);
+/** 4395 extends two definitions of 4385's, so it comes off first (trailPaymentCancellation.db.test.ts). What is left is what 4385 installed. */
+const LATER_ROLLBACK = read("../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql");
+const only4385 = (w: World) => w.db.query(LATER_ROLLBACK);
 const FUNCTIONS = `SELECT md5(string_agg(d, '|' ORDER BY d)) FROM (
   SELECT pg_get_functiondef(p.oid)||pg_get_userbyid(p.proowner)||coalesce(p.proacl::text,'') FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname ~ '^trail_(fare_(instruction|capture)|claim_f|review_action)'
   UNION ALL SELECT pg_get_triggerdef(t.oid) FROM pg_trigger t WHERE t.tgrelid='public.trail_fare_instructions'::regclass AND NOT t.tgisinternal) x(d)`;
@@ -57,12 +60,15 @@ const claimWaiting = async (w: World, trip: string) => {
 };
 /** What Payments answers to a withdrawal it cannot confirm. */
 const STARTED = { error: "capture_started" };
+/** And to one it can, of a payment that was held: the permission, the payment and the hold, each by itself (4395). */
+const ENDED = { withdrawn: true, state: "canceled", hold: "released" };
+const RELEASED = { state: "canceled", capturable: 0, captured: 0, refunded: 0 };
 const openProcessor = () => persistentPaymentProcessor(join(files, `${++opened}.jsonl`));
 /** A world whose database has never heard of 4385. */
 const olderWorld = async (processor: PersistentPaymentProcessor) => {
   const w = await paidChangeWorld({ processor: processor.provider });
   // Whoever asked has no world to close if this fails, and an open one would keep the run from ending.
-  await w.db.query(ROLLBACK_EMPTY).catch(async (e) => { await w.close(); throw e; });
+  await only4385(w).then(() => w.db.query(ROLLBACK_EMPTY)).catch(async (e) => { await w.close(); throw e; });
   return w;
 };
 
@@ -72,7 +78,6 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   const act = (action: string, by = worker) => by.call("decide", booking.scope("ben"), { action, instruction });
   const row = async (by = worker) => (await by.call("history", w.id.ben, w.trip)).find((r: { id: string }) => r.id === instruction);
   const captures = () => processor.attempts(instruction).map((a) => a.outcome);
-  const UNTOUCHED = { state: "requires_capture", capturable: 1200, captured: 0, refunded: 0 };
   const TAKEN = { state: "succeeded", capturable: 0, captured: 1200, refunded: 0 };
   /** Nothing that is delivered or asked again may move the books. */
   const settled = async (net: Record<string, number | undefined>, by = worker) => {
@@ -101,11 +106,11 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   it("F1 withdrawn first: the capture is refused, whether the worker read the hold before or after", async () => {
     const late = w.stall("getPaymentIntent"), slow = act("capture");
     await late.arrived;
-    assert.deepEqual(await act("withdraw", other), { withdrawn: true });
+    assert.deepEqual(await act("withdraw", other), ENDED);
     late.release();
     assert.equal(await slow, null);
     assert.equal(await act("capture", other), null);
-    assert.deepEqual([captures(), await w.standing(instruction)], [[], UNTOUCHED]);
+    assert.deepEqual([captures(), await w.standing(instruction)], [[], RELEASED]);
     await settled({});
   });
 
@@ -125,7 +130,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
       const order = first === "withdraw" ? ["withdraw", "capture"] : ["capture", "withdraw"];
       const answers = await w.race(order.map((action, n) => () => act(action, n ? other : worker)));
       const taken = (await w.standing(instruction))!.captured;
-      if (first === "withdraw") assert.deepEqual([answers, taken], [[{ withdrawn: true }, null], 0]);
+      if (first === "withdraw") assert.deepEqual([answers, taken], [[ENDED, null], 0]);
       else assert.deepEqual([answers, taken], [[{ state: "captured" }, STARTED], 1200]);
       await settled(taken ? { "ben USD": 1200 } : {});
     });
@@ -140,7 +145,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await act("capture", fresh), { state: "captured" });
     assert.deepEqual(captures(), ["ok:succeeded"]);
     // On record now. Withdrawing the permission afterwards works as it does today and returns no money.
-    assert.deepEqual(await act("withdraw", fresh), { withdrawn: true });
+    assert.deepEqual(await act("withdraw", fresh), { withdrawn: true, state: "captured", hold: "none" });
     assert.deepEqual(await w.standing(instruction), TAKEN);
     await settled({ "ben USD": 1200 }, fresh);
   });
@@ -152,7 +157,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await act("withdraw", fresh), STARTED);
     booking.cancel("released");
     assert.deepEqual(await act("request_void", fresh), { state: "canceled" });
-    assert.deepEqual(await act("withdraw", fresh), { withdrawn: true }, "canceled at the processor: nothing can be taken any more");
+    assert.deepEqual(await act("withdraw", fresh), ENDED, "canceled at the processor: nothing can be taken any more");
     late.release();
     assert.deepEqual(await slow, { state: "canceled" });
     assert.deepEqual(await w.standing(instruction), { state: "canceled", capturable: 0, captured: 0, refunded: 0 });
@@ -164,7 +169,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     const fresh = await w.worker();
     assert.equal((await row(fresh)).withdrawn, true);
     assert.equal(await act("capture", fresh), null);
-    assert.deepEqual([captures(), await w.standing(instruction)], [[], UNTOUCHED]);
+    assert.deepEqual([captures(), await w.standing(instruction)], [[], RELEASED]);
     await settled({}, fresh);
   });
 
@@ -200,6 +205,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   const released = async (by = worker) => { booking.cancel("released"); assert.deepEqual(await act("request_void", by), { state: "canceled" }); };
 
   it("F7 the rollback restores every definition exactly and keeps every row; the next installation starts from them", async () => {
+    await only4385(w);
     const fenced = await w.one<string>(FUNCTIONS);
     assert.deepEqual(await act("capture"), { state: "captured" });
     const kept = await rows();
@@ -235,7 +241,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   for (const ending of ENDINGS) {
     const net = ending === "released by the desk" ? {} : { "ben USD": 1200 };
     it(`F9 a capture claimed before the installation is never overlooked (${ending})`, async () => {
-      await w.db.query(ROLLBACK_EMPTY); // the version before: nothing here has ever marked a claim
+      await only4385(w); await w.db.query(ROLLBACK_EMPTY); // the version before: nothing here has ever marked a claim
       await refusedUntil(ending, FENCE);
       const unmarked = async () => (await rows()).map(({ capture_claimed_at: _, ...r }) => r), kept = await unmarked();
       await w.db.query(FENCE);
@@ -244,6 +250,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     });
 
     it(`F12 the rollback is refused while a claimed capture is unresolved (${ending})`, async () => {
+      await only4385(w);
       await refusedUntil(ending, ROLLBACK);
       const kept = await rows();
       await w.db.query(ROLLBACK);
@@ -253,7 +260,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   }
 
   it("F10 a withdrawal that had entered the old version when the new one was installed is not confirmed over a later claim", async () => {
-    await w.db.query(ROLLBACK_EMPTY);
+    await only4385(w); await w.db.query(ROLLBACK_EMPTY);
     await released();
     const [scope, approved] = await boat();
     const resume = await entered("trail_fare_instruction", "withdraw", () => other.call("decide", scope, { action: "withdraw", instruction: approved }));
@@ -268,17 +275,19 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   });
 
   it("F11 a withdrawal that had entered the new version when it was rolled back does nothing and can be asked again", async () => {
+    await only4385(w);
     const before = await rows(), resume = await entered("trail_fare_instruction_internal", "withdraw", () => act("withdraw"));
     await w.db.query(ROLLBACK);
     const result = await resume();
     assert.ok(result === null || result instanceof Error, JSON.stringify(result));
     assert.deepEqual(await rows(), before);
-    assert.deepEqual(await act("withdraw", other), { withdrawn: true });
+    assert.deepEqual(await act("withdraw", other), ENDED);
     await settled({}, other);
   });
 
   for (const change of ["installation", "rollback"] as const) {
     it(`F11 the ${change} does not go around a capture that is claiming at that moment`, async () => {
+      await only4385(w);
       if (change === "installation") await w.db.query(ROLLBACK_EMPTY);
       const resume = await entered("trail_fare_instruction_internal", "claim", () => act("capture"));
       const sql = change === "installation" ? FENCE : ROLLBACK;
@@ -289,8 +298,8 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
   }
 
   it("F13 a hold nobody has tried to take does not stop a rollback, and one that never reached the processor stops neither change", async () => {
-    await w.db.query(ROLLBACK);
-    assert.deepEqual(await act("withdraw"), { withdrawn: true });
+    await only4385(w); await w.db.query(ROLLBACK);
+    assert.deepEqual(await act("withdraw"), ENDED);
     await released();
     const gone = await w.worker(), [scope, approved] = await boat();
     const opened = w.stall("createPaymentIntent"), slow = gone.call("decide", scope, { action: "place_hold", instruction: approved });
@@ -313,8 +322,9 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
   /** A capture claimed by a worker and not yet at the processor. */
   const claimed = async (p: Payment, by = worker) => {
     const late = w.stall("capturePaymentIntent"), slow = p.act("capture", by);
-    slow.catch(() => {});
-    await late.arrived;
+    const early = slow.then((r) => { late.cancel(); throw new Error(`the capture ended before it reached the processor: ${JSON.stringify(r)}`); });
+    early.catch(() => {});
+    await Promise.race([late.arrived, early]);
     return { slow, release: late.release };
   };
   /** Refused at every door, and shown as what it is. */
@@ -365,7 +375,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       late.release();
       assert.equal(await slow, null);
       assert.equal(await p.act("capture", other), null);
-      assert.deepEqual([captures(p), await p.marked(), await w.standing(p.instruction)], [[], false, { state: "requires_capture", capturable: 1200, captured: 0, refunded: 0 }]);
+      assert.deepEqual([captures(p), await p.marked(), answer.body.hold, await w.standing(p.instruction)], [[], false, "released", RELEASED]);
     });
 
     for (const first of ["the withdrawal", "the capture"] as const) {
@@ -543,13 +553,15 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     for (const who of ["ben", "ana"] as const) for (const action of ["share", "withdraw_attendance", "decline_attendance"] as const) {
       const label = `${who} ${action}`, p = await held(), capture = await claimed(p);
       const during = await respond(p, who, action);
-      assert.deepEqual([during.status, Object.keys(during.body)], [200, ["revision"]], label);
+      // Saved at once. Only the payer is told, and only when leaving, that a payment is still on its way (4395).
+      assert.deepEqual([during.status, Object.keys(during.body), during.body.payment ?? null], [200, who === "ben" && action !== "share" ? ["revision", "payment"] : ["revision"], who === "ben" && action !== "share" ? "pending" : null], label);
       const row = await p.row(other);
       assert.deepEqual([row.state, row.withdrawn, row.capture_pending], ["held", false, true], label);
       capture.release();
       assert.deepEqual([await capture.slow, taken(p)], [{ state: "captured" }, 1], label);
       const q = await held();
-      assert.equal((await respond(q, who, action)).status, 200, label);
+      const before = await respond(q, who, action);
+      assert.deepEqual([before.status, Object.keys(before.body)], [200, ["revision"]], `${label}: nothing has been started`);
       assert.deepEqual([await q.act("capture", worker), captures(q).length, (await q.row(other)).withdrawn], [null, 0, false], `${label}, before the claim`);
     }
     const p = await held(), capture = await claimed(p), hers = await respond(p, "ana", "withdraw");
@@ -572,7 +584,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
         assert.equal((await respond(p, "ana", "share")).status, 200);
         await p.booking.agree();
       } else { const next = await p.booking.requote(); await next.share({ ben: 1200 }); await next.agree(); }
-      assert.deepEqual([await p.act("capture", other), await p.act("request_void", other), captures(p).length], [null, null, 0], "neither way out is open to the payer alone");
+      assert.deepEqual([await p.act("capture", other), await p.act("request_void", other), captures(p).length], [null, null, 0], "neither of these is open to the payer alone");
       const row = await p.row(other), told = await p.ask("fare withdraw", other);
       assert.deepEqual([row.state, row.withdrawn, row.capture_pending, told.status], ["held", false, true, 409]);
       assert.deepEqual([row.can_capture, row.capture_blocked], [false, "terms_changed"], "and he is not offered what would be refused");
@@ -608,7 +620,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       await terms.agree();
       assert.deepEqual([await offer(p), await p.act("capture", other), captures(p)], [["held", false, reason], null, []], `${change}, and approved`);
       assert.equal((await p.ask("fare withdraw", other)).confirmed, true, change);
-      assert.deepEqual(await offer(p), ["held", false, null], `${change}: withdrawn, which says enough`);
+      assert.deepEqual(await offer(p), ["canceled", false, null], `${change}: withdrawn and released, which says enough`);
     }
     const trip = await w.newTrip(), day = await w.day(`Day ${++made}`, { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"], trip });
     const both = await day.offer({ shares: { ana: 300, ben: 900 } });
@@ -744,6 +756,7 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
   it("F28 the installation check refuses while a capture has no outcome, changes nothing, and passes once it has", async () => {
     const own = await paidChangeWorld({ processor: processor.provider }), s = await own.session();
     try {
+      await only4385(own);
       const by = await own.worker(), p = await heldPayment(own, by, "Checked");
       const rows = () => own.all("SELECT to_jsonb(i) AS r FROM public.trail_fare_instructions i ORDER BY id");
       const check = async () => {
@@ -798,7 +811,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     const p = await held(older), capture = await claimed(p, older);
     assert.equal(await p.marked(), true, "every capture is of a payment that was seen held");
     await refusedEverywhere(p, other);
-    assert.notDeepEqual(await p.act("withdraw", older), { withdrawn: true });
+    // Before 4385 a server had no words for the refusal and answers nothing. Neither says that it was withdrawn.
+    assert.equal((await p.act("withdraw", older))?.withdrawn, undefined);
     capture.release();
     assert.deepEqual(await capture.slow, { state: "captured" });
     const q = await held(older);
@@ -862,7 +876,7 @@ describe("the same, before 4385", { skip: !HAVE_DB }, () => {
       await assert.rejects(p.act("place_hold", gated));
       assert.deepEqual(processor.journal().filter((c) => c.n > calls && /PaymentIntent$/.test(c.call) && c.call !== "getPaymentIntent"), [], "refused before the processor was asked for anything");
       assert.deepEqual(await own.all("SELECT claimed_at FROM public.trail_fare_instructions WHERE id=$1", [p.instruction]), [{ claimed_at: null }]);
-      assert.deepEqual(await p.act("withdraw", gated), { withdrawn: true });
+      assert.deepEqual(await p.act("withdraw", gated), { withdrawn: true }, "nothing was sent, so there is no hold to speak of");
       await own.db.query(FENCE);
     } finally { await own.close(); }
   });

@@ -408,15 +408,23 @@ export function orderMigrations(
  * One line per declared override. A move names the neighbours it landed between
  * in `order` and whether the moved file and its anchor are pending; a skip names
  * what supersedes it and whether a backfill row will be recorded for it (it is in
- * `unrecorded`: no ledger row yet). Pure.
+ * `unrecorded`: no ledger row yet). A skip in `applied` ran here before it was
+ * declared, and its line says so. Pure.
  */
 export function describeOrderOverrides(
   order: readonly string[],
   overrides: readonly OrderOverride[],
   pending: ReadonlySet<string> = new Set(),
   unrecorded: ReadonlySet<string> = new Set(),
+  applied: ReadonlySet<string> = new Set(),
 ): string[] {
   return overrides.map((o) => {
+    if (isSkipOverride(o) && applied.has(o.skip)) {
+      return (
+        `${o.skip} SKIPPED by this run, but it WAS APPLIED here earlier, and skipping it does not undo it; ` +
+        `superseded by ${o.superseded_by.join(", ")} [ledger row proves the apply: left untouched]`
+      );
+    }
     if (isSkipOverride(o)) {
       return (
         `${o.skip} SKIPPED — never applied; superseded by ${o.superseded_by.join(", ")}` +
@@ -440,13 +448,14 @@ export function describeOrderOverrides(
  * `applied_by='backfill'`, `checksum='backfill'` — so the row asserts that the
  * filename exists and NEVER that it was applied (isProofOfApply() is false for
  * it). ON CONFLICT DO NOTHING: an existing row, whatever it says, is left exactly
- * as it is. Pure.
+ * as it is. The note ends with the first sentence of the entry's reason, so the
+ * row itself says why the file was left out. Pure.
  */
 export function buildSkipRecordStatement(o: SkipOverride): string {
   const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
   const notes =
     `${ORDER_OVERRIDES_FILE} skip: never applied; superseded by ${o.superseded_by.join(", ")}. ` +
-    "A backfill row asserts the filename exists, not that it ran.";
+    `A backfill row asserts the filename exists, not that it ran. Reason: ${/^.*?\.(?=\s|$)/s.exec(o.why)?.[0] ?? o.why}`;
   return [
     `INSERT INTO ${LEDGER_TABLE} (filename, checksum, applied_by, notes)`,
     `VALUES (${q(o.skip)}, 'backfill', 'backfill', ${q(notes)})`,
@@ -1170,6 +1179,8 @@ export interface ApplyPlan {
   superseded: string[];
   /** The subset of `superseded` with no ledger row: a real apply records each with buildSkipRecordStatement(). */
   supersededUnrecorded: string[];
+  /** The subset of `superseded` whose ledger row proves an apply: the file ran here before its skip was declared. */
+  supersededApplied: string[];
 }
 
 /**
@@ -1234,7 +1245,9 @@ export function planApply(
   const superseded = [...diskNames].filter((f) => skipNames.has(f)).sort(compareMigrationFilenames);
   const supersededUnrecorded = superseded.filter((f) => !byName.has(f));
 
-  return { pending, skipped, unproven, drifted, orphaned, superseded, supersededUnrecorded };
+  const supersededApplied = superseded.filter((f) => { const row = byName.get(f); return row !== undefined && isProofOfApply(row); });
+
+  return { pending, skipped, unproven, drifted, orphaned, superseded, supersededUnrecorded, supersededApplied };
 }
 
 /**
@@ -1375,6 +1388,64 @@ export async function runPlan(
   return outcomes;
 }
 
+/**
+ * Files that mark PR 827's history, each with a table or view that only PR 827 creates. 4044 is the
+ * first of its files and each run applies in order, so it marks a partial history too. The others
+ * are the files of serviceGrantConflicts(). Numbers alone would not do: the release has its own
+ * 4075 and 4076.
+ */
+export const PR827_MARKS: Readonly<Record<string, string>> = {
+  "4044_rent_buddy_package_itineraries.sql": "rent_buddy_package_itineraries",
+  "4053_trail_audit_minimization.sql": "discovery_admin_replay_receipts",
+  "4059_discovery_request_event_retention.sql": "recommendations_visible",
+  "4075_discovery_shadow_event_retention.sql": "discovery_shadow_serves_visible",
+  "4076_creator_booking_rate_publication.sql": "creator_rate_authorities",
+};
+
+/** The marks whose table or view is in the catalog, whatever the ledger says. Read-only. */
+export const PR827_OBJECTS_SQL =
+  "select m.filename from (values " +
+  Object.entries(PR827_MARKS).map(([filename, rel]) => `('${filename}', '${rel}')`).join(", ") +
+  ") as m(filename, rel) where to_regclass('public.' || m.rel) is not null order by 1";
+
+/**
+ * RELEASE HOLD: no pending file reaches a database that holds PR 827's history until a person
+ * lifts this on purpose.
+ *
+ * live-db.yml runs the real apply on every push to main, every day and on request, with no backup
+ * and with writers running. While 4383 was pending, serviceGrantConflicts() happened to refuse
+ * every batch there. Owner decision D1 leaves 4383 out, so that refusal can no longer fire, and
+ * this says openly what it did by accident. Decisions D2 and D3 are still open.
+ *
+ * TO LIFT IT, follow steps 7 and 11 under "Rollback" in
+ * docs/qualification/migration-crosswalk-dec18/README.md: remove this function, the two constants
+ * above, the calls in main() and the tests in a commit of their own, apply from a checkout of that
+ * commit, and merge it after the checks that follow the apply. Until it is merged, the next ordinary
+ * migration is refused as well. There is deliberately no flag or variable for it, because a workflow
+ * could set one.
+ *
+ * Not held: a database or a batch without PR 827's files. A merged tree is held everywhere, on a
+ * fresh database and on beta too, because the batch itself holds them. `present` is what
+ * PR827_OBJECTS_SQL found, for a ledger that is missing or was rebuilt. With nothing pending there
+ * is nothing to hold, and a run may then still record the backfill row of a skipped file such as 4383.
+ */
+export function releaseHold(
+  pending: readonly string[],
+  ledger: readonly Pick<LedgerRow, "filename">[],
+  present: readonly string[] = [],
+): string | null {
+  if (pending.length === 0) return null;
+  const history = new Set([...pending, ...present, ...ledger.map((row) => row.filename)]);
+  const marks = Object.keys(PR827_MARKS).filter((filename) => history.has(filename));
+  if (marks.length === 0) return null;
+  return (
+    `RELEASE HOLD. No pending file was applied. This database or this batch holds PR 827's history (${marks.join(", ")}), and ` +
+    `${pending.length} file(s) are pending. They must not be applied before owner decisions D2 and D3 are settled, writers are ` +
+    "stopped and a backup was restored and compared. Step 7 under \"Rollback\" in docs/qualification/migration-crosswalk-dec18/README.md " +
+    "says how to lift the hold. If the release is already applied here, the hold was only left behind: merge the commit that lifts it (step 11), and ordinary migrations apply again."
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // REPORTING
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1395,10 +1466,17 @@ export function formatDryRun(plan: ApplyPlan, classify: (f: string) => Classific
       `Ledger rows with no file on disk: ${plan.orphaned.length} (${plan.orphaned.join(", ")})`,
     );
   }
-  if (plan.superseded.length > 0) {
+  const neverApplied = plan.superseded.filter((f) => !plan.supersededApplied.includes(f));
+  if (plan.supersededApplied.length > 0) {
     lines.push(
-      `SKIPPED by ${ORDER_OVERRIDES_FILE} (never applied): ${plan.superseded.length} ` +
-        `(${plan.superseded.join(", ")}). Without a ledger row, so a real run records one with ` +
+      `SKIPPED by ${ORDER_OVERRIDES_FILE}, but APPLIED here earlier: ${plan.supersededApplied.length} ` +
+        `(${plan.supersededApplied.join(", ")}). Skipping a file does not undo it.`,
+    );
+  }
+  if (neverApplied.length > 0) {
+    lines.push(
+      `SKIPPED by ${ORDER_OVERRIDES_FILE} (never applied): ${neverApplied.length} ` +
+        `(${neverApplied.join(", ")}). Without a ledger row, so a real run records one with ` +
         `applied_by='backfill': ${plan.supersededUnrecorded.length > 0 ? plan.supersededUnrecorded.join(", ") : "none"}.`,
     );
   }
@@ -1560,6 +1638,23 @@ async function main(): Promise<never> {
     ledger = [];
   }
 
+  const stopIfHeld = async (pending: readonly string[]): Promise<void> => {
+    let hold = releaseHold(pending, ledger);
+    if (hold === null && pending.length > 0) {
+      // The catalog is asked as well, because a ledger can be missing or rebuilt.
+      try {
+        const present = await query<{ filename: string }>(PR827_OBJECTS_SQL);
+        hold = releaseHold(pending, ledger, present.map((r) => r.filename));
+      } catch (err) {
+        console.error(`::error::apply-migrations: could not read whether this database holds PR 827's history: ${(err as Error).message}`);
+        process.exit(2);
+      }
+    }
+    if (hold === null) return;
+    console.error(`::error::apply-migrations: ${hold}`);
+    process.exit(1);
+  };
+
   if (bootstrapping) {
     const readFile = (f: string) => readFileSync(join(MIGRATIONS_DIR, f), "utf8");
     const bootstrapFile = listMigrationFiles().find((f) =>
@@ -1579,13 +1674,15 @@ async function main(): Promise<never> {
         `\nBOOTSTRAP REQUIRED — ${LEDGER_TABLE} does not exist on this project.\n` +
           `  An apply run would first apply ${bootstrapFile} alone, then re-read the\n` +
           `  ledger and continue. Nothing else can be applied before that, because\n` +
-          `  there would be nowhere to record it.\n` +
+          `  there would be nowhere to record it. Before that it asks whether the database\n` +
+          `  or this tree holds PR 827's history, and stops if so (releaseHold).\n` +
           `\n  This is a dry run, so nothing was written. Exiting 0: "not bootstrapped\n` +
           `  yet" is a state to report, not a failure to fix.`,
       );
       process.exit(0);
     }
 
+    await stopIfHeld(listMigrationFiles()); // before the ledger itself is written
     console.log(
       `\n${LEDGER_TABLE} does not exist — bootstrapping with ${bootstrapFile} before anything else.`,
     );
@@ -1702,8 +1799,19 @@ async function main(): Promise<never> {
     overrides,
     new Set(plan.pending),
     new Set(plan.supersededUnrecorded),
+    new Set(plan.supersededApplied),
   )) {
     console.log(`  ↪ ${line}`);
+  }
+
+  // Leaving 4383 out takes nothing back where it has already run.
+  const reopened = serviceGrantConflicts(plan.supersededApplied, ledger);
+  if (reopened.length) {
+    console.log(
+      `::warning::apply-migrations: 4383 ran on this database, which also records ${reopened.join(", ")}. It may have ` +
+        "given back the server privileges those files remove. See \"Where 4383 has already run\" in " +
+        "docs/qualification/migration-crosswalk-dec18/README.md.",
+    );
   }
 
   if (dryRun) {
@@ -1722,6 +1830,9 @@ async function main(): Promise<never> {
     );
     process.exit(1);
   }
+
+  // The same place, for the same reason: also before the skip receipts.
+  await stopIfHeld(plan.pending);
 
   if (dryRun) {
     const refusals = plan.pending.filter((f) => classify(f).kind === "refuse");

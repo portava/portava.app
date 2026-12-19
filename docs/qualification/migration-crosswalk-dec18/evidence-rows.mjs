@@ -1,5 +1,6 @@
 // evidence-rows.mjs: turns what the replays recorded into rows that compare.mjs holds
 // against the committed evidence. Pure functions, so a lost effect can be tested.
+import { posix } from 'node:path';
 
 /** What each proposal did on each order: whether it applies, the checks whose answer it changes, the catalog facts it changes. */
 export function proposalRows(order, proposals) {
@@ -58,4 +59,20 @@ export function differences(recorded, now) {
   const added = [];
   for (const l of now.split('\n')) { const n = left.get(l) ?? 0; if (n) left.set(l, n - 1); else added.push(l); }
   return { added, gone: [...left].flatMap(([l, n]) => Array(n).fill(l)) };
+}
+
+/**
+ * The files that can start one of `targets`, directly or through other files. `sources` maps each
+ * path to its text. Follows `from`, bare `import` and `import()` of a literal relative path, and not
+ * type-only imports, which run nothing. A path put together while the code runs cannot be seen.
+ */
+export function startersOf(sources, targets) {
+  const importers = new Map();
+  for (const [file, text] of Object.entries(sources)) for (const m of text.matchAll(/(?:\b(?:import|export)\s+(?!type\b)[^;'"`]*?\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`](\.{1,2}\/[^"'`]+)["'`]/g)) {
+    const to = posix.join(posix.dirname(file), m[1]).replace(/\.[cm]?js$/, '.ts');
+    importers.set(to, (importers.get(to) ?? new Set()).add(file));
+  }
+  const reached = new Set(targets), queue = [...targets];
+  while (queue.length) for (const file of importers.get(queue.pop()) ?? []) if (!reached.has(file)) { reached.add(file); queue.push(file); }
+  return [...reached].filter((f) => !targets.includes(f)).sort();
 }
