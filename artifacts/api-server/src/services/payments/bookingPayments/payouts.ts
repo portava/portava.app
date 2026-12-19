@@ -48,7 +48,7 @@ import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
 import { failedStillCounted, refundOwedMinor } from "./refundAttempts.js";
-import { returnLossFee } from "./webhookProcessor.js";
+import { returnLossFee, returnRefundFeesOwed } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
 
@@ -159,15 +159,16 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
  * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
  * was asked for, is on its way, or is confirmed and not booked. Money that went back by hand can make up for one of ours in
  * that total, so the total that the provider stated beside the refund counts as well, until the charge is read later than
- * that. `refund_failed`: one failed at the bank, so its money is
- * back with the Buddy and still owed to the traveller, or the provider still counts it as returned. Only somebody can end
- * that: by asking for the refund again, or by a Finance decision not to.
+ * that (refund_not_booked in sql/rab-dispute-payout-reconciliation.sql is the same rule). `refund_failed`: one failed at the
+ * bank, so its money is back with the Buddy and still owed to the traveller, or the provider still counts it as returned.
+ * Only somebody can end that: by asking for the refund again, or by a Finance decision not to.
  */
 function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
   if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
   const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
   const read = Date.parse(p.lastSnapshot?.updatedAt ?? "");
-  if (confirmed > p.amountRefundedMinor || refunds.some((r) => r.state === "succeeded" && (r.lastSnapshot?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(r.lastSnapshot!.updatedAt)))) return "refund_pending";
+  const stated = refunds.some(({ state, lastSnapshot: s }) => state === "succeeded" && (s?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(s!.chargeReadAt ?? s!.updatedAt)));
+  if (confirmed > p.amountRefundedMinor || stated) return "refund_pending";
   return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
 }
 
@@ -437,6 +438,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     // the balance is too small without the fee, and the charges are planned again next month.
     const losses = await deps.store.listUncoveredLosses(payout.recipientPartyId, payout.currency);
     for (const p of losses.ok ? losses.value : []) if (p.intentRef) await returnLossFee(deps, p.intentRef);
+    await returnRefundFeesOwed(deps, payout.recipientPartyId, payout.currency);
     const checked = await checkedPayout(deps, payout);
     if (checked === "carry_forward") {
       // Free the charges so next month's earnings can clear a debt or meet the minimum.

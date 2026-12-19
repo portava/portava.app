@@ -131,6 +131,10 @@ const serve = () => served ??= (async () => {
   return new Promise<string>((open) => { const s = app.listen(0, "127.0.0.1", () => open(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)); });
 })();
 
+/** The same provider, when it cannot give back a stated part of the platform's fee. */
+const withoutExactFee = <P extends object>(provider: P): P =>
+  new Proxy({} as P, { get: (_, name) => (name === "capabilities" ? () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) : Reflect.get(provider, name)) });
+
 const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   review: (scope) => fares.readFareReview(scope, owners),
   decide: (scope, command) => fares.decideFare(scope, fares.fareDecision.parse(command), owners),
@@ -138,7 +142,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   reserve: (scope, expected) => fares.reservePartyFunding(scope, expected, owners),
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
-  webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
+  webhook: (delivery: WebhookDelivery, exactFee = true) => processPaymentWebhook(exactFee ? deps : { ...deps, provider: withoutExactFee(deps.provider) }, delivery),
   /** `at` is the time this worker believes it is, in ISO form. */
   buddy: (operation: string, args: any[], at?: string) => buddy[operation]!(at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps, ...args),
   /** A database function, as a route sends it once it has checked the caller. */
@@ -150,7 +154,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   /** Finance's decision and the refund it leaves owed, in the order of POST /rent-a-buddy/admin/segment-settlements/:id. */
   settle: async (args: Record<string, unknown>, exactFee = true, at?: string) => {
     const own = at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps;
-    const settling = exactFee ? own : { ...own, provider: { ...buddyDeps.provider, capabilities: () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) } };
+    const settling = exactFee ? own : { ...own, provider: withoutExactFee(buddyDeps.provider) };
     const decide = () => commands["rpc"]!("rab_review_segment_correction", args) as Promise<any>;
     const decision = await decide();
     const refund = await settleReviewedSegment(settling, { bookingId: String(args["p_booking"]), adminUserId: String(args["p_admin"]) }, decision);

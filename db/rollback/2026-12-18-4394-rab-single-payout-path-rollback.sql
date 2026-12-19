@@ -3,7 +3,7 @@
 -- marked as possibly sent, needs proof or carries PR 827's clock. 4386 alone would let each of those be sent again or
 -- declared paid.
 -- PR 827's claim function is taken from the API for good, also when 4082 was applied after 4394 and granted it again.
--- The charges that a plan had before it was taken back are forgotten.
+-- The charges that a plan had before it was taken back are forgotten, and what each payout counted as refunded.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 LOCK TABLE public.rent_buddy_monthly_payouts,public.rab_payout_reconciliations,public.rab_payout_switch IN ACCESS EXCLUSIVE MODE;
@@ -50,7 +50,7 @@ BEGIN
  RETURN NEW;
 END $$;
 DROP FUNCTION public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb),public.zz_rab_payout_clock_fence(),
- public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
+ public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_refund_fees_owed(uuid,text),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
 DROP TABLE public.rab_payout_reconciliations,public.rab_payout_switch;
-ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at,DROP COLUMN carried_payment_ids;
+ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at,DROP COLUMN carried_payment_ids,DROP COLUMN refunds_counted;
 COMMIT;

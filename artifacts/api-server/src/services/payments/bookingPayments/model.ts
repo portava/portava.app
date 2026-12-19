@@ -202,8 +202,12 @@ export interface RefundRecord {
   readonly firstSentAt?: string | null;
   /** Finance's decision that this failed refund is not asked for again (4393). Only that decision writes it. */
   readonly notRepeatedBy?: string | null;
-  /** How much of it was still owed when Finance gave it up. What it had besides was covered by money returned by hand. */
+  /** How much of it was still owed when Finance gave it up, over all its decisions. */
   readonly givenUpMinor?: number | null;
+  /** How much of that the traveller was paid outside the provider. No refund of the charge sends it again. */
+  readonly paidOutsideMinor?: number | null;
+  /** How much of it money returned by hand had covered when Finance gave it up. It is owed again when that money comes back. */
+  readonly givenUpByHandMinor?: number | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -339,6 +343,8 @@ export interface BookingPaymentStore {
   commitPayment(id: string, held: PaymentCasKey, patch: PaymentMoneyPatch, postings: readonly PreparedPosting[]): Promise<Write>;
   /** Charges with a lost dispute whose share Portava has booked and not yet returned as fee (lossShare.ts). */
   listUncoveredLosses(recipientPartyId: string, currency: string): Promise<Read<readonly BookingPaymentRecord[]>>;
+  /** Charges of which more went back after this Buddy was paid for them, and the fee Portava has to have returned on each in all (4394). */
+  listRefundFeesOwed(recipientPartyId: string, currency: string): Promise<Read<readonly { readonly paymentId: string; readonly intentRef: string; readonly totalMinor: number }[]>>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
   /** Every payment a payout has been given, as it stands now. */

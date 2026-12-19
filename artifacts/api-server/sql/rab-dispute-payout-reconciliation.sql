@@ -63,20 +63,35 @@
 --                               cancelling it at the provider ends it.
 --   cancelled_booking_paid      a cancelled, declined or expired booking still holds this much, and nobody asked for a refund of it. The payment
 --                               may have gone through after the cancellation. Support decides what goes back.
+--   booking_paid_twice          more than one payment of a booking that stands holds the traveller's money, usually because an
+--                               earlier attempt went through late. One of them is too many, by this much: a booking is paid
+--                               once. `record` is the booking, and the payments are named beside it. Support gives one back.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
 --   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
 --   refund_not_booked           this much of the refunds that were made is not in the payment's own total, or the provider
---                               stated that much more than it beside one of them. `record` is the payment, and the refunds
+--                               stated that much more than it beside one of them, and the charge was not read since. Its payout
+--                               waits until then (refundHold in payouts.ts is the same rule). `record` is the payment, and the refunds
 --                               that were made are named beside it. Run reconcile-refund on the last of them again, or have the
 --                               provider send the charge's last event again.
 --   refund_failed_not_repeated  a refund failed, and the traveller is still owed this much of it. It is kept out of payouts
 --                               until it is asked for again (repeat-refund) or Finance gives it up (give-up-refund).
+--                               It is listed again after it was given up when money given back by hand had covered it and
+--                               that came back. repeat-refund does not send it then: support makes a new refund, and
+--                               Finance gives this one up once more. The refund of a reviewed settlement cannot be given up
+--                               while that is open. Ask for it again, or make it by hand at the provider, which settles the
+--                               review. One that can never reach the traveller that way stays listed, and its charge stays
+--                               out of payouts, until the owner decides who bears it.
 --   refund_failed_still_counted a refund failed, and the provider's total for the charge counts money as returned that no
---                               other refund here explains. Look up whether the traveller has it. If so, or once they do,
---                               give-up-refund with 0 clears the line, and its charge waits for that before it is paid out.
---                               One that was asked again since cannot be given up. Its line stays while the provider's total
---                               does, and the Buddy was paid that much less: settle it with the provider.
+--                               other refund that was made here explains: it still counts the failed one, or money was given
+--                               back by hand, in its place or for something else. When another refund of the charge is on its
+--                               way, wait until that has ended. Look up whether the traveller has this refund. If so, or
+--                               once they do, give-up-refund with 0 clears the line. Its charge waits for that before it is
+--                               paid out. When it was paid out already, up to this much of what else the Buddy is owed waits.
+--                               One that was asked again since cannot be given up, and its line stays while the provider's
+--                               total does. When the provider still counts the failed one, the Buddy was paid that much
+--                               less: settle it with the provider. When the money was given by hand for something else,
+--                               nothing has to be settled.
 --   event_not_processed         a provider event that arrived over an hour ago and was never finished. Only another delivery
 --                               of it clears the line: have the provider send it again. When it no longer can, compare
 --                               the event with what it was about, and leave the line.
@@ -168,6 +183,12 @@ SELECT 'payment', x.finding, p.id::text, p.intent_ref, p.currency, x.minor, p.up
        AND NOT EXISTS (SELECT FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state <> 'refused'), p.amount_captured_minor - p.amount_refunded_minor)) AS x(finding, found, minor)
  WHERE x.found
 UNION ALL
+SELECT 'payment', 'booking_paid_twice', b.id::text, string_agg(p.intent_ref, ',' ORDER BY p.attempt_no), p.currency,
+       (sum(p.amount_captured_minor - p.amount_refunded_minor) - max(p.amount_captured_minor - p.amount_refunded_minor))::bigint, max(p.updated_at)
+  FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_bookings b ON b.id = p.booking_id
+ WHERE p.state IN ('succeeded', 'partially_refunded', 'disputed') AND p.amount_captured_minor > p.amount_refunded_minor AND NOT (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired'))
+ GROUP BY b.id, p.currency HAVING count(*) > 1
+UNION ALL
 SELECT 'refund', x.finding, f.id::text, f.refund_ref, f.currency, f.amount_minor, x.since
   FROM public.rent_buddy_payment_refunds f CROSS JOIN LATERAL (VALUES
     -- Asking again writes updated_at, and the rescue sweep asks every few minutes: these two are as old as the refund.
@@ -179,18 +200,20 @@ UNION ALL
 SELECT 'refund', 'refund_not_booked', p.id::text, x.refunds, p.currency, x.minor, x.since
   FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (
     SELECT greatest(sum(coalesce(f.amount_minor, p.amount_captured_minor)), max((f.last_snapshot ->> 'chargeRefundedMinor')::bigint)
-             FILTER (WHERE NOT (p.last_snapshot ->> 'updatedAt')::timestamptz > (f.last_snapshot ->> 'updatedAt')::timestamptz))::bigint - p.amount_refunded_minor AS minor, min(f.updated_at) AS since,
+             FILTER (WHERE NOT coalesce((p.last_snapshot ->> 'updatedAt')::timestamptz > coalesce(f.last_snapshot ->> 'chargeReadAt', f.last_snapshot ->> 'updatedAt')::timestamptz, false)))::bigint - p.amount_refunded_minor AS minor, min(f.updated_at) AS since,
            string_agg(f.id::text, ',' ORDER BY f.created_at, f.id) AS refunds
       FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state = 'succeeded') x
  WHERE x.minor > 0
 UNION ALL
-SELECT 'refund', CASE WHEN o.owed > 0 AND o.last THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
-       CASE WHEN o.owed > 0 AND o.last THEN least(coalesce(f.amount_minor, p.amount_captured_minor), o.owed) ELSE f.amount_minor END, f.updated_at
+SELECT 'refund', CASE WHEN o.owed > 0 THEN 'refund_failed_not_repeated' ELSE 'refund_failed_still_counted' END, f.id::text, f.refund_ref, f.currency,
+       CASE WHEN o.owed > 0 THEN o.owed ELSE f.amount_minor END, f.updated_at
   FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id = f.booking_payment_id
-  CROSS JOIN LATERAL (SELECT public.rab_refund_owed(p) AS owed, EXISTS (SELECT FROM public.rab_refund_attempts(p.id) l WHERE l.id = f.id) AS last,
-    p.amount_refunded_minor - (SELECT coalesce(sum(s.amount_minor), 0) FROM public.rent_buddy_payment_refunds s WHERE s.booking_payment_id = p.id AND s.state = 'succeeded') AS unexplained) o
- WHERE f.state IN ('failed', 'canceled') AND f.not_repeated_by IS NULL
-   AND CASE WHEN o.last THEN o.owed > 0 OR o.unexplained > 0 ELSE f.refund_ref IS NOT NULL AND o.unexplained >= f.amount_minor END
+  CROSS JOIN LATERAL (SELECT l.last, x.unexplained_minor AS unexplained,
+      -- What rab_close_failed_refund (4393) has to be told is owed for it.
+      CASE WHEN NOT l.last THEN 0 WHEN f.not_repeated_by IS NULL THEN least(coalesce(f.amount_minor, p.amount_captured_minor), x.open_minor) ELSE least(f.given_up_by_hand_minor, x.again_minor) END AS owed
+    FROM public.rab_refund_position(p) x CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM public.rab_refund_attempts(p.id) a WHERE a.id = f.id) AS last) l) o
+ WHERE f.state IN ('failed', 'canceled')
+   AND (o.owed > 0 OR f.not_repeated_by IS NULL AND CASE WHEN o.last THEN o.unexplained > 0 ELSE f.refund_ref IS NOT NULL AND o.unexplained >= f.amount_minor END)
 UNION ALL
 SELECT 'event', 'event_not_processed', e.event_type, e.provider_event_id, NULL, NULL, e.received_at
   FROM public.payment_webhook_events e WHERE e.processed_at IS NULL AND e.received_at < now() - interval '1 hour'

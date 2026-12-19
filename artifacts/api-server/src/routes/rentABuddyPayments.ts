@@ -264,7 +264,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, refusal(410, "replaced_by_reconcile_payout", "Nobody states how a payout ended any more. Nothing was changed. Use reconcile-payout: it reads the outcome from the payment provider."));
   }));
 
-  // An administrator who is also a Finance operator (4392). It sends no refund. Portava's part of the fee may go back with one made by hand.
+  // An administrator who is also a Finance operator (4392). It sends no refund. Portava's part of the fee may go back with one made
+  // by hand. What is still due of it for a lost dispute of the same charge may go back with any.
   router.post("/admin/rent-a-buddy/refunds/:refundId/reconcile", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
@@ -288,7 +289,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!admin) return;
     const refundId = String(req.params.refundId);
     if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
-    send(res, await giveUpFailedRefund(supabaseFailedRefundFinance(admin.sc), { refundId, operatorUserId: admin.userId, amountMinor: req.body?.amountMinor, reason: req.body?.reason }));
+    send(res, await giveUpFailedRefund(supabaseFailedRefundFinance(admin.sc), { refundId, operatorUserId: admin.userId, amountMinor: req.body?.amountMinor, paidOutsideMinor: req.body?.paidOutsideMinor, reason: req.body?.reason }));
   }));
 
   router.post("/admin/rent-a-buddy/payments/:paymentId/disputes/:disputeRef/settle", asyncHandler(async (req, res) => {

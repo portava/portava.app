@@ -180,6 +180,8 @@ export function createMemoryStore(): MemoryStore {
       if (disputes) disputeEvidence.set(id, clone(disputes));
       return ok;
     }),
+    // What a payout had counted is kept by the database alone (4394), and rabLossFindings.db.test.ts covers it there.
+    listRefundFeesOwed: () => r("listRefundFeesOwed", () => []),
     listUncoveredLosses: (party, currency) => r("listUncoveredLosses", () =>
       clone([...payments.values()].filter((p) => p.recipientPartyId === party && p.amount.currency === currency && p.state === "reversed" && (p.lossAdjustmentMinor ?? 0) > 0))),
     releasedPayoutCredits: () => r("releasedPayoutCredits", () => [...payouts.values()].filter(payoutMayHaveLeft)),

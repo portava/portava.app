@@ -3,7 +3,8 @@
  *
  * A refund the provider took can fail at the bank days later. The money comes back to the Buddy's balance, and the
  * traveller is still owed it. It stays out of payouts until the refund is asked for again, or until Finance decides that
- * it is not (4393, rab_close_failed_refund). rab_refund_attempts and rab_refund_position in 4393 are the same rule in SQL.
+ * it is not (4393, rab_close_failed_refund) and how much of it the traveller was paid outside the provider.
+ * rab_refund_attempts and rab_refund_position in 4393 are the same rule in SQL.
  */
 import type { BookingPaymentRecord, RefundRecord } from "./model.js";
 
@@ -24,35 +25,105 @@ export function lastAttempts(refunds: readonly RefundRecord[]): RefundRecord[] {
   return [...last.values()];
 }
 
+export const ended = (r: Pick<RefundRecord, "state">): boolean => r.state === "failed" || r.state === "canceled";
+
 /**
- * How much was decided to go back on this charge and has not: refunds asked for, confirmed and not booked yet, or failed
- * and neither repeated nor given up. Nothing more than the charge has left. Money given back some other way counts, unless
- * it already covered a refund that Finance gave up.
+ * When an attempt failed. The provider's own time counts when it is earlier: a refund asked for between the bank's no and
+ * the report of it may have been made in its place. A later report about the same failure writes nothing (webhookProcessor.ts).
  */
-export const refundOwedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
-  Math.max(0, refundDecidedMinor(p, refunds) - returnedMinor(p, refunds));
+const failedAt = (r: RefundRecord): number => Math.min(Date.parse(r.updatedAt), r.lastSnapshot ? Date.parse(r.lastSnapshot.updatedAt) : Infinity);
 
-const returnedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
-  Math.max(0, p.amountRefundedMinor - refunds.reduce((sum, r) => sum + (r.notRepeatedBy ? (r.amountMinor ?? p.amountCapturedMinor) - (r.givenUpMinor ?? 0) : 0), 0));
+/** Had this request failed at `at`, with no later attempt on its way yet? `sending` is about to be sent, so it was not. */
+const failedBy = (at: number, attempts: readonly RefundRecord[], sending: string): boolean => attempts.some((f) => ended(f) && failedAt(f) <= at &&
+  !attempts.some((later) => later.idempotencyKey !== sending && later.state !== "refused" && attemptOf(later.idempotencyKey).n > attemptOf(f.idempotencyKey).n && Date.parse(later.firstSentAt ?? later.createdAt) <= at));
 
-/** It failed, and nobody has asked for it again or given it up. For the last attempt of a request. */
-export const undecidedFailure = (r: Pick<RefundRecord, "state" | "notRepeatedBy">): boolean => (r.state === "failed" || r.state === "canceled") && !r.notRepeatedBy;
+/**
+ * A refund of this charge that stands, when it and the request sent under `key` may be one decision: whichever was asked for
+ * second was asked for after the other had failed, so support may have made it in its place. Both would then reach the
+ * traveller. Two that were both made before either failed are two decisions.
+ */
+export function standsInPlace(refunds: readonly RefundRecord[], key: string): RefundRecord | undefined {
+  const { request } = attemptOf(key), attempts = (of: string) => refunds.filter((r) => attemptOf(r.idempotencyKey).request === of);
+  const first = (of: readonly RefundRecord[]) => Math.min(...of.map((r) => Date.parse(r.createdAt))), ours = attempts(request);
+  return lastAttempts(refunds).find((r) => {
+    const by = attemptOf(r.idempotencyKey).request, theirs = attempts(by);
+    return by !== request && !ended(r) && (failedBy(first(theirs), ours, key) || failedBy(first(ours), theirs, key));
+  });
+}
 
 type Counted = Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">;
 
-/** What Finance decided not to send again on this charge: the traveller has it some other way, or is not owed it. */
-export const givenUpMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.givenUpMinor ?? 0), 0);
+/**
+ * Does something that came after this refund explain a press for `askedMinor`? It was given up itself, or at least that much
+ * was asked for in other refunds of the charge that failed since it was made. An older server kept no request key beside a
+ * refund of everything, so a press for the same amount may then be a new decision.
+ */
+export function overtaken(p: Counted, refunds: readonly RefundRecord[], row: RefundRecord, askedMinor: number): boolean {
+  const { request } = attemptOf(row.idempotencyKey), own = (r: RefundRecord) => attemptOf(r.idempotencyKey).request === request, madeAt = Date.parse(row.createdAt);
+  const failedSince = refunds.filter((r) => !own(r) && ended(r) && failedAt(r) >= madeAt).reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0);
+  return refunds.some((r) => own(r) && !!r.notRepeatedBy) || (failedSince > 0 && failedSince >= askedMinor);
+}
 
-/** What was decided to go back on this charge in all, and not given up. */
+export interface RefundPosition {
+  /** All that was decided to go back and has not: asked for, confirmed and not booked yet, or failed and neither repeated nor given up. */
+  readonly owedMinor: number;
+  /** The part of it that no refund on its way asks for: what those that failed may be owed at most. */
+  readonly openMinor: number;
+  /** The part of that for refunds Finance gave up, because money that covered them came back since. */
+  readonly againMinor: number;
+  /** What the charge has given back that neither a refund of ours nor one that was given up explains. */
+  readonly unexplainedMinor: number;
+  /** As much of that as refunds that failed may be covered by. One that was asked for again counts until it is made. */
+  readonly unclearMinor: number;
+}
+
+/**
+ * What was decided to go back on this charge and has not. rab_refund_position in 4393 is the same rule with the same
+ * figures. Every refund that is not given up counts in full. Of one that Finance gave up only what money given back by hand
+ * had covered counts, so it is owed again when that money comes back. Nothing more than the charge took is owed, less what
+ * the traveller was paid outside the provider.
+ */
+export function refundPosition(p: Counted, refunds: readonly RefundRecord[]): RefundPosition {
+  const failedOnce = new Set(refunds.filter(ended).map((r) => attemptOf(r.idempotencyKey).request));
+  let decided = 0, underWay = 0, failed = 0, byHand = 0, made = 0;
+  for (const r of lastAttempts(refunds)) {
+    const minor = r.amountMinor ?? p.amountCapturedMinor, going = r.state === "requested" || r.state === "pending";
+    if (r.state === "succeeded") made += minor;
+    if (r.notRepeatedBy) { byHand += r.givenUpByHandMinor ?? 0; continue; }
+    decided += minor;
+    if (going) underWay += minor;
+    if (ended(r) || (going && failedOnce.has(attemptOf(r.idempotencyKey).request))) failed += minor;
+  }
+  const most = p.amountCapturedMinor - paidOutsideMinor(refunds), beside = Math.max(0, p.amountRefundedMinor - made);
+  const owedOf = (minor: number): number => Math.max(0, Math.min(most, minor) - p.amountRefundedMinor);
+  const openMinor = owedOf(decided + byHand - underWay), unexplainedMinor = Math.max(0, beside - byHand);
+  return { owedMinor: owedOf(decided + byHand), openMinor, againMinor: Math.min(openMinor, Math.max(0, byHand - beside)), unexplainedMinor, unclearMinor: Math.min(failed, unexplainedMinor) };
+}
+
+export const refundOwedMinor = (p: Counted, refunds: readonly RefundRecord[]): number => refundPosition(p, refunds).owedMinor;
+
+/**
+ * The refunds that failed and that somebody still has to decide about: nobody asked for them again or gave them up, or
+ * they were given up and are owed again.
+ */
+export function undecidedFailures(p: Counted, refunds: readonly RefundRecord[]): RefundRecord[] {
+  const { againMinor } = refundPosition(p, refunds);
+  return lastAttempts(refunds).filter((r) => ended(r) && (!r.notRepeatedBy || Math.min(r.givenUpByHandMinor ?? 0, againMinor) > 0));
+}
+
+/** What the traveller was paid outside the provider for refunds that Finance gave up. No refund of this charge sends it again. */
+export const paidOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0), 0);
+
+/** Finance gave a refund of everything up. Nobody asks for everything on this charge again; support can still decide an amount. */
+export const fullRefundGivenUp = (refunds: readonly RefundRecord[]): boolean => refunds.some((r) => !!r.notRepeatedBy && attemptOf(r.idempotencyKey).request.endsWith(":full"));
+
+/** What was decided to go back on this charge in all, and not given up. Portava's fee goes back with that much. */
 export const refundDecidedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
   Math.min(p.amountCapturedMinor, lastAttempts(refunds).reduce((sum, r) => sum + (r.notRepeatedBy ? 0 : r.amountMinor ?? p.amountCapturedMinor), 0));
 
 /**
- * One failed and nobody has decided about it, and the charge's total counts money that no refund here explains. Either the
- * provider still counts the failed one, or somebody gave it back by hand: only a person can tell, so the charge waits.
+ * One failed, and the charge's total counts money that nothing here explains. Either the provider still counts the failed
+ * one, or somebody gave money back by hand, in its place or for something else: only a person can tell, so the charge waits.
  * The report names it as refund_failed_still_counted.
  */
-export function failedStillCounted(p: Counted, refunds: readonly RefundRecord[]): boolean {
-  const explained = refunds.reduce((sum, r) => sum + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
-  return returnedMinor(p, refunds) > explained && lastAttempts(refunds).some(undecidedFailure);
-}
+export const failedStillCounted = (p: Counted, refunds: readonly RefundRecord[]): boolean => refundPosition(p, refunds).unclearMinor > 0;

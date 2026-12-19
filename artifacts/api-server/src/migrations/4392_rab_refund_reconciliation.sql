@@ -50,7 +50,7 @@ END $pre$;
 -- for: one that was turned away and opened again later is sent for the first time long after it was recorded.
 ALTER TABLE public.rent_buddy_payment_refunds ADD COLUMN first_sent_at timestamptz;
 COMMENT ON COLUMN public.rent_buddy_payment_refunds.first_sent_at IS
- '4392: when this refund was first sent to the provider. Null when nobody has sent it, and for one sent before 4392, whose created_at stands in.';
+ '4392: when this refund was first sent to the provider. Null when nobody has sent it, and for one sent before 4392, whose created_at stands in. On a requested refund: it was stopped before, at this time, and the provider may hold its refusal.';
 
 CREATE TABLE public.rab_finance_operators (
  user_id uuid PRIMARY KEY,

@@ -75,13 +75,15 @@ END $pre$;
 
 ALTER TABLE public.rent_buddy_monthly_payouts ADD COLUMN proof_needed text
  CONSTRAINT rbmp_proof_needed CHECK(proof_needed IN ('closed_without_reference','closed_on_a_statement','reported_after_it_was_closed')),
- ADD COLUMN asked_at timestamptz,ADD COLUMN carried_payment_ids uuid[] NOT NULL DEFAULT '{}';
+ ADD COLUMN asked_at timestamptz,ADD COLUMN carried_payment_ids uuid[] NOT NULL DEFAULT '{}',ADD COLUMN refunds_counted jsonb;
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.proof_needed IS
  '4394: this payout was closed and nobody proved how it ended. Only what the provider says clears it. Until then its Buddy gets no other payout.';
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.asked_at IS
  '4394: when a worker marked this payout as about to be sent, while the mark stands. Null for a mark that no worker wrote: nobody knows when that one was first sent.';
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.carried_payment_ids IS
  '4394: the charges of a plan that was taken back. They are booking_payment_ids again if the provider says that it left after all. Empty for one taken back before 4394: nothing says what that one was to pay.';
+COMMENT ON COLUMN public.rent_buddy_monthly_payouts.refunds_counted IS
+ '4394: for each charge, what had been refunded and what of Portava''s fee was back when this payout was last marked as about to be sent. What went back since was paid out to the Buddy. Null for one that no worker marked: nobody knows.';
 
 -- ── The path of PR 827 ───────────────────────────────────────────────────────
 -- Its clock is read through to_jsonb, so this works whether or not the column is
@@ -260,7 +262,7 @@ BEGIN
  IF current_user<>'service_role' THEN RETURN NEW; END IF;
  IF TG_OP='INSERT' THEN
   IF NEW.state NOT IN ('planned','carried_forward') OR NEW.payout_ref IS NOT NULL OR NEW.failure_code IS NOT NULL
-     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL OR NEW.asked_at IS NOT NULL OR NEW.carried_payment_ids<>'{}'
+     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL OR NEW.asked_at IS NOT NULL OR NEW.carried_payment_ids<>'{}' OR NEW.refunds_counted IS NOT NULL
     THEN RAISE EXCEPTION 'a new payout is a plan and nothing else' USING ERRCODE='23514'; END IF;
   RETURN NEW;
  END IF;
@@ -296,6 +298,11 @@ BEGIN
  END IF;
  -- The database says when a worker marked it, and no server.
  NEW.asked_at:=CASE WHEN NEW.failure_code IS DISTINCT FROM 'no_answer_recorded' THEN NULL WHEN OLD.failure_code IS DISTINCT FROM 'no_answer_recorded' THEN clock_timestamp() ELSE OLD.asked_at END;
+ NEW.refunds_counted:=OLD.refunds_counted;
+ IF NEW.failure_code='no_answer_recorded' AND OLD.failure_code IS DISTINCT FROM 'no_answer_recorded' THEN
+  SELECT jsonb_object_agg(p.id,jsonb_build_object('refundedMinor',p.amount_refunded_minor,'feeReturnedMinor',p.platform_fee_refunded_minor)) INTO NEW.refunds_counted
+   FROM public.rent_buddy_booking_payments p WHERE p.payout_id=NEW.id;
+ END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER rab_payout_api_guard BEFORE INSERT OR UPDATE ON public.rent_buddy_monthly_payouts
@@ -333,6 +340,24 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
  WITH u AS (UPDATE public.rent_buddy_monthly_payouts SET proof_needed='reported_after_it_was_closed',updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond')
    WHERE id=p_payout AND proof_needed IS NULL AND state IN ('failed','returned','canceled','carried_forward') RETURNING id)
  SELECT EXISTS(SELECT FROM u)
+$$;
+
+-- ── Refunds made by hand after the payout ────────────────────────────────────
+-- Somebody can refund a charge in the provider's dashboard after its Buddy was paid for it. That comes off the Buddy's next
+-- payouts like a lost dispute (owner, 2026-12-18): the Buddy bears their part, and Portava returns its part of the fee.
+-- This lists the charges where it has not, with the fee that has to be back in all (returnRefundFeesOwed in
+-- webhookProcessor.ts sends it): what was back when the payout left, and the part for what was refunded since. What had been
+-- refunded before that was not paid out, so its fee is not in this, and neither is one that went back already.
+-- Nothing while it is not known whether the payout arrived: the owner's report names the fee until then.
+CREATE FUNCTION public.rab_refund_fees_owed(p_party uuid,p_currency text) RETURNS TABLE(payment_id uuid,intent_ref text,total_minor bigint)
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT p.id,p.intent_ref,x.total FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_monthly_payouts o ON o.id=p.payout_id
+  CROSS JOIN LATERAL (SELECT (o.refunds_counted#>>ARRAY[p.id::text,'refundedMinor'])::bigint AS refunded,(o.refunds_counted#>>ARRAY[p.id::text,'feeReturnedMinor'])::bigint AS fee) w
+  CROSS JOIN LATERAL public.rab_loss_share(p) n
+  CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',w.refunded))) b
+  CROSS JOIN LATERAL (SELECT least(n.fee_target_minor,w.fee+n.fee_target_minor-b.fee_target_minor) AS total) x
+  WHERE p.recipient_party_id=p_party AND p.currency=p_currency AND p.state IN ('partially_refunded','refunded') AND o.state='paid' AND o.proof_needed IS NULL
+   AND p.amount_refunded_minor>w.refunded AND x.total>p.platform_fee_refunded_minor
 $$;
 
 -- ── An administrator settles a payout ────────────────────────────────────────
@@ -463,9 +488,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.zz_rab_payout_clock_fence(),public.rab_payouts_enabled(),public.rab_payout_findings(),
- public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),
+ public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_refund_fees_owed(uuid,text),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),
  public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_payouts_enabled(),public.rab_payout_reported(uuid),public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rab_payouts_enabled(),public.rab_payout_reported(uuid),public.rab_refund_fees_owed(uuid,text),public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb) TO service_role;
 
 DO $post$
 DECLARE api text; t text; f text;

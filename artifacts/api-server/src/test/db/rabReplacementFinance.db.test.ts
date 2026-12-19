@@ -275,7 +275,7 @@ describe("replacing a Buddy whose booking has a failed payment", { skip: !HAVE_D
     await w.root.all("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [operatorUserId, `${operatorUserId}@example.invalid`]);
     await w.root.all("INSERT INTO public.profiles(id,handle,name,role) VALUES ($1,$2,'Local fixture','admin') ON CONFLICT(id) DO UPDATE SET role='admin'", [operatorUserId, `fin_${operatorUserId.slice(0, 8)}`]);
     await w.root.all("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'database owner')", [operatorUserId]);
-    const r = await giveUpFailedRefund(supabaseFailedRefundFinance(bridge.client), { refundId, operatorUserId, amountMinor, reason: "The traveller was paid by bank transfer." });
+    const r = await giveUpFailedRefund(supabaseFailedRefundFinance(bridge.client), { refundId, operatorUserId, amountMinor, paidOutsideMinor: amountMinor, reason: "The traveller was paid by bank transfer." });
     assert.equal(r.httpStatus, 200, JSON.stringify(r));
   }
   /** The late rescue of this booking was closed without another Buddy. */

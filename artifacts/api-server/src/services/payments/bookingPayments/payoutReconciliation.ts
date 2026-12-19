@@ -20,6 +20,7 @@ import type { PayoutSearch, PayoutSnapshot } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { readFail, readOk, type MonthlyPayoutRecord, type Read } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
+import { returnRefundFeesOwed } from "./webhookProcessor.js";
 import { PAYOUT_COLUMNS, projectPayoutSnapshot, toPayout } from "./supabaseStore.js";
 
 const REFERENCE_KIND = "rab_monthly_payout";
@@ -170,6 +171,8 @@ export async function reconcilePayout(deps: PaymentSliceDeps, finance: PayoutFin
     };
     const unsettled = await settlePayout(deps, payout.id);
     if (unsettled) return refusal(503, "recorded_not_booked", "The payout is settled, and the books and its charges could not be brought up to date yet. Run this again to finish.", { ...answer, unresolved: unsettled.unresolved });
+    // What was refunded by hand while nobody knew whether this payout had arrived. The report names a fee that stays here.
+    if (a["state"] === "paid") await returnRefundFeesOwed(deps, payout.recipientPartyId, payout.currency);
     return outcome(200, answer);
   }
 }

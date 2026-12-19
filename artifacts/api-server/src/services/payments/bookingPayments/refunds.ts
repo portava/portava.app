@@ -32,17 +32,18 @@
  * several attempts. All of them are ended before anyone is told that a payment
  * was cancelled, and a full refund covers every one that took money, also when
  * it was captured after the request was first answered. The money of a
- * refund is booked when the provider's signed event reports it
- * (webhookProcessor.ts, from the intent's refunded counter), never here.
+ * refund is booked when the provider's signed event reports it, or when the
+ * rest of Portava's fee is returned for it, from the intent's refunded counter
+ * (webhookProcessor.ts).
  */
 import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
-import { endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
-import { feeReturnKey } from "./paymentWrite.js";
+import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { payoutMayHaveLeft } from "./payouts.js";
-import { attemptOf, givenUpMinor, lastAttempts, refundDecidedMinor, undecidedFailure } from "./refundAttempts.js";
+import { attemptOf, ended, fullRefundGivenUp, overtaken, paidOutsideMinor, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
+import { returnRefundFee } from "./webhookProcessor.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision";
 export const REFUND_TRIGGERS: readonly RefundTrigger[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision"];
@@ -148,7 +149,7 @@ function feeStillDue(p: BookingPaymentRecord, amount: "full" | number, decidedMi
 /** Whether a refund recorded now lets the provider return its proportion of the fee. */
 function returnsFee(deps: PaymentSliceDeps, p: BookingPaymentRecord, key: string, amount: "full" | number, approved: number | null, refunds: readonly RefundRecord[]): boolean {
   if (approved !== null) return !canReturnExactFee(deps) || proportionFits(p, amount, approved);
-  if (!refunds.some((r) => r.state === "failed" || r.state === "canceled")) return true;
+  if (!refunds.some(ended)) return true;
   const { request } = attemptOf(key), others = refunds.filter((r) => attemptOf(r.idempotencyKey).request !== request);
   return feeStillDue(p, amount, refundDecidedMinor(p, others) + (amount === "full" ? 0 : amount));
 }
@@ -164,21 +165,21 @@ async function refundedByHand(deps: PaymentSliceDeps, payment: BookingPaymentRec
   const read = await deps.provider.findRefund({ intent: { intentRef: payment.intentRef as string, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef }, requestKey: request, refundRef: null });
   if (read.status !== "ok" || !read.value.complete) return refusal(503, "provider_unavailable", "The payment provider's refunds for this charge could not be read. Nothing was refunded. Please try again.");
   const since = Math.floor(Date.parse(first.createdAt) / 1000) * 1000 - 300_000;
-  const byHand = read.value.seen.some((r) => r.requestKey === null && r.state !== "failed" && r.state !== "canceled" && Date.parse(r.createdAt) >= since && !rows.some((x) => x.refundRef === r.refundRef));
+  const byHand = read.value.seen.some((r) => r.requestKey === null && !ended(r) && Date.parse(r.createdAt) >= since && !rows.some((x) => x.refundRef === r.refundRef));
   return byHand ? refusal(409, "refunded_by_hand", "Money went back on this charge by hand since this refund was first asked for, and may have been given in its place. Nothing was refunded. Finance can give this refund up, and what is still owed is then asked for as a new refund. When the Buddy has been paid for this booking already, give the rest back by hand first.") : null;
 }
 
+/** Is this request for everything that is left? One that support decided is for an amount, also where an older server recorded it as `full`. */
+const forEverything = (request: string): boolean => request.endsWith(":full") && !request.endsWith(":support_decision:full");
+
 /**
- * Was another refund of ours asked for on this charge after this one was reported failed? Support may have made it in its
- * place, and both would then reach the traveller. Finance gives this one up, and anything still owed is a new request.
+ * Does another refund of this charge stand that may be the same decision as this one (refundAttempts.ts, standsInPlace)?
+ * Both would then reach the traveller. A refund of everything is bounded by what is left instead. This is asked when a
+ * request comes in, and once more on the rows as they are when it is sent (recheck).
  */
-function askedAnew(rows: readonly RefundRecord[], failed: RefundRecord): SliceOutcome | null {
-  const { request } = attemptOf(failed.idempotencyKey), since = Math.min(Date.parse(failed.updatedAt), failed.lastSnapshot ? Date.parse(failed.lastSnapshot.updatedAt) : Infinity);
-  const other = lastAttempts(rows).find((r) => {
-    const { request: by } = attemptOf(r.idempotencyKey), first = rows.find((x) => x.idempotencyKey === by) ?? r;
-    return by !== request && r.state !== "failed" && r.state !== "canceled" && Date.parse(first.createdAt) >= since;
-  });
-  return other ? refusal(409, "refunded_anew", "Another refund of this charge was asked for after this one had failed, and may have been made in its place. Nothing was refunded. Finance can give this refund up, and what is still owed is then asked for as a new refund.", { otherRefundId: other.id }) : null;
+function refundedAnew(rows: readonly RefundRecord[], key: string): SliceOutcome | null {
+  const other = forEverything(attemptOf(key).request) ? undefined : standsInPlace(rows, key);
+  return other ? refusal(409, "refunded_anew", "Another refund of this charge may have been made in place of this one, or this one in place of that. One of them was asked for after the other had failed, and the other refund stands. Nothing was refunded. Finance can give this refund up, and what is still owed is then asked for as a new refund.", { otherRefundId: other.id }) : null;
 }
 
 export interface RefundRequest {
@@ -246,6 +247,8 @@ interface AskedTerms {
   /** "full", or the amount support decided. */
   readonly amount: "full" | number;
   readonly reviewed: boolean;
+  /** No person asks (RefundRequest). */
+  readonly worker: boolean;
 }
 
 /** A refund already recorded for this request. */
@@ -261,8 +264,8 @@ interface Asked {
 
 /**
  * The refunds this request already recorded, at most one on each charge of the booking. A support decision is found by
- * its request key. One for everything that was left used to be recorded as the charge's one full support refund: it is
- * this request only when it is for the same amount.
+ * its request key. One for everything that was left used to be recorded as the charge's one full support refund, without
+ * that key: it is this request only when it is for the same amount and nothing that came after it explains the press.
  */
 async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[], terms: AskedTerms, requestKey: string | undefined): Promise<{ readonly ok: true; readonly value: readonly Asked[] } | { readonly ok: false }> {
   const found: Asked[] = [];
@@ -274,7 +277,8 @@ async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPayme
       const base = `rab-refund:${payment.id}:${terms.trigger}:${seq}`;
       const original = rows.value.find((r) => r.idempotencyKey === base);
       if (!original) continue;
-      if (seq === "full" && terms.trigger === "support_decision" && (original.amountMinor ?? payment.amountCapturedMinor - payment.amountRefundedMinor) !== terms.amount) continue;
+      if (seq === "full" && terms.amount !== "full" &&
+        ((original.amountMinor ?? payment.amountCapturedMinor - payment.amountRefundedMinor) !== terms.amount || overtaken(payment, rows.value, original, terms.amount))) continue;
       found.push({ payment, original, current: currentAttempt(rows.value, base).row, full: seq === "full" });
       break;
     }
@@ -289,8 +293,9 @@ function changedTerms(asked: Asked, terms: AskedTerms): string[] {
   if (o.currency !== asked.payment.amount.currency) changed.push("currency");
   if (!asked.full && o.amountMinor !== terms.amount) changed.push("amount");
   if (o.requestedByRole !== terms.role || (o.requestedByPartyId ?? null) !== (terms.role === "admin" ? null : terms.partyId)) changed.push("party");
-  // Only a reviewed refund may return less than the provider's proportion of the fee (sendRefund's `refundPlatformFee`).
-  if (!terms.reviewed && o.refundPlatformFee === false) changed.push("review");
+  // A review is told by its request key, which requestBookingRefund checks first. Only a support refund that an older server
+  // recorded without one needs the fee to tell: after a failed refund any other may leave the fee out as well (returnsFee).
+  if (!terms.reviewed && asked.full && terms.trigger === "support_decision" && o.refundPlatformFee === false) changed.push("review");
   return changed;
 }
 
@@ -307,6 +312,8 @@ const inFlight = (row: RefundRecord, now: Date): boolean =>
 /** Finance decided that this failed refund is not asked for again (4393). */
 const GIVEN_UP = refusal(409, "refund_given_up", "Finance decided that this refund is not asked for again. Nothing was refunded. A new decision needs a new request.");
 const IN_PROGRESS = refusal(409, "refund_in_progress", "A refund for this booking is already being processed. Nothing else was refunded.");
+/** For a worker: a person decides first. */
+const UNDECIDED = refusal(409, "refund_failed_before", "A refund of this charge failed at the payment provider. Somebody decides first whether it is asked for again. Nothing was refunded.");
 
 /** Execute a refund (or the cancellation of an uncaptured payment) for a booking. */
 export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRequest): Promise<SliceOutcome> {
@@ -343,7 +350,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     if (!p.ok) return READ_FAILED;
     requesterParty = p.value;
   }
-  const terms: AskedTerms = { trigger: req.trigger, role, partyId: requesterParty, amount: req.trigger === "support_decision" ? req.amountMinor! : "full", reviewed: req.reviewed === true };
+  const terms: AskedTerms = { trigger: req.trigger, role, partyId: requesterParty, amount: req.trigger === "support_decision" ? req.amountMinor! : "full", reviewed: req.reviewed === true, worker: req.worker === true };
 
   const asked = await findAsked(deps, ps.value, terms, req.requestKey);
   if (!asked.ok) return READ_FAILED;
@@ -362,18 +369,15 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   }
   const answer = answerForAll(charges, answers);
   if (!everything) return answer;
-  // A request that may not be made ends nothing. One that may be, and whose charge cannot be refunded now, still must not
-  // leave another attempt that takes the money again.
-  if (answers.every((a) => NOT_THEIRS_TO_ASK.has(String(a.body["error"])))) return answer;
+  // Whoever may ask for a refund ends every attempt that is still open, also when the paid charge is not refunded: nobody
+  // wants to pay this booking once more (owner, 2026-12-18). Who may not ask was turned away above.
   const left = await endOpenAttempts(deps, ps.value, CANCEL_REASON[req.trigger]);
   if (left.length === 0) return answer;
   return outcome(answer.httpStatus >= 300 ? answer.httpStatus : 202, { ...answer.body, openPayments: left.length, message: `${String(answer.body["message"])} ${STILL_OPEN}` });
 }
 
-/** Why a full refund may not be asked for at all (decideRefund, changedTerms), whatever its charge allows. */
-const NOT_THEIRS_TO_ASK: ReadonlySet<string> = new Set(["service_already_started", "contact_support", "refund_terms_changed", "invalid_payload", "forbidden"]);
-
-const STILL_OPEN = "Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly.";
+/** True beside a refund and beside a refusal of one. */
+const STILL_OPEN = "Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled.";
 
 /** One answer for every charge of the booking. With one charge it is that charge's own answer. */
 function answerForAll(charges: readonly BookingPaymentRecord[], answers: readonly SliceOutcome[]): SliceOutcome {
@@ -399,7 +403,9 @@ async function cancelOpenAttempts(deps: PaymentSliceDeps, booking: BookingForPay
       : taken.length > 0 ? "This booking's payment is disputed with the payer's bank, and the dispute decides it. Nothing was refunded."
       : "No payment was taken for this booking.");
   }
-  const left = await endOpenAttempts(deps, payments, CANCEL_REASON[trigger]);
+  const r = await endBookingAttempts(deps, booking.bookingId, CANCEL_REASON[trigger], payments);
+  if (!r.ok) return refusal(503, "degraded_unavailable", "The pending payment was ended, but we couldn't check this booking's other payments. Please ask again.");
+  const { left } = r;
   if (left.length > 0) {
     const unsure = left.find((l) => !l.answered);
     return unsure
@@ -407,11 +413,7 @@ async function cancelOpenAttempts(deps: PaymentSliceDeps, booking: BookingForPay
       : refusal(409, "payment_reconciling", "The payment provider has not confirmed cancellation. The payment may still go through.", { reason: left[0]!.reason, openPayments: left.length });
   }
   // Another attempt may have been opened, or an event booked, while these were being ended.
-  const after = await deps.store.listPaymentsForBooking(booking.bookingId);
-  if (!after.ok) return refusal(503, "degraded_unavailable", "The pending payment was ended, but we couldn't check this booking's other payments. Please ask again.");
-  if (after.value.some(mayStillBeTaken) || after.value.filter((p) => p.amountCapturedMinor > 0).length > taken.length) {
-    return refusal(409, "payment_reconciling", "This booking's payments changed while they were being cancelled. A payment may still go through. Please ask again.");
-  }
+  if (r.stillOpen > 0 || r.captured) return refusal(409, "payment_reconciling", "This booking's payments changed while they were being cancelled. A payment may still go through. Please ask again.");
   if (taken.length === 0) {
     const s = await deps.store.setBookingPaymentStatus(booking.bookingId, "failed");
     if (!s.ok) return READ_FAILED;
@@ -462,28 +464,21 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
     const original = prior.value.find((x) => x.idempotencyKey === base) ?? existing;
     return (await answerAsked(deps, booking, { payment: captured, original, current: existing, full }, terms)) ?? READ_FAILED;
   }
+  // Finance gave a refund of everything up. Another reason for everything is the same question, and support decides an amount.
+  if (full && fullRefundGivenUp(prior.value)) return GIVEN_UP;
   // F11 (verifier): `refundable` above is computed from what the WEBHOOK has
   // booked. A different refund still `requested` or `pending` at the provider is
   // money already on its way back, so a second refund is refused HERE, before it
   // reaches the provider. A retry of THIS request (same key) is answered above.
-  const others = prior.value.filter((x) => x.idempotencyKey !== idempotencyKey && x.state !== "failed" && x.state !== "canceled" && x.state !== "refused");
-  if (others.some((x) => x.state === "requested" || x.state === "pending")) return IN_PROGRESS;
-  // A refund the provider already answered `succeeded` counts too until its intent
-  // webhook moves amountRefundedMinor: the larger of the two is what is gone.
-  const capturedMinor = captured.amountCapturedMinor;
-  const byRows = others.reduce((sum, x) => sum + (x.amountMinor ?? capturedMinor), 0);
-  const remaining = capturedMinor - Math.max(captured.amountRefundedMinor, byRows);
-  if (remaining <= 0) return IN_PROGRESS;
-  if (decision.amount !== "full" && decision.amount > remaining) {
-    return refusal(409, "amount_exceeds_refundable", "That amount is more than is left to refund on this booking. Nothing was refunded.");
-  }
-  if (req.worker && lastAttempts(prior.value).some(undecidedFailure)) return refusal(409, "refund_failed_before", "A refund of this charge failed at the payment provider. Somebody decides first whether it is asked for again. Nothing was refunded.");
-  if (failed) {
-    const instead = askedAnew(prior.value, failed) ?? await refundedByHand(deps, captured, prior.value, base);
-    if (instead) return instead;
-  }
-  // What Finance decided not to send again stays with them: no full refund includes it.
-  const left = remaining - givenUpMinor(prior.value);
+  const { underWay, remaining, left } = leftToRefund(captured, prior.value);
+  if (underWay || remaining <= 0) return IN_PROGRESS;
+  if (!full && req.amountMinor! > left) return moreThanLeft(left);
+  if (req.worker && undecidedFailures(captured, prior.value).length > 0) return UNDECIDED;
+  const anew = refundedAnew(prior.value, idempotencyKey);
+  if (anew) return anew;
+  // Before the provider's list is read: the adapter looks for money given by hand since this time when it sends.
+  const askedAt = deps.now().toISOString(), byHand = failed ? await refundedByHand(deps, captured, prior.value, base) : null;
+  if (byHand) return byHand;
   if (full && left <= 0) return GIVEN_UP;
   const amount = full ? fullAmount(failed, left, remaining) : decision.amount;
   let approved: number | null = null;
@@ -492,7 +487,6 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
     if (!a.ok) return READ_FAILED;
     approved = a.value;
   }
-  const askedAt = deps.now().toISOString();
   const record: RefundRecord = {
     id: deps.newId(),
     bookingPaymentId: captured.id,
@@ -504,7 +498,7 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
     // What support decided is stated, also when it is everything: a later attempt is for that amount and no other.
     amountMinor: full ? (amount === "full" ? null : amount) : req.amountMinor!,
     currency: captured.amount.currency,
-    refundPlatformFee: returnsFee(deps, captured, idempotencyKey, amount === capturedMinor - captured.amountRefundedMinor ? "full" : amount, approved, prior.value),
+    refundPlatformFee: returnsFee(deps, captured, idempotencyKey, amount === captured.amountCapturedMinor - captured.amountRefundedMinor ? "full" : amount, approved, prior.value),
     requestedByRole: role,
     requestedByPartyId: role === "admin" ? null : requesterParty,
     lastSnapshot: null,
@@ -524,8 +518,8 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
     const original = again.value.find((x) => x.idempotencyKey === base) ?? stored;
     return (await answerAsked(deps, booking, { payment: captured, original, current: stored, full }, terms)) ?? READ_FAILED;
   }
-  const answer = await dispatch(deps, booking.bookingId, record, req.reviewed === true, true);
-  const open = lastAttempts(prior.value).filter((r) => undecidedFailure(r) && attemptOf(r.idempotencyKey).request !== base).map((r) => r.id);
+  const answer = await dispatch(deps, booking.bookingId, record, terms, true);
+  const open = undecidedFailures(captured, prior.value).filter((r) => attemptOf(r.idempotencyKey).request !== base).map((r) => r.id);
   // Support may be making this one in its place. The answer names it, because Finance has to give it up then.
   return role === "admin" && open.length > 0 ? { ...answer, body: { ...answer.body, undecidedFailedRefundIds: open } } : answer;
 }
@@ -546,41 +540,52 @@ async function answerAsked(deps: PaymentSliceDeps, booking: BookingForPayment, a
   if (!row) return null;
   if (row.notRepeatedBy) return GIVEN_UP;
   if (row.refundRef) return receipt(deps, asked.payment, row, terms.reviewed);
-  if (row.state !== "refused") return dispatch(deps, booking.bookingId, row, terms.reviewed, false);
+  if (row.state !== "refused") return dispatch(deps, booking.bookingId, row, terms, false);
   // Stopped before it was sent: sending it now is a new decision about money that may have moved since.
   const p = asked.payment;
   const decision = decideRefund({ trigger: terms.trigger, role: terms.role, booking, payment: p, now: deps.now(), amountMinor: row.amountMinor ?? p.amountCapturedMinor - p.amountRefundedMinor });
   if (!decision.ok) return refusal(decision.httpStatus, decision.error, decision.message);
-  const updatedAt = stampAfter(row.updatedAt, deps.now());
-  const reopened = await deps.store.updateRefund(row.id, { state: "requested", updatedAt }, { states: ["refused"], refundRef: null, updatedAt: row.updatedAt });
+  const again = reopen(row, deps.now());
+  const reopened = await deps.store.updateRefund(row.id, again, { states: ["refused"], refundRef: null, updatedAt: row.updatedAt });
   if (!reopened.ok && !reopened.conflict) return READ_FAILED;
   // Another call reopened it first: that call holds it now, and this one goes on as a repeat of it, from the row as it is.
-  return dispatch(deps, booking.bookingId, { ...row, state: "requested", updatedAt }, terms.reviewed, reopened.ok);
+  return dispatch(deps, booking.bookingId, { ...row, ...again }, terms, reopened.ok);
 }
+
+/**
+ * Open a `refused` refund again. The provider may be what refused it, and then it holds that answer under the same key, so
+ * the row says since when: a `requested` refund with `firstSentAt` never changes its amount (recheck).
+ */
+const reopen = (row: RefundRecord, now: Date) => ({ state: "requested" as const, firstSentAt: row.updatedAt, updatedAt: stampAfter(row.updatedAt, now) });
 
 /**
  * Send a recorded refund under its own key and instructions.
  *
- * A `requested` refund has been sent by nobody. It is checked again against the payment as it is NOW (its payout link,
+ * A `requested` refund is with nobody. It is checked again against the payment as it is NOW (its payout link,
  * its state and every other refund of it), and then claimed by moving it to `pending`, the only state a refund is sent
- * from. A refund recorded first and a payout marked first each look at the other after their own write, so at most one
- * of the two leaves; the claim makes the same true of two presses of one refund and of the call closing it. `opened`
- * says this call recorded or reopened it: a refusal here then closes it as `refused`, unsent and visible to Finance.
+ * from. The claim writes a smaller amount in the same step when less than it asks for may go. A refund recorded first and
+ * a payout marked first each look at the other after their own write, so at most one of the two leaves; the claim makes the
+ * same true of two presses of one refund and of the call closing it. `opened` says this call recorded or reopened it: a
+ * refusal here then closes it as `refused`, unsent and visible to Finance.
  *
  * A `pending` refund without a provider reference may already be with the provider. While the call that sent it can
  * still be waiting (REFUND_LEASE_MS) a second press sends nothing and writes nothing, so the first call can record the
  * answer it gets, a refusal included. After that it is asked again under the same key, which cannot refund twice while
  * the provider keeps the key, unless a payout has left since. When the charge can no longer be refunded, because a
- * dispute was opened on it or it went back some other way, the provider is asked what became of the first request and
- * nothing is sent. What the provider never answers, Finance settles (refundReconciliation.ts).
+ * dispute was opened on it or it went back some other way, or less is left of it than was asked for, the provider is asked
+ * what became of the first request and nothing is sent. What the provider never answers, Finance settles
+ * (refundReconciliation.ts).
  *
  * Either way the call first writes its own stamp on the row, as it was when it looked. When somebody has written it
  * since, it looks again: nothing is sent on an old view, and a call that was asked before sees that it is not alone.
  *
  * A `requested` refund that must not be sent now is closed as `refused` by whoever finds that out, because left open it
  * would hold its charge out of every payout. Asking again opens it.
+ *
+ * A worker sends nothing while a person has to decide about a refund of the charge that failed: it only asks the provider
+ * what became of one that may be there.
  */
-async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: RefundRecord, reviewed: boolean, opened: boolean): Promise<SliceOutcome> {
+async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: RefundRecord, { reviewed, worker }: Pick<AskedTerms, "reviewed" | "worker">, opened: boolean): Promise<SliceOutcome> {
   let row = recorded;
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
     if (inFlight(row, deps.now())) return IN_PROGRESS;
@@ -592,7 +597,7 @@ async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: Ref
     /** Stop, and say `why`, unless the refund has been taken by another call since: then say what its row says now. */
     const close = async (why: SliceOutcome): Promise<SliceOutcome> => {
       if (first && (why !== READ_FAILED || (opened && attempt === 0))) {
-        const closed = await deps.store.updateRefund(row.id, { state: "refused", updatedAt }, held);
+        const closed = await deps.store.updateRefund(row.id, { state: "refused", firstSentAt: null, updatedAt }, held);
         if (closed.ok) return why;
       }
       const now = await reread(deps, row);
@@ -610,12 +615,15 @@ async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: Ref
       if (!a.ok) return close(unread);
       approved = a.value;
     }
-    const stop = first ? await recheck(deps, payment, row) : await priorPayoutRefusal(deps, payment, row, true);
-    if (stop) return close(stop);
+    const rows = await deps.store.listRefundsForPayment(payment.id);
+    if (!rows.ok) return close(unread);
+    const waits = worker && undecidedFailures(payment, rows.value).length > 0, { remaining, left } = leftToRefund(payment, rows.value.filter((x) => x.id !== row.id));
+    const checked = !first ? await priorPayoutRefusal(deps, payment, row, true) : waits ? UNDECIDED : await recheck(deps, payment, row, rows.value, approved);
+    if (checked && "httpStatus" in checked) return close(checked);
     // The clock's own time, before the request goes out: the provider never had it earlier. The row's stamp can be later.
-    const claim = { state: "pending" as const, updatedAt, ...(first && { firstSentAt: deps.now().toISOString() }) };
+    const claim = { state: "pending" as const, updatedAt, ...checked, ...(first && { firstSentAt: deps.now().toISOString() }) };
     const taken = await deps.store.updateRefund(row.id, claim, held);
-    if (taken.ok) return sendRefund(deps, payment, { ...row, ...claim }, approved, first);
+    if (taken.ok) return sendRefund(deps, payment, { ...row, ...claim }, approved, first ? row : null, waits || (row.amountMinor ?? remaining) > left);
     if (!taken.conflict) return close(unread);
     const now = await reread(deps, row);
     if (!now) return unconfirmed(503, "store_unavailable");
@@ -634,51 +642,52 @@ async function reread(deps: PaymentSliceDeps, row: RefundRecord): Promise<Refund
   return (rows.ok && rows.value.find((x) => x.id === row.id)) || null;
 }
 
-/** Why a `requested` refund must not be sent now, read from the payment as it is now, or null. */
-async function recheck(deps: PaymentSliceDeps, payment: BookingPaymentRecord, row: RefundRecord): Promise<SliceOutcome | null> {
+/**
+ * Why a `requested` refund must not be sent now, from the payment and its refunds as they are now. Null when it goes out as
+ * it is. One for everything may ask for more than is left, when Finance recorded since that the traveller was paid a part of
+ * it outside the provider, or another refund was made: then the amount that goes out, and the fee that belongs to it. The
+ * provider holds an answer to one it may have seen under that key and amount, so that one is not sent with another.
+ */
+async function recheck(deps: PaymentSliceDeps, payment: BookingPaymentRecord, row: RefundRecord, rows: readonly RefundRecord[], approved: number | null): Promise<SliceOutcome | Pick<RefundRecord, "amountMinor" | "refundPlatformFee"> | null> {
   if (!REFUNDABLE_STATES.includes(payment.state)) {
     return refusal(409, "payments_changed", "This booking's payment changed before the refund was sent. Nothing was refunded.", { paymentState: payment.state });
   }
-  const paidOut = await priorPayoutRefusal(deps, payment, row, false);
-  if (paidOut) return paidOut;
-  const rows = await deps.store.listRefundsForPayment(payment.id);
-  if (!rows.ok) return READ_FAILED;
-  const others = rows.value.filter((x) => x.id !== row.id && x.state !== "failed" && x.state !== "canceled" && x.state !== "refused");
+  const { request } = attemptOf(row.idempotencyKey), others = rows.filter((x) => x.id !== row.id), everything = request.endsWith(":full");
   // Two refunds recorded together each see the other here, and both stop: neither is sent, and either may be asked again.
-  if (others.some((x) => x.state === "requested" || x.state === "pending")) return IN_PROGRESS;
-  const byRows = others.reduce((sum, x) => sum + (x.amountMinor ?? payment.amountCapturedMinor), 0);
-  const remaining = payment.amountCapturedMinor - Math.max(payment.amountRefundedMinor, byRows);
-  if (remaining <= 0) return IN_PROGRESS;
-  if (row.amountMinor !== null && row.amountMinor > remaining) {
-    return refusal(409, "amount_exceeds_refundable", "That amount is more than is left to refund on this booking. Nothing was refunded.");
-  }
-  return null;
+  const { underWay, remaining, left } = leftToRefund(payment, others);
+  if (underWay || remaining <= 0) return IN_PROGRESS;
+  if ((everything && left <= 0) || (forEverything(request) && fullRefundGivenUp(others))) return GIVEN_UP;
+  const anew = refundedAnew(rows, row.idempotencyKey);
+  if (anew) return anew;
+  const less = (row.amountMinor ?? remaining) > left;
+  if (less && !everything) return moreThanLeft(left);
+  if (less && row.firstSentAt) return lessIsLeft(left);
+  const terms = less ? { amountMinor: left, refundPlatformFee: returnsFee(deps, payment, row.idempotencyKey, left === payment.amountCapturedMinor - payment.amountRefundedMinor ? "full" : left, approved, others) } : null;
+  return (await priorPayoutRefusal(deps, payment, { ...row, ...terms }, false)) ?? terms;
 }
 
-/** The refund the provider already has, as recorded. Nothing is sent; a reviewed refund's fee may still follow it. */
+/** The refund the provider already has, as recorded. It is not sent again; the rest of its fee may still follow it. */
 async function receipt(deps: PaymentSliceDeps, payment: BookingPaymentRecord, row: RefundRecord, reviewed: boolean): Promise<SliceOutcome> {
-  if (row.state === "failed" || row.state === "canceled") {
+  if (ended(row)) {
     return refusal(422, "refund_failed", "The payment provider did not complete this refund. Nothing was refunded. It can be asked for again.", { refundId: row.id, state: row.state });
   }
   let approved: number | null = null;
-  let fee: FeeReturn | null = null;
   let feeUnread = false;
   if (reviewed) {
     const a = await approvedFee(deps, payment);
     if (a.ok) approved = a.value;
     else feeUnread = true; // the refund is on record all the same: its fee is answered as still to come
-    if (approved !== null && row.state === "succeeded" && payment.platformFeeRefundedMinor < approved) fee = await returnApprovedFee(deps, payment, approved);
   }
+  const fee = row.state === "succeeded" && payment.intentRef ? await returnRefundFee(deps, payment.intentRef, { book: false }) : null;
   // A settled full refund has a final receipt. A pending fee still needs reconciliation.
-  const final = payment.state === "refunded" && row.state === "succeeded" && !feeUnread &&
-    (approved === null || payment.platformFeeRefundedMinor >= approved || fee?.state === "returned");
+  const final = payment.state === "refunded" && row.state === "succeeded" && !feeUnread && fee?.state !== "pending";
   return outcome(final ? 200 : 202, {
     refundId: row.id,
     state: row.state,
     amount: { amountMinor: row.amountMinor, currency: row.currency },
     platformFeeRefundedMinor: fee?.returnedMinor ?? row.lastSnapshot?.platformFeeRefundedMinor ?? null,
-    ...(feeUnread && { platformFeeReturn: "pending" }),
-    ...(approved === null ? {} : { approvedPlatformFeeMinor: approved, platformFeeReturn: fee?.state ?? (payment.platformFeeRefundedMinor >= approved ? "returned" : "pending") }),
+    ...((feeUnread || fee?.state === "pending") && { platformFeeReturn: "pending" }),
+    ...(approved === null ? {} : { approvedPlatformFeeMinor: approved, platformFeeReturn: fee?.state ?? (row.state === "succeeded" || payment.platformFeeRefundedMinor >= approved ? "returned" : "pending") }),
     replayed: true,
     message: row.state === "succeeded" ? "This refund was already issued." : "This refund was already asked for. It is final when the payment provider confirms it.",
   });
@@ -693,15 +702,33 @@ function currentAttempt(rows: readonly RefundRecord[], base: string): { readonly
   for (let n = 1; ; n++) {
     const key = n === 1 ? base : `${base}:again:${n}`;
     const row = rows.find((r) => r.idempotencyKey === key);
-    if (!row || row.notRepeatedBy || (row.state !== "failed" && row.state !== "canceled")) return { key, row, failed };
+    if (!row || row.notRepeatedBy || !ended(row)) return { key, row, failed };
     failed = row;
   }
 }
 
 /**
- * How much a full refund asks for. The first one asks for everything that is left and names no amount, unless Finance
- * decided that some of it is not sent. After one that failed it is for what that one was, and never for more than is left:
- * other money that came back meanwhile belongs to another refund, which is asked for again or given up by itself.
+ * What these refunds leave on their charge. `remaining` has not gone back: one the provider answered `succeeded` counts
+ * until its intent webhook moves amountRefundedMinor, so the larger of the two is what is gone. `left` of it may still be
+ * sent: what the traveller was paid outside the provider (4393, rab_close_failed_refund) may not, whoever asks for it.
+ */
+function leftToRefund(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): { readonly underWay: boolean; readonly remaining: number; readonly left: number } {
+  const standing = refunds.filter((r) => r.state === "requested" || r.state === "pending" || r.state === "succeeded");
+  const byRows = standing.reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0), remaining = p.amountCapturedMinor - Math.max(p.amountRefundedMinor, byRows);
+  return { underWay: standing.some((r) => r.state !== "succeeded"), remaining, left: remaining - paidOutsideMinor(refunds) };
+}
+
+const moreThanLeft = (left: number): SliceOutcome =>
+  refusal(409, "amount_exceeds_refundable", "That amount is more than is left to refund on this booking. What was paid to the traveller another way counts as well. Nothing was refunded.", { leftMinor: Math.max(0, left) });
+/** For a refund of everything that was stopped once and would go out for less. */
+const lessIsLeft = (left: number): SliceOutcome =>
+  refusal(409, "amount_exceeds_refundable", "This refund was stopped before, and less is left to refund on this booking now than it asks for. Nothing was refunded. Support can decide a refund of the amount that is left.", { leftMinor: left });
+
+/**
+ * How much a full refund asks for. The first one asks for everything that is left and names no amount, unless the
+ * traveller was paid some of it outside the provider. After one that failed it is for what that one was, and never for
+ * more than is left: other money that came back meanwhile belongs to another refund, which is asked for again or given up
+ * by itself.
  */
 function fullAmount(failed: RefundRecord | undefined, left: number, remaining: number): "full" | number {
   if (failed && failed.amountMinor !== null) return Math.min(failed.amountMinor, left);
@@ -720,9 +747,13 @@ export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPayme
   if (current?.notRepeatedBy) return GIVEN_UP;
   if (current && attemptOf(current.idempotencyKey).n === 1) return refusal(409, "refund_not_failed", "This refund has not failed at the payment provider. Nothing was refunded.", { state: current.state });
   if (current?.refundRef) return receipt(deps, payment, current, reviewed);
-  if (current && current.state !== "refused") return dispatch(deps, payment.bookingId, current, reviewed, false);
+  const how = { reviewed, worker: false };
+  if (current && current.state !== "refused") return dispatch(deps, payment.bookingId, current, how, false);
   if (!REFUNDABLE_STATES.includes(payment.state)) return refusal(409, "payments_changed", "This booking's payment can no longer be refunded. Nothing was refunded.", { paymentState: payment.state });
-  const instead = askedAnew(rows.value, failed ?? row) ?? await refundedByHand(deps, payment, rows.value, request);
+  const full = request.endsWith(":full");
+  if (full && fullRefundGivenUp(rows.value)) return GIVEN_UP;
+  const askedAt = deps.now().toISOString(); // before the provider's list is read, as in refundCharge
+  const instead = refundedAnew(rows.value, key) ?? await refundedByHand(deps, payment, rows.value, request);
   if (instead) return instead;
   let approved: number | null = null;
   if (reviewed) {
@@ -730,20 +761,25 @@ export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPayme
     if (!a.ok) return READ_FAILED;
     approved = a.value;
   }
-  const askedAt = deps.now().toISOString(), last = failed ?? row, left = payment.amountCapturedMinor - payment.amountRefundedMinor;
-  const amount = request.endsWith(":full") ? fullAmount(last, left - givenUpMinor(rows.value), left) : last.amountMinor ?? "full";
-  if (amount !== "full" && amount <= 0) return GIVEN_UP;
-  const next: RefundRecord = current ? { ...current, state: "requested", updatedAt: stampAfter(current.updatedAt, deps.now()) } : {
+  const last = failed ?? row, { underWay, remaining, left } = leftToRefund(payment, rows.value);
+  if (underWay || remaining <= 0) return IN_PROGRESS;
+  // One that named no amount was for everything that was left, whatever its key says.
+  const stated = full ? null : last.amountMinor;
+  if (stated !== null && stated > left) return moreThanLeft(left);
+  if (left <= 0) return GIVEN_UP;
+  const amount = stated ?? fullAmount(last, left, remaining);
+  const again = current && reopen(current, deps.now());
+  const next: RefundRecord = current ? { ...current, ...again } : {
     ...last, id: deps.newId(), idempotencyKey: key, refundRef: null, state: "requested", lastSnapshot: null, firstSentAt: null,
     // Support asks, whoever asked before.
     amountMinor: amount === "full" ? null : amount, requestedByRole: "admin", requestedByPartyId: null, createdAt: askedAt, updatedAt: askedAt,
-    refundPlatformFee: returnsFee(deps, payment, key, amount === left ? "full" : amount, approved, rows.value),
+    refundPlatformFee: returnsFee(deps, payment, key, amount === payment.amountCapturedMinor - payment.amountRefundedMinor ? "full" : amount, approved, rows.value),
   };
   const paidOut = await priorPayoutRefusal(deps, payment, next, false);
   if (paidOut) return paidOut;
-  const opened = current ? await deps.store.updateRefund(current.id, { state: "requested", updatedAt: next.updatedAt }, { states: ["refused"], refundRef: null, updatedAt: current.updatedAt }) : await deps.store.insertRefund(next);
+  const opened = current && again ? await deps.store.updateRefund(current.id, again, { states: ["refused"], refundRef: null, updatedAt: current.updatedAt }) : await deps.store.insertRefund(next);
   if (!opened.ok) return opened.conflict ? IN_PROGRESS : READ_FAILED;
-  return dispatch(deps, payment.bookingId, next, reviewed, true);
+  return dispatch(deps, payment.bookingId, next, how, true);
 }
 
 /** Reasons that are given before a refund is sent. A lost answer is never one of them. `notSent` on an answer says the same. */
@@ -754,20 +790,23 @@ const unconfirmed = (httpStatus: number, reason: string): SliceOutcome =>
   refusal(httpStatus, "refund_failed", "The payment provider has not confirmed this refund. The request remains open for reconciliation. Support has the details.", { reason, unresolved: "refund_outcome_unknown" });
 
 /**
- * Ask the provider for a recorded refund, then for the rest of the approved fee. Safe to repeat for the same record.
+ * Ask the provider for a recorded refund, then for the rest of its fee. Safe to repeat for the same record.
  * The provider is asked for what the record says, never for what a later request asked: the record holds the terms.
+ * `unsentYet` is the row as it was before this call claimed it, and null when it may have been sent before. `lookOnly`
+ * sends nothing new.
  *
- * A refusal says that nothing was refunded only to the `first` call that asked, and only while nobody has asked since: an
+ * A refusal says that nothing was refunded only to the first call that asked, and only while nobody has asked since: an
  * earlier request may have been carried out and its answer lost, and a later one is refused for reasons of its own, such
  * as the API key. Everything else leaves the refund `pending`, which keeps its charge out of every payout until the
  * provider's answer or its event is recorded. That is recorded whoever else has asked since, but never over a final one.
  */
-async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord, record: RefundRecord, approved: number | null, first: boolean): Promise<SliceOutcome> {
+async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord, record: RefundRecord, approved: number | null, unsentYet: RefundRecord | null, lookOnly: boolean): Promise<SliceOutcome> {
+  const first = unsentYet !== null;
   const r = await deps.provider.refundPayment({
     idempotencyKey: record.idempotencyKey,
     askedAt: record.createdAt,
     ...(!first && { firstSentAt: record.firstSentAt ?? record.createdAt }),
-    ...(!first && !REFUNDABLE_STATES.includes(payment.state) && { lookupOnly: true as const }),
+    ...(!first && (lookOnly || !REFUNDABLE_STATES.includes(payment.state)) && { lookupOnly: true as const }),
     intent: { intentRef: payment.intentRef as string, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
     amountMinor: record.amountMinor ?? "full",
     reason: record.reason,
@@ -781,7 +820,7 @@ async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
     const unsent = ("notSent" in r && r.notSent === true) || (r.status === "unavailable" && NOT_SENT.has(r.reason));
     if (first && (refused || unsent)) {
       // Turned away for now, it is `requested` again: nobody has sent it, and the next call to take it is the first.
-      const back = await deps.store.updateRefund(record.id, { state: refused ? "refused" : "requested", firstSentAt: null, updatedAt: stampAfter(record.updatedAt, deps.now()) }, { states: ["pending"], refundRef: null, updatedAt: record.updatedAt });
+      const back = await deps.store.updateRefund(record.id, { state: refused ? "refused" : "requested", firstSentAt: refused ? null : unsentYet.firstSentAt ?? null, updatedAt: stampAfter(record.updatedAt, deps.now()) }, { states: ["pending"], refundRef: null, updatedAt: record.updatedAt });
       if (back.ok) return refusal(refused ? 422 : 503, "refund_failed", "The refund could not be issued right now. Support has the details.", { reason: r.reason });
     }
     // Another call, or the provider's event, may have recorded the answer by now.
@@ -793,43 +832,17 @@ async function sendRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
     const now = w.conflict ? await reread(deps, record) : null;
     return now?.refundRef ? receipt(deps, payment, now, approved !== null) : unconfirmed(503, "answer_not_recorded");
   }
-  if (r.value.state === "failed" || r.value.state === "canceled") return receipt(deps, payment, { ...record, state: r.value.state }, approved !== null);
-  const due = r.value.state !== "succeeded" ? null : approved ?? (record.refundPlatformFee ? null : await feeOfOurRefunds(deps, payment));
-  const fee = due === null ? null : await returnApprovedFee(deps, payment, due);
+  if (ended(r.value)) return receipt(deps, payment, { ...record, state: r.value.state }, approved !== null);
+  const made = r.value.state === "succeeded", fee = made ? await returnRefundFee(deps, payment.intentRef as string, { book: false }) : null;
   return outcome(202, {
     refundId: record.id,
     state: r.value.state,
     amount: r.value.amount,
     platformFeeRefundedMinor: fee?.returnedMinor ?? r.value.platformFeeRefundedMinor,
-    ...(approved === null ? {} : { approvedPlatformFeeMinor: approved, platformFeeReturn: fee?.state ?? "pending" }),
+    ...(fee?.state === "pending" && { platformFeeReturn: "pending" }),
+    ...(approved === null ? {} : { approvedPlatformFeeMinor: approved, platformFeeReturn: fee?.state ?? (made ? "returned" : "pending") }),
     message: "Refund issued. It is final when the payment provider confirms it.",
   });
-}
-
-/**
- * The fee that goes back with everything we refunded on this charge. A refund after one that failed is sent without a part
- * of the fee when the failed one's part could make it too much (feeStillDue): what is missing then follows as this total.
- * What was refunded by hand does not count: nobody decided to give Portava's part of that back. Null when it is not known.
- */
-async function feeOfOurRefunds(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<number | null> {
-  const rows = await deps.store.listRefundsForPayment(p.id);
-  if (!rows.ok) return null;
-  const refundedMinor = Math.min(p.amountCapturedMinor, rows.value.reduce((sum, x) => sum + (x.state === "succeeded" ? x.amountMinor ?? 0 : 0), 0));
-  return refundFeeMinor({ capturedMinor: p.amountCapturedMinor, refundedMinor, feeCollectedMinor: p.platformFeeCollectedMinor, approvedFeeMinor: null });
-}
-
-type FeeReturn = { readonly state: "returned"; readonly returnedMinor: number } | { readonly state: "pending"; readonly returnedMinor: null };
-
-/** Bring the fee returned on this charge up to at least the approved total. Unconfirmed is `pending`: the money already sent back stands either way. */
-async function returnApprovedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, approved: number): Promise<FeeReturn> {
-  const pending: FeeReturn = { state: "pending", returnedMinor: null };
-  if (!canReturnExactFee(deps)) return pending;
-  const r = await deps.provider.returnPlatformFee({
-    idempotencyKey: feeReturnKey(payment.id),
-    intent: { intentRef: payment.intentRef as string, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
-    totalReturnedMinor: approved,
-  });
-  return r.status === "ok" && r.value.platformFeeRefundedMinor >= approved ? { state: "returned", returnedMinor: r.value.platformFeeRefundedMinor } : pending;
 }
 
 /**
@@ -861,11 +874,9 @@ export async function settleReviewedSegment(
     if (!asked) continue;
     const a = await approvedFee(deps, p);
     if (!a.ok) return READ_FAILED;
-    if (asked.state === "requested" || (asked.state === "pending" && !asked.refundRef)) return dispatch(deps, who.bookingId, asked, true, false);
-    if (asked.state === "succeeded" && a.value !== null && p.platformFeeRefundedMinor < a.value) {
-      const fee = await returnApprovedFee(deps, p, a.value);
-      return outcome(202, { refundId: asked.id, state: asked.state, approvedPlatformFeeMinor: a.value, platformFeeReturn: fee.state });
-    }
+    if (asked.state === "requested" || (asked.state === "pending" && !asked.refundRef)) return dispatch(deps, who.bookingId, asked, { reviewed: true, worker: false }, false);
+    const fee = asked.state === "succeeded" && a.value !== null ? await returnRefundFee(deps, p.intentRef as string, { book: false }) : null;
+    if (fee) return outcome(202, { refundId: asked.id, state: asked.state, approvedPlatformFeeMinor: a.value, platformFeeReturn: fee.state });
   }
   return null;
 }

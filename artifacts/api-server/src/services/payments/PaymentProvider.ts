@@ -789,6 +789,8 @@ export interface RefundSnapshot {
   readonly fullyRefunded: boolean;
   /** Everything refunded on the charge as this was read, when the adapter read the charge with it. */
   readonly chargeRefundedMinor?: number;
+  /** When the charge was read for that, by the provider's clock where it states one. The refund itself can be older. */
+  readonly chargeReadAt?: string;
   readonly reason: RefundReason;
   readonly livemode: boolean;
   readonly updatedAt: string;

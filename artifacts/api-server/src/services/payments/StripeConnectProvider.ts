@@ -540,7 +540,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   const REFUND_STATE: Record<string, RefundState> = { pending: "pending", requires_action: "pending", succeeded: "succeeded", failed: "failed", canceled: "canceled" };
 
-  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; chargeRefundedMinor?: number; reason?: RefundReason }, updatedAt: string): RefundSnapshot | null => {
+  const refundSnapshot = (r: Obj, recipientRef: string, extra: { feeRefundedMinor: number; fullyRefunded: boolean; charge?: PaymentIntentSnapshot; reason?: RefundReason }, updatedAt: string): RefundSnapshot | null => {
     const refundRef = str(r["id"]);
     const intentRef = str(r["payment_intent"]);
     const amount = int(r["amount"]);
@@ -557,7 +557,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       state,
       amount: { amountMinor: amount, currency: currency.toUpperCase() },
       platformFeeRefundedMinor: extra.feeRefundedMinor,
-      fullyRefunded: extra.fullyRefunded, ...(extra.chargeRefundedMinor !== undefined && { chargeRefundedMinor: extra.chargeRefundedMinor }),
+      fullyRefunded: extra.fullyRefunded, ...(extra.charge && { chargeRefundedMinor: extra.charge.amountRefundedMinor, chargeReadAt: extra.charge.updatedAt }),
       reason: extra.reason ?? (REFUND_REASONS.includes(metaReason) ? metaReason : "support_decision"),
       livemode: r["livemode"] === true,
       updatedAt,
@@ -748,7 +748,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (after.status !== "ok") return paymentUnavailable(id, "provider_unreachable", `the refund was made, and its charge could not be read again (${after.status}: ${after.reason})`, true);
       const snap = refundSnapshot(r.body, req.intent.recipientRef as string, {
         feeRefundedMinor: Math.max(0, after.value.platformFeeRefundedMinor - before.value.platformFeeRefundedMinor),
-        fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor, chargeRefundedMinor: after.value.amountRefundedMinor,
+        fullyRefunded: after.value.amountCapturedMinor > 0 && after.value.amountRefundedMinor >= after.value.amountCapturedMinor, charge: after.value,
         reason: req.reason,
         // The time Stripe said this: when it made the refund, or when the refund was looked up, in whole seconds like its
         // events. A later time would make an event sent while the charge was read again look old, and an earlier one would
@@ -777,7 +777,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       }
       const read = await readIntentFull(h, at, undefined, requestIds);
       if (read.status !== "ok") return read.status === "failed" || read.status === "unavailable" ? read : malformed("payment intent");
-      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor, chargeRefundedMinor: read.value.amountRefundedMinor };
+      const whole = { feeRefundedMinor: 0, fullyRefunded: read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor, charge: read.value };
       const refunds = listed.map((r) => refundSnapshot(r, account, whole, at));
       if (!refunds.every((r): r is RefundSnapshot => r !== null && r.intentRef === h.intentRef)) return malformed("refund");
       const madeAt = new Map(listed.map((r) => [str(r["id"]), isoFromUnix(r["created"])]));

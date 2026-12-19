@@ -95,7 +95,7 @@ $$;
 
 DROP TRIGGER rbprf_not_repeated_guard ON public.rent_buddy_payment_refunds;
 DROP TRIGGER ptx_rab_finance_fence ON public.payment_transactions;
-DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,text),public.rab_refund_covered(uuid,text,bigint,boolean),public.rab_journal_payable(uuid,text,uuid),
+DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,bigint,text),public.rab_refund_covered(uuid,text,bigint,boolean),public.rab_journal_payable(uuid,text,uuid),
  public.rab_refund_not_repeated_guard(),public.rab_write_off_fare_loss(uuid,uuid,text,bigint,text),public.rab_settle_dispute(uuid,uuid,text,text,jsonb,jsonb,bigint,jsonb,jsonb),
  public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text),public.rab_take_back(uuid,uuid,text,uuid,text,jsonb),public.rab_buddy_debt(uuid,text),
  public.rab_charge_shortfalls(uuid,text),public.rab_standing_chargeback(uuid,text),public.rab_may_owe(text,text,text,uuid,text,bigint),
@@ -104,7 +104,7 @@ DROP FUNCTION public.rab_close_failed_refund(uuid,uuid,bigint,text),public.rab_r
  public.rab_write_payment(uuid,jsonb,jsonb,text,jsonb),public.rab_payout_position(uuid,text,uuid),public.rab_write_offs(uuid,text,uuid),public.rab_sent_payouts(uuid,text,uuid),public.rab_credit_payouts(uuid,text),public.rab_charge_position(public.rent_buddy_booking_payments),
  public.rab_paid_twice(public.rent_buddy_booking_payments,uuid,uuid),public.rab_loss_borne(public.rent_buddy_booking_payments,text[]),public.rab_finance_posting_fence(),
  public.rab_refund_owed(public.rent_buddy_booking_payments),public.rab_refund_position(public.rent_buddy_booking_payments),public.rab_refund_attempts(uuid);
-ALTER TABLE public.rent_buddy_payment_refunds DROP CONSTRAINT rbprf_given_up,DROP COLUMN given_up_minor,DROP COLUMN not_repeated_by;
+ALTER TABLE public.rent_buddy_payment_refunds DROP CONSTRAINT rbprf_given_up,DROP COLUMN given_up_by_hand_minor,DROP COLUMN paid_outside_minor,DROP COLUMN given_up_minor,DROP COLUMN not_repeated_by;
 DROP TABLE public.rab_finance_decisions;
 ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_loss_adjustment, DROP COLUMN loss_adjustment_minor;
 COMMIT;

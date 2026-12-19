@@ -2,7 +2,7 @@
 
 Use this for a refund that was sent and never answered. It keeps its charge out of every payout until somebody knows what happened. The owner report in [rab-dispute-payout-reconciliation.sql](../../sql/rab-dispute-payout-reconciliation.sql) lists these as `refund_outcome_unknown` and `refund_not_sent`, and as `refund_no_final_report` when Stripe took it more than a week ago and never said how it ended.
 
-You decide that a refund is settled. You do not decide how. The server reads Stripe, and the database works the outcome out from that reading. There is no option to say that a refund succeeded. The command never sends a refund, so it cannot refund anybody twice. With `--reference` it can ask Stripe to give Portava's part of the fee back, once, because a refund made by hand does not do that by itself.
+You decide that a refund is settled. You do not decide how. The server reads Stripe, and the database works the outcome out from that reading. There is no option to say that a refund succeeded. The command never sends a refund, so it cannot refund anybody twice. It can ask Stripe to give part of Portava's fee back, never more than is due. With `--reference` that is the part that belongs to the refund, because one made by hand does not return it by itself. With or without `--reference` it is also what is still due when the same charge lost a dispute.
 
 ## Before the first use
 
@@ -68,17 +68,45 @@ src/scripts/repeat-refund <refund-uuid>
 
 `refunded_anew` means another refund of this charge was asked for after this one had failed. It may have been made in its place, so nothing is sent. Give this refund up with what the report still shows. If the traveller should still get more, make a new refund for exactly that. When support makes a refund while an older one is failed and undecided, the answer names the older one in `undecidedFailedRefundIds`.
 
-Or give it up. Only a Finance operator can. Use it when the traveller was paid another way, for example by a new refund under another request, or is owed nothing. Name the amount from the report. The Buddy has the money again.
+`amount_exceeds_refundable` means less is left on this charge than the refund was for, and `leftMinor` says how much. What the traveller was paid outside Stripe counts as gone. Nothing is sent.
+
+### Give it up
+
+Only a Finance operator can. Use it when the traveller was paid another way, or is owed nothing.
 
 ```sh
-src/scripts/give-up-refund <refund-uuid> --owed 1100 --reason "Paid by bank transfer, case 125"
+src/scripts/give-up-refund <refund-uuid> --owed 1100 --paid-outside 1100 --reason "Paid by bank transfer, case 125"
 ```
 
-`rab_finance_decisions` keeps who decided, when, why, and how the refund stood. It cannot be undone. Support can still decide a new refund, for an amount, under a new request. No cancellation and no worker sends what was given up.
+- `--owed` is the amount from the report. It is 0 when the report shows `refund_failed_still_counted`.
+- `--paid-outside` is how much of that the traveller was paid outside Stripe, for example by bank transfer or in cash. You have to state it every time. Write 0 when nothing was: a new refund through this platform took its place, or the traveller is owed nothing.
 
-The sweep that closes late bookings never asks again for a refund that failed. It waits for one of the two decisions above.
+Pay the traveller first, and then give the refund up with the amount you paid. No refund of this charge sends that amount again: not a cancellation, not a worker, not support. Wait while another refund of the same charge is still on its way. Stripe may count it already, so the figures are final only when it has ended, and what you pay outside Stripe would reach the traveller besides.
 
-`refund_failed_still_counted` means the refund failed and Stripe's total for the charge still counts it, or money went back some other way since. Nothing is owed by the figures, and the charge stays out of payouts all the same. Find out in Stripe what the traveller really got. Then give the refund up with `--owed 0`, or send it again.
+With `--paid-outside 0` the money counts as not returned. A later cancellation gives back everything that is left on the charge, with this amount in it. When what you gave up was a refund of everything, every later request for everything answers `refund_given_up`. Support can still decide a new refund, for an amount, under a new request.
+
+The Buddy has the money again, unless another undecided refund of the same charge asks for it. `rab_finance_decisions` keeps who decided, when, why, and how the refund stood. A decision cannot be changed. Running the same command again answers with the decision on record. With another amount it is refused as `already_given_up`, and the refusal says what is on record.
+
+A wrong figure is put right with a new refund, and not here:
+
+- Too little was stated as paid outside. Nothing has to be done while no more refunds are made on the charge. Tell support before they make one.
+- Too much was stated as paid outside. Support decides a new refund for what the traveller should still get. It answers `amount_exceeds_refundable` when the wrong figure takes up what is left on the charge. Then refund that amount by hand at Stripe.
+
+`settlement_open` means this refund carries out a reviewed settlement that is not finished. It cannot be given up, because only money that goes back on the charge settles the review. Send it again, or refund the same amount by hand at Stripe and settle the review again. When the review still waits after that, the report shows `refund_fee_not_returned` for the charge: return that much of Portava's fee at Stripe too, and settle once more. Then this refund can be given up with 0. A refund of everything that support asked for on an older server is treated the same while the booking's review is open, because its record does not say whether it belongs to the review. A refund that can never reach the traveller through Stripe has no end here: it stays listed, the Buddy's charge stays out of payouts, and the owner decides who bears it.
+
+### Given up, and listed again
+
+Money given back by hand may have covered a refund when you gave it up. When that money comes back as well, the traveller is owed it again. The report lists the same refund once more as `refund_failed_not_repeated`, and its charge is kept out of payouts again. `repeat-refund` still answers `refund_given_up`. Let support make a new refund under a new request, or pay the traveller outside Stripe. Then give this one up again, with what the report shows and how much of it was paid outside.
+
+### What the sweep does
+
+The sweep that closes late bookings never asks again for a refund that failed. It waits for one of the two decisions above. After that it gives back what is left on the charge, without what was paid outside Stripe. It asks for nothing once a refund of everything was given up.
+
+### `refund_failed_still_counted`
+
+The refund failed, and Stripe's total for the charge counts money as returned that no refund that was made here explains. Stripe may still count the failed one, or somebody gave money back by hand, in its place or for something else. Another refund of the charge may also be on its way: wait until that has ended. Nothing is owed by the figures, and the charge stays out of payouts all the same. Once it was paid out, up to that much of what else the Buddy is owed waits too.
+
+Find out in Stripe what the traveller really got. Then give the refund up with `--owed 0 --paid-outside 0`, or send it again. When it was sent again, the line stays as long as Stripe's total does. If Stripe still counts the failed one, the Buddy was paid that much less: settle it with Stripe. If the money was given by hand for something else, nothing has to be settled.
 
 ## What is kept
 

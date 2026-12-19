@@ -666,24 +666,24 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual(await settled(b[which], fee), [200, "won", 700 - standing, [owed, 0], 0 - owed]);
   });
 
-  for (const [how, gone] of [["lost", (c: Paid) => lost(c)], ["refunded", (c: Paid) => refund(c, WHOLE)]] as const) it(`22.00 refunded by hand after the payout came off the next charge, which is then ${how}: the debt is behind the refunded charge and can be written off`, async () => {
+  for (const [how, gone] of [["lost", (c: Paid) => lost(c)], ["refunded", (c: Paid) => refund(c, WHOLE)]] as const) it(`22.00 refunded by hand after the payout, and the next charge is ${how}: the Buddy's 18.00 are behind the refunded charge and can be written off`, async () => {
     const b = await buddy(`late_refund_${how}`), one = await booking(b);
     await payOut(b);
     const two = await booking(b);
     sim.control.refundByHand(one.intent, HALF);
     await hear();
     await gone(two);
-    assert.deepEqual([await owes(b), await payable(b), await behind(b)], [[HALF, 0], -HALF, [[one.payment, HALF]]]);
-    assert.deepEqual(said(await writeOff(two, 1, HALF)), [409, "not_this_charge"]);
-    assert.equal((await writeOff(one, HALF, HALF)).httpStatus, 200);
+    assert.deepEqual([await owes(b), await payable(b), await behind(b)], [[1800, 0], -1800, [[one.payment, 1800]]]);
+    assert.deepEqual(said(await writeOff(two, 1, 1800)), [409, "not_this_charge"]);
+    assert.equal((await writeOff(one, 1800, 1800)).httpStatus, 200);
     assert.deepEqual([await owes(b), await payable(b), await behind(b), await listed(b.party)], [[0, 0], 0, [], []]);
   });
 
-  it("18.00 of each of two charges refunded by hand after their payout, and both came off a third that is then lost: each stands for its own 18.00", async () => {
+  it("22.00 of each of two charges refunded by hand after their payout, and a third is lost: each stands for its own 18.00", async () => {
     const b = await buddy("two_refunds"), one = await booking(b), two = await booking(b);
     await payOut(b);
     const three = await booking(b);
-    for (const c of [one, two]) { sim.control.refundByHand(c.intent, 1800); await hear(); }
+    for (const c of [one, two]) { sim.control.refundByHand(c.intent, HALF); await hear(); }
     await lost(three);
     assert.deepEqual([await owes(b), (await behind(b)).sort()], [[NET, 0], [[one.payment, 1800], [two.payment, 1800]].sort()]);
   });
@@ -700,7 +700,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
       sim.control.refundByHand(two.intent, HALF);
       await hear();
       await lost(three);
-      assert.deepEqual([await owes(b), await behind(b)], [[HALF, 0], [[two.payment, HALF]]], `Buddy ${i}`);
+      assert.deepEqual([await owes(b), await behind(b)], [[1800, 0], [[two.payment, 1800]]], `Buddy ${i}`);
     }
   });
 
@@ -941,14 +941,178 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await figures(c), await payable(b), await books(c)], [["succeeded", NET, 0, 0, 0], -NET, { processor_clearing: -4400, user_payable: NET, platform_revenue: 400, tax_withheld: 400 }]);
   });
 
-  it("a refund of a charge that was paid out stays refused when the account cannot take it, and nothing is half booked", async () => {
-    const b = await buddy("paid_out"), c = await booking(b);
-    await payOut(b);
-    const before = await everything(c);
-    sim.control.refundByHand(c.intent, 1100);
-    const events = sim.control.deliveries().filter((d) => d.rawBody.includes('"charge.refunded"'));
-    assert.deepEqual([await answers(events), [...new Set(refusals)]], [[503], ["PL402"]]);
-    assert.deepEqual([await everything(c), await payable(b)], [before, 0]);
+  // ── refunds that somebody makes by hand after the Buddy was paid ────────────
+
+  describe("a refund made by hand at Stripe after the Buddy was paid for the charge comes off their next payouts, and Portava bears its part", () => {
+    /** One charge, paid out in full: 36.00. */
+    const paidOut = async (name: string) => { const b = await paid(name); assert.equal((await payOut(b)).amount, NET); return b; };
+    const byHand = async (b: Pick<Paid, "intent">, minor: number) => { const ref = sim.control.refundByHand(b.intent, minor), events = sim.control.deliveries(); await hear(events); return { ref, events }; };
+    /** What went back, what of the fee did, the balance, the open debt, and what the report says of the charge and the Buddy. */
+    const stands = async (b: Paid) => { const r = await row(b); return [r["state"], r["refunded"], r["fee_back"], await payable(b), (await owes(b))[0], await listed(b.payment, b.party)]; };
+    const owing = (minor: number) => [["payee_owes_platform", minor]];
+    const bookingSays = (b: Paid) => w.one("SELECT payment_status FROM public.rent_buddy_bookings WHERE id=$1", [b.booking]);
+
+    it("11.00 of 44.00: 9.00 are the Buddy's and 2.00 Portava's, and the 9.00 come off the next payout", async () => {
+      const b = await paidOut("hand_part");
+      await byHand(b, 1100);
+      assert.deepEqual([await stands(b), feesSent(), await behind(b), refusals], [["partially_refunded", 1100, 200, -900, 900, owing(900)], [200], [[b.payment, 900]], []]);
+      assert.deepEqual([await books(b), await bookingSays(b)], [{ processor_clearing: -3300 - 200 + 200, user_payable: 2700, platform_revenue: 300, tax_withheld: 300 }, "partial"]);
+      await booking(b);
+      assert.deepEqual([(await payOut(b, 1)).amount, await stands(b)], [2700, ["partially_refunded", 1100, 200, 0, 0, []]]);
+    });
+
+    it("all of it, and the Buddy earns nothing more: 36.00 stay in the report, and only Finance's decision ends them", async () => {
+      const b = await paidOut("hand_whole");
+      await byHand(b, WHOLE);
+      assert.deepEqual([await stands(b), feesSent(), await bookingSays(b)], [["refunded", WHOLE, 800, -NET, NET, owing(NET)], [800], "refunded"]);
+      assert.deepEqual([await plan(b, 1), await stands(b)], [null, ["refunded", WHOLE, 800, -NET, NET, owing(NET)]], "a month later nothing was written off by itself");
+      assert.equal((await writeOff(b, NET, NET)).httpStatus, 200);
+      assert.deepEqual([await stands(b), (await decisions(b)).map((d) => [d["kind"], d["amount"], d["operator_id"], d["reason"]])], [["refunded", WHOLE, 800, 0, 0, []], [["debt_written_off", NET, fin, WHY]]]);
+    });
+
+    it("a second one on the same charge, and every event again, late and out of order: each counts once", async () => {
+      const b = await paidOut("hand_twice"), first = await byHand(b, 1100);
+      assert.deepEqual(await stands(b), ["partially_refunded", 1100, 200, -900, 900, owing(900)]);
+      sim.control.refundByHand(b.intent, 1100);
+      const second = sim.control.deliveries();
+      await hear([...second].reverse());
+      const now = ["partially_refunded", HALF, 400, -1800, 1800, owing(1800)], booked = (await journal(b)).length;
+      assert.deepEqual([await stands(b), feesSent()], [now, [200, 200]]);
+      await hear([...first.events, ...second, ...first.events.map((d) => changed(d, {}))]);
+      assert.deepEqual([await stands(b), feesSent(), (await journal(b)).length], [now, [200, 200], booked]);
+    });
+
+    it("half had gone back before the payout with its fee: only the part that was paid out is the Buddy's debt", async () => {
+      const b = await paid("hand_after_ours");
+      await refund(b, HALF);
+      assert.equal((await payOut(b)).amount, 1800);
+      await byHand(b, 1100);
+      assert.deepEqual([await stands(b), feesSent()], [["partially_refunded", 3300, 600, -900, 900, owing(900)], [200]]);
+    });
+
+    it("11.00 had gone back by hand before the payout and kept its fee: that fee still waits for Finance, and the later one goes back by itself", async () => {
+      const b = await paid("hand_both_sides");
+      await byHand(b, 1100);
+      assert.deepEqual([(await payOut(b)).amount, feesSent(), await listed(b.payment)], [2500, [], [["refund_fee_not_returned", 200]]], "premise");
+      await byHand(b, 1100);
+      assert.deepEqual([feesSent(), await stands(b)], [[200], ["partially_refunded", HALF, 200, -900, 900, [...owing(900), ["refund_fee_not_returned", 200]]]]);
+      await byHand(b, HALF);
+      assert.deepEqual([feesSent(), await stands(b)], [[200, 400], ["refunded", WHOLE, 600, -2700, 2700, [...owing(2700), ["refund_fee_not_returned", 200]]]], "27.00 of the 25.00 that were paid out: the 2.00 in the report are still Portava's to give");
+    });
+
+    it("half was lost in a dispute, and then the other half is refunded by hand: 18.00 each and 4.00 of fee each, nothing twice", async () => {
+      const b = await paidOut("hand_after_loss"), c = await lost(b, HALF);
+      assert.deepEqual([feesSent(), await payable(b)], [[400], -1800]);
+      await byHand(b, HALF);
+      assert.deepEqual([feesSent(), await figures(b), await payable(b), await owes(b), await listed(b.payment, b.party)], [[400, 400], ["reversed", 0, 0, 0, 800], -NET, [NET, 0], owing(NET)]);
+      await hear([c.loss, ...sim.control.deliveries()]);
+      assert.deepEqual([feesSent(), await payable(b)], [[400, 400], -NET]);
+    });
+
+    it("11.00 by hand, and then the other 33.00 are lost in a dispute: 36.00 and the whole fee in all", async () => {
+      const b = await paidOut("hand_then_loss");
+      await byHand(b, 1100);
+      await lost(b, 3300);
+      assert.deepEqual([feesSent(), await payable(b), await owes(b), await listed(b.payment, b.party)], [[200, 600], -NET, [NET, 0], owing(NET)]);
+    });
+
+    it("while a dispute on the charge is open the fee waits, and when it is won only the refund's part goes back", async () => {
+      const b = await paidOut("hand_in_dispute"), c = await opened(b, HALF);
+      await byHand(b, 1100);
+      assert.deepEqual([feesSent(), (await row(b))["state"], (await row(b))["refunded"], await payable(b)], [[], "disputed", 1100, -1100]);
+      await closed(c, "won");
+      assert.deepEqual([feesSent(), await stands(b)], [[200], ["partially_refunded", 1100, 200, -900, 900, owing(900)]]);
+    });
+
+    for (const [given, sent, short] of [[100, [100], 900], [200, [], 900], [800, [], 300]] as const) it(`whoever refunded 11.00 had given ${given / 100}.00 of the fee back as well: only what is missing of 2.00 is sent`, async () => {
+      const b = await paidOut(`hand_fee_${given}`);
+      sim.control.refundByHand(b.intent, 1100);
+      const events = sim.control.deliveries(), intent = { intentRef: b.intent, chargeModel: "direct" as const, recipientRef: b.recipient };
+      assert.equal((await deps.provider.returnPlatformFee({ idempotencyKey: randomUUID(), intent, totalReturnedMinor: given })).status, "ok");
+      asked = sim.requests.length;
+      await hear([...events, ...sim.control.deliveries()]);
+      assert.deepEqual([feesSent(), await stands(b)], [sent, ["partially_refunded", 1100, Math.max(given, 200), -short, short, owing(short)]]);
+    });
+
+    it("Stripe's answer to the fee is lost, or the request never arrives: asked again, and it goes back once", async () => {
+      for (const how of ["answer", "request"] as const) {
+        const b = await paidOut(`hand_lost_${how}`);
+        asked = sim.requests.length;
+        sim.control.refundByHand(b.intent, 1100);
+        const events = sim.control.deliveries().filter((d) => d.rawBody.includes('"charge.refunded"'));
+        if (how === "answer") sim.control.loseReplyTo("/refunds"); else feeReturns = "lost";
+        assert.deepEqual([await answers(events), await payable(b), (await row(b))["fee_back"], await listed(b.payment)], [[503], -1100, 0, [["refund_fee_not_returned", 200]]], how);
+        feeReturns = "done";
+        await hear(events);
+        assert.deepEqual([feesSent(), await stands(b)], [[200], ["partially_refunded", 1100, 200, -900, 900, owing(900)]], how);
+      }
+    });
+
+    it("six workers hear of it at once: the fee goes back once", async () => {
+      const b = await paidOut("hand_workers");
+      sim.control.refundByHand(b.intent, 1100);
+      const [event] = sim.control.deliveries().filter((d) => d.rawBody.includes('"charge.refunded"'));
+      const events = [event!, ...Array.from({ length: 5 }, () => changed(event!, {}))];
+      await Promise.all(events.map((d) => answers([d])));
+      await hear(events);
+      const now = await deps.provider.getPaymentIntent({ intentRef: b.intent, chargeModel: "direct", recipientRef: b.recipient });
+      assert.deepEqual([now.status === "ok" && now.value.platformFeeRefundedMinor, await stands(b)], [200, ["partially_refunded", 1100, 200, -900, 900, owing(900)]]);
+    });
+
+    it("Stripe refuses the fee for good: the report keeps it, and it is asked for again before the next payout", async () => {
+      const b = await paidOut("hand_refused");
+      feeReturns = "refused";
+      await byHand(b, 1100);
+      assert.deepEqual(await stands(b), ["partially_refunded", 1100, 0, -1100, 1100, [["payee_owes_platform", 1100], ["refund_fee_not_returned", 200]]]);
+      await booking(b);
+      feeReturns = "done";
+      asked = sim.requests.length;
+      const next = await plan(b, 1);
+      assert.deepEqual([next?.amount, await next?.send(), feesSent()], [2500, "requested", [200]]);
+      assert.equal(await w.one("SELECT amount_minor::int FROM public.rent_buddy_monthly_payouts WHERE id=$1", [next!.id]), 2700, "36.00 less the Buddy's 9.00");
+    });
+
+    it("the refund fails at the bank later: the debt is gone, and the fee that went back is the Buddy's and counts for the next refund", async () => {
+      const b = await paidOut("hand_fails"), { ref } = await byHand(b, 1100);
+      sim.control.settleRefund(ref, "failed");
+      await hear();
+      assert.deepEqual([await stands(b), feesSent()], [["succeeded", 0, 200, 200, 0, []], [200]], "Stripe has no way to take a returned fee back");
+      await byHand(b, 1100);
+      assert.deepEqual([await stands(b), feesSent()], [["partially_refunded", 1100, 200, -900, 900, owing(900)], [200]]);
+    });
+
+    it("the payout is on its way when the refund comes: nothing is taken for paid or not paid until Stripe says which", async () => {
+      for (const end of ["paid", "failed"] as const) {
+        const b = await paid(`hand_meanwhile_${end}`), p = await plan(b);
+        assert.deepEqual([p?.amount, await p?.send()], [NET, "requested"]);
+        asked = sim.requests.length;
+        await byHand(b, 1100);
+        assert.deepEqual([feesSent(), (await row(b))["fee_back"], (await listed(b.payment))], [[], 0, [["refund_fee_not_returned", 200]]], "open, and in the report");
+        const po = await w.one<string>("SELECT payout_ref FROM public.rent_buddy_monthly_payouts WHERE id=$1", [p!.id]);
+        sim.control.payPayout(po);
+        const arrived = sim.control.deliveries().find((d) => d.rawBody.includes('"payout.paid"'))!;
+        if (end === "paid") {
+          // The payout's own event sees to the fee. Its answer is lost once, and the event comes again.
+          feeReturns = "lost";
+          assert.deepEqual([await answers([arrived]), await payable(b)], [[503], -1100]);
+          feeReturns = "done";
+          await hear([arrived]);
+          assert.deepEqual([feesSent(), await stands(b)], [[200], ["partially_refunded", 1100, 200, -900, 900, owing(900)]]);
+        } else {
+          await hear([changed(arrived, { type: "payout.failed" }, { status: "failed", failure_code: "account_closed" })]);
+          assert.deepEqual([feesSent(), await stands(b), (await plan(b, 1))?.amount], [[], ["partially_refunded", 1100, 0, 2500, 0, [["refund_fee_not_returned", 200]]], 2500], "not paid out: as for any refund by hand before a payout");
+        }
+      }
+    });
+
+    it("a Buddy who pays Stripe's own fee: the books take the refund although that fee does not come back", async () => {
+      const b = await paidOut("hand_stripe_fee"), clearing = await account("processor_clearing");
+      const tries = async (minor: number) => post({ kind: "refund", key: `rabpay:${b.payment}:refunded:1`, debit: await account("user_payable", b.party), credit: clearing, minor });
+      assert.deepEqual([await tries(NET), await tries(NET + 1)], ["booked", "PL402"]);
+      await w.db.query(`UPDATE public.rent_buddy_booking_payments SET settlement=jsonb_set(coalesce(nullif(settlement,'null'),'{}'),'{providerFee}','{"paidBy":"recipient","amount":{"amountMinor":150,"currency":"USD"}}') WHERE id=$1`, [b.payment]);
+      assert.deepEqual([await tries(NET + 150), await tries(NET + 151)], ["booked", "PL402"]);
+      await w.db.query("UPDATE public.rent_buddy_booking_payments SET settlement=settlement-'providerFee' WHERE id=$1", [b.payment]);
+    });
   });
 
   describe("who may leave a Buddy's account below zero", () => {
@@ -1014,10 +1178,22 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await everything(c), await payable(b)], [before, -800]);
   });
 
-  /** Paid out, then 1.00 refunded by hand that the books cannot take, then half lost: the loss is booked, and its fee went back at Stripe alone. */
+  /** The journal as it would be if it refused every refund of a charge that was paid out: rab_may_owe allows them. */
+  const mayOwe = () => w.one<string>("SELECT pg_get_functiondef('public.rab_may_owe(text,text,text,uuid,text,bigint)'::regprocedure)");
+  let allows: string | null = null;
+  const strictJournal = async () => {
+    allows = await mayOwe();
+    const strict = allows.replace("ELSE b.payable_booked>=", "ELSE p.payout_id IS NULL AND b.payable_booked>=");
+    assert.notEqual(strict, allows, "premise");
+    await w.db.query(strict);
+  };
+  afterEach(async () => { if (allows !== null) await w.db.query(allows); allows = null; });
+
+  /** Paid out, then 1.00 refunded by hand that the books do not take, then half lost: the loss is booked, and its fee went back at Stripe alone. */
   async function unbooked(name: string) {
     const b = await paid(name);
     await payOut(b);
+    await strictJournal();
     sim.control.refundByHand(b.intent, 100);
     const refunded = sim.control.deliveries().filter((d) => d.rawBody.includes('"charge.refunded"'));
     assert.deepEqual(await answers(refunded), [503], "premise");

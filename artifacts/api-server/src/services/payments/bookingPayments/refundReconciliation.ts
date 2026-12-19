@@ -11,7 +11,9 @@
  * not prove is refused and changes nothing.
  *
  * NO REFUND IS SENT from here, so no run of it, repeated or concurrent, can refund anybody twice. The one thing the provider
- * is asked to do is to give back Portava's part of the fee for a refund somebody made by hand: always as a total, once.
+ * is asked to do is to give back part of Portava's fee, always as a total, once: what is still due for our refunds of the
+ * charge, one that somebody made by hand in place of ours included (webhookProcessor.ts, returnRefundFee), and, with any
+ * refund of a charge that also lost a dispute, what is still due for that loss (applyIntent, lossShare.ts).
  *
  * THE MONEY is booked afterwards by applyIntent, the function the provider's own events go through, from the same
  * counters and so under the same journal keys: whichever of the two comes first books it, and the other adds nothing. A
@@ -22,7 +24,7 @@ import { intentHandle } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { readFail, readOk, type BookingPaymentRecord, type Read, type RefundRecord } from "./model.js";
 import { PAYMENT_COLUMNS, REFUND_COLUMNS, projectRefundSnapshot, toPayment, toRefund } from "./supabaseStore.js";
-import { applyIntent, returnRefundFee } from "./webhookProcessor.js";
+import { applyIntent, feeProblem, returnRefundFee } from "./webhookProcessor.js";
 
 /** The reading, as rab_reconcile_refund takes it and the audit record keeps it. */
 export interface RefundEvidence {
@@ -170,10 +172,11 @@ export async function reconcileRefund(deps: PaymentSliceDeps, finance: RefundFin
     if (booked !== "applied" && booked !== "stale") {
       return refusal(503, "recorded_not_booked", "The refund is settled, and the books could not be brought up to date yet. Run this again to finish.", answer);
     }
-    // This request was to give Portava's part of the fee back as well. A refund made by hand in its place may not have.
-    if (a["outcome"] === "made" && refund.refundPlatformFee && search.value.refund && !search.value.refund.requestKey) {
-      const fee = await returnRefundFee(deps, search.value.intent.intentRef);
-      if (fee !== null) return refusal(503, "fee_not_returned", "The refund is settled and booked, and Portava's part of the fee could not be given back yet. Run this again to finish.", answer);
+    // Portava's part of the fee goes back with it. A refund made by hand in its place may not have returned any. An operator
+    // waits for this answer, so a refusal that asking again may not change is named as well.
+    if (a["outcome"] === "made" && search.value.refund) {
+      const fee = await returnRefundFee(deps, search.value.intent.intentRef, { byHand: !search.value.refund.requestKey });
+      if (fee?.state === "pending" || feeProblem(fee) !== null) return refusal(503, "fee_not_returned", "The refund is settled and booked, and Portava's part of the fee could not be given back yet. Run this again to finish.", answer);
     }
     return outcome(200, answer);
   }

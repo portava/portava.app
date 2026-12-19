@@ -473,9 +473,9 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     return r;
   }
   /** Hand the processor's queued webhooks to a worker, each once unless told otherwise. */
-  async function deliver(w: Worker, plan?: Parameters<FakePaymentProvider["control"]["webhooks"]["deliver"]>[0]) {
+  async function deliver(w: Worker, plan?: Parameters<FakePaymentProvider["control"]["webhooks"]["deliver"]>[0], exactFee = true) {
     const answers: Json[] = [];
-    for (const d of processor.control.webhooks.deliver(plan) as WebhookDelivery[]) answers.push(await w.call("webhook", d));
+    for (const d of processor.control.webhooks.deliver(plan) as WebhookDelivery[]) answers.push(await w.call("webhook", d, exactFee));
     return answers;
   }
 

@@ -58,7 +58,7 @@ export const PAYMENT_COLUMNS =
 /** With the fee a Finance review approved, which decides how much of the fee a refund takes back. */
 export const PAYMENT_WITH_REVIEW_COLUMNS = PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, given_up_minor, created_at, updated_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, given_up_minor, paid_outside_minor, given_up_by_hand_minor, created_at, updated_at";
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
@@ -116,7 +116,7 @@ export function projectIntentSnapshot(s: PaymentIntentSnapshot | null | undefine
 }
 
 export function projectRefundSnapshot(s: RefundSnapshot | null | undefined): RefundSnapshot | null {
-  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "reason", "livemode", "updatedAt"]);
+  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "chargeRefundedMinor", "chargeReadAt", "reason", "livemode", "updatedAt"]);
   if (!out || !s) return null;
   return { ...out, amount: money(s.amount) } as unknown as RefundSnapshot;
 }
@@ -267,6 +267,8 @@ export function toRefund(r: Record<string, unknown>): RefundRecord {
     firstSentAt: str(r["first_sent_at"]),
     notRepeatedBy: str(r["not_repeated_by"]),
     givenUpMinor: r["given_up_minor"] == null ? null : Number(r["given_up_minor"]),
+    paidOutsideMinor: r["paid_outside_minor"] == null ? null : Number(r["paid_outside_minor"]),
+    givenUpByHandMinor: r["given_up_by_hand_minor"] == null ? null : Number(r["given_up_by_hand_minor"]),
     createdAt: String(r["created_at"]),
     updatedAt: String(r["updated_at"]),
   };
@@ -532,6 +534,8 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     listUncoveredLosses: (partyId, currency) =>
       many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("recipient_party_id", partyId).eq("currency", currency).eq("state", "reversed").gt("loss_adjustment_minor", 0), toPayment),
+    listRefundFeesOwed: (partyId, currency) =>
+      many(sc.rpc("rab_refund_fees_owed", { p_party: partyId, p_currency: currency }), (row) => ({ paymentId: String(row["payment_id"]), intentRef: String(row["intent_ref"]), totalMinor: Number(row["total_minor"]) })),
     listUnpaidSucceededPayments: (partyId) => {
       let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed", "reversed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);

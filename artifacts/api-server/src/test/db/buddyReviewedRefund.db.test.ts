@@ -8,12 +8,14 @@
  *   Maya keeps 12.00 - 1.20 + 2.25 = 13.05.
  *
  * Returned in proportion to the whole charge the fee would be floor(800 x 3080 / 4625) = 532, and 0.28 of Maya's money
- * would stay with the platform. Amounts are hand-written. Local PostgreSQL, separate worker processes, a simulated processor.
+ * would stay with the platform. When the refund fails, only money that goes back on the charge settles the review, so
+ * Finance cannot give it up before that (4393). Amounts are hand-written. Local PostgreSQL, separate worker processes, a simulated processor.
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { REFUND_LEASE_MS } from "../../services/payments/bookingPayments/refunds.ts";
+import { UNRESOLVED, type Finding } from "../helpers/disputeFixture.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
 
@@ -82,7 +84,7 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
 
   it("T3 a provider that cannot state a fee: the traveler is refunded, and the difference waits for Finance", async () => {
     await settle(worker, 280, false);
-    await w.deliver(worker);
+    await w.deliver(worker, undefined, false);
     for (const _ of [1, 2]) assert.equal((await settle(worker, 280, false)).state, "finance_reconciliation");
     const short = await money();
     assert.deepEqual([short.stored["refunded"], short.stored["fee_refunded"], short.processor], [3080, 532, { platform: 268, maya: 1277 }]);
@@ -139,5 +141,56 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
     assert.equal((await settle()).state, "reconciled");
     assert.deepEqual(await money(), SETTLED);
     assert.deepEqual(await w.all("SELECT state, amount_minor::int AS minor FROM public.rent_buddy_payment_refunds ORDER BY created_at"), [{ state: "failed", minor: 3080 }, { state: "succeeded", minor: 3080 }]);
+  });
+
+  /** The bank turns the review's refund down. Returns it, and what Finance is answered when it gives it up. */
+  async function turnedDown() {
+    const [refund] = await w.all<{ id: string; refund_ref: string }>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds");
+    w.processor.control.failRefund(refund!.refund_ref);
+    await w.deliver(worker);
+    await w.db.query("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'database owner')", [finance]);
+    return { ...refund!, giveUp: (owed: number, outside: number) => w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,'Paid by bank transfer, case 7')", [finance, refund!.id, owed, outside]) };
+  }
+  const listed = async (record: string) => (await w.all<Finding>(UNRESOLVED)).filter((f) => f.record === record).map((f) => [f.finding, Number(f.minor)]);
+  const planned = async () => ((await worker.call("buddy", "plan", [{ minimumByCurrency: { USD: 100 } }, new Date().toISOString().slice(0, 7)], new Date(Date.now() + 40 * 86_400_000).toISOString())).body.report as Array<{ result: string; amountMinor: number }>)
+    .filter((r) => r.result === "planned").map((r) => r.amountMinor);
+
+  for (const exact of [true, false]) it(`T7 the refund fails while the review is open: it cannot be given up. Made by hand${exact ? "" : ", with the 0.28 of the fee that it did not return,"} it settles the review, and then it can`, async () => {
+    await settle(worker, 280, exact);
+    await w.deliver(worker, undefined, exact);
+    const failed = await turnedDown();
+    for (const outside of [3080, 0]) assert.deepEqual(await failed.giveUp(3080, outside), { refused: "settlement_open" });
+    // An older server asked for it under a key that names no review.
+    const renamed = async (from: string, to: string) => { await w.db.query("SET session_replication_role=replica"); await w.db.query("UPDATE public.rent_buddy_payment_refunds SET idempotency_key=replace(idempotency_key,$1,$2)", [from, to]); await w.db.query("RESET session_replication_role"); };
+    const { idempotency_key: key } = (await w.all<{ idempotency_key: string }>("SELECT idempotency_key FROM public.rent_buddy_payment_refunds"))[0]!, older = `rab-refund:${payment}:support_decision:full`;
+    await renamed(key, older);
+    assert.deepEqual(await failed.giveUp(3080, 0), { refused: "settlement_open" });
+    await renamed(older, key);
+    assert.deepEqual([await listed(failed.id), await planned(), Number(await w.one("SELECT count(*) FROM public.rab_finance_decisions"))], [[["refund_failed_not_repeated", 3080]], [], 0], "it is still owed, listed and held");
+    const { intent_ref: intentRef } = (await w.all<{ intent_ref: string }>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [payment]))[0]!;
+    const intent = { intentRef, chargeModel: "direct", recipientRef: maya.recipient } as const;
+    const byHand = await w.processor.refundPayment({ idempotencyKey: "by-hand", intent, amountMinor: 3080, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false } as never);
+    assert.equal(byHand.status, "ok", JSON.stringify(byHand));
+    await w.deliver(worker);
+    if (!exact) {
+      assert.equal((await settle()).state, "finance_reconciliation");
+      assert.deepEqual(await listed(payment), [["refund_fee_not_returned", 28]]);
+      assert.equal((await w.processor.returnPlatformFee({ idempotencyKey: "fee-by-hand", intent, totalReturnedMinor: 560 } as never)).status, "ok");
+      await w.deliver(worker);
+    }
+    assert.equal((await settle()).state, "reconciled");
+    assert.deepEqual([await money(), await listed(failed.id)], [SETTLED, [["refund_failed_still_counted", 3080]]]);
+    const done = await failed.giveUp(0, 0);
+    assert.deepEqual([done["releasedMinor"], done["replayed"], await listed(failed.id), await planned()], [0, false, [], [1305]]);
+  });
+
+  it("T8 the refund fails after the review was settled: it can be given up like any other", async () => {
+    await settle();
+    await w.deliver(worker);
+    assert.equal((await settle()).state, "reconciled");
+    const failed = await turnedDown();
+    assert.deepEqual([await listed(failed.id), await planned()], [[["refund_failed_not_repeated", 3080]], []]);
+    assert.equal((await failed.giveUp(3080, 3080))["releasedMinor"], 3080);
+    assert.deepEqual([await listed(failed.id), await planned()], [[], [4385]]);
   });
 });

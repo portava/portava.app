@@ -12,6 +12,8 @@ Three commands for a Finance operator. The owner report in [rab-dispute-payout-r
 
 Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
 
+A refund that somebody makes by hand at Stripe after the Buddy was paid for the charge is treated the same way. Of 11.00 refunded on a charge of 44.00 with a fee of 8.00, 9.00 come off the Buddy's next payouts and Portava gives 2.00 of its fee back by itself. When the Buddy earns nothing more, the rest stays in the report as `payee_owes_platform`. Nothing is written off until you decide it.
+
 ## Before the first use
 
 1. Apply migrations 4386, 4392 and 4393, in that order. Stop new traffic to the API workers from before it and let them finish.
@@ -94,7 +96,7 @@ Contradictory reports about a trail fare stay held. There is no command for them
 ## Lines without a command
 
 - `loss_fee_not_returned`: Stripe refused to give Portava's fee back for a lost dispute. Open the application fee of that charge in Stripe and look at what went back already: an event that could not be booked yet leaves the line standing although Stripe has returned the fee. Return only what is missing. Stripe's event books it here. While another report contradicts the loss the line is not shown. Settle the dispute first, because a fee that went back cannot be fetched again.
-- `refund_fee_not_returned`: money went back on a charge and Portava's part of the fee did not, usually because somebody refunded it by hand. Return it the same way. Until then the Buddy pays for it.
+- `refund_fee_not_returned`: money went back on a charge and Portava's part of the fee did not, usually because somebody refunded it by hand. Return it the same way. Until then the Buddy pays for it. One case ends by itself: the charge is in a payout that is still on its way. Once Stripe says that it arrived, Portava gives the fee back. Wait for that.
 - `loss_cover_not_funded`: Portava bears more than the fee it collected on that charge. Nothing sends the difference by itself. Finance adds it to the Buddy's balance at Stripe. No record of that is kept here and the line stays, so look in Stripe for an earlier transfer first.
 - `journal_differs_from_payment`: the journal and the payment say different things. Do not pay this Buddy until it is explained. Compare the payment's entries with the charge in Stripe. If an event never arrived, have Stripe send it again. If something was booked twice, reverse the extra transaction in the journal.
 - `payee_balance_unexplained`: something is booked on this Buddy's account in the journal that is no payment, payout or write-off of theirs. The amount is what it added, and below zero what it took. Their debt by the payments is then not their debt by the journal, so `write-off-debt` answers `journal_differs`, or a payout is refused with `journal_does_not_cover_payout`. Find the transaction among the entries of that account. If it is wrong, reverse it in the journal. A reversal that takes more from the account than it has is refused until the Buddy has earned that much.

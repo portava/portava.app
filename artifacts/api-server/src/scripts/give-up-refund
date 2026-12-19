@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Ask the API to record that a failed refund is not asked for again. It names what is still owed for it.
+// Ask the API to record that a failed refund is not asked for again. It names what is still owed for it, and how much of that the
+// traveller was paid outside the payment provider. Pay the traveller first: no refund sends that much afterwards.
 import { UUID, command } from "./financeCall.mjs";
 
-const { positional: [refund, ...rest], options, usage, ask } = command("give-up-refund <refund-uuid> --owed <minor units> --reason <why>", { owed: "minor", reason: "reason" });
-if (!UUID.test(refund ?? "") || rest.length || options.owed === undefined || !options.reason) usage();
+const { positional: [refund, ...rest], options, usage, ask } = command("give-up-refund <refund-uuid> --owed <minor units> --paid-outside <minor units, 0 when nothing was> --reason <why>", { owed: "minor", "paid-outside": "minor", reason: "reason" });
+const outside = options["paid-outside"];
+if (!UUID.test(refund ?? "") || rest.length || options.owed === undefined || outside === undefined || outside > options.owed || !options.reason) usage();
 
-const r = await ask("/admin/rent-a-buddy/refunds/" + refund + "/give-up", { amountMinor: options.owed, reason: options.reason });
-if (r.refundId !== refund.toLowerCase() || !r.decisionId) { console.error("The answer is not about this refund. Run this again."); process.exit(1); }
-const { refundId, decisionId, state, releasedMinor, currency, replayed } = r;
-console.log(JSON.stringify({ refundId, decisionId, state, releasedMinor, currency, replayed }));
+const r = await ask("/admin/rent-a-buddy/refunds/" + refund + "/give-up", { amountMinor: options.owed, paidOutsideMinor: outside, reason: options.reason });
+if (r.refundId !== refund.toLowerCase() || !r.decisionId || r.paidOutsideMinor !== outside) { console.error("The answer is not about this refund. Run this again."); process.exit(1); }
+const { refundId, decisionId, state, releasedMinor, paidOutsideMinor, currency, replayed } = r;
+console.log(JSON.stringify({ refundId, decisionId, state, releasedMinor, paidOutsideMinor, currency, replayed }));

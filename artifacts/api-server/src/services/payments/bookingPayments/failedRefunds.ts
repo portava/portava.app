@@ -8,7 +8,11 @@
  *   ASK AGAIN. The decision stands, so any administrator may, as for any refund. It is sent once, under a key of its own,
  *   also when the charge's payout has left, as long as the money that came back is still there.
  *   GIVE IT UP. The traveller was paid some other way, or is owed nothing. Only a Finance operator decides that, with a
- *   reason and the amount they were shown. It is one row in rab_finance_decisions, and the Buddy has the money again.
+ *   reason, the amount they were shown, and how much of it the traveller was paid outside the provider: no later refund of
+ *   the charge sends that much. It is one row in rab_finance_decisions, and the Buddy has the money again.
+ *
+ * The refund of a reviewed settlement cannot be given up while that settlement is open: only money that goes back on the
+ * charge settles it. It is asked for again, or made by hand at the provider.
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { Read } from "./model.js";
@@ -29,32 +33,35 @@ export async function repeatFailedRefund(deps: PaymentSliceDeps, finance: Pick<R
 
 export interface FailedRefundFinance {
   isOperator(userId: string): Promise<Read<boolean>>;
-  giveUp(d: { readonly operatorUserId: string; readonly refundId: string; readonly amountMinor: number; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
+  giveUp(d: { readonly operatorUserId: string; readonly refundId: string; readonly amountMinor: number; readonly paidOutsideMinor: number; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
 }
 
 export const supabaseFailedRefundFinance = (sc: any): FailedRefundFinance => ({
   isOperator: (userId) => isFinanceOperator(sc, userId),
-  giveUp: (d) => financeRead(sc.rpc("rab_close_failed_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_reason: d.reason }),
+  giveUp: (d) => financeRead(sc.rpc("rab_close_failed_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_outside: d.paidOutsideMinor, p_reason: d.reason }),
     (v) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : { refused: "unreadable_answer" })),
 });
 
 const REFUSED: Record<string, readonly [number, string]> = {
   not_a_finance_operator: [403, "Only a Finance operator can do this."],
-  invalid_request: [400, "The amount that is still owed, in minor units, and a reason of 5 to 2,000 characters are required."],
+  invalid_request: [400, "Three things are required: the amount that is still owed, how much of it the traveller was paid outside the payment provider (0 when nothing was), both in minor units, and a reason of 5 to 2,000 characters."],
   refund_not_failed: [409, "This refund has not failed. Nothing was changed."],
   asked_again_since: [409, "This refund was asked for again since. Look at the later attempt. Nothing was changed."],
+  already_given_up: [409, "This refund was given up before, with the amounts on record. Nothing was changed. When one of them is wrong, support decides a new refund for what the traveller should still get."],
+  settlement_open: [409, "This refund carries out a reviewed settlement that is still open, and only money that goes back on the charge settles it. Ask for the refund again, or make it by hand at the payment provider. Nothing was changed."],
   amount_differs: [409, "That is not what is still owed for this refund. Look at it again. Nothing was changed."],
 };
 
-export async function giveUpFailedRefund(finance: FailedRefundFinance, req: { readonly refundId: string; readonly operatorUserId: string; readonly amountMinor: unknown; readonly reason: unknown }): Promise<SliceOutcome> {
+export async function giveUpFailedRefund(finance: FailedRefundFinance, req: { readonly refundId: string; readonly operatorUserId: string; readonly amountMinor: unknown; readonly paidOutsideMinor: unknown; readonly reason: unknown }): Promise<SliceOutcome> {
   const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
   if (!admitted.ok) return admitted.answer;
   const no = (why: string, extra: Record<string, unknown> = {}) => {
     const [status, message] = REFUSED[why] ?? [503, "This could not be done now. Nothing was changed."];
     return refusal(status, why, message, extra);
   };
-  if (typeof req.amountMinor !== "number" || !Number.isSafeInteger(req.amountMinor) || req.amountMinor < 0) return no("invalid_request");
-  const done = await finance.giveUp({ operatorUserId: req.operatorUserId, refundId: req.refundId, amountMinor: req.amountMinor, reason: admitted.reason });
+  const minor = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!minor(req.amountMinor) || !minor(req.paidOutsideMinor) || req.paidOutsideMinor > req.amountMinor) return no("invalid_request");
+  const done = await finance.giveUp({ operatorUserId: req.operatorUserId, refundId: req.refundId, amountMinor: req.amountMinor, paidOutsideMinor: req.paidOutsideMinor, reason: admitted.reason });
   if (!done.ok) return refusal(503, "outcome_unknown", "Whether this was recorded is not known. Run this again to find out.");
   const { refused, ...rest } = done.value;
   if (refused === "not_found") return NOT_FOUND;
