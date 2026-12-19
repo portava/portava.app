@@ -48,7 +48,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-} from "../lib/rentBuddyBookingStatus.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -3349,28 +3349,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     sourceId: bookingId,
   });
 
-  // Ensure a booking thread exists before emitting the confirmation milestone
-  if (!(booking as any).telegraph_thread_id) {
-    const otherUserId = (booking as any).traveler_id;
-    const buddyUserId = auth.user.id;
-    const { data: newThread } = await serviceClient
-      .from("message_threads")
-      .insert({ thread_type: "rent_buddy_booking", created_by: buddyUserId, title: null })
-      .select("id")
-      .single();
-    if (newThread) {
-      const tid: string = (newThread as any).id;
-      await serviceClient.from("message_thread_members").insert([
-        { thread_id: tid, user_id: buddyUserId },
-        { thread_id: tid, user_id: otherUserId },
-      ]);
-      await serviceClient.from("rent_buddy_bookings").update({ telegraph_thread_id: tid }).eq("id", bookingId);
+  // The chat of this booking, then the two milestones and the card that belong in
+  // it. Nothing here is awaited: the booking is already accepted, and a chat that
+  // could not be created must neither fail nor delay that answer.
+  //
+  // A failure is logged as an error, because nobody else would notice it. The
+  // chat route below then creates the chat when one of the two people opens it.
+  // The milestones and the card are not sent again in that case; they are lost,
+  // as they are whenever a booking has no chat.
+  //
+  // emitBookingMilestone and emitBookingCard read the chat from the booking, so
+  // they have to wait for it. Both log their own failures.
+  void (async () => {
+    const chat = await openBookingChat(serviceClient, bookingId, auth.user.id);
+    if (chat.kind !== "ok") {
+      req.log?.error?.(
+        { bookingId, ...(chat.kind === "failed" ? { err: chat.error } : { outcome: chat.reason }) },
+        "accept: the booking chat was not created; opening it will try again");
     }
-  }
-
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_accepted", "Buddy accepted — your booking is confirmed!");
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_confirmed", "Booking confirmed — your Buddy accepted the request.");
-  void emitBookingCard(serviceClient, bookingId, auth.user.id, "scheduled");
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_accepted", "Buddy accepted — your booking is confirmed!");
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_confirmed", "Booking confirmed — your Buddy accepted the request.");
+    void emitBookingCard(serviceClient, bookingId, auth.user.id, "scheduled");
+  })();
 
   // Await invalidation for both parties before response — same-request guarantee
   const sc_ = getServiceClient();
@@ -4007,12 +4007,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   if (!booking) return res.status(404).json({ error: "not_found" });
 
   // Resolve the buddy's user_id so either party can access
-  const { data: buddyProfile } = await serviceClient
+  const { data: buddyProfile, error: buddyProfileError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("user_id")
     .eq("id", (booking as any).buddy_id)
     .maybeSingle();
-
+  if (buddyProfileError) return sendError(res, "degraded_unavailable", "Booking thread access could not be checked.");
   const buddyUserId: string = (buddyProfile as any)?.user_id ?? "";
   const isTraveler = (booking as any).traveler_id === auth.user.id;
   const isBuddy = buddyUserId === auth.user.id;
@@ -4023,69 +4023,69 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
 
   if ((booking as any).rab_assignment_ended_at) return res.status(409).json({error:'assignment_ended'});
 
-  // An existing thread is returned BEFORE the lifecycle guard.
+  // An existing thread is never subject to the lifecycle guard below.
   //
-  // These two blocks used to be the other way round, so a booking whose thread
-  // already existed still had to satisfy the guard — and 409'd if its status had
-  // moved on. Accept auto-creates the thread, so that was the common path: the
-  // parties would be told "the chat thread opens once the Buddy confirms" about a
-  // thread they were already using. Fetching something that exists cannot depend
-  // on whether you would be allowed to create it now.
-  if ((booking as any).telegraph_thread_id) {
-    return res.json({
-      threadId: (booking as any).telegraph_thread_id,
-      bookingId,
-      isNew: false,
-    });
-  }
+  // The guard used to come first, so a booking whose thread already existed still
+  // had to satisfy it — and 409'd if its status had moved on. Accept auto-creates
+  // the thread, so that was the common path: the parties would be told "the chat
+  // thread opens once the Buddy confirms" about a thread they were already using.
+  // Fetching something that exists cannot depend on whether you would be allowed
+  // to create it now.
+  //
+  // It still goes through the database function: a person who used 'Delete for me'
+  // comes back by opening the chat, and this address is their only way in. Handing
+  // out the id alone would show them a chat that refuses them. Nobody comes back
+  // after the end of an assignment, or past a removal somebody else made: the
+  // function answers assignment_ended.
+  const existing = Boolean((booking as any).telegraph_thread_id);
 
   // Lifecycle guard for CREATING a thread. Widened via the shared set: the inline
   // list omitted completed_pending_traveler_confirmation and no_show_pending,
   // both of which the code writes and both of which are moments the parties most
   // need to talk. This path is now only reached when the auto-create at accept
   // failed, so refusing it there left them with no recovery at all.
-  if (!isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
+  if (!existing && !isOneOf(THREAD_ALLOWED_STATUSES, (booking as any).status)) {
     return res.status(409).json({
       error: "thread_not_available",
       message: "The chat thread opens once the Buddy accepts the booking.",
     });
   }
 
-  // Create a new direct thread between traveler and buddy
-  // First look up or create a thread_members row
-  const otherUserId = isTraveler ? buddyUserId : (booking as any).traveler_id;
+  // The database decides again and writes, under the booking's lock: the chat,
+  // both members and the link on the booking come into being together or not at
+  // all (lib/rentBuddyBookingChat.ts, migration 4405). Accept uses the same door,
+  // so a second press, or an accept at the same moment, gets the same chat.
+  const chat = await openBookingChat(serviceClient, bookingId, auth.user.id);
 
-  // Create a message_threads row with thread_type='rent_buddy_booking' so inbox can detect and route correctly
-  const { data: thread, error: threadErr } = await serviceClient
-    .from("message_threads")
-    .insert({
-      thread_type: "rent_buddy_booking",
-      created_by: auth.user.id,
-      title: null,
-    })
-    .select("id")
-    .single();
-
-  if (threadErr || !thread) {
-    req.log?.error({ err: threadErr }, "Failed to create booking thread");
+  if (chat.kind === "failed") {
+    req.log?.error({ err: chat.error, bookingId }, "Failed to create booking thread");
     return res.status(500).json({ error: "thread_creation_failed" });
   }
 
-  const threadId: string = (thread as any).id;
+  if (chat.kind === "refused") {
+    // The booking changed between the reads above and the lock, or the other
+    // account no longer exists.
+    switch (chat.reason) {
+      case "not_found":
+        return res.status(404).json({ error: "not_found" });
+      case "forbidden":
+        return res.status(403).json({ error: "forbidden" });
+      case "assignment_ended":
+        return res.status(409).json({ error: "assignment_ended" });
+      default:
+        return res.status(409).json({
+          error: "thread_not_available",
+          message: chat.reason === "counterpart_missing"
+            ? "The other person in this booking is no longer available."
+            : "The chat thread opens once the Buddy accepts the booking.",
+        });
+    }
+  }
 
-  // Add both members
-  await serviceClient.from("message_thread_members").insert([
-    { thread_id: threadId, user_id: auth.user.id },
-    { thread_id: threadId, user_id: otherUserId },
-  ]);
-
-  // Store thread ID on booking
-  await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ telegraph_thread_id: threadId })
-    .eq("id", bookingId);
-
-  return res.json({ threadId, bookingId, isNew: true });
+  return res.json({
+    threadId: chat.threadId, bookingId,
+    isNew: chat.created, // false when the other request created it first
+  });
 });
 
 // ── Bookings — Cash balance confirmation ──────────────────────────────────────

@@ -71,7 +71,7 @@ import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { decideThreadNotification, type NotificationCause } from "../../domain/telegraph/policies/threadNotificationPolicy.js";
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import { projectSafetyMode, type SafetyInputRow, type SafetyModeProjection } from "./safetyMode.js";
-import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
+import { absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
 import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { isNeedHelpQuickState, notifySafetySignal, safetySignalOfRow, type SafetyNotifyOutcome } from "./safetyNotifications.js"; // wave 5 safety lane
 
@@ -195,7 +195,7 @@ async function tellMembers(
     .eq("thread_id", threadId)
     .is("left_at", null);
   if (rosterErr || !Array.isArray(roster)) return { status: "refused", stage: "roster" };
-  const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))];
+  const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))]; if (others.length === 0) return tellAbsentBookingPartner(sc, input, policy, opts);
 
   // 2. Nobody in a block with the sender, either way. Unknown block state tells nobody.
   const blocks = await readBlockExclusions(sc, senderId, { among: others });
@@ -347,4 +347,25 @@ export function notifyEnvelopeCommandWrite(
   } catch (err) {
     opts.log?.warn({ err, threadId: input.threadId }, "envelope command notification threw (the message itself was written)");
   }
+}
+
+/** Nobody else is in the conversation. In a booking chat the other person may have used 'Delete for me' (absentBookingPartner.ts). */
+async function tellAbsentBookingPartner(
+  sc: SupabaseClient, input: MessageNotifyInput, policy: KindPolicy, opts: { deps?: MessageNotifyDeps; log?: MessageNotifyLog },
+): Promise<MessageNotifyOutcome> {
+  const { threadId, senderId, messageId } = input;
+  const absent = await absentBookingPartner(sc, threadId, senderId);
+  const told = { status: "notified", cause: policy.cause, safety: "read" } as const;
+  if (!absent) return { ...told, notified: [], withheld: [] };
+  const deps = opts.deps ?? (await defaultDeps(sc));
+  const causalEventId = messageCausalEventId(messageId);
+  const row = await deps.create({
+    userId: absent.userId, eventType: policy.eventType, actorId: senderId, senderId,
+    sourceType: policy.sourceType, sourceId: policy.sourceIdIs === "message" ? messageId : threadId,
+    params: { actor: await actorLabel(sc, senderId), threadId },
+    actionUrl: `/rent-a-buddy/bookings/${absent.bookingId}`, // the chat itself refuses them until they come back
+    metadata: { cause: policy.cause }, ...(causalEventId ? { causalEventId } : {}),
+  });
+  if (row) await deps.route(row);
+  return { ...told, notified: row ? [absent.userId] : [], withheld: row ? [] : [{ userId: absent.userId, reason: "not_created" }] };
 }

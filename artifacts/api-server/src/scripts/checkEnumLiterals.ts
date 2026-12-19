@@ -179,15 +179,6 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
   // with expires_at := now) and no longer write account_status at all; every
   // auth gate reads the row through lib/accountStateGate.ts. The CHECK is NOT
   // widened — a second, duplicate ban state is exactly what was decided against.
-  "src/routes/rentABuddy.ts:message_threads.thread_type:rent_buddy_booking": {
-    count: 2,
-    note:
-      "RENT-A-BUDDY BOOKING CHAT CANNOT BE CREATED BY EITHER PATH. " +
-      "message_threads_thread_type_check permits circle | direct | trip. At :1917 " +
-      "the error is discarded (only `{ data: newThread }` is read) so the thread " +
-      "silently never exists; at :2542 it surfaces as 500 thread_creation_failed. " +
-      "Either add the label by migration or reuse 'direct' — a product decision.",
-  },
   "src/routes/rentABuddySpec.ts:rent_buddy_profiles.status:draft": {
     count: 1,
     note:

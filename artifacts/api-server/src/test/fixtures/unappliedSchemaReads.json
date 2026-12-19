@@ -315,5 +315,6 @@
       "function recover_deleted_account"
     ],
     "why": "The sole recover_deleted_account call validates required actor/user/generation/reason, returns unavailable for an error/malformed receipt, and has no legacy state-update fallback.4040 executes owner/admin authorization and serialized restore atomically; missing migration cannot report recovery. No production application or original834 closure is claimed."
-  }
+  },
+  {"file": "src/lib/rentBuddyBookingChat.ts", "verdict": "gated", "names": ["function rab_open_booking_chat"], "why": "The service client asks for the 4405 receipt before the call (v2SchemaCapability) and answers SCHEMA_MISSING without it. openBookingChat turns every error into `failed` and has no fallback that writes the rows one by one: accept logs it and still answers 200, the chat route answers 500. No chat is reported that was not written."}
 ]
