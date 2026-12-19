@@ -123,6 +123,14 @@ const KEY_KEPT_MS = 23 * 3_600_000;
  */
 const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
 
+/**
+ * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard
+ * (4394) takes only these for the answer to a marked request, because an older server may have asked a second time and writes
+ * every other one too. This worker writes a refusal only for the one request it sent itself, so it writes any other as
+ * `payout_rejected:` and the provider's word.
+ */
+const KEPT_REFUSALS: ReadonlySet<string> = new Set(["insufficient_balance", "recipient_not_eligible", "payout_rejected"]);
+
 /** Answers the payment guard or the provider gives before a request is taken: nothing was sent, so no outcome is open. */
 const NEVER_TAKEN: ReadonlySet<string> = new Set<UnavailableReason>(["rate_limited", "market_not_enabled", "unsupported_market", "unsupported_currency", "charge_model_not_supported",
   "capability_not_supported", "payments_disabled", "provider_not_registered", "provider_not_certified", "fake_not_permitted", "key_absent", "unknown_key_prefix", "live_key_not_allowed"]);
@@ -196,7 +204,8 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
 
 /**
  * Make a planned payout that nobody has started to send `carried_forward` again, only as it was read. It gives up the
- * month's key, so no later plan uses this payout again: nobody can send it after this, and it keeps its history.
+ * month's key, so no later plan uses this payout again: nobody can send it after this, and it keeps its history. The database
+ * keeps the charges it gives up (`carried_payment_ids`, 4394), for the case that an older server had sent it.
  */
 function takePlanBack(deps: PaymentSliceDeps, plan: Pick<MonthlyPayoutRecord, "id" | "updatedAt">): Promise<Write> {
   return deps.store.transitionPayout(plan.id, ["planned"], { state: "carried_forward", idempotencyKey: `taken-back:${plan.id}`, bookingPaymentIds: [], carryReason: "charges_changed", updatedAt: stampAfter(plan.updatedAt, deps.now()) },
@@ -204,7 +213,8 @@ function takePlanBack(deps: PaymentSliceDeps, plan: Pick<MonthlyPayoutRecord, "i
 }
 
 /**
- * Whether a plan stands: every charge it lists is in it, at the amounts it was planned for, and no other. Another month's
+ * Whether a plan stands: every charge it lists is in it, at the amounts it was planned for, and no other. A plan of an older
+ * server has no gross amount, and is compared by what its Buddy was to get (checkedPayout does the same). Another month's
  * plan, a refund or a dispute may have got to one first. Then the plan is taken back, and only after that are the charges
  * it did get let go. A payout that was taken back is never planned or sent again, so a charge is only ever let go from a
  * payout that cannot leave, however late that write lands. Running the payout again finishes this for a worker that
@@ -225,7 +235,7 @@ async function settlePlan(deps: PaymentSliceDeps, payoutId: string): Promise<"st
       continue;
     }
     const whole = tied.value.length === plan.bookingPaymentIds.length && tied.value.every((p) => plan.bookingPaymentIds.includes(p.id)) &&
-      (plan.grossMinor == null || tied.value.reduce((sum, p) => sum + plannedGrossMinor(p), 0) === plan.grossMinor);
+      tied.value.reduce((sum, p) => sum + (plan.grossMinor == null ? netForRecipientMinor(p) : plannedGrossMinor(p)), 0) === (plan.grossMinor ?? plan.amountMinor);
     if (whole || plan.state !== "planned" || dispatchUncertain(plan)) return "stands";
     const back = await takePlanBack(deps, plan);
     if (!back.ok && !back.conflict) return "unsettled";
@@ -498,7 +508,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     }
     // A definitive refusal releases this request. An ambiguous reply keeps the marker.
     if (res.status === "declined" || (res.status === "failed" && !res.retriable && res.reason !== "idempotency_conflict")) {
-      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: res.reason, updatedAt: nowIso }, { failureCode: NO_ANSWER, updatedAt: askedAt });
+      const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: KEPT_REFUSALS.has(res.reason) ? res.reason : `payout_rejected:${res.reason}`, updatedAt: nowIso }, { failureCode: NO_ANSWER, updatedAt: askedAt });
       if (!w.ok) { results.push({ payoutId: id, result: w.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
       const released = (await deps.store.releasePayoutPayments(payout.id, nowIso)).ok;
       // A payout that failed but whose payments could not be released must be SEEN: they would otherwise never be paid.

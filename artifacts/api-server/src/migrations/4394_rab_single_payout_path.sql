@@ -1,7 +1,8 @@
 -- 4394 · One safe path for monthly Buddy payouts (Payments owner, 2026-12-18).
 -- THE NUMBER IS PROVISIONAL. Shared migration numbering belongs to Codex; 4394
 -- was free on every branch and worktree checked on 2026-12-18. It needs 4344,
--- 4386, 4392 and 4393, replaces rab_dispatch_guard of 4386, and nothing else.
+-- 4386, 4392 and 4393. It replaces rab_dispatch_guard of 4386, and lets 4386's one
+-- exception in payment_post_transaction cover a payout that is paid again.
 --
 -- THE GAP. Two workers can send a payout. Release writes a mark on the row
 -- before it asks the provider, and never asks again on its own. Draft PR 827
@@ -23,7 +24,8 @@
 --     may send. Then:
 --       pending, in_transit, paid, failed, canceled   exactly one payout at the
 --                  provider carries this payout's reference, and that is its
---                  state, whatever was recorded here without proof
+--                  state, whatever was recorded here without proof. One that
+--                  failed or was canceled does not count beside one that did not
 --       not_sent   every payout of the account was read, none carries the
 --                  reference, none without one took the same amount, and 24 hours
 --                  have passed since it was last written. The payout ends as
@@ -35,6 +37,8 @@
 --     One that is set aside stays blocked: it never stops the other Buddies. The
 --     same goes for a charge whose loss or books do not agree with its record.
 --   * A payout leaves only while the journal owes its Buddy that much.
+--   * A payout that the provider paid after its money had come back is booked as
+--     paid again, under a key of its own (payoutSettlement.ts).
 --
 -- THE RECORD. Every decision and every switch is one row, never changed and
 -- never deleted. Money is not booked here: the API server books it under the
@@ -43,9 +47,10 @@
 -- WHAT IT CANNOT DO. The server on main sends without writing here first. Stop
 -- those servers, and replace the provider's key, before this is applied and again
 -- before payouts are enabled. When one of them closes a payout, that payout needs
--- proof, unless it was marked less than 23 hours ago: the provider then still has the
--- first answer and repeats it. When one of them only sends, nothing here shows it until
--- the provider's event arrives: compare each account.
+-- proof, unless it was marked less than 23 hours ago and the refusal is one that the
+-- provider keeps under the key: then it had given the first request the same answer.
+-- When one of them only sends, nothing here shows it until the provider's event
+-- arrives: compare each account.
 --
 -- DEPLOY ORDER. Apply before the worker that calls it. From then on every worker
 -- that writes first, an older one too, is refused and so sends nothing, until
@@ -70,11 +75,13 @@ END $pre$;
 
 ALTER TABLE public.rent_buddy_monthly_payouts ADD COLUMN proof_needed text
  CONSTRAINT rbmp_proof_needed CHECK(proof_needed IN ('closed_without_reference','closed_on_a_statement','reported_after_it_was_closed')),
- ADD COLUMN asked_at timestamptz;
+ ADD COLUMN asked_at timestamptz,ADD COLUMN carried_payment_ids uuid[] NOT NULL DEFAULT '{}';
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.proof_needed IS
  '4394: this payout was closed and nobody proved how it ended. Only what the provider says clears it. Until then its Buddy gets no other payout.';
 COMMENT ON COLUMN public.rent_buddy_monthly_payouts.asked_at IS
  '4394: when a worker marked this payout as about to be sent, while the mark stands. Null for a mark that no worker wrote: nobody knows when that one was first sent.';
+COMMENT ON COLUMN public.rent_buddy_monthly_payouts.carried_payment_ids IS
+ '4394: the charges of a plan that was taken back. They are booking_payment_ids again if the provider says that it left after all. Empty for one taken back before 4394: nothing says what that one was to pay.';
 
 -- ── The path of PR 827 ───────────────────────────────────────────────────────
 -- Its clock is read through to_jsonb, so this works whether or not the column is
@@ -193,11 +200,12 @@ CREATE TABLE public.rab_payout_reconciliations (
  evidence jsonb NOT NULL CHECK(jsonb_typeof(evidence)='object'),
  previous jsonb NOT NULL CHECK(jsonb_typeof(previous)='object'),
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- CONSTRAINT rpr_once UNIQUE(payout_id,outcome),
  CONSTRAINT rpr_reference CHECK((outcome='not_sent')=(payout_ref IS NULL))
 );
 COMMENT ON TABLE public.rab_payout_reconciliations IS
  '4394: every settlement of a Buddy payout, with the administrator, the reason and what the provider said. Append only.';
+-- One decision for a payout as it was read, whoever makes it.
+CREATE UNIQUE INDEX rpr_once ON public.rab_payout_reconciliations(payout_id,(previous->>'updatedAt'));
 ALTER TABLE public.rab_payout_reconciliations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rab_payout_reconciliations FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.rab_payout_reconciliations TO service_role;
@@ -252,11 +260,15 @@ BEGIN
  IF current_user<>'service_role' THEN RETURN NEW; END IF;
  IF TG_OP='INSERT' THEN
   IF NEW.state NOT IN ('planned','carried_forward') OR NEW.payout_ref IS NOT NULL OR NEW.failure_code IS NOT NULL
-     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL OR NEW.asked_at IS NOT NULL
+     OR NEW.resolution IS NOT NULL OR NEW.proof_needed IS NOT NULL OR NEW.asked_at IS NOT NULL OR NEW.carried_payment_ids<>'{}'
     THEN RAISE EXCEPTION 'a new payout is a plan and nothing else' USING ERRCODE='23514'; END IF;
   RETURN NEW;
  END IF;
  IF NEW.proof_needed IS DISTINCT FROM OLD.proof_needed THEN RAISE EXCEPTION 'only the provider''s records prove a payout' USING ERRCODE='23514'; END IF;
+ IF NEW.carried_payment_ids<>OLD.carried_payment_ids THEN RAISE EXCEPTION 'only the database says what a payout carried' USING ERRCODE='23514'; END IF;
+ -- A plan that is taken back gives up its charges (takePlanBack in payouts.ts). A server may have sent it before that without
+ -- writing it here, and only these charges then say what was paid twice. Kept here, so that every server's take-back keeps them.
+ IF OLD.state='planned' AND NEW.state='carried_forward' AND NEW.booking_payment_ids='{}' THEN NEW.carried_payment_ids:=OLD.booking_payment_ids; END IF;
  IF NEW.state='paid' AND OLD.state<>'paid' AND NOT coalesce(NEW.last_snapshot->>'payoutRef'=NEW.payout_ref AND NEW.last_snapshot->>'state'='paid',false)
    THEN RAISE EXCEPTION 'a payout is paid only on the provider''s own report of it' USING ERRCODE='23514'; END IF;
  IF OLD.state IN ('planned','held') AND OLD.payout_ref IS NULL AND OLD.failure_code='no_answer_recorded' THEN
@@ -271,9 +283,13 @@ BEGIN
      OR NOT coalesce(NEW.state='requested' AND NEW.payout_ref IS NOT NULL
        OR OLD.state='planned' AND NEW.payout_ref IS NULL AND (NEW.state='failed' AND NEW.failure_code<>'no_answer_recorded' OR NEW.state='planned' AND NEW.failure_code IS NULL),false)
     THEN RAISE EXCEPTION 'this payout may have been sent: only the answer to it can be recorded' USING ERRCODE='23514'; END IF;
-  -- A refusal is the answer to the first request only while the provider still keeps that answer. Later it is one to a second
-  -- request, and may even say that the first one took the money.
-  IF NEW.state='failed' AND NOT coalesce(clock_timestamp()-OLD.asked_at<interval '23 hours',false) THEN NEW.proof_needed:='closed_without_reference'; END IF;
+  -- A refusal is the answer to the first request only while the provider still keeps that answer, and only when it is one that
+  -- it keeps: the request was looked at and turned down (KEPT_REFUSALS in payouts.ts is the same list). Every other one may be
+  -- the answer to a second request. `idempotency_conflict` says that the key was used before. The older servers write
+  -- `invalid_request` also for a first request still being worked on and for an answer they could not read, and
+  -- `provider_error` when their own key is refused. None of the three says that the first one did not take the money.
+  IF NEW.state='failed' AND NOT coalesce(clock_timestamp()-OLD.asked_at<interval '23 hours'
+      AND split_part(NEW.failure_code,':',1) IN ('insufficient_balance','recipient_not_eligible','payout_rejected'),false) THEN NEW.proof_needed:='closed_without_reference'; END IF;
  ELSIF OLD.state='planned' AND NEW.state='failed' AND NEW.payout_ref IS NULL THEN
   -- Release's worker fails a payout only from its mark. A server older than it does without, and may have sent it before.
   NEW.proof_needed:='closed_without_reference';
@@ -285,6 +301,16 @@ END $$;
 CREATE TRIGGER rab_payout_api_guard BEFORE INSERT OR UPDATE ON public.rent_buddy_monthly_payouts
  FOR EACH ROW EXECUTE FUNCTION public.rab_payout_api_guard();
 
+-- ── Paid again after a return ────────────────────────────────────────────────
+-- 4386 lets the journal book a confirmed payout although the Buddy's account goes below zero. The same payout, paid again
+-- after its return was booked, has the number of that payment at the end of its key.
+DO $again$
+DECLARE definition text:=pg_get_functiondef('public.payment_post_transaction(jsonb)'::regprocedure); once text:='v_key=''rabpayout:''||rab_confirmed_payout.id::text||'':paid''';
+BEGIN
+ IF array_length(string_to_array(definition,once),1)<>2 THEN RAISE EXCEPTION 'PRECONDITION FAILED (4394): payment_post_transaction is not the function 4386 and 4393 left.'; END IF;
+ EXECUTE replace(definition,once,'v_key ~ (''^rabpayout:''||rab_confirmed_payout.id::text||'':paid(:[0-9]{1,3})?$'')');
+END $again$;
+
 -- ── What was there before ────────────────────────────────────────────────────
 -- An older worker may have sent any of these. The guard would compare each with its balance, as for a payout about to be
 -- sent, and a Buddy in debt would stop this file. Nothing is sent here, so it stands aside for this one statement.
@@ -293,7 +319,8 @@ UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded',u
  WHERE state IN ('planned','held') AND payout_ref IS NULL;
 ALTER TABLE public.rent_buddy_monthly_payouts ENABLE TRIGGER rab_dispatch_guard;
 -- An older worker could lose the first answer, ask again, take the refusal of the second request for the answer, and let
--- the charges go. Or take a plan back that it had sent. And an administrator could type any reference.
+-- the charges go. Or take a plan back that it had sent: which charges that one had is on no record, so it has none here.
+-- And an administrator could type any reference.
 UPDATE public.rent_buddy_monthly_payouts SET proof_needed=CASE WHEN resolution IS NULL THEN 'closed_without_reference' ELSE 'closed_on_a_statement' END
  WHERE resolution IS NOT NULL OR payout_ref IS NULL AND state NOT IN ('planned','held')
    AND (state<>'carried_forward' OR idempotency_key LIKE 'taken-back:%');
@@ -316,20 +343,30 @@ $$;
 -- `p_evidence` is the reading itself, and the outcome is worked out here from it: provider, account, payoutId, livemode,
 -- since, matches and unlabelled [{ref,state,amountMinor,currency}], complete, requestIds, checkedAt. `matches` carry this
 -- payout's reference; `unlabelled` carry no reference of the platform's. The administrator supplies none of it.
--- `p_snapshot` is the provider's payout in the form the server stores, when exactly one carries the reference.
+-- `p_snapshot` is the provider's payout that settles this one, in the form the server stores.
+--
+-- Of several that carry the reference, the one that did not fail and was not canceled settles it: the others moved no money.
+-- Two such ones settle nothing. When every one failed or was canceled, the one recorded here settles it, or else the first,
+-- and only 24 hours after the payout was last written: somebody sent it more than once, and may have sent it again.
 --
 -- A payout that was closed and then found at the provider takes its true state back. Its charges that are in no other
 -- payout come back to it. One that is in another payout was paid twice, and rab_payout_balance then says what the Buddy owes.
+--
+-- A reference that an administrator typed gives way to the provider's, on this payout and on any other that has it. The other
+-- one still needs its proof. A reference that the provider gave never gives way to another record's payout.
 CREATE FUNCTION public.rab_reconcile_payout(p_operator uuid,p_payout uuid,p_reason text,p_seen timestamptz,p_evidence jsonb,p_snapshot jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE
  r public.rent_buddy_monthly_payouts; done public.rab_payout_reconciliations; reason_ text:=btrim(p_reason,E' \t\r\n');
  matches_ jsonb:=p_evidence->'matches'; unlabelled_ jsonb:=p_evidence->'unlabelled'; ours jsonb; ref text; result text; next_state text;
- unanswered boolean; replayed boolean;
+ unanswered boolean; replayed boolean; live bigint; taken uuid;
  iso constant text:='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?Z$';
 BEGIN
  IF NOT EXISTS(SELECT FROM public.profiles WHERE id=p_operator AND role='admin' AND account_status='active') THEN RETURN '{"refused":"not_an_administrator"}'; END IF;
  IF p_payout IS NULL OR p_seen IS NULL OR coalesce(length(reason_),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
+ -- Two payouts with each other's typed references may be settled at the same moment, and each writes the other one. Locked in
+ -- one order, the second waits for the first.
+ PERFORM FROM public.rent_buddy_monthly_payouts x WHERE x.id=p_payout OR x.payout_ref IN (SELECT q#>>'{}' FROM jsonb_path_query(p_evidence,'$.matches[*].ref') q) ORDER BY x.id FOR UPDATE;
  SELECT * INTO r FROM public.rent_buddy_monthly_payouts WHERE id=p_payout FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"refused":"not_found"}'; END IF;
  IF r.updated_at IS DISTINCT FROM p_seen THEN RETURN '{"refused":"payout_changed"}'; END IF;
@@ -352,18 +389,22 @@ BEGIN
  -- A reading proves something only while it is fresh and whole.
  IF abs(extract(epoch FROM clock_timestamp()-(p_evidence->>'checkedAt')::timestamptz))>600 THEN RETURN '{"refused":"not_conclusive","why":"old_reading"}'; END IF;
  IF p_evidence->'complete' IS DISTINCT FROM 'true'::jsonb THEN RETURN '{"refused":"not_conclusive","why":"list_incomplete"}'; END IF;
- IF jsonb_array_length(matches_)>1 THEN RETURN '{"refused":"not_conclusive","why":"two_payouts_for_one_record"}'; END IF;
+ SELECT count(*) INTO live FROM jsonb_array_elements(matches_) e WHERE e->>'state' NOT IN ('failed','canceled');
+ IF live>1 THEN RETURN '{"refused":"not_conclusive","why":"two_payouts_for_one_record"}'; END IF;
 
- ours:=matches_->0;
+ -- settling() in payoutReconciliation.ts picks by the same rule.
+ SELECT e INTO ours FROM jsonb_array_elements(matches_) WITH ORDINALITY q(e,n) ORDER BY e->>'state' IN ('failed','canceled'),(e->>'ref'=r.payout_ref) IS TRUE DESC,n LIMIT 1;
  IF ours IS NOT NULL THEN
   ref:=ours->>'ref'; result:=ours->>'state'; next_state:=result;
-  -- A reference that the provider gave is kept. One that somebody typed gives way to it.
-  IF r.payout_ref<>ref AND r.proof_needed IS NULL THEN RETURN '{"refused":"other_payout_recorded"}'; END IF;
-  IF EXISTS(SELECT FROM public.rent_buddy_monthly_payouts x WHERE x.payout_ref=ref AND x.id<>r.id) THEN RETURN '{"refused":"belongs_to_another_payout"}'; END IF;
-  IF ours->>'amountMinor'<>r.amount_minor::text OR ours->>'currency'<>r.currency THEN RETURN '{"refused":"amount_differs"}'; END IF;
+  -- A reference that the provider gave is kept, unless that payout ended and this is the other one for the same record.
+  IF r.payout_ref<>ref AND r.proof_needed IS NULL AND NOT EXISTS(SELECT FROM jsonb_array_elements(matches_) e WHERE e->>'ref'=r.payout_ref) THEN RETURN '{"refused":"other_payout_recorded"}'; END IF;
+  IF EXISTS(SELECT FROM public.rent_buddy_monthly_payouts x WHERE x.payout_ref=ref AND x.id<>r.id
+     AND NOT coalesce(x.proof_needed='closed_on_a_statement' AND x.last_snapshot->>'payoutRef' IS DISTINCT FROM ref,false)) THEN RETURN '{"refused":"belongs_to_another_payout"}'; END IF;
+  -- An older server may have sent the plan before it was recalculated. One that failed or was canceled moved no money at all.
+  IF result NOT IN ('failed','canceled') AND (ours->>'amountMinor'<>r.amount_minor::text OR ours->>'currency'<>r.currency) THEN RETURN '{"refused":"amount_differs"}'; END IF;
   IF NOT coalesce(p_snapshot->>'payoutRef'=ref AND p_snapshot->>'state'=result AND p_snapshot->>'kind'='payout' AND p_snapshot->>'recipientRef'=r.recipient_ref
     AND p_snapshot#>>'{reference,kind}'='rab_monthly_payout' AND p_snapshot#>>'{reference,id}'=r.id::text
-    AND p_snapshot#>>'{amount,amountMinor}'=r.amount_minor::text AND p_snapshot#>>'{amount,currency}'=r.currency
+    AND p_snapshot#>>'{amount,amountMinor}'=ours->>'amountMinor' AND p_snapshot#>>'{amount,currency}'=ours->>'currency'
     AND p_snapshot->'livemode'=p_evidence->'livemode',false) THEN RETURN '{"refused":"evidence_does_not_match"}'; END IF;
  ELSE
   result:='not_sent'; next_state:='canceled';
@@ -383,21 +424,31 @@ BEGIN
   END IF;
  END IF;
 
- SELECT * INTO done FROM public.rab_payout_reconciliations WHERE payout_id=r.id AND outcome=result;
+ SELECT * INTO done FROM public.rab_payout_reconciliations WHERE payout_id=r.id AND outcome=result ORDER BY recorded_at DESC LIMIT 1;
  -- Already so, by the provider's event or by an earlier run. Nothing is decided, so nothing is added to the history.
  replayed:=r.state=next_state AND r.payout_ref IS NOT DISTINCT FROM ref AND r.proof_needed IS NULL;
+ -- A plan that was taken back and left after all paid the charges it had given up.
+ IF next_state IN ('pending','in_transit','paid') AND r.booking_payment_ids='{}' THEN r.booking_payment_ids:=r.carried_payment_ids; r.carried_payment_ids:='{}'; END IF;
  IF NOT replayed THEN
   -- What the provider itself ended stays ended, and a paid one does not go back to being on its way.
-  IF r.payout_ref IS NOT NULL AND r.proof_needed IS NULL AND r.state IN ('failed','returned','canceled') OR r.state='paid' AND next_state IN ('pending','in_transit')
+  IF r.payout_ref=ref AND r.proof_needed IS NULL AND r.state IN ('failed','returned','canceled') OR r.state='paid' AND next_state IN ('pending','in_transit')
    THEN RETURN jsonb_build_object('refused','provider_disagrees','state',r.state,'providerState',next_state); END IF;
-  IF done.id IS NOT NULL THEN RETURN jsonb_build_object('refused','already_decided','reconciliationId',done.id); END IF;
+  -- The provider may report another payout of it after the decision, and the payout then needs a new one. Not when the
+  -- provider lists none: that contradicts its report.
+  IF done.id IS NOT NULL AND (r.proof_needed IS NULL OR result='not_sent') THEN RETURN jsonb_build_object('refused','already_decided','reconciliationId',done.id); END IF;
+  IF live=0 AND jsonb_array_length(matches_)>1 AND least(clock_timestamp(),(p_evidence->>'checkedAt')::timestamptz)-r.updated_at<interval '24 hours'
+   THEN RETURN '{"refused":"not_conclusive","why":"sent_more_than_once"}'; END IF;
+  -- Its own 24 hours go on from where they were.
+  UPDATE public.rent_buddy_monthly_payouts x SET payout_ref=NULL,updated_at=x.updated_at+interval '1 millisecond' WHERE x.payout_ref=ref AND x.id<>r.id RETURNING x.id INTO taken;
   INSERT INTO public.rab_payout_reconciliations(payout_id,outcome,payout_ref,operator_id,reason,evidence,previous)
   VALUES(r.id,result,ref,p_operator,reason_,p_evidence,
-    jsonb_strip_nulls(jsonb_build_object('firstDispatchAttemptedAt',to_jsonb(r)->>'first_dispatch_attempted_at','proofNeeded',r.proof_needed,'resolution',r.resolution))
+    jsonb_strip_nulls(jsonb_build_object('firstDispatchAttemptedAt',to_jsonb(r)->>'first_dispatch_attempted_at','proofNeeded',r.proof_needed,'resolution',r.resolution,
+      'referenceTakenFrom',taken))
     ||jsonb_build_object('state',r.state,'payoutRef',r.payout_ref,'failureCode',r.failure_code,'updatedAt',r.updated_at)) RETURNING * INTO done;
   UPDATE public.rent_buddy_monthly_payouts SET state=next_state,payout_ref=ref,proof_needed=NULL,asked_at=NULL,
     failure_code=CASE WHEN result='not_sent' THEN 'not_sent' ELSE p_snapshot->>'failureCode' END,
     last_snapshot=CASE WHEN result='not_sent' THEN last_snapshot ELSE p_snapshot END,
+    booking_payment_ids=r.booking_payment_ids,carried_payment_ids=r.carried_payment_ids,
     -- Written once, for the payout whose end nobody could prove. Later decisions are in the record only.
     resolution=CASE WHEN r.resolution->>'reconciliation' IS NULL AND (r.payout_ref IS NULL OR r.proof_needed IS NOT NULL)
       THEN jsonb_build_object('outcome',result,'reference',ref,'reason',done.reason,'actor',p_operator,

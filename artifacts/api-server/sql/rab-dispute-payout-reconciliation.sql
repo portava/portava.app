@@ -35,13 +35,15 @@
 --   payout_outcome_unknown      asked for, and no answer was recorded. It may have left. The provider's event settles it,
 --                               or an administrator settles it from the provider's records with reconcile-payout after 23 hours.
 --                               A held payout is listed too when an older worker may have sent it (4394). Never resend.
---   payout_closed_without_proof closed by an older worker without the provider's reference, or on an administrator's word.
---                               It may have been paid, so its Buddy gets no other payout until reconcile-payout settles it (4394).
+--   payout_closed_without_proof closed by an older worker without the provider's reference, or on an administrator's word, or
+--                               the provider has reported a payout for it since. It may have been paid, so its Buddy gets no
+--                               other payout until reconcile-payout settles it (4394).
 --   payout_no_final_report      asked for, and nothing heard for over 7 days. Look it up at the provider.
 --   payout_paid_not_booked      the provider paid it and the journal has no payout. Run settlement again.
 --   payout_ended_not_reversed   booked as paid, later reported failed, returned or canceled, and not booked back
 --   payout_booked_not_paid      booked as paid, and the row does not say so
---   payout_paid_after_return    the row says paid, and its return is booked
+--   payout_paid_after_return    the row says paid, and the last thing booked for it is its return. When the provider proved
+--                               that it paid, reconcile-payout books it again, once.
 --   payout_return_not_owed      a return is booked and the payout is not: the payee was credited twice, usually because
 --                               the booking was also reversed by hand
 --   charge_in_ended_payout      a charge still tied to a payout that ended, or whose plan was taken back, so no plan will
@@ -52,7 +54,7 @@
 --   charge_not_listed           a charge is tied to a planned or held payout that does not list it. Run that payout, as above.
 --   unsent_payout_changed       a planned or held payout whose charges no longer add up to it (a dispute, or a refund since).
 --                               Run a planned one: it is recalculated, or taken back so that the next plan pays what is left
---   payouts_exceed_payable      the payouts not yet booked add up to more than the payee is owed (by this much). The journal
+--   payouts_exceed_payable      the payouts not yet booked, or booked back, add up to more than the payee is owed (by this much). The journal
 --                               does not cover them, and one that was not sent yet is refused until it does (4394).
 --   payee_owes_platform         the payee's balance is below zero (by this much). The Buddy owes it against future earnings,
 --                               unless Finance writes it off with write-off-debt.
@@ -95,9 +97,10 @@ WITH RECURSIVE chain AS (
 ), booked AS MATERIALIZED (
   SELECT c.scope, c.key FROM chain c GROUP BY 1, 2 HAVING max(c.reversals) % 2 = 0
 ), payouts AS MATERIALIZED (
-  SELECT o.*, EXISTS (SELECT FROM booked b WHERE b.scope = 'rab_payments' AND b.key = 'rabpayout:' || o.id || ':paid') AS paid_booked,
-         EXISTS (SELECT FROM booked b WHERE b.scope = 'rab_payments' AND b.key = 'rabpayout:' || o.id || ':returned') AS return_booked
-    FROM public.rent_buddy_monthly_payouts o
+  -- How often its payment and its return stand. One that is paid again after its return is booked under a new key (payoutKey).
+  SELECT o.*, coalesce(b.paid, 0) AS paid, coalesce(b.returned, 0) AS returned FROM public.rent_buddy_monthly_payouts o
+    LEFT JOIN (SELECT split_part(key, ':', 2) AS id, count(*) FILTER (WHERE split_part(key, ':', 3) = 'paid') AS paid, count(*) FILTER (WHERE split_part(key, ':', 3) = 'returned') AS returned
+                 FROM booked WHERE scope = 'rab_payments' GROUP BY 1) b ON b.id = o.id::text
 ), payable AS MATERIALIZED (
   SELECT a.owner_id AS party, a.currency::text AS currency, coalesce(sum(e.amount_minor), 0)::bigint AS minor
     FROM public.payment_accounts a LEFT JOIN public.payment_ledger_entries e ON e.account_id = a.id
@@ -123,11 +126,11 @@ SELECT 'payout', x.finding, o.id::text, o.payout_ref, o.currency, o.amount_minor
     ('payout_outcome_unknown', o.state IN ('planned','held') AND o.payout_ref IS NULL AND o.failure_code = 'no_answer_recorded'),
     ('payout_closed_without_proof', to_jsonb(o)->>'proof_needed' IS NOT NULL), -- 4394's column, which may not be there yet
     ('payout_no_final_report', o.state IN ('requested', 'pending', 'in_transit') AND o.updated_at < now() - interval '7 days'),
-    ('payout_paid_not_booked', o.state = 'paid' AND NOT o.paid_booked),
-    ('payout_ended_not_reversed', o.state IN ('failed', 'returned', 'canceled') AND o.paid_booked AND NOT o.return_booked),
-    ('payout_booked_not_paid', o.state NOT IN ('paid', 'failed', 'returned', 'canceled') AND o.paid_booked),
-    ('payout_paid_after_return', o.state = 'paid' AND o.return_booked),
-    ('payout_return_not_owed', o.return_booked AND NOT o.paid_booked),
+    ('payout_paid_not_booked', o.state = 'paid' AND o.paid = 0),
+    ('payout_ended_not_reversed', o.state IN ('failed', 'returned', 'canceled') AND o.paid > o.returned),
+    ('payout_booked_not_paid', o.state NOT IN ('paid', 'failed', 'returned', 'canceled') AND o.paid > o.returned),
+    ('payout_paid_after_return', o.state = 'paid' AND o.returned > 0 AND o.paid <= o.returned),
+    ('payout_return_not_owed', o.returned > o.paid),
     -- Compare the planned cash amount after the recorded adjustment, every loss and what disputes hold now (4393).
     ('unsent_payout_changed', o.state IN ('planned', 'held') AND o.amount_minor IS DISTINCT FROM o.adjustment_minor +
        (SELECT coalesce(sum(greatest(0, c.net_minor) - c.held_minor), 0)
@@ -148,7 +151,7 @@ SELECT 'payout', 'charge_not_listed', p.id::text, o.payout_ref, p.currency, p.am
 UNION ALL
 SELECT 'payout', 'payouts_exceed_payable', o.recipient_party_id::text, NULL, o.currency, sum(o.amount_minor)::bigint - coalesce(b.minor, 0), min(o.created_at)
   FROM payouts o LEFT JOIN payable b ON b.party = o.recipient_party_id AND b.currency = o.currency
- WHERE o.state IN ('planned', 'held', 'requested', 'pending', 'in_transit', 'paid') AND NOT o.paid_booked
+ WHERE o.state IN ('planned', 'held', 'requested', 'pending', 'in_transit', 'paid') AND o.paid <= o.returned
  GROUP BY o.recipient_party_id, o.currency, b.minor HAVING sum(o.amount_minor) > coalesce(b.minor, 0)
 UNION ALL
 SELECT 'payout', 'payee_owes_platform', b.party::text, NULL, b.currency, -b.minor, NULL FROM payable b WHERE b.minor < 0

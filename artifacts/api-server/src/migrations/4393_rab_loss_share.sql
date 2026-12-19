@@ -290,14 +290,15 @@ LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS $$
 $$;
 
 -- What the journal still owes one Buddy once every payout that has left is booked. A payout booked as paid and then
--- reversed by hand counts as not booked.
+-- reversed by hand counts as not booked. So does one that was paid again after its return, until that is booked as well.
 CREATE FUNCTION public.rab_journal_payable(p_party uuid,p_currency text,p_exclude uuid) RETURNS bigint
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT (coalesce((SELECT b.balance_minor FROM public.payment_accounts a JOIN public.payment_account_balances b ON b.account_id=a.id
     WHERE a.owner_kind='user' AND a.owner_id=p_party AND a.account_type='user_payable' AND a.currency=p_currency AND NOT a.livemode),0)
    -coalesce((SELECT sum(o.amount_minor) FROM public.rab_sent_payouts(p_party,p_currency,p_exclude) o
-    WHERE NOT EXISTS(SELECT FROM public.payment_transactions t WHERE t.scope='rab_payments' AND t.idempotency_key='rabpayout:'||o.id||':paid'
-        AND NOT EXISTS(SELECT FROM public.payment_transactions r WHERE r.reverses_transaction_id=t.id))),0))::bigint
+    WHERE NOT EXISTS(SELECT FROM public.payment_transactions t WHERE t.scope='rab_payments' AND t.cause_kind='adjustment' AND t.cause_id='rab_payout:'||o.id
+        AND NOT EXISTS(SELECT FROM public.payment_transactions r WHERE r.reverses_transaction_id=t.id)
+      HAVING count(*) FILTER(WHERE split_part(t.idempotency_key,':',3)='paid')>count(*) FILTER(WHERE split_part(t.idempotency_key,':',3)='returned'))),0))::bigint
 $$;
 -- May `p_minor` of what is owed on this charge go back although its payout has left? Only while the money a failed refund
 -- gave back is still held here, as owed or as unclear, and the Buddy's account in the journal has it, beside every other refund that is on its way

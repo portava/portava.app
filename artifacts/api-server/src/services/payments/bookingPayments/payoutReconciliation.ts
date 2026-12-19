@@ -72,12 +72,23 @@ export function supabasePayoutFinance(sc: any): PayoutFinance {
   };
 }
 
+/**
+ * Which of the payouts that carry a record's reference settles it: the one that moved money or still may. Two such ones
+ * settle nothing. When every one failed or was canceled, the one recorded here, or else the first. rab_reconcile_payout
+ * (4394) picks by the same rule, and refuses a snapshot of any other.
+ */
+export function settling(matches: readonly PayoutSnapshot[], recordedRef: string | null): PayoutSnapshot | null {
+  const live = matches.filter((p) => p.state !== "failed" && p.state !== "canceled");
+  return live.length > 1 ? null : live[0] ?? matches.find((p) => p.payoutRef === recordedRef) ?? matches[0] ?? null;
+}
+
 /** Why a reading settled nothing, in words an operator can act on. */
 const INCONCLUSIVE: Record<string, string> = {
   window_open: "The provider has no such payout yet, and it was marked as possibly sent less than 24 hours ago. It could still arrive. Try again after that.",
   list_incomplete: "This account has more payouts at the provider than could be read, so nothing is proven.",
   old_reading: "The provider was read too long ago.",
-  two_payouts_for_one_record: "The provider has more than one payout for this one record, so it may have been paid twice. Settle this with the provider first.",
+  two_payouts_for_one_record: "The provider has more than one payout for this one record that did not fail, so it may have been paid twice. Settle this with the provider first.",
+  sent_more_than_once: "The provider has more than one payout for this one record. All of them failed or were canceled, and the record was written less than 24 hours ago, so another could still arrive. Try again after that.",
   unexplained_payout: "The provider has a payout of the same amount, or the one recorded here, and it names no record. It may be this one, so this one stays blocked. Find out what it was for.",
   recorded_payout_not_found: "The provider does not list the payout recorded here.",
   recorded_payout_not_labelled: "The provider lists the payout recorded here, but it does not carry this payout's reference. Find out who made it.",
@@ -144,7 +155,7 @@ export async function reconcilePayout(deps: PaymentSliceDeps, finance: PayoutFin
     const search = await deps.provider.findPayout({ recipientRef: payout.recipientRef, reference: { kind: REFERENCE_KIND, id: payout.id }, since });
     if (search.status !== "ok") return unread(search.reason);
 
-    const only = search.value.matches.length === 1 ? search.value.matches[0]! : null;
+    const only = settling(search.value.matches, payout.payoutRef);
     const settled = await finance.settle({ operatorUserId: req.operatorUserId, payout, reason, evidence: evidenceOf(deps.provider.id, search.value, payout, since, checkedAt), snapshot: only });
     // No answer is not a refusal: it may have been settled. Running this again finds out.
     if (!settled.ok) return refusal(503, "outcome_unknown", "Whether this was recorded is not known. Run this again to find out.");
@@ -166,12 +177,14 @@ export async function reconcilePayout(deps: PaymentSliceDeps, finance: PayoutFin
 /**
  * Every payout of one account at the provider, against what is recorded here. It changes nothing.
  *
- *   paid_twice              more than one payout at the provider carries the same record's reference
+ *   paid_twice              more than one payout at the provider carries the same record's reference, not counting those
+ *                           that failed or were canceled
  *   unknown_record          it names a payout this database does not have for this account
  *   not_ours                it names none: the recipient's own, or one made by hand
  *   reference_not_recorded  the record has no reference, whatever its state. Also for a payout closed here as failed or
  *                           canceled: it was paid after all, and its charges may be in another payout by now
- *   other_reference         the record names another payout of the provider
+ *   other_reference         the record names another payout of the provider. Nothing to do for one that failed or was
+ *                           canceled when the recorded one is the one that did not
  *   state_differs, amount_differs
  *   not_at_provider         the record names a payout the provider does not list
  *   reference_not_ours      the record names a payout that does not carry this record's reference
@@ -187,6 +200,7 @@ export async function comparePayouts(deps: PaymentSliceDeps, finance: PayoutFina
   const { seen, complete, requestIds, checkedAt } = search.value;
   const records = new Map(recorded.value.map((r) => [r.id, r]));
   const named = (p: (typeof seen)[number]) => (p.reference?.kind === REFERENCE_KIND ? p.reference.id : null);
+  const moved = (p: (typeof seen)[number]) => p.state !== "failed" && p.state !== "canceled";
   const findings: Array<Record<string, unknown>> = [];
   for (const p of seen) {
     const id = named(p), record = id === null ? undefined : records.get(id);
@@ -196,7 +210,7 @@ export async function comparePayouts(deps: PaymentSliceDeps, finance: PayoutFina
     });
     if (id === null) { add("not_ours"); continue; }
     if (!record) { add("unknown_record"); continue; }
-    if (seen.filter((x) => named(x) === id).length > 1) add("paid_twice");
+    if (moved(p) && seen.filter((x) => named(x) === id && moved(x)).length > 1) add("paid_twice");
     if (record.payoutRef === null) add("reference_not_recorded");
     else if (record.payoutRef !== p.payoutRef) add("other_reference");
     // Asked for, and no event heard yet: the provider calls that pending.

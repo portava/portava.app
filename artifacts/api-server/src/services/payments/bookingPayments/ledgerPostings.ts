@@ -284,10 +284,17 @@ const payoutBase = (p: PayoutForPosting, occurredAt: string) => ({
   externalRef: p.payoutRef,
 });
 
+/**
+ * The journal's key for one payout. A payout that is paid again after its return was booked is a new booking: the second
+ * payment and its own return end in `:2`, and so on. rab_journal_payable (4393), the exception that 4394 gives
+ * payment_post_transaction, and sql/rab-dispute-payout-reconciliation.sql read the same keys.
+ */
+export const payoutKey = (payoutId: string, what: "paid" | "returned", nth = 1): string => `rabpayout:${payoutId}:${what}${nth > 1 ? `:${nth}` : ""}`;
+
 /** A payout reached the buddy's bank: what was payable leaves the provider's balance. */
-export function planPayoutPaidPosting(payout: PayoutForPosting, occurredAt: string): LedgerPosting {
+export function planPayoutPaidPosting(payout: PayoutForPosting, occurredAt: string, nth = 1): LedgerPosting {
   return {
-    key: `rabpayout:${payout.id}:paid`,
+    key: payoutKey(payout.id, "paid", nth),
     kind: "payout",
     ...payoutBase(payout, occurredAt),
     entries: compact([
@@ -298,9 +305,9 @@ export function planPayoutPaidPosting(payout: PayoutForPosting, occurredAt: stri
 }
 
 /** A paid payout came back (returned by the bank): the exact reversal. */
-export function planPayoutReturnedPosting(payout: PayoutForPosting, occurredAt: string): LedgerPosting {
+export function planPayoutReturnedPosting(payout: PayoutForPosting, occurredAt: string, nth = 1): LedgerPosting {
   return {
-    key: `rabpayout:${payout.id}:returned`,
+    key: payoutKey(payout.id, "returned", nth),
     kind: "payout_return",
     ...payoutBase(payout, occurredAt),
     entries: compact([

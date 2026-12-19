@@ -370,12 +370,19 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   if (!payout) return "ignored";
   // It was closed here, and its charges may be in another payout by now. Nothing more is sent to this Buddy until somebody
   // has read the provider (4394). The event stays unprocessed either way.
-  const closedId = payout.id;
+  const closedId = snap.reference.id;
   const leftAfterAll = async (why: string): Promise<string> =>
     payoutEnded(PAYOUT_STATE[snap.state]) || (await deps.store.payoutReported(closedId)).ok ? why : `${why}, and it could not be marked`;
-  if (payout.id !== snap.reference.id || payout.provider !== event.provider || payout.recipientRef !== snap.recipientRef ||
+  if (payout.id !== closedId || payout.provider !== event.provider || payout.recipientRef !== snap.recipientRef ||
     payout.amountMinor !== snap.amount.amountMinor || payout.currency !== snap.amount.currency ||
-    (payout.payoutRef !== null && payout.payoutRef !== snap.payoutRef)) return "payout record binding mismatch";
+    (payout.payoutRef !== null && payout.payoutRef !== snap.payoutRef)) {
+    const why = "payout record binding mismatch";
+    // Another amount or reference than is recorded does not say that nothing left. The record is the one that the event names,
+    // also when its reference was typed on another one. An event of another account or provider says nothing about it.
+    const named = payout.id === closedId ? referenced : await deps.store.getPayout(closedId);
+    if (!named.ok) return "store unreadable";
+    return named.value?.provider === event.provider && named.value.recipientRef === snap.recipientRef ? leftAfterAll(why) : why;
+  }
   if (payout.payoutRef === null) {
     if ((payout.state !== "planned" && payout.state !== "held") || payout.lastSnapshot !== null) return leftAfterAll("payout cannot recover an unrecorded reference in this state");
     const bound = await deps.store.transitionPayout(payout.id, [payout.state], {

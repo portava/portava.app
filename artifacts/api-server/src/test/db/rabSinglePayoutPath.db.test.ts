@@ -37,6 +37,7 @@ import { guardPaymentProvider } from "../../services/payments/PaymentProvider.ts
 import { enforcePaymentPolicy } from "../../services/payments/providerRegistry.ts";
 import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider, type StripeTransport } from "../../services/payments/StripeConnectProvider.ts";
 import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
+import { UNRESOLVED } from "../helpers/disputeFixture.ts";
 import { createStripeSimulator, type StripeSimulator } from "../helpers/stripeSimulator.ts";
 import { HAVE_DB, currentDatabaseUrl } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
@@ -193,6 +194,8 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     const payable = Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
     return { moves: [...new Set(rows.map((r) => String(r["key"]).split(":")[2]))], payable };
   }
+  /** What the owner's report says of one record. */
+  const named = async (record: string) => (await w.all<{ finding: string }>(`SELECT finding FROM (${UNRESOLVED}) r WHERE record=$1 ORDER BY 1`, [record])).map((f) => f.finding);
   const PAID = { moves: ["paid"], payable: 0 }, OWED = async (b: Earned & { payout: string }) => ({ moves: [], payable: (await books(b)).payable });
   const settle = (payout: string, over: Json = {}) => reconcilePayout(deps, finance, { payoutId: payout, operatorUserId: fin, reason: WHY, ...over });
   const refusal = async (payout: string, over: Json = {}) => { const r = await settle(payout, over); return [r.httpStatus, r.body["error"], ...(r.body["why"] ? [r.body["why"]] : [])]; };
@@ -576,17 +579,26 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     await deliver();
   });
 
-  /**
-   * What the server on main does with a planned payout: it asks Stripe, looks at no mark, and lets the charge go on a refusal.
-   * Stripe has forgotten the first request by now, and answers about the balance that the first payout took.
-   */
-  async function olderServer(b: Earned & { payout: string }) {
-    sim.control.forgetKeys();
-    const read = await deps.store.getPayout(b.payout), updatedAt = new Date().toISOString();
+  /** The request of the server on main, which looks at no mark and writes none. */
+  async function olderAsks(payout: string, less = 0) {
+    const read = await deps.store.getPayout(payout);
     assert.ok(read.ok && read.value);
-    const p = read.value, r = await deps.provider.requestPayout({ idempotencyKey: p.idempotencyKey, kind: "payout", recipientRef: p.recipientRef, amount: { amountMinor: p.amountMinor, currency: p.currency }, reference: { kind: "rab_monthly_payout", id: p.id } });
-    assert.equal(r.status === "ok" || r.reason, "insufficient_balance");
-    const written = [await deps.store.transitionPayout(p.id, ["planned"], { state: "failed", failureCode: "insufficient_balance", updatedAt }), await deps.store.releasePayoutPayments(p.id, updatedAt)];
+    const p = read.value, r = await deps.provider.requestPayout({ idempotencyKey: p.idempotencyKey, kind: "payout", recipientRef: p.recipientRef, amount: { amountMinor: p.amountMinor - less, currency: p.currency }, reference: { kind: "rab_monthly_payout", id: p.id } });
+    return r.status === "ok" ? "ok" : r.reason;
+  }
+  /**
+   * What that server does with a planned payout: it asks Stripe, and lets the charge go on a refusal. By default Stripe has
+   * forgotten the first request, and answers about the balance that the first payout took.
+   */
+  async function olderServer(b: Earned & { payout: string }, code = "insufficient_balance") {
+    if (code === "insufficient_balance") sim.control.forgetKeys();
+    if (code === "provider_error") transport = async () => ({ status: 401, body: { error: { type: "invalid_request_error" } } });
+    // Stripe is still working on the first request. That server's adapter calls this answer `invalid_request`.
+    if (code === "invalid_request") transport = async () => ({ status: 409, body: { error: { type: "invalid_request_error", code: "idempotency_key_in_use" } } });
+    assert.equal(await olderAsks(b.payout, code === "idempotency_conflict" ? 100 : 0), code === "invalid_request" ? "provider_unreachable" : code);
+    transport = sim.transport;
+    const updatedAt = new Date().toISOString();
+    const written = [await deps.store.transitionPayout(b.payout, ["planned"], { state: "failed", failureCode: code, updatedAt }), await deps.store.releasePayoutPayments(b.payout, updatedAt)];
     assert.ok(written.every((x) => x.ok), JSON.stringify(written));
   }
   for (const [mark, askedAt] of [["the mark that 4394 made", "NULL"], ["a worker's mark of the day before", "now()-interval '25 hours'"]] as const) {
@@ -604,6 +616,39 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     });
   }
 
+  // The key was used with another amount, the first request is still being worked on, or the older server's own key is refused.
+  for (const code of ["idempotency_conflict", "invalid_request", "provider_error"]) {
+    it(`an older server asks again under a mark of this minute, and closes the payout with ${code}: that is no answer to the first request, so the Buddy gets no other payout until Finance has read Stripe`, async () => {
+      const b = await unheard("older_server_now");
+      sim.control.payPayout(b.ref);
+      sim.control.deliveries(); // lost
+      await olderServer(b, code);
+      const next = await plan(b, 1), before = await row(next);
+      assert.deepEqual([await said(b.payout), await listed(b.payout), await heldBy(b)], [["failed", null, code], [{ state: "failed", finding: "closed_without_reference" }], next]);
+      assert.deepEqual([await send(next), await row(next)], [{ payoutId: next, result: "earlier_payout_not_settled" }, before]);
+      assert.equal((await settle(b.payout)).body["outcome"], "paid");
+      assert.deepEqual([(await send(next))["result"], await books(b), (await atStripe(b.recipient)).length], ["carried_forward", PAID, 1]);
+    });
+  }
+
+  for (const [what, error, reason, code] of [
+    ["the key", [401, { type: "invalid_request_error" }], "provider_error", "payout_rejected:provider_error"], ["the request", [400, { type: "invalid_request_error", code: "parameter_invalid_integer" }], "invalid_request", "payout_rejected:invalid_request"],
+    ["the amount", [400, { type: "invalid_request_error", code: "balance_insufficient" }], "insufficient_balance", "insufficient_balance"],
+  ] as const) {
+    it(`Stripe refuses ${what} of the worker's own first request: that is the answer, so nobody has to prove anything, and the next month pays the charge`, async () => {
+      const b = await earned("own_refusal"), payout = await plan(b);
+      transport = async (r) => (r.method === "POST" && r.path === "/v1/payouts" ? { status: error[0], body: { error: error[1] } } : sim.transport(r));
+      assert.deepEqual(await send(payout), { payoutId: payout, result: `failed:${reason}` });
+      transport = sim.transport;
+      assert.deepEqual([await said(payout), await listed(payout), await heldBy(b)], [["failed", null, code], [], null]);
+      const next = await plan(b, 1);
+      assert.equal((await send(next))["result"], "requested");
+      sim.control.payPayout((await row(next))["payout_ref"]);
+      await deliver();
+      assert.deepEqual([await books({ ...b, payout: next }), (await atStripe(b.recipient)).length], [PAID, 1]);
+    });
+  }
+
   it("a plan that was sent and then taken back: once it is found paid, the same charge is not paid again", async () => {
     const b = await unheard("taken_back");
     sim.control.payPayout(b.ref);
@@ -614,6 +659,276 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.deepEqual([await said(b.payout), await books(b)], [["paid", b.ref, null], PAID]);
     await planMonthlyPayouts(deps, { minimumByCurrency: { USD: 100 } }, month(1));
     assert.deepEqual(await w.all("SELECT state FROM public.rent_buddy_monthly_payouts WHERE recipient_ref=$1 AND id<>$2", [b.recipient, b.payout]), [{ state: "carried_forward" }], "the Buddy is owed nothing");
+  });
+
+  /**
+   * An older server sends the plan, hears no answer and writes nothing. Another run of the month had put a charge in it that it
+   * does not list, so this worker takes the plan back, and the next one has both charges.
+   */
+  async function sentAndTakenBack(name: string) {
+    const b = await earned(name), payout = await plan(b), other = await booked(b);
+    sim.control.deliveries();
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET payout_id=$1 WHERE id=$2", [payout, other.payment]);
+    assert.deepEqual([await send(payout), (await row(payout))["state"], await heldBy(b), await heldBy(other)], [{ payoutId: payout, result: "payments_changed" }, "carried_forward", null, null]);
+    const next = await plan(b, 1);
+    assert.deepEqual([await lists(payout), await heldBy(b), await heldBy(other), (await row(next))["amount"]], [[[], [b.payment]], next, next, 2 * NET]);
+    return { ...b, payout, other, next };
+  }
+  /** Its payout at Stripe is paid. It is made by hand, so that the account may go below zero, as one at Stripe can. */
+  const turnsUp = (b: Earned & { payout: string }) => { const ref = sim.control.payoutByHand(b.recipient, NET, label(b.payout)); sim.control.payPayout(ref); return { ref, events: sim.control.deliveries() }; };
+  /** The charges of a payout, and those it gave up when it was taken back. */
+  const lists = async (payout: string) => { const [p] = await w.all<Json>("SELECT booking_payment_ids AS now, carried_payment_ids AS before FROM public.rent_buddy_monthly_payouts WHERE id=$1", [payout]); return [p!["now"], p!["before"]]; };
+
+  it("sent by an older server, taken back, and then reported paid: the next payout waits for Finance, and then pays only the other charge", async () => {
+    const taken = await sentAndTakenBack("taken_back_reported"), b = { ...taken, ...turnsUp(taken) }, before = await row(b.next);
+    for (const d of b.events) assert.ok((await hear(d)).httpStatus >= 500);
+    assert.deepEqual([await listed(b.payout), await send(b.next), await row(b.next)], [[{ state: "carried_forward", finding: "reported_after_it_was_closed" }], { payoutId: b.next, result: "earlier_payout_not_settled" }, before]);
+    const answer = await settle(b.payout);
+    assert.deepEqual([answer.httpStatus, answer.body["outcome"], await said(b.payout), await lists(b.payout)], [200, "paid", ["paid", b.ref, null], [[b.payment], []]]);
+    assert.deepEqual([(await send(b.next))["result"], (await row(b.next))["amount"]], ["requested", NET]);
+    sim.control.payPayout((await row(b.next))["payout_ref"]);
+    for (const d of [...b.events, ...sim.control.deliveries()]) assert.equal((await hear(d)).httpStatus, 200);
+    assert.deepEqual([await books(b), (await atStripe(b.recipient)).map((p) => [p["status"], p["amount"]])], [PAID, [["paid", NET], ["paid", NET]]], "72.00 for two charges of 36.00");
+  });
+
+  it("sent by an older server, taken back, and its charge paid by the next payout as well: the report names that charge, and Finance writes exactly that off", async () => {
+    const b = await sentAndTakenBack("taken_back_twice"), party = await w.one<string>("SELECT recipient_party_id FROM public.rent_buddy_monthly_payouts WHERE id=$1", [b.payout]);
+    assert.equal((await send(b.next))["result"], "requested");
+    sim.control.payPayout((await row(b.next))["payout_ref"]);
+    await deliver();
+    for (const d of turnsUp(b).events) assert.ok((await hear(d)).httpStatus >= 500);
+    assert.equal((await settle(b.payout)).body["outcome"], "paid");
+    const debt = () => w.one<Json>("SELECT public.rab_buddy_debt($1,'USD')", [party]);
+    assert.deepEqual([(await books(b)).payable, await debt(), (await named(b.payment)).includes("paid_twice"), (await named(b.other.payment))],
+      [-NET, { debtMinor: NET, journalDebtMinor: NET, writtenOffMinor: 0, unusedWriteOffMinor: 0, charges: [{ paymentId: b.payment, shortMinor: NET }] }, true, []]);
+    const off = (paymentId: string) => writeOffDebt(supabaseDisputeFinance(bridge.client), { partyId: party, currency: "USD", operatorUserId: fin, reason: WHY, paymentId, amountMinor: NET, seenMinor: NET });
+    assert.equal((await off(b.other.payment)).body["error"], "not_this_charge");
+    assert.deepEqual([(await off(b.payment)).httpStatus, (await debt())["debtMinor"], (await books(b)).payable, (await named(b.payment)).includes("paid_twice")], [200, 0, 0, false]);
+  });
+
+  it("a plan of an older server has no gross amount: it is sent while its charges stand, and taken back once one was refunded", async () => {
+    const same = await earned("older_plan"), b = await earned("older_plan_refund"), other = await booked(b);
+    const stands = await plan(same), payout = await plan(b);
+    await w.db.query("UPDATE public.rent_buddy_monthly_payouts SET gross_minor=NULL WHERE id=ANY($1::uuid[])", [[stands, payout]]);
+    assert.deepEqual([(await send(stands))["result"], (await row(stands))["amount"], (await row(payout))["amount"]], ["requested", NET, 2 * NET]);
+    sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), 500);
+    await deliver();
+    assert.deepEqual([await send(payout), (await row(payout))["state"], await heldBy(b), await heldBy(other)], [{ payoutId: payout, result: "payments_changed" }, "carried_forward", null, null]);
+    const next = await plan(b);
+    assert.deepEqual([(await send(next))["result"], (await row(next))["amount"], await heldBy(b), await heldBy(other)], ["requested", 2 * NET - 500, next, next]);
+    sim.control.payPayout((await row(next))["payout_ref"]);
+    await deliver();
+    assert.deepEqual([await books({ ...b, payout: next }), (await atStripe(b.recipient)).map((p) => p["amount"])], [PAID, [2 * NET - 500]]);
+  });
+
+  // ── reported, and not as it is recorded ────────────────────────────────────
+
+  for (const heard of [true, false]) {
+    it(`closed on a second payout that failed, and the first one is paid at Stripe${heard ? ": its event, which has another reference, keeps the next payout back, and" : ", unheard:"} Finance settles it on the first one`, async () => {
+      const b = await earned("first_of_two"), payout = await plan(b);
+      assert.equal((await send(payout))["result"], "requested");
+      // An older server had asked a day earlier and heard nothing, and Stripe had forgotten the key since.
+      const second = (await row(payout))["payout_ref"] as string;
+      await deliver();
+      const first = sim.control.payoutByHand(b.recipient, NET, label(payout)), events = sim.control.deliveries();
+      sim.control.settlePayout(second, "failed");
+      await deliver();
+      assert.deepEqual([await said(payout), await listed(payout)], [["failed", second, "account_closed"], []]);
+      const next = await plan(b, 1), before = await row(next);
+      sim.control.payPayout(first);
+      events.push(...sim.control.deliveries());
+      if (heard) {
+        for (const d of events) assert.ok((await hear(d)).httpStatus >= 500);
+        assert.deepEqual([await listed(payout), await send(next), await row(next)], [[{ state: "failed", finding: "reported_after_it_was_closed" }], { payoutId: next, result: "earlier_payout_not_settled" }, before]);
+      }
+      const answer = await settle(payout), [made] = await decisions(payout);
+      assert.deepEqual([answer.httpStatus, answer.body["outcome"], answer.body["payoutRef"], await said(payout)], [200, "paid", first, ["paid", first, null]]);
+      assert.deepEqual([made!["previous"]["payoutRef"], made!["evidence"]["matches"].map((m: Json) => [m["ref"], m["state"]]).sort()], [second, [[first, "paid"], [second, "failed"]].sort()], "both stay in the record");
+      assert.equal((await send(next))["result"], "carried_forward");
+      for (const d of events) assert.equal((await hear(d)).httpStatus, 200);
+      assert.deepEqual([await books({ ...b, payout }), (await atStripe(b.recipient)).filter((p) => p["status"] === "paid").length, (await settle(payout)).body["replayed"]], [PAID, 1, true]);
+    });
+  }
+
+  it("Stripe reports a closed payout as paid with another amount, or its reference was typed on another record: the next payout waits all the same", async () => {
+    const amount = await unsent("other_amount_reported"), b = await unsent("reference_elsewhere"), c = await unsent("has_the_reference");
+    for (const p of [amount, b]) { await aged(p.payout, 25); assert.equal((await settle(p.payout)).body["outcome"], "not_sent"); }
+    const waits = async (p: Earned & { payout: string }) => {
+      const next = await plan(p, 1), before = await row(next);
+      for (const d of sim.control.deliveries()) assert.ok((await hear(d)).httpStatus >= 500);
+      assert.deepEqual([await listed(p.payout), await send(next), await row(next)], [[{ state: "canceled", finding: "reported_after_it_was_closed" }], { payoutId: next, result: "earlier_payout_not_settled" }, before]);
+      return next;
+    };
+    sim.control.deliveries();
+    const less = sim.control.payoutByHand(amount.recipient, NET - 100, label(amount.payout)), [made] = sim.control.deliveries();
+    sim.control.payPayout(less);
+    const blocked = await waits(amount);
+    assert.deepEqual([await refusal(amount.payout), (await send(blocked))["result"], (await atStripe(amount.recipient)).length], [[409, "amount_differs"], "earlier_payout_not_settled", 1], "no reading explains the difference, so it stays blocked");
+    await aged(amount.payout, 25);
+    transport = async (r) => (r.method === "GET" && r.path === "/v1/payouts" ? { status: 200, body: { object: "list", data: [], has_more: false } } : sim.transport(r));
+    assert.deepEqual(await refusal(amount.payout), [409, "already_decided"], "a list without the payout that Stripe reported does not say again that it was not sent");
+    transport = sim.transport;
+    // The bank sends it back, so no money left. Then Stripe repeats the first event, and the payout is settled once more.
+    sim.control.settlePayout(less, "failed");
+    sim.control.deliveries();
+    for (const again of [false, true]) {
+      if (again) assert.ok((await hear(made!)).httpStatus >= 500);
+      assert.deepEqual(await listed(amount.payout), [{ state: again ? "failed" : "canceled", finding: "reported_after_it_was_closed" }]);
+      for (const replayed of [false, true]) { const r = await settle(amount.payout); assert.deepEqual([r.httpStatus, r.body["outcome"], r.body["replayed"]], [200, "failed", replayed], JSON.stringify(r.body)); }
+      assert.deepEqual([await listed(amount.payout), await heldBy(amount)], [[], blocked]);
+    }
+    assert.deepEqual([(await decisions(amount.payout)).map((d) => d["outcome"]), (await row(amount.payout))["amount"], (await send(blocked))["result"]], [["not_sent", "failed", "failed"], NET, "requested"]);
+    await deliver();
+
+    const ref = sim.control.payoutByHand(b.recipient, NET, label(b.payout));
+    sim.control.payPayout(ref);
+    const held = sim.control.deliveries();
+    await stated(c, "paid", ref);
+    for (const d of held) assert.ok((await hear(d)).httpStatus >= 500);
+    const next = await waits(b);
+    assert.deepEqual([(await settle(b.payout)).body["outcome"], (await send(next))["result"], await books(b)], ["paid", "carried_forward", PAID]);
+  });
+
+  it("an event of another account or provider that names a closed payout, and one that says no money left, keep nothing back", async () => {
+    const b = await unsent("named_elsewhere"), neighbour = await earned("names_another");
+    await aged(b.payout, 25);
+    assert.equal((await settle(b.payout)).body["outcome"], "not_sent");
+    sim.control.deliveries();
+    sim.control.payPayout(sim.control.payoutByHand(neighbour.recipient, NET, label(b.payout)));
+    sim.control.settlePayout(sim.control.payoutByHand(b.recipient, NET - 100, label(b.payout)), "failed");
+    const events = sim.control.deliveries().filter((d) => JSON.parse(d.rawBody).type !== "payout.created" || JSON.parse(d.rawBody).account === neighbour.recipient);
+    assert.equal(events.length, 3);
+    const ref = sim.control.payoutByHand(b.recipient, NET, label(b.payout)), [ours] = sim.control.deliveries();
+    sim.control.settlePayout(ref, "canceled"); // unheard
+    const provider = (is: string) => w.db.query("UPDATE public.rent_buddy_monthly_payouts SET provider=$2 WHERE id=$1", [b.payout, is]);
+    await provider("fake");
+    assert.ok((await hear(ours!)).httpStatus >= 500);
+    await provider("stripe");
+    for (const d of events) assert.ok((await hear(d)).httpStatus >= 500);
+    sim.control.deliveries();
+    const next = await plan(b, 1);
+    assert.deepEqual([await listed(b.payout), (await send(next))["result"]], [[], "requested"]);
+  });
+
+  // ── more than one payout at Stripe for one record ──────────────────────────
+
+  for (const ended of ["failed", "canceled"] as const) it(`two at Stripe for one record, one of them ${ended}: the one that paid settles it, and both stay in the evidence`, async () => {
+    const b = await unheard("one_of_two"), second = sim.control.payoutByHand(b.recipient, NET - 1, label(b.payout));
+    sim.control.settlePayout(second, ended);
+    sim.control.payPayout(b.ref);
+    sim.control.deliveries(); // lost
+    await aged(b.payout, 24);
+    for (const replayed of [false, true]) {
+      const r = await settle(b.payout);
+      assert.deepEqual([r.httpStatus, r.body["outcome"], r.body["payoutRef"], r.body["replayed"]], [200, "paid", b.ref, replayed], JSON.stringify(r.body));
+    }
+    const made = await decisions(b.payout);
+    assert.deepEqual([made.length, made[0]!["evidence"]["matches"].map((m: Json) => [m["ref"], m["state"]]).sort(), await books(b), await heldBy(b)], [1, [[b.ref, "paid"], [second, ended]].sort(), PAID, b.payout]);
+    assert.deepEqual((await bodyOf(b.recipient))["findings"].map((f: Json) => [f["finding"], f["payoutRef"]]), [["other_reference", second], ["amount_differs", second]], "it was not paid twice");
+  });
+
+  for (const recorded of [false, true]) it(`two at Stripe for one record, and neither moved money${recorded ? ", with one of them recorded here" : ""}: closed once nobody can send it any more, and the next month pays the charge`, async () => {
+    const b = await unheard("none_of_two"), second = sim.control.payoutByHand(b.recipient, NET, label(b.payout));
+    sim.control.settlePayout(b.ref, "failed");
+    sim.control.settlePayout(second, "canceled");
+    sim.control.deliveries(); // lost
+    if (recorded) await stated(b, "failed", b.ref);
+    await aged(b.payout, 23.9);
+    assert.deepEqual(await refusal(b.payout), [409, "not_conclusive", "sent_more_than_once"], "it was sent more than once, so once more could be on its way");
+    await aged(b.payout, 24.1);
+    const [newest] = await atStripe(b.recipient), [ref, state] = recorded ? [b.ref, "failed"] : [newest!["id"], newest!["status"]];
+    for (const replayed of [false, true]) {
+      const r = await settle(b.payout);
+      assert.deepEqual([r.httpStatus, r.body["outcome"], r.body["payoutRef"], r.body["replayed"]], [200, state, ref, replayed], JSON.stringify(r.body));
+    }
+    assert.deepEqual([(await books(b)).moves, await heldBy(b), (await decisions(b.payout)).length], [[], null, 1]);
+    const next = await plan(b, 1);
+    assert.equal((await send(next))["result"], "requested");
+    sim.control.payPayout((await row(next))["payout_ref"]);
+    await deliver();
+    assert.deepEqual([await books({ ...b, payout: next }), (await atStripe(b.recipient)).filter((p) => p["status"] === "paid").length], [PAID, 1]);
+  });
+
+  // ── two records with each other's reference ────────────────────────────────
+
+  for (const together of [false, true]) it(`two payouts stated paid with each other's reference: both are settled${together ? " at the same moment" : ", in either order"}, and the second still needs its own proof`, async () => {
+    const a = await unheard("swapped_a"), b = await unheard("swapped_b");
+    for (const p of [a, b]) sim.control.payPayout(p.ref);
+    const events = [...a.events, ...b.events, ...sim.control.deliveries()];
+    await stated(a, "paid", b.ref);
+    await stated(b, "paid", a.ref);
+    if (together) {
+      const other = await w.session();
+      try {
+        // Each run gets its own payout in the same instant, and then needs the other one.
+        await other.query("BEGIN");
+        await other.query("SELECT FROM public.rent_buddy_monthly_payouts WHERE id IN ($1,$2) FOR UPDATE", [a.payout, b.payout]);
+        const both = Promise.all([settle(a.payout), settle(b.payout)]);
+        while (Number(await w.one("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")) < 2) await new Promise((r) => setTimeout(r, 20));
+        await other.query("COMMIT");
+        assert.deepEqual((await both).map((r) => [r.httpStatus, r.body["outcome"]]), [[200, "paid"], [200, "paid"]], JSON.stringify((await both).map((r) => r.body)));
+      } finally { await other.end(); }
+    } else {
+      // Had Stripe itself given that reference to the other record, it would keep it.
+      const given = (what: string) => w.db.query(`UPDATE public.rent_buddy_monthly_payouts SET last_snapshot=${what} WHERE id=$1`, [b.payout]);
+      await given("jsonb_build_object('payoutRef',payout_ref)");
+      assert.deepEqual(await refusal(a.payout), [409, "belongs_to_another_payout"]);
+      await given("NULL");
+      assert.equal((await settle(a.payout)).body["outcome"], "paid");
+      const next = await booked(b).then(() => plan(b, 1));
+      assert.deepEqual([await said(a.payout), await said(b.payout), await listed(a.payout), await listed(b.payout), (await send(next))["result"]],
+        [["paid", a.ref, null], ["paid", null, null], [], [{ state: "paid", finding: "closed_on_a_statement" }], "earlier_payout_not_settled"]);
+      assert.equal((await settle(b.payout)).body["outcome"], "paid");
+      assert.equal((await send(next))["result"], "requested");
+      const [[first], [second]] = [await decisions(a.payout), await decisions(b.payout)];
+      assert.deepEqual([first!["previous"]["payoutRef"], first!["previous"]["referenceTakenFrom"], second!["previous"]["payoutRef"], second!["previous"]["resolution"]["reference"]], [b.ref, b.payout, null, a.ref], "what was typed is kept in the record");
+    }
+    for (const d of events) assert.equal((await hear(d)).httpStatus, 200);
+    assert.deepEqual([await said(a.payout), await said(b.payout), (await books(a)).moves, (await books(b)).moves, (await books(a)).payable], [["paid", a.ref, null], ["paid", b.ref, null], ["paid"], ["paid"], 0]);
+    await deliver();
+  });
+
+  // ── paid after its return was booked ───────────────────────────────────────
+
+  it("booked, booked back as not sent, and then paid at Stripe after all: it is booked again under a key of its own, once, and so is its return", async () => {
+    const b = await unsent("paid_again"), party = await w.one<string>("SELECT recipient_party_id FROM public.rent_buddy_monthly_payouts WHERE id=$1", [b.payout]);
+    const keys = async () => (await w.all<{ key: string }>("SELECT idempotency_key AS key FROM public.payment_transactions WHERE idempotency_key LIKE 'rabpayout:'||$1||':%' ORDER BY created_at, id", [b.payout])).map((t) => t.key.split(":").slice(2).join(":"));
+    const owes = async () => Number(await w.one("SELECT public.rab_journal_payable($1,'USD',NULL)", [party]));
+    await stated(b, "paid", "po_typed_by_hand");
+    await aged(b.payout, 25);
+    assert.equal((await settle(b.payout)).body["outcome"], "not_sent");
+    const next = await plan(b, 1);
+    assert.equal((await send(next))["result"], "requested");
+    sim.control.payPayout((await row(next))["payout_ref"]);
+    await deliver();
+    assert.deepEqual([await keys(), (await books(b)).payable], [["paid", "returned"], 0], "premise: the next payout paid the charge");
+    const says = (state: string, ref: string | null) => w.db.query(`SET session_replication_role=replica; UPDATE public.rent_buddy_monthly_payouts SET state=${lit(state)}, payout_ref=${ref === null ? "NULL" : lit(ref)} WHERE id=${lit(b.payout)}; SET session_replication_role=origin`);
+    await says("paid", "po_typed_again");
+    assert.deepEqual([(await send(b.payout))["unresolved"], await keys(), await named(b.payout)], ["payout_not_settled", ["paid", "returned"], ["payout_paid_after_return"]], "nothing is booked again on somebody's word");
+    await says("canceled", null);
+
+    const ref = sim.control.payoutByHand(b.recipient, NET, label(b.payout));
+    sim.control.payPayout(ref);
+    const events = sim.control.deliveries(), { ledger } = deps, down = { ...ledger, post: async () => ({ ok: false, reason: "ledger_unavailable", detail: "stopped" }) } as never;
+    for (const d of events) assert.ok((await hear(d)).httpStatus >= 500);
+    deps = { ...deps, ledger: down };
+    assert.deepEqual(await refusal(b.payout), [503, "recorded_not_booked"]);
+    assert.deepEqual([await said(b.payout), await named(b.payout), (await books(b)).payable, await owes()], [["paid", ref, null], ["payout_paid_after_return"], 0, -NET], "not booked yet, and the journal's floor for payouts counts it already");
+    deps = { ...deps, ledger };
+    const runs = await Promise.all([settle(b.payout), settle(b.payout, { operatorUserId: fin2 }), ...events.map(hear), ...events.map(hear)]);
+    assert.ok(runs.slice(0, 2).every((r) => r.httpStatus === 200), JSON.stringify(runs.map((r) => r.body)));
+    for (const d of events) assert.equal((await hear(d)).httpStatus, 200);
+    assert.deepEqual([(await settle(b.payout)).body["replayed"], await keys(), (await books(b)).payable, await owes(), await named(b.payout)], [true, ["paid", "returned", "paid:2"], -NET, -NET, []], "72.00 left for a charge of 36.00, and the books say so");
+
+    sim.control.settlePayout(ref, "failed");
+    const back = sim.control.deliveries();
+    deps = { ...deps, ledger: down };
+    for (const d of back) assert.ok((await hear(d)).httpStatus >= 500);
+    assert.deepEqual([(await row(b.payout))["state"], await named(b.payout)], ["failed", ["payout_ended_not_reversed"]]);
+    deps = { ...deps, ledger };
+    for (const r of await Promise.all([...back, ...back].map(hear))) assert.ok(r.httpStatus === 200 || r.httpStatus >= 500);
+    for (const d of [...back, ...events]) assert.equal((await hear(d)).httpStatus, 200);
+    assert.deepEqual([await keys(), (await books(b)).payable, await owes(), await named(b.payout), await heldBy(b)], [["paid", "returned", "paid:2", "returned:2"], 0, 0, [], next]);
   });
 
   it("stated by an administrator and never proven: Stripe's payout replaces the typed reference, its absence takes the statement back", async () => {
@@ -870,6 +1185,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
       ["an unknown state", { matches: [{ ...ours, state: "done" }] }, {}, "evidence_does_not_match"],
       ["another amount", { matches: [{ ...ours, amountMinor: NET - 1 }] }, { amount: { amountMinor: NET - 1, currency: "USD" } }, "amount_differs"],
       ["another currency", { matches: [{ ...ours, currency: "EUR" }] }, { amount: { amountMinor: NET, currency: "EUR" } }, "amount_differs"],
+      ["a failed one of another amount, and a snapshot of this amount", { matches: [{ ...ours, state: "failed", amountMinor: NET - 1 }] }, { state: "failed" }, "evidence_does_not_match"],
       ["a snapshot that says more than the list", { matches: [ours] }, { state: "paid" }, "evidence_does_not_match"],
       ["a snapshot of another payout", {}, { payoutRef: "po_other" }, "evidence_does_not_match"],
       ["a snapshot of another record", {}, { reference: { kind: "rab_monthly_payout", id: randomUUID() } }, "evidence_does_not_match"],
@@ -1302,6 +1618,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       ["another key", "state='requested', failure_code=NULL, payout_ref='po_1', idempotency_key='another'", CLOSED],
       ["paid at once, whatever the report", paid("po_1"), CLOSED],
       ["said to be proven", "proof_needed='closed_without_reference'", "23514 only the provider's records prove a payout"],
+      ["said to have had charges", "carried_payment_ids=ARRAY[id]", "23514 only the database says what a payout carried"],
     ];
     for (const [what, change, why] of refusals) assert.equal(await set(change, o.planned), why, what);
     assert.equal(await set("state='planned', release_reason='review finished'", o.held), CLOSED, "released");
@@ -1313,24 +1630,31 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     for (const change of ["state='paid'", "state='paid', last_snapshot='{\"payoutRef\":\"po_1\",\"state\":\"pending\"}'", paid("po_2")]) assert.equal(await set(change, sent), PROVEN, change);
     assert.equal(await set(paid("po_1"), sent), "paid");
 
-    const insert = (over: Json) => { const r: Json = { state: "planned", payout_ref: null, failure_code: null, resolution: null, proof_needed: null, ...over };
-      return o.asApi(`INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,idempotency_key,recipient_ref,state,payout_ref,failure_code,resolution,proof_needed)
-        VALUES(gen_random_uuid(),$1,'stripe','2026-04','USD',5,'new','acct_older',$2,$3,$4,$5,$6) RETURNING state`, [o.buddy, r["state"], r["payout_ref"], r["failure_code"], r["resolution"], r["proof_needed"]]); };
-    for (const over of [{ state: "paid", payout_ref: "po_1" }, { state: "requested", payout_ref: "po_1" }, { state: "failed" }, { payout_ref: "po_1" }, { failure_code: "no_answer_recorded" }, { resolution: { outcome: "paid" } }, { proof_needed: "closed_on_a_statement" }])
+    const insert = (over: Json) => { const r: Json = { state: "planned", payout_ref: null, failure_code: null, resolution: null, proof_needed: null, carried_payment_ids: [], ...over };
+      return o.asApi(`INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,idempotency_key,recipient_ref,state,payout_ref,failure_code,resolution,proof_needed,carried_payment_ids)
+        VALUES(gen_random_uuid(),$1,'stripe','2026-04','USD',5,'new','acct_older',$2,$3,$4,$5,$6,$7) RETURNING state`, [o.buddy, r["state"], r["payout_ref"], r["failure_code"], r["resolution"], r["proof_needed"], r["carried_payment_ids"]]); };
+    for (const over of [{ state: "paid", payout_ref: "po_1" }, { state: "requested", payout_ref: "po_1" }, { state: "failed" }, { payout_ref: "po_1" }, { failure_code: "no_answer_recorded" }, { carried_payment_ids: [randomUUID()] }, { resolution: { outcome: "paid" } }, { proof_needed: "closed_on_a_statement" }])
       assert.equal(await insert(over), "23514 a new payout is a plan and nothing else", JSON.stringify(over));
     for (const state of ["planned", "carried_forward"]) assert.equal(await insert({ state }), state);
+    // Whoever takes a plan back, the charges it had are kept.
+    const taken = await o.insert({ recipient_party_id: o.buddy, period: "2026-02" }), charges = [randomUUID(), randomUUID()];
+    await o.w.db.query("UPDATE public.rent_buddy_monthly_payouts SET booking_payment_ids=$2 WHERE id=$1", [taken, charges]);
+    assert.deepEqual(await o.asApi("UPDATE public.rent_buddy_monthly_payouts SET state='carried_forward', idempotency_key='taken-back:'||id, booking_payment_ids='{}' WHERE id=$1 RETURNING jsonb_build_array(booking_payment_ids, carried_payment_ids)", [taken]), [[], charges]);
 
     // The server on main sends, and only then closes what it was refused. It may have sent it before, and lost that answer.
     const fresh = await o.insert({ recipient_party_id: o.buddy, period: "2026-08" });
-    const closes = "UPDATE public.rent_buddy_monthly_payouts SET state='failed', failure_code='provider_error' WHERE id=$1 RETURNING proof_needed";
+    const closesWith = (code: string) => `UPDATE public.rent_buddy_monthly_payouts SET state='failed', failure_code='${code}' WHERE id=$1 RETURNING proof_needed`, closes = closesWith("insufficient_balance");
     assert.deepEqual([await o.asApi(closes, [fresh]), await o.asApi(closes, [o.planned])], ["closed_without_reference", "closed_without_reference"], "nobody knows when the first request for these was sent");
 
-    // Release's worker marks first. Its refusal is the answer to that request for as long as the provider keeps the answer.
+    // Release's worker marks first. A refusal is the answer to that request for as long as the provider keeps the answer, when
+    // it is one that the provider keeps. Every other one may be the answer to a second request, however fresh the mark is.
     const marked = await o.insert({ recipient_party_id: o.buddy, period: "2026-03" });
     await o.w.db.query("SET session_replication_role=replica; UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded', asked_at=now() WHERE id=" + lit(marked) + "; SET session_replication_role=origin");
     assert.equal(await o.asApi("UPDATE public.rent_buddy_monthly_payouts SET asked_at=now()+interval '1 day', updated_at=now(), state='held', hold_reason='x', held_at=now() WHERE id=$1", [marked]), CLOSED);
     assert.equal(await set("failure_code=NULL, recipient_ref='acct_other'", marked), CLOSED, "not sent after all, and to another account");
-    assert.deepEqual([await o.asApi(closes, [marked]), await set("failure_code=NULL", marked)], [null, "planned"], "refused at once, or not sent after all");
+    for (const [code, proof] of [["insufficient_balance", null], ["recipient_not_eligible", null], ["payout_rejected", null], ["payout_rejected:provider_error", null],
+      ["idempotency_conflict", "closed_without_reference"], ["invalid_request", "closed_without_reference"], ["provider_error", "closed_without_reference"]] as const) assert.equal(await o.asApi(closesWith(code), [marked]), proof, code);
+    assert.equal(await set("failure_code=NULL", marked), "planned", "not sent after all");
     await o.w.db.query("UPDATE public.rent_buddy_monthly_payouts SET asked_at=now()-interval '23 hours' WHERE id=$1", [marked]);
     assert.equal(await o.asApi(closes, [marked]), "closed_without_reference", "a refusal a day later is one to a second request");
   });
@@ -1386,11 +1710,15 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       UNION ALL SELECT 'g '||tgname||' '||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal) q`)).split("\n");
     const back = async () => { const r = await refusedWith(w.db.query(ROLLBACK)); if (r !== "allowed") await w.db.query("ROLLBACK"); return r; };
     const guard = () => w.one<string>("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_dispatch_guard()'::regprocedure");
-    const used = await shape();
+    const journal = () => w.one<string>("SELECT prosrc FROM pg_proc WHERE oid='public.payment_post_transaction(jsonb)'::regprocedure");
+    // The one line of 4386 that 4394 changes in it.
+    const once = "v_key='rabpayout:'||rab_confirmed_payout.id::text||':paid'", again = "v_key ~ ('^rabpayout:'||rab_confirmed_payout.id::text||':paid(:[0-9]{1,3})?$')";
+    const used = await shape(), posts = await journal();
+    assert.deepEqual([posts.split(again).length, posts.split(once).length], [2, 1]);
     assert.equal(await back(), "allowed");
-    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|^f rab_dispatch_guard| proof_needed | asked_at |^f rab_payout_reported/;
-    assert.deepEqual(gone.filter((l) => !/^f rab_dispatch_guard/.test(l)), used.filter((l) => !ours.test(l)));
-    assert.equal(await guard(), GUARD_4386);
+    const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|^f (rab_dispatch_guard|payment_post_transaction)| proof_needed | asked_at | carried_payment_ids |^f rab_payout_reported/;
+    assert.deepEqual(gone.filter((l) => !/^f (rab_dispatch_guard|payment_post_transaction)/.test(l)), used.filter((l) => !ours.test(l)));
+    assert.deepEqual([await guard(), await journal()], [GUARD_4386, posts.split(again).join(once)]);
     await w.db.query(MIGRATION);
     assert.deepEqual(await shape(), used);
     assert.match(await refusedWith(w.db.query(MIGRATION)), /rab_dispatch_guard is not the one 4386 made/, "it is applied once");

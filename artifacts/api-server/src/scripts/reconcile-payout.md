@@ -3,9 +3,13 @@
 Use this for a payout that nobody can say the end of. The owner report in [rab-dispute-payout-reconciliation.sql](../../sql/rab-dispute-payout-reconciliation.sql) lists two kinds:
 
 - `payout_outcome_unknown`: it may have been sent, and no answer was recorded. Nobody sends it again, and its charges stay in it.
-- `payout_closed_without_proof`: an older server closed it without Stripe's reference, or an administrator said how it ended. Its charges may be in another payout by now, so its Buddy gets no other payout until this one is settled.
+- `payout_closed_without_proof`: it was closed here, and nothing proves that the money did not leave. Its charges may be in another payout by now, so its Buddy gets no other payout until this one is settled.
 
-`closed_without_reference`, `closed_on_a_statement` and `reported_after_it_was_closed` say which kind the second one is. The last means that it was closed as not sent, and Stripe reported it later.
+`SELECT * FROM public.rab_payout_findings()` says which kind the second one is:
+
+- `closed_without_reference`: an older server closed it without Stripe's reference. A refusal that such a server wrote counts as an answer only for 23 hours, and only when Stripe looked at the payout and turned it down (`insufficient_balance`, `recipient_not_eligible`, `payout_rejected`). `idempotency_conflict`, `invalid_request` and `provider_error` can be the answer to a second request, so they prove nothing about the first.
+- `closed_on_a_statement`: an administrator said how it ended, or typed its reference.
+- `reported_after_it_was_closed`: Stripe reported a payout for it after it was closed, also one with another amount or reference than is recorded here.
 
 It also works for a payout whose event never came.
 
@@ -35,24 +39,35 @@ It does not settle a marked payout in the first 23 hours after the mark. A worke
 | `not_sent` | Stripe never had it, and nobody can send it any more. It is canceled, and its charges are free for a later month, under a new key. If it was booked as paid, that is reversed. | 0 |
 | `pending`, `in_transit` | Stripe has it and it is on its way. Its event settles it. Run this again if none comes. | 1 |
 
-A payout that was closed here and that Stripe did pay is recorded as paid. If its charges went into another payout as well, the Buddy then owes them, and the next plans recover that. The report lists them as `paid_twice`. Finance can write that off with [write-off-debt](finance-disputes.md#write-a-buddys-debt-off).
+Stripe can have more than one payout with our reference, when an older server asked again after a day. The one that did not fail and was not canceled settles the record. The others moved no money, and all of them stay in the evidence. Their events do not fit the record, and stay in the report as `event_not_processed`. Stripe repeats them for some days, and one that arrives late can make a payout that you settled as `failed` or `canceled` need proof again. Run the command again then.
+
+A payout that was closed here and that Stripe did pay is recorded as paid. If its money had been booked back, it is booked as paid again under a key of its own (`:paid:2`), and so is a second return. The report says `payout_paid_after_return` until that is done.
+
+Its charges come back to it, also when its plan had been taken back before anybody knew that it was sent. If they went into another payout as well, the Buddy then owes them, and the next plans recover that. The report lists them as `paid_twice`. Finance can write that off with [write-off-debt](finance-disputes.md#write-a-buddys-debt-off).
+
+In two cases nobody can say which charge was paid twice. `write-off-debt` then shows the debt with no charge, and refuses every charge with `not_this_charge`. Later earnings still recover the debt.
+
+- The plan was taken back before migration 4394. Until then nothing kept the charges that it gave up.
+- The payout had no charges. It only released money that a dispute had held.
 
 **Not settled** means that nothing was changed. It exits with 1 and says why:
 
 - `too_early`: it was marked less than 23 hours ago.
 - `window_open`: Stripe has no such payout, and it was marked or closed less than 24 hours ago.
 - `unexplained_payout`: Stripe has a payout of the same amount, or the one recorded here, with no reference of ours. It may be this one. Find out what it was for.
-- `two_payouts_for_one_record`: Stripe has two. The Buddy may have been paid twice. Settle that with Stripe first.
+- `two_payouts_for_one_record`: Stripe has two that did not fail. The Buddy may have been paid twice. Settle that with Stripe first.
+- `sent_more_than_once`: Stripe has several, all of them failed or were canceled, and this one was written less than 24 hours ago. Another could still arrive.
 - `list_incomplete`, `old_reading`: Stripe's list was not read to its end, or too long ago.
 - `recorded_payout_not_found`, `recorded_payout_not_labelled`: the payout recorded here is not in Stripe's list, or is there without our reference.
-- `evidence_does_not_match`, `amount_differs`: the account, the amount or the currency is not the one on record.
-- `other_payout_recorded`, `belongs_to_another_payout`: Stripe's payout and the records name different payouts.
+- `evidence_does_not_match`: the account is not the one on record, or the reading is not usable.
+- `amount_differs`: Stripe paid out another amount or currency than is on record, or is about to. An older server may have sent the payout before it was recalculated. No command settles this, and the Buddy stays blocked, unless that payout fails. Take what Stripe shows to the Payments owner.
+- `other_payout_recorded`, `belongs_to_another_payout`: Stripe's payout and the records name different payouts, and Stripe gave both references. A reference that somebody typed gives way to Stripe's. If it was typed on another payout, it is taken off that one, which still has to be settled itself. So two payouts with each other's reference can be settled one after the other.
 - `provider_disagrees`: Stripe says something else than is recorded here, and both states are printed. If the payout is on its way at Stripe, run this again when it has arrived. Otherwise look into it at Stripe before the Buddy's next payout.
 - `account_not_readable`: Stripe does not let us read this account, usually because it has left the platform.
 - `provider_unavailable`, `degraded_unavailable`: Stripe or the database could not be read. Try again.
 - `nothing_was_sent`, `already_closed`: Stripe has no such payout, and nobody thinks that it was sent.
 - `payout_changed`: it changed while Stripe was read. Run it again.
-- `already_decided`: it was settled this way before, and it has changed since. Look at its history.
+- `already_decided`: it was settled this way before, and it has changed since. Or it was settled as not sent, Stripe has reported a payout for it since, and Stripe's list has none. Look at its history, and ask Stripe.
 - `other_provider`, `not_found`, `not_an_administrator`, `invalid_request`: another payment provider, payout, person or reason is needed.
 
 **Not finished** also exits with 1. Run the same command again to finish:
@@ -68,7 +83,7 @@ Exit 2 means wrong arguments or settings. Running it again is always safe: a set
 src/scripts/reconcile-payout --compare <stripe account id>
 ```
 
-It reads every payout of the account and changes nothing. It lists payouts that were made twice, that name a record we do not have, or whose state, amount or reference is not the one recorded. That includes payouts closed here as failed or canceled that Stripe did make, and references recorded here that Stripe does not link to our record (`reference_not_ours`). `not_ours` is a payout without our reference: one the Buddy or Stripe made. Exit 0 means there is nothing else to look at.
+It reads every payout of the account and changes nothing. It lists payouts that were made twice, that name a record we do not have, or whose state, amount or reference is not the one recorded. That includes payouts closed here as failed or canceled that Stripe did make, and references recorded here that Stripe does not link to our record (`reference_not_ours`). One that failed or was canceled never counts as `paid_twice`. It is listed as `other_reference` when the record names the one that did not fail, and then there is nothing to do. `not_ours` is a payout without our reference: one the Buddy or Stripe made. Exit 0 means there is nothing else to look at.
 
 ## Turn payouts on
 

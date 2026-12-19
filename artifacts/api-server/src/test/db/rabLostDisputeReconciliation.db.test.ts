@@ -256,8 +256,8 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     assert.deepEqual(found.filter((x) => x.area === "event").map((x) => [x.finding, x.provider_ref]), [["event_not_processed", `evt_${RUN}_open`]]);
     assert.deepEqual(rows<Finding>(`SELECT area, finding, record, provider_ref, currency, minor FROM (${WAITING}) r`).map((x) => [x.area, x.finding, x.record, x.provider_ref, x.minor]), [
       ["buddy_dispute", "dispute_open", openDispute, "dp_openone", 4400], ["event", "event_matched_nothing", "dispute.updated", `evt_${RUN}_none`, null], ["trail_dispute", "dispute_open", fares.open, "dp_w", 60]]);
-    // 4000 of the loss is the Buddy's, 400 more was booked out than came back, and 100 came back for nothing: 4300 below zero. The live payouts nobody booked come to 12400.
-    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4300], ["payouts_exceed_payable", 16700]]);
+    // 4000 of the loss is the Buddy's, 400 more was booked out than came back, and 100 came back for nothing: 4300 below zero. The live payouts nobody booked, and the paid one that was booked back, come to 12500.
+    assert.deepEqual(found.filter((x) => x.currency === "EUR" && /payable|owes/.test(x.finding)).map((x) => [x.finding, x.minor]), [["payee_owes_platform", 4300], ["payouts_exceed_payable", 16800]]);
     assert.deepEqual(found.filter((x) => x.area === "journal"), []);
     // A balance that is not its entries is named, whichever side is wrong.
     const drift = psql(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.payment_account_balances SET balance_minor=balance_minor+7 WHERE account_id=(SELECT id FROM public.payment_accounts WHERE owner_id='${party}' AND currency='JPY' AND account_type='user_payable');

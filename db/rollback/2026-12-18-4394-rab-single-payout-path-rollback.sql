@@ -3,16 +3,21 @@
 -- marked as possibly sent, needs proof or carries PR 827's clock. 4386 alone would let each of those be sent again or
 -- declared paid.
 -- PR 827's claim function is taken from the API for good, also when 4082 was applied after 4394 and granted it again.
+-- The charges that a plan had before it was taken back are forgotten.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 LOCK TABLE public.rent_buddy_monthly_payouts,public.rab_payout_reconciliations,public.rab_payout_switch IN ACCESS EXCLUSIVE MODE;
 DO $rollback$
+DECLARE definition text:=pg_get_functiondef('public.payment_post_transaction(jsonb)'::regprocedure); again text:='v_key ~ (''^rabpayout:''||rab_confirmed_payout.id::text||'':paid(:[0-9]{1,3})?$'')';
 BEGIN
  IF EXISTS(SELECT FROM public.rab_payout_reconciliations) THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4394): a settled payout is on record.'; END IF;
  IF EXISTS(SELECT FROM public.rab_payout_switch) THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4394): payouts have been enabled.'; END IF;
  IF EXISTS(SELECT FROM public.rent_buddy_monthly_payouts p
      WHERE p.failure_code='no_answer_recorded' OR p.proof_needed IS NOT NULL OR to_jsonb(p)->>'first_dispatch_attempted_at' IS NOT NULL)
    THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4394): a payout may have been sent.'; END IF;
+ -- 4386's exception in the journal, for its one key.
+ IF array_length(string_to_array(definition,again),1)<>2 THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4394): payment_post_transaction is not the function 4394 left.'; END IF;
+ EXECUTE replace(definition,again,'v_key=''rabpayout:''||rab_confirmed_payout.id::text||'':paid''');
  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
   DELETE FROM public.schema_migration_ledger WHERE filename='4394_rab_single_payout_path.sql';
  END IF;
@@ -47,5 +52,5 @@ END $$;
 DROP FUNCTION public.rab_reconcile_payout(uuid,uuid,text,timestamptz,jsonb,jsonb),public.zz_rab_payout_clock_fence(),
  public.rab_payout_api_guard(),public.rab_payout_reported(uuid),public.rab_enable_payouts(text,text,uuid[]),public.rab_disable_payouts(text,text),public.rab_payout_findings(),public.rab_payouts_enabled();
 DROP TABLE public.rab_payout_reconciliations,public.rab_payout_switch;
-ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at;
+ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN proof_needed,DROP COLUMN asked_at,DROP COLUMN carried_payment_ids;
 COMMIT;
