@@ -526,17 +526,17 @@ describe("E. scripts/local-db/run-tests.sh runs the amendments db suite first an
 });
 
 
-describe("committed owner checks for the release through 4386", () => {
-  const files = ORDER.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384)_/.test(f));
+describe("committed owner checks for the release through 4391", () => {
+  const files = ORDER.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384|4391)_/.test(f));
   const plan = (applied: string[], source = sqlOf) => planPostconditionAmendments({
     files, applied: new Set(applied), sqlOf: source, amendments: POSTCONDITION_AMENDMENTS,
   });
-  it("replaces nine obsolete checks with nine read-only assertions and keeps apply SQL intact", () => {
-    assert.equal(files.length, 8);
+  it("replaces ten obsolete checks with ten read-only assertions and keeps apply SQL intact", () => {
+    assert.equal(files.length, 9);
     const result = plan(ORDER);
     assert.deepEqual(result.refused, []);
-    assert.equal(result.blocks.length, 9);
-    assert.equal(result.reasserted.length, 9);
+    assert.equal(result.blocks.length, 10);
+    assert.equal(result.reasserted.length, 10);
     for (const b of result.blocks) {
       assert.ok(isAssertionOnlyDoBlock(b.text));
       assert.match(b.text, /DO \$committed\$/);
@@ -547,7 +547,7 @@ describe("committed owner checks for the release through 4386", () => {
     for (const b of changed.blocks) assert.ok(sqlOf(b.file).includes(b.text));
   });
   it("selects only the last recorded coordinator and account protocol", () => {
-    for (const [n, expected] of [["4323","4d02ec8"],["4330","3122364"],["4334","6acdc28"],["4343","e51ac01"],["4363","a9efc98"]] as const) {
+    for (const [n, expected] of [["4323","4d02ec8"],["4330","3122364"],["4334","6acdc28"],["4343","e51ac01"],["4363","a9efc98"],["4391","48d699e"]] as const) {
       const result = plan(ORDER.filter(f => f.slice(0,4) <= n));
       const checks = result.blocks.filter(b => b.file.startsWith("4323_"));
       assert.equal(checks.length, 2);
