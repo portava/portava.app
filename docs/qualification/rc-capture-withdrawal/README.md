@@ -296,6 +296,13 @@ bash docs/qualification/rc-capture-withdrawal/suite.sh after artifacts/api-serve
 
 `TRAIL_SCHEDULE_SEED` and `TRAIL_SCHEDULE_RUNS` search elsewhere.
 
+The whole Trail path with two payers, from the review to a funded departure, runs only against a
+PostgreSQL server, in CI's step "Concurrency proofs" or by hand:
+
+```sh
+TRIPS_RACE_DATABASE_URL=postgresql://postgres@127.0.0.1:54329/postgres bash artifacts/api-server/scripts/local-db/run-race-tests.sh
+```
+
 ## Rolling out and back
 
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
