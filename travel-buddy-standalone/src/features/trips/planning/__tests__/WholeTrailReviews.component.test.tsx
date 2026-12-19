@@ -131,6 +131,31 @@ it.each([[[3], 'fare 4'], [[0, 3], 'fare 1 and fare 4']])('%j: says which paymen
   expect(screen.queryByText(ENDED)).toBeNull();
   expect(screen.getByRole('button', {name:'Approve my proposed share'})).toBeTruthy();
 });
+const SHARE_ENDED = "Somebody else's payment for your fares has ended, so they cannot be booked any more. Paying for this review takes new fares.";
+const OTHERS = ' You can still approve and pay your other fares. Completing this review takes new fares.', NEW = ' Paying for this review takes new fares.';
+it.each([
+  [{share_ended_fares:[2]}, "Somebody else's payment for fare 3 has ended, so it cannot be booked any more." + OTHERS, true],
+  [{share_ended_fares:[2,4]}, "Somebody else's payment for fare 3 and fare 5 has ended, so they cannot be booked any more." + OTHERS, true],
+  [{share_ended:true, share_ended_fares:[2]}, "Somebody else's payment for fare 3 has ended, so it cannot be booked any more." + NEW, false],
+  [{share_ended:true, ended_fares:[0], share_ended_fares:[2]}, "Your payment for fare 1 has ended and cannot be started again. Somebody else's payment for fare 3 has ended, so it cannot be booked any more." + NEW, false],
+] as const)('%j: says whose payment ended, and offers an approval only while a fare is left', async (more, text, offered) => {
+  for (const [payment_approved, name] of [[false, 'Approve my proposed share'], [true, 'Approve my replacement share']] as const) {
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved, reapprove_payment:payment_approved, payment_ended:false, ...more}));
+    await open();
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(!!screen.queryByRole('button', {name})).toBe(offered);
+    expect(screen.getByRole('button', {name:'Approve my attendance'})).toBeTruthy();
+    await screen.unmount();
+  }
+});
+it("an approval refused because of somebody else's payment says that, and not that it was the payer's own", async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
+    .mockResolvedValueOnce({ok:false, status:409, json:async () => ({error:'conflict', message:'ended', reason:'share_ended'})} as never).mockResolvedValueOnce(ok(head));
+  await open(); await tap('Approve my proposed share');
+  expect(await screen.findByText(SHARE_ENDED)).toBeTruthy();
+  expect(screen.queryByText(/before deciding again|may go through|^Your payment/)).toBeNull();
+  expect(write()).toHaveLength(1);
+});
 const PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. If you pay for new fares before it is settled, you could pay twice. Check your fare payments.';
 it.each([[{payment_pending:true, paying:true}, true], [{payment_pending:true, paying:false}, true], [{payment_pending:false, paying:true}, false], [{paying:true}, false]])('%j: says that a started payment may still go through, also after the share itself is gone, and nothing of one that ended', async (more, shown) => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:false, payment_ended:false, ended_fares:[], ...more}));

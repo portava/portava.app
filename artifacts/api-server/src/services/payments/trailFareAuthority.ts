@@ -43,7 +43,7 @@ const instruction=z.object({id,created_at:z.string().datetime({offset:true}),req
   binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement,valid_until:n.optional()}),void_requested:z.boolean(),
   // 4385: a capture was claimed and the processor's answer to it is not on record yet.
   // 4395: somebody asked to cancel it. A request, never an outcome.
-  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
@@ -92,26 +92,32 @@ async function current(scope:FareScope,trace?:Trace) {
   if(value?.error) return null;
   return context.parse(value);
 }
-async function verified(ctx:Context,l:Line,owners?:TrailFareOwners) {
+/** What the carrier says about a fare now. `other`: it confirms this fare, and not for what the review says, such as
+ * another price. `past`: the time for it is over. Null: nothing that can be used, or the booking was released. */
+async function carrierAnswer(ctx:Context,l:Line,owners?:TrailFareOwners) {
   const source=owners?.carriers.get(l.provider);
   if(!source || !ctx.can_authorize) return null;
   try {
     const v=receipt.safeParse(await source.lookup(l.locator));
-    if(!v.success || v.data.issuer!==l.provider || !isDeepStrictEqual(v.data.locator,l.locator) ||
-      !isDeepStrictEqual(v.data.terms,l.terms) || v.data.billing.currency!==l.allocation.currency ||
-      v.data.billing.amount_minor!==('leg' in l.terms?l.terms.leg.fare:l.terms.price) || !isDeepStrictEqual(v.data.billing.shares,l.shares)) return null;
+    if(!v.success || v.data.issuer!==l.provider || !isDeepStrictEqual(v.data.locator,l.locator)) return null;
     if(source.readCancellation) {
       const canceled=await source.readCancellation(l.locator);
       // This optional lookup is scoped to the original locator. Conflicting or
       // unreadable cancellation evidence must never mint fresh payment authority.
       if(canceled!=null) return null;
     }
+    if(!isDeepStrictEqual(v.data.terms,l.terms) || v.data.billing.currency!==l.allocation.currency ||
+      v.data.billing.amount_minor!==('leg' in l.terms?l.terms.leg.fare:l.terms.price) || !isDeepStrictEqual(v.data.billing.shares,l.shares)) return 'other' as const;
     const until=Math.min(ctx.valid_until,v.data.valid_until);
-    if(until<=Math.floor(Date.now()/1000)) return null;
     const p={version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,line:l.line,
       allocation:l.allocation,issuer:l.provider,booking:v.data.booking,receipt:v.data.receipt,settlement:v.data.settlement,until};
-    return {p,token:rankingDigest(p)};
+    return {p,token:rankingDigest(p),past:until<=Math.floor(Date.now()/1000)};
   } catch {return null;}
+}
+/** Only what the review says, and while there is time for it. */
+async function verified(ctx:Context,l:Line,owners?:TrailFareOwners) {
+  const answer=await carrierAnswer(ctx,l,owners);
+  return answer && answer!=='other' && !answer.past ? {p:answer.p,token:answer.token} : null;
 }
 // An open or lost dispute contests the charge: the payer's bank may already have
 // returned the money, so it can be neither refunded nor credited again. A won
@@ -339,17 +345,19 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   const collectionBlocked=async(row:History)=>{
     if(row.share_ended) return 'share_ended' as const;
     if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
+    if(row.terms_changed) return 'terms_changed' as const; // what the carrier said when somebody last reviewed this fare
     const review=reviews.get(row.request)??current({actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request});
     reviews.set(row.request,review);
     try {
       const ctx=await review, approved=ctx?.lines.find(l=>l.line===row.line);
       if(!ctx) return 'not_now' as const;
       if(!approved || !isDeepStrictEqual(allocation.parse(row.binding),approved.allocation)) return 'terms_changed' as const;
+      if(row.share_unsettled) return 'share_unsettled' as const; // may pass, so after everything that does not
       return ctx.can_authorize ? null : 'not_now' as const;
     } catch {return 'not_now' as const;}
   };
   const summarize=async(row:History)=>{
-    const {intent:_,binding:__,share_ended:___,...summary}=row;
+    const {intent:_,binding:__,share_ended:_ended,share_unsettled:_unsettled,terms_changed:_changed,...summary}=row;
     const status=await paymentStatus(row,provider);
     const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
       owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
@@ -365,7 +373,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const holdable=local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
       !row.withdrawn && !row.native_canceled && !past;
     // Until 4395 is installed the claim is refused, whatever the review says. It also adds cancel_requested to the row.
-    const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : await collectionBlocked(row);
+    const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : canVoid ? 'released' as const : await collectionBlocked(row);
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
       hold:holdState(row,status),can_request_cancel:Boolean(open) && row.cancel_requested===false,
@@ -897,45 +905,41 @@ export async function planningFundingView(scope:FareScope,reviewed:Parameters<ty
     credited_lines:lines.sort((x,y)=>x.line-y.line),other_currencies:result.additional_fare_budgets??[]};
 }
 
-/** What a payer gave permission for, without what only follows from it. */
-const permitted=({native_amount_minor:_,...terms}:Omit<History['binding'],'native_amount_minor'> & {native_amount_minor?:number})=>terms;
 export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
   const ctx=await current(scope);
   if(!ctx) return null;
+  // First what the carriers confirm now. The database notes it on every payment of the fare (4395), and the payments are
+  // read after that, so that nothing is offered which the claim would refuse. A carrier's confirmed invoice exists
+  // independently of permission to collect: persisting its receipt creates no payer instruction or dispatch.
+  const confirmed=new Map(await Promise.all(ctx.lines.map(async l=>{
+    const answer=await carrierAnswer(ctx,l,owners);
+    const saved=answer && await rpc('trail_fare_instruction',{...scope,op:'observe',
+      p:answer==='other' ? {quote:ctx.quote,line:l.line,other_terms:true} : answer.p});
+    return [l.line,answer && answer!=='other' && saved?.observed===true ? {...answer,ended:saved.share_ended===true,unsettled:saved.share_unsettled===true} : null] as const;
+  })));
   const rows=await history(scope.actor,scope.target,scope.request_id), summaries=await summarizeFares(rows,owners);
-  const outdated=new Set<string>();
-  const offers=await Promise.all(ctx.lines.map(async l=>{
+  const offers=ctx.lines.map(l=>{
     // A permission that was never sent and was withdrawn can be given again (4395). Any other row decides this fare.
     const recorded=summaries.some(row=>row.quote===ctx.quote && row.line===l.line &&
       (row.state!=='withdrawn' || row.void_requested || row.cancel_requested===undefined));
-    let proof=await verified(ctx,l,owners), shareEnded=false;
-    if(proof) {
-      // A carrier's confirmed invoice exists independently of permission to
-      // collect. Persisting its receipt creates no payer instruction or dispatch.
-      const saved=await rpc('trail_fare_instruction',{...scope,op:'observe',p:proof.p});
-      if(saved?.observed!==true) proof=null;
-      shareEnded=saved?.share_ended===true;
-    }
-    // One booking has one permission, with one set of terms. With any other terms it cannot be used, nor given again.
-    const given=proof && rows.find(row=>row.provider===l.provider && row.binding.booking===proof.p.booking);
-    const changed=!!given && !!proof && !isDeepStrictEqual(permitted(given.binding),permitted({...l.allocation,locator:l.locator,
-      issuer:l.provider,booking:proof.p.booking,native_receipt:proof.p.receipt,settlement:proof.p.settlement,valid_until:proof.p.until}));
-    if(changed) outdated.add(given.id);
+    const proof=confirmed.get(l.line);
+    // A fare of a quote has one permission of each payer, with one set of terms. With any other terms it cannot be used, nor given again.
+    const changed=rows.some(row=>row.quote===ctx.quote && row.line===l.line && row.terms_changed);
+    const why=proof?.ended ? {share_ended:true} : changed ? {terms_changed:true} : proof?.unsettled ? {share_unsettled:true} : null;
     const terms=l.terms;
     return {line:l.line,provider:l.provider,...('leg' in terms
       ? {from_stop:terms.leg.from_stop,to_stop:terms.leg.to_stop,depart_from:terms.leg.depart_from,depart_until:terms.leg.depart_until}
       : {kind:terms.service.kind,from_stop:terms.stop,to_stop:terms.stop,depart_from:terms.start,depart_until:terms.end}),
       party:terms.passengers.length,
-      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded || shareEnded || changed?null:proof?.token??null,
-      ...(recorded?{}:shareEnded?{share_ended:true}:changed?{terms_changed:true}:{}),
+      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded || why?null:proof?.token??null,...(recorded?{}:why??{}),
       booking:proof?.p.booking??null,until:proof?.p.until??ctx.valid_until};
-  }));
+  });
   // The owner read can take time. Recheck grants, quote and group facts before exposing results.
   const latest=await current(scope);
   if(!isDeepStrictEqual(ctx,latest)) return null;
-  // The claim compares with what the carrier confirms now, so a button that it would refuse is not shown.
-  const instructions=summaries.map(row=>!outdated.has(row.id) ? row : {...row,can_place_hold:false,can_capture:false,
-    ...(row.can_place_hold?{hold_blocked:'terms_changed' as const}:{}),...(row.can_capture?{capture_blocked:'terms_changed' as const}:{})});
+  // The claim asks the carrier again. Without a usable answer it would refuse, whatever the records say.
+  const instructions=summaries.map(row=>row.quote!==ctx.quote || confirmed.get(row.line) ? row : {...row,can_place_hold:false,can_capture:false,
+    ...(row.can_place_hold?{hold_blocked:'not_now' as const}:{}),...(row.can_capture?{capture_blocked:'not_now' as const}:{})});
   return {request:ctx.request,version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,offers,instructions};
 }
 async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'claim',owners?:TrailFareOwners,instructionId?:string,checkout?:Omit<CreatePaymentIntentRequest,'idempotencyKey'|'reference'|'payerProfileId'|'capture'>,funding?:{plan:unknown;budgets:Record<string,unknown>}) {
