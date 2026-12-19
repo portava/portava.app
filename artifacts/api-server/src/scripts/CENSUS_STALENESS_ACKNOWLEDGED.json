@@ -1943,7 +1943,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "2b42987f747b76adf791f9c80fde7fc50310cac5",
+        "docs/architecture/telegraph-phase0-inventory.md": "ba108e7faad887ad4698914a0504660f570874f9",
         "travel-buddy-standalone/app/messages/[id].tsx": "5f2412810d2622436f05db6ae7f6d0c372cdcc52",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "27d537f64b5e144c590dc97961437309941c7ced",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -2014,7 +2014,8 @@
       "review20261219Notification": "4400 increases the inventory to 1095 migrations, 65 referencing messaging. Call signaling records the caller for later block checks. The audience reader rechecks retry eligibility. Admin delivery health separates unconfirmed pushes from confirmed sends. These changes do not create a new inbox surface.",
       "review20261219DeletionRecovery": "Regeneration counts 1097 SQL files after 4397 and 4402. Neither adds a messaging table reference. The number with messaging references remains 65.",
       "review20261219CIRepairs": "Event review prompts now log a failed notice insert. The recipient and payload stay unchanged.",
-      "review20261219ClientAndEndings": "4399 limits client access and 4406 delays session notices. With the 4405 booking chat this gives 67 messaging references among 1099 migrations. Invites require a recorded decision. Safe Return remembers the validated trip."
+      "review20261219ClientAndEndings": "4399 limits client access and 4406 delays session notices. With the 4405 booking chat this gives 67 messaging references among 1099 migrations. Invites require a recorded decision. Safe Return remembers the validated trip.",
+      "review20261219MessagingInventory": "The generated route inventory no longer lists message_thread_members under rentABuddy. Session archiving now runs with the delayed notice worker."
     },
     {
       "census": "census-compass.md",

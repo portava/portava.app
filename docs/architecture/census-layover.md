@@ -9236,7 +9236,7 @@ The verifier found a disagreement on unknown minutes. The L3-FC-3 gate required 
 Both the "you can leave" sentence and the "Safe" note are now reached only through `layoverModelMayAnswer`, one predicate (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:188#if (!layoverModelMayAnswer(record, usableMin)) {`, `artifacts/api-server/src/services/airport/LayoverCompassService.ts:226#if (!layoverModelMayAnswer(record, usableMin) || usableMin < 60)`).
 - An unknown window reads "Your usable time on this layover could not be confirmed", and its note is not recommended.
 - The airport facts never print a non-finite count.
-- Cases: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:372#F2: an UNKNOWN usable window` and `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:403#F2 end to end`.
+- Cases: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:376#F2: an UNKNOWN usable window` and `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:407#F2 end to end`.
 - Mutants F2-M1 to F2-M3 are killed.
 
 L3 and L101 stay `W`, for §54.11's reason (the `/compass/ask` sibling).
@@ -9244,7 +9244,7 @@ L3 and L101 stay `W`, for §54.11's reason (the `/compass/ask` sibling).
 ### §54.13 The fourth verification (`07b3023b4`), F-W2: a non-finite window is no window. NO ROW MOVES
 
 The verifier found that `Infinity` and an overflowed `1e308 * 10` passed the gate's `>= 30`, so the text printed "about Infinity minutes … You can leave". The minutes come from date arithmetic, so no input that reaches the route could produce this. The gate now also requires a finite number (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:125#Number.isFinite(usableMinutes) && usableMinutes >= 30`), and so does the note's refusal branch: a non-finite window is not recommended, as NaN is.
-- Case: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:382#F-W2: a NON-FINITE window`.
+- Case: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:386#F-W2: a NON-FINITE window`.
 - Mutants FW1 and FW2 are killed.
 
 **Lane L's verifier: the fallback.** Lane L's verifier read `main`'s copy of this door. There, a model failure or a refused answer fell back to `deterministicAnswer`, gated only on `verdict === "no"`, which said "You can leave the airport" on `stay_airside`, `tight` and `entry_unverified`; and the model was called on every verdict. On this branch both have been gone since `a93777ee5` (§54.11). One `You can leave the airport` sentence remains, and it sits past the gate. The model has one call site, and it sits past the L3-FC-3 early return. Two pins make this explicit:
@@ -9636,7 +9636,7 @@ The headline is unchanged by §56 itself; §56.1 moves twelve rows.
 
 ### §56.3 Lead rulings L-CL02c and L-CL02d: liveness by status OR clock, and the model removed from this door. TWELVE ROWS RESTATED, NO ROW MOVES
 
-**L-CL02c (from V-R8 F3).** A session is LIVE if its status is not a known ended state, OR its departure is still ahead, OR that departure is missing or unreadable (fail closed, strict `>`). A traveller who taps cancel is still mid-layover until the flight leaves. The rule is lane L's shared `layoverSessionIsLiveAt` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`), copied verbatim so both Compass doors read the same definition. Its truth table is pinned here (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:315#L-CL02c — layoverSessionIsLiveAt`): cancelled with departure ahead is live; ended with departure passed is ended; departure equal to now is ended; missing or unparseable is live; an unknown status is live. This door records liveness on its event (`artifacts/api-server/src/routes/airport.ts:1229#liveLayover: layoverSessionIsLiveAt(session, certifiedAtMs),`).
+**L-CL02c (from V-R8 F3).** A session is LIVE if its status is not a known ended state, OR its departure is still ahead, OR that departure is missing or unreadable (fail closed, strict `>`). A traveller who taps cancel is still mid-layover until the flight leaves. The rule is lane L's shared `layoverSessionIsLiveAt` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`), copied verbatim so both Compass doors read the same definition. Its truth table is pinned here (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:319#L-CL02c — layoverSessionIsLiveAt`): cancelled with departure ahead is live; ended with departure passed is ended; departure equal to now is ended; missing or unparseable is live; an unknown status is live. This door records liveness on its event (`artifacts/api-server/src/routes/airport.ts:1229#liveLayover: layoverSessionIsLiveAt(session, certifiedAtMs),`).
 
 **L-CL02d.** Under L-CL02c every certified explicit `yes` is live, because `yes` needs usable time before the departure. So the model branch of `answerLayoverQuestion` was unreachable, and it is deleted.
 - **Removed from `LayoverCompassService`:**
@@ -9650,7 +9650,7 @@ The headline is unchanged by §56 itself; §56.1 moves twelve rows.
   - the certified text and its explicit-yes predicate;
   - the airport facts;
   - the `involvesLeaving` label;
-  - §12.1 value-of-information, returned on every answer (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:263#clarifyingQuestion: nextClarifyingQuestion(`; pinned at `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:305#§12.1 / L114 still holds`).
+  - §12.1 value-of-information, returned on every answer (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:263#clarifyingQuestion: nextClarifyingQuestion(`; pinned at `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:309#§12.1 / L114 still holds`).
 - **Kept for other callers:** `compassCrewCandidates`, crew/meet, L43 re-entry and `certifiedPlanFit`.
 - **Structural pin:** no model client, no tool loop and no removed export may return to the file (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:222#structurally (L-CL02d)`).
 - **Tests:** the model-path tests are converted, scenario by scenario, into "never asks a model, never runs a tool" pins (`artifacts/api-server/src/services/airport/__tests__/layoverCompassToolLoop.test.ts:171#L-CL02d — the layover door asks no model and runs no tool`).
