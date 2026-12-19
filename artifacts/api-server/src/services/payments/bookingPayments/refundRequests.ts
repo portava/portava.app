@@ -11,18 +11,20 @@
  * the payment ended or that the money came back.
  *
  * `admin_notes` says what is left to do, for support and for the retry:
- *   null                          stored, and nothing done yet
- *   "Automatic: …"                waits for the provider; asked again by every sweep
- *   "Automatic, and needs a …"    the same, and a person has to decide too
- *   anything else                 a person's, or a decision that is needed. Nothing is done by itself any more.
- * Support takes a request over by changing its status or its notes.
+ *   null                                      stored, and nothing done yet
+ *   "Automatic: … (auto 1a2b3c4d)"            waits for the provider; asked again by every sweep
+ *   "Automatic, and needs a … (auto …)"       the same, and a person has to decide or look too
+ *   anything else                             a person's, or a decision that is needed. Nothing is done by itself any more.
+ * The code at the end is made from the words before it. Support takes a request over by changing its status or its
+ * notes, also by adding to them: then the code is not that of the words any more.
  */
 import { createHash } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
+import { CANCELLABLE_STATUSES } from "../../../lib/rentBuddyBookingStatus.js";
 import { CANCELLED_STATUSES, readPaymentOutcome, type BookingPaymentOutcome } from "./cancelledBookingPayment.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, Write } from "./model.js";
-import { endAttempt, mayStillBeTaken } from "./openAttempts.js";
+import { CHECKOUT_LEASE_MS, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { requestBookingRefund } from "./refunds.js";
 
 export const REFUND_REASONS = {
@@ -35,6 +37,8 @@ export const REFUND_REASONS = {
 export type RefundRequestReason = keyof typeof REFUND_REASONS;
 
 export const REFUND_REQUEST_DETAILS_MAX = 2000;
+/** What one request can hold when its traveller adds to it. */
+const ALL_DETAILS_MAX = 10_000;
 /** The support queue's own limit for `refund_request` (SUPPORT_WINDOWS, routes/rentABuddy.ts). */
 export const REFUND_REQUEST_WINDOW_HOURS = 72;
 
@@ -57,16 +61,32 @@ export interface RefundRequestStore {
   insert(row: RefundRequestRow): Promise<Write>;
   /** Only while it is open and its notes are as they were read: `conflict: true` when somebody changed it. */
   note(held: RefundRequestRow, patch: { readonly notes: string; readonly status?: "resolved"; readonly updatedAt: string }): Promise<Write>;
-  /** Open requests the sweep has to look at, the one that waited longest first. */
+  /** The traveller's words, only while it is unfinished and nobody wrote it since it was read: `conflict: true` otherwise. */
+  say(held: RefundRequestRow, patch: { readonly details: string; readonly updatedAt: string }): Promise<Write>;
+  /** It has had its turn and goes behind the others. Changes nothing else, whatever was written since it was read. */
+  pass(id: string, updatedAt: string): Promise<Write>;
+  /** Open requests the sweep has to look at, at most `limit` new ones and `limit` that wait, the one that waited longest first. */
   waiting(newSince: string, limit: number): Promise<Read<readonly RefundRequestRow[]>>;
 }
 
-const AUTOMATIC = "Automatic";
-const WAITING = `${AUTOMATIC}: waiting for the payment provider to confirm. No decision is needed yet.`;
+/** stampAfter, also for a time that somebody stored as "-infinity", which the database sorts before all others. */
+const later = (held: string, now: Date) => Number.isFinite(Date.parse(held)) ? stampAfter(held, now) : now.toISOString();
+const AUTOMATIC = "Automatic", HOUR_MS = 3_600_000;
+const code = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+const automatic = (text: string) => `${AUTOMATIC}${text} (auto ${code(text)})`;
+const WAITING = automatic(": waiting for the payment provider to confirm. No decision is needed yet.");
 const unfinished = (r: RefundRequestRow) => r.status === "open" || r.status === "in_review";
-const isAutomatic = (r: RefundRequestRow) => r.status === "open" && (r.notes === null || r.notes.startsWith(AUTOMATIC));
-/** A decision is needed beside the waiting. */
-const needsPerson = (r: RefundRequestRow) => !isAutomatic(r) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
+/** Nobody has written to it, or only this file has. */
+function isAutomatic(r: RefundRequestRow): boolean {
+  if (r.status !== "open" || r.notes === null) return r.status === "open";
+  const [, text, written] = /^Automatic(.*) \(auto ([0-9a-f]{8})\)$/s.exec(r.notes) ?? [];
+  return text !== undefined && code(text) === written;
+}
+/** A request that nothing was done about is taken up by the sweep this long. An older one is for a person. */
+const NEW_FOR_MS = 24 * HOUR_MS;
+const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.getTime() - Date.parse(r.createdAt) > NEW_FOR_MS;
+/** A person is needed, alone or beside the waiting. */
+const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
 const SETTLED: readonly BookingPaymentOutcome[] = ["none", "ended", "returned"];
 const isCancelled = (b: BookingForPayment) => CANCELLED_STATUSES.includes(b.status);
@@ -78,18 +98,28 @@ const isCancelled = (b: BookingForPayment) => CANCELLED_STATUSES.includes(b.stat
 const covers = (b: BookingForPayment, r: Pick<RefundRequestRow, "createdAt">) => (p: BookingPaymentRecord) =>
   isCancelled(b) || Date.parse(p.createdAt) <= Date.parse(r.createdAt);
 
-const FAILED_BEFORE = "refund_failed_before";
+/** The booking is over, and it was over before its start: the time of the cancellation is the server's own record. */
+const cancelledInTime = (b: BookingForPayment) => isCancelled(b) && !!b.cancelledAt && !!b.startsAt && Date.parse(b.cancelledAt) < Date.parse(b.startsAt);
+/** It can still be cancelled before its start, and then its money goes back by itself. */
+const mayStillCancel = (b: BookingForPayment, now: Date) =>
+  (CANCELLABLE_STATUSES as readonly string[]).includes(b.status) && !!b.startsAt && now.getTime() < Date.parse(b.startsAt);
+
+const FAILED_BEFORE = "refund_failed_before", STILL_HELD = "still_held";
 /** Why a person has to decide, in words for support. */
 function whyPerson(b: BookingForPayment, r: RefundRequestRow, error: unknown): string {
   const facts = [
     b.status === "cancelled_by_buddy" ? "The Buddy cancelled it, which is a full refund by the rules." : "",
     b.startsAt && Date.parse(r.createdAt) < Date.parse(b.startsAt) ? "It was asked for before the start." : "",
+    cancelledInTime(b) ? "It was cancelled before the start, which is a full refund by the rules." : "",
   ].filter(Boolean).join(" ");
   const why = !isCancelled(b) ? `the booking is not cancelled (${b.status})`
     : error === "service_already_started" ? "the booking had already started when the refund was asked for"
     : error === "contact_support" ? "the start time of the booking is not known"
     : error === "prior_payout_review" ? "the Buddy was already paid, so Finance decides who covers it"
     : error === "nothing_to_refund" ? "the payment is disputed with the payer's bank"
+    : error === STILL_HELD ? "money for this booking is held that no refund is on its way for, such as a second payment"
+    : error === "refund_given_up" ? "Finance decided that the refund is not asked for again"
+    : error === "refunded_by_hand" ? "money went back on this payment by hand, and Finance says whether that was this refund"
     : error === FAILED_BEFORE ? "the payment provider could not complete the refund"
     : `the automatic refund was refused (${String(error)})`;
   return `needs a decision: ${why}.${facts ? ` ${facts}` : ""}`;
@@ -112,18 +142,49 @@ async function failedBefore(deps: PaymentSliceDeps, payments: readonly BookingPa
   return false;
 }
 
+/**
+ * What became of the refund of each payment that held money when it was asked for. Null: it is on its way.
+ *   "unanswered"  another refund, one that support made, was never answered by the provider. Nothing else is refunded
+ *                 before Finance has settled it, because it may have gone out.
+ *   STILL_HELD    the refund process did what it does, and nothing is on its way for this money
+ */
+async function notComing(deps: PaymentSliceDeps, asked: readonly BookingPaymentRecord[], bookingId: string, done: boolean): Promise<"unanswered" | typeof STILL_HELD | null> {
+  const payments = await deps.store.listPaymentsForBooking(bookingId);
+  if (!payments.ok) return null;
+  let held = false;
+  for (const p of payments.value.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor && x.state !== "reversed" && asked.some((a) => a.id === x.id && a.amountCapturedMinor > 0))) {
+    const rows = await deps.store.listRefundsForPayment(p.id);
+    if (!rows.ok) return null;
+    const under = rows.value.filter((x) => x.state === "requested" || x.state === "pending");
+    if (under.some((x) => x.refundRef === null && x.reason !== "cancelled_before_service")) return "unanswered";
+    // One that the provider has finished is booked by its own report, which can be late.
+    const sent = rows.value.reduce((sum, x) => sum + (x.state === "succeeded" ? x.amountMinor ?? p.amountCapturedMinor : 0), 0);
+    if (!under.length && sent <= p.amountRefundedMinor) held = true;
+  }
+  return held && done ? STILL_HELD : null;
+}
+
+const LOOK = {
+  unread: "our records of this payment cannot be read",
+  unanswered: "another refund of this payment was never answered by the payment provider. Nothing else is refunded before Finance has settled it: refund_outcome_unknown in Finance's report after an hour, reconcile-refund after 24 hours",
+  noReference: "a payment attempt has no reference from the payment provider, so it cannot be ended from here. It has to be looked up there",
+} as const;
+
 /** Do what can be done by itself for one stored request, and note what is left. Safe to repeat and to run twice at once. */
 async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: BookingForPayment, r: RefundRequestRow): Promise<void> {
   if (!isAutomatic(r)) return;
   const mine = covers(b, r), read = () => readPaymentOutcome(deps.store, b.bookingId, mine);
+  // Cancelling the booking starts it anew: until then there may have been nothing to wait for.
+  const waitsLong = deps.now().getTime() - Math.max(Date.parse(r.createdAt), Date.parse(b.cancelledAt ?? r.createdAt)) > 24 * HOUR_MS;
   let held = r;
   const note = async (notes: string, status?: "resolved"): Promise<boolean> => {
-    const updatedAt = stampAfter(held.updatedAt, deps.now()), w = await requests.note(held, { notes, updatedAt, ...(status ? { status } : {}) });
+    const updatedAt = later(held.updatedAt, deps.now()), w = await requests.note(held, { notes, updatedAt, ...(status ? { status } : {}) });
     if (w.ok) held = { ...held, notes, updatedAt, ...(status ? { status } : {}) };
     return w.ok;
   };
+  const look = (why: string) => note(automatic(`, and needs a person: ${why}.`));
   const before = await read();
-  if (before === "unknown") return;
+  if (before === "unknown") { if (waitsLong) await look(LOOK.unread); return; }
   if (held.notes === null) {
     // Nothing that can be ended or given back: what the traveller means is for a person to find out.
     if (SETTLED.includes(before)) {
@@ -135,28 +196,36 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
   }
   const payments = await deps.store.listPaymentsForBooking(b.bookingId);
   if (!payments.ok) return;
-  for (const p of payments.value.filter((x) => mine(x) && mayStillBeTaken(x))) {
-    if (!(await endAttempt(deps, p, "requested_by_payer")).ended) continue;
-    await deps.store.updatePayment(p.id, { state: "canceled", providerCancelOwed: false, intentState: "canceled", updatedAt: deps.now().toISOString() });
-  }
-  let person: string | null = null;
+  const left = await endOpenAttempts(deps, payments.value.filter(mine), "requested_by_payer");
+  let decide: string | null = null, missing: "unanswered" | typeof STILL_HELD | null = null;
   const between = await read();
   if (between === "captured" || between === "captured_and_pending") {
     const failed = await failedBefore(deps, payments.value);
     const asked = isCancelled(b) && !failed ? await requestBookingRefund(deps, { bookingId: b.bookingId, actorUserId: b.travelerId, actorIsAdmin: false, trigger: "cancelled_before_service" }) : null;
-    if (!asked || !asksAgain(asked)) person = whyPerson(b, r, failed ? FAILED_BEFORE : asked?.body["error"]);
-  }
-  const after = await read();
-  if (SETTLED.includes(after)) {
-    if (after === "ended") {
-      const all = await deps.store.listPaymentsForBooking(b.bookingId);
-      if (all.ok && all.value.every((p) => p.amountCapturedMinor === 0 && !mayStillBeTaken(p))) await deps.store.setBookingPaymentStatus(b.bookingId, "failed", "pending");
+    if (!asked || !asksAgain(asked)) decide = whyPerson(b, r, failed ? FAILED_BEFORE : asked?.body["error"]);
+    else {
+      missing = await notComing(deps, payments.value, b.bookingId, asked.httpStatus < 300);
+      if (missing === STILL_HELD) decide = whyPerson(b, r, STILL_HELD);
     }
+  }
+  const after = await read(), now = await deps.store.listPaymentsForBooking(b.bookingId), all = now.ok ? now.value : payments.value;
+  if (SETTLED.includes(after)) {
+    if (after === "ended" && now.ok && all.every((p) => p.amountCapturedMinor === 0 && !mayStillBeTaken(p))) await deps.store.setBookingPaymentStatus(b.bookingId, "failed", "pending");
     await note(`${AUTOMATIC}: ${after === "ended" ? "the payment provider ended the payment. Nothing was taken." : "the money was returned."}`, "resolved");
     return;
   }
-  const open = after !== "captured";
-  await note(!person ? WAITING : open ? `${AUTOMATIC}, and ${person} Another payment attempt is still being ended.` : `${person[0]!.toUpperCase()}${person.slice(1)}`);
+  if (decide) {
+    const open = after !== "captured", later = !isCancelled(b) && mayStillCancel(b, deps.now());
+    const goesOn = [open ? "Another payment attempt is still being ended." : "", later ? "If it is cancelled before its start, the refund goes on by itself." : ""].filter(Boolean).join(" ");
+    await note(goesOn ? automatic(`, and ${decide} ${goesOn}`) : `${decide[0]!.toUpperCase()}${decide.slice(1)}`);
+    return;
+  }
+  if (missing) { await look(LOOK.unanswered); return; }
+  // A checkout that is still creating its attempt records the reference within this time.
+  if (all.some((p) => mine(p) && mayStillBeTaken(p) && !p.intentRef && deps.now().getTime() - Date.parse(p.createdAt) >= CHECKOUT_LEASE_MS)) { await look(LOOK.noReference); return; }
+  if (!waitsLong) { await note(WAITING); return; }
+  await look(left.length ? `the payment provider has not ended a payment attempt for more than a day (${[...new Set(left.map((x) => x.reason))].join(", ")})`
+    : "the payment provider has not confirmed the refund for more than a day");
 }
 
 const NOT_FOUND = refusal(404, "not_found", "Booking not found.");
@@ -179,15 +248,15 @@ const windowClosed = (deps: PaymentSliceDeps, b: BookingForPayment): boolean =>
  *   support    a person decides
  *   finished   the request is closed
  */
-async function view(deps: PaymentSliceDeps, requests: RefundRequestStore, b: BookingForPayment, httpStatus: number): Promise<SliceOutcome> {
+async function view(deps: PaymentSliceDeps, requests: RefundRequestStore, b: BookingForPayment, httpStatus: number, answer: { readonly received?: boolean } = {}): Promise<SliceOutcome> {
   const all = await requests.list(b.bookingId, b.travelerId);
   if (!all.ok) return UNREADABLE;
   const r = all.value.find(unfinished) ?? all.value[0];
   return outcome(httpStatus, {
     payment: await readPaymentOutcome(deps.store, b.bookingId), bookingCancelled: isCancelled(b),
-    request: r ? { id: r.id, createdAt: r.createdAt, details: r.details, progress: !unfinished(r) ? "finished" : needsPerson(r) ? "support" : "waiting" } : null,
+    request: r ? { id: r.id, createdAt: r.createdAt, details: r.details, progress: !unfinished(r) ? "finished" : needsPerson(r, deps.now()) ? "support" : "waiting" } : null,
     mayAsk: !(r && unfinished(r)) && !windowClosed(deps, b),
-    windowHours: REFUND_REQUEST_WINDOW_HOURS,
+    windowHours: REFUND_REQUEST_WINDOW_HOURS, ...answer,
   });
 }
 
@@ -202,9 +271,30 @@ const requestId = (b: BookingForPayment, after: string | null): string => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
+const ADDED = "\n\nAdded ";
+const isIn = (details: string | null, said: string) => `: ${details ?? ""}${ADDED}`.includes(`: ${said}${ADDED}`);
+/** What the traveller says now goes into the request that is under way, once. False when it is not in there. */
+async function addWords(deps: PaymentSliceDeps, requests: RefundRequestStore, row: RefundRequestRow, said: string): Promise<boolean> {
+  let held: RefundRequestRow | undefined = row;
+  for (let look = 0; held && look < 3; look++) {
+    if (isIn(held.details, said)) return true;
+    const now = deps.now(), details = `${held.details ?? ""}${ADDED}${now.toISOString().slice(0, 16).replace("T", " ")} UTC: ${said}`.trimStart();
+    if (!unfinished(held) || details.length > ALL_DETAILS_MAX) return false;
+    const w = await requests.say(held, { details, updatedAt: later(held.updatedAt, now) });
+    if (w.ok || !w.conflict) return w.ok;
+    const again = await requests.list(row.bookingId, row.reporterId);
+    held = again.ok ? again.value.find((r) => r.id === row.id) : undefined;
+  }
+  return false;
+}
+
+/** Pressing again this soon asks the provider nothing: it was just asked. */
+const ASKED_JUST_NOW_MS = 10_000;
+
 /**
  * `after` is the finished request that the traveller saw when asking, or null. A press that was late or repeated names an
- * older one than the newest, and gets the newest as its answer: it was about the same thing.
+ * older one than the newest, and gets the newest as its answer. `received` says whether these words are in the request
+ * that is shown: one that is finished takes no more of them.
  */
 export async function submitRefundRequest(
   deps: PaymentSliceDeps, requests: RefundRequestStore,
@@ -214,47 +304,70 @@ export async function submitRefundRequest(
   if ("refused" in found) return found.refused;
   const b = found.booking, before = await requests.list(b.bookingId, b.travelerId);
   if (!before.ok) return UNREADABLE;
+  const said = `Reason: ${REFUND_REASONS[req.reason]}${req.details ? `\n${req.details}` : ""}`, last = before.value[0];
   let row = before.value.find(unfinished), stored = false;
-  if (!row && (before.value[0]?.id ?? null) !== req.after) return view(deps, requests, b, 200);
+  if (!row && (last?.id ?? null) !== req.after) return view(deps, requests, b, 200, { received: !!last && isIn(last.details, said) });
   if (!row) {
     if (windowClosed(deps, b)) return refusal(409, "report_window_expired", `A refund can be asked for until ${REFUND_REQUEST_WINDOW_HOURS} hours after the booking was completed.`);
     const at = deps.now().toISOString();
-    const fresh: RefundRequestRow = {
-      id: requestId(b, req.after), bookingId: b.bookingId, reporterId: b.travelerId, status: "open", notes: null, createdAt: at, updatedAt: at,
-      details: `Reason: ${REFUND_REASONS[req.reason]}${req.details ? `\n${req.details}` : ""}`,
-    };
-    const w = await requests.insert(fresh);
-    if (!w.ok && !w.conflict) return refusal(503, "degraded_unavailable", "Your request could not be saved, so nothing was asked for. Please try again.");
-    if (w.ok) { row = fresh; stored = true; }
-    else {
+    let fresh: RefundRequestRow = { id: requestId(b, req.after), bookingId: b.bookingId, reporterId: b.travelerId, status: "open", notes: null, createdAt: at, updatedAt: at, details: said };
+    let w = await requests.insert(fresh);
+    if (!w.ok && w.conflict) {
       const again = await requests.list(b.bookingId, b.travelerId);
-      row = again.ok ? again.value.find((r) => r.id === fresh.id) : undefined;
-      if (!row) return UNREADABLE;
+      if (!again.ok) return UNREADABLE;
+      row = again.value.find((r) => r.id === fresh.id);
+      // It is not this traveller's request. The id can be worked out, and the database lets anybody store a report of
+      // their own under any id, so it must not stop this one.
+      if (!row) { fresh = { ...fresh, id: deps.newId() }; w = await requests.insert(fresh); }
     }
+    if (w.ok) { row = fresh; stored = true; }
+    if (!row) return refusal(503, "degraded_unavailable", "Your request could not be saved, so nothing was asked for. Please try again.");
   }
+  const justNow = !stored && row.notes !== null && Math.abs(deps.now().getTime() - Date.parse(row.updatedAt)) < ASKED_JUST_NOW_MS;
+  const received = stored || (await addWords(deps, requests, row, said));
   // It is stored. Whatever happens now, the sweep or support goes on with it.
-  try { await work(deps, requests, b, row); }
-  catch (err) { logger.warn({ err, bookingId: b.bookingId }, "refund request stored, its payment awaits the next try"); }
-  return view(deps, requests, b, stored ? 201 : 200);
+  if (!justNow) {
+    try { await work(deps, requests, b, row); }
+    catch (err) { logger.warn({ err, bookingId: b.bookingId }, "refund request stored, its payment awaits the next try"); }
+  }
+  return view(deps, requests, b, stored ? 201 : 200, { received });
 }
 
-/** How many requests one sweep looks at, and how old a request may be that nothing was done about yet. */
-const SWEEP_LIMIT = 50, NEW_FOR_HOURS = 24;
+/** How many bookings one sweep works on, and how many requests it looks at to find them: so many of each kind, so often. */
+const SWEEP_LIMIT = 50, LOOK_AT = 100, LOOKS = 10;
 
-/** Go on with the requests that wait for the provider, and with those that were stored and then interrupted. */
+/**
+ * Go on with the requests that wait for the provider, and with those that were stored and then interrupted. Returns how
+ * many were worked on.
+ *
+ * The database lets anybody store reports of their own, with any dates. So each request that is looked at goes behind the
+ * others first, whatever becomes of it, and a booking has one turn in a sweep: neither one that cannot be read nor a pile
+ * of them stands in front of the rest.
+ */
 export async function retryRefundRequests(deps: PaymentSliceDeps, requests: RefundRequestStore): Promise<number> {
-  const rows = await requests.waiting(new Date(deps.now().getTime() - NEW_FOR_HOURS * 3_600_000).toISOString(), SWEEP_LIMIT);
-  if (!rows.ok) { logger.warn({ detail: rows.detail }, "refund requests could not be read"); return 0; }
-  for (const r of rows.value) {
-    try {
-      const b = await deps.store.loadBooking(r.bookingId);
-      if (!b.ok) continue;
-      if (b.value && b.value.travelerId === r.reporterId) await work(deps, requests, b.value, r);
-      // The support queue also takes this category from a Buddy, who has no payment to ask back.
-      else await requests.note(r, { notes: "Needs a decision: this was not asked by the traveller of the booking.", updatedAt: stampAfter(r.updatedAt, deps.now()) });
-    } catch (err) { logger.warn({ err, bookingId: r.bookingId }, "refund request awaits the next try"); }
+  const newSince = new Date(deps.now().getTime() - NEW_FOR_MS).toISOString(), seen = new Set<string>(), done = new Map<string, string>();
+  for (let look = 0; look < LOOKS && done.size < SWEEP_LIMIT; look++) {
+    const rows = await requests.waiting(newSince, LOOK_AT);
+    if (!rows.ok) { logger.warn({ detail: rows.detail }, "refund requests could not be read"); break; }
+    const next = rows.value.filter((r) => !seen.has(r.id));
+    if (next.length === 0) break;
+    for (const r of next) {
+      if (done.size >= SWEEP_LIMIT) break;
+      seen.add(r.id);
+      try {
+        const updatedAt = later(r.updatedAt, deps.now());
+        await requests.pass(r.id, updatedAt);
+        const traveller = done.get(r.bookingId);
+        if (traveller === r.reporterId || !isAutomatic(r)) continue;
+        const b = traveller ? null : await deps.store.loadBooking(r.bookingId);
+        if (b && !b.ok) continue;
+        if (b?.value?.travelerId === r.reporterId) { done.set(r.bookingId, r.reporterId); await work(deps, requests, b.value, { ...r, updatedAt }); }
+        // The support queue also takes this category from a Buddy, who has no payment to ask back.
+        else await requests.note(r, { notes: "Needs a decision: this was not asked by the traveller of the booking.", updatedAt: later(updatedAt, deps.now()) });
+      } catch (err) { logger.warn({ err, bookingId: r.bookingId }, "refund request awaits the next try"); }
+    }
   }
-  return rows.value.length;
+  return done.size;
 }
 
 const COLUMNS = "id, booking_id, reporter_id, details, status, admin_notes, created_at, updated_at";
@@ -287,13 +400,16 @@ export function supabaseRefundRequestStore(sc: any): RefundRequestStore {
       const q = table().update({ admin_notes: patch.notes, updated_at: patch.updatedAt, ...(patch.status ? { status: patch.status, resolved_at: patch.updatedAt } : {}) }).eq("id", held.id).eq("status", "open");
       return written((held.notes === null ? q.is("admin_notes", null) : q.eq("admin_notes", held.notes)).select("id"));
     },
+    // Compared by its time and not by its words, which would go into the address of the request.
+    say: (held, patch) => written(table().update({ details: patch.details, updated_at: patch.updatedAt }).eq("id", held.id).eq("updated_at", held.updatedAt).in("status", ["open", "in_review"]).select("id")),
+    pass: (id, updatedAt) => written(table().update({ updated_at: updatedAt }).eq("id", id).eq("status", "open").select("id")),
     waiting: async (newSince, limit) => {
       const open = () => table().select(COLUMNS).eq("category", "refund_request").eq("status", "open");
       const [fresh, held] = await Promise.all([
         many(open().is("admin_notes", null).gte("created_at", newSince).order("updated_at", { ascending: true }).limit(limit)),
-        many(open().like("admin_notes", `${AUTOMATIC}%`).order("updated_at", { ascending: true }).limit(limit)),
+        many(open().like("admin_notes", `${AUTOMATIC}%(auto ________)`).order("updated_at", { ascending: true }).limit(limit)),
       ]);
-      return !fresh.ok ? fresh : !held.ok ? held : { ok: true, value: [...fresh.value, ...held.value] };
+      return !fresh.ok ? fresh : !held.ok ? held : { ok: true, value: [...fresh.value, ...held.value].sort((x, y) => x.updatedAt < y.updatedAt ? -1 : x.updatedAt > y.updatedAt ? 1 : 0) };
     },
   };
 }

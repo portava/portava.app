@@ -81,6 +81,14 @@ it('shows release or refund status after offline closure', async () => {
   expect(screen.queryByText('Compare revised offers')).toBeNull();
 });
 
+it.each([['pending', false], ['captured', false], ['unknown', false], ['a word of a later version', false], ['ended', true], ['none', true], [undefined, true]])(
+  'the payment is %s: the obligation is called cleared only when nothing can be taken any more', async (cancelledPayment, cleared) => {
+    jest.mocked(getLateRescue).mockResolvedValue({ ok: true, data: { ...report, outcome: 'closed', financeState: 'released', options: [] } });
+    await render(<LateRescuePanel booking={{ ...booking, status: 'cancelled', cancelledPayment } as BuddyBooking} reload={jest.fn()} />);
+    expect(await screen.findByText(/closed|ended|no longer/i)).toBeTruthy();
+    expect(!!screen.queryByText(/unpaid obligation was cleared/)).toBe(cleared);
+  });
+
 it('shows how much service fits at the reported ETA', async () => {
   const eta = start + 120;
   jest

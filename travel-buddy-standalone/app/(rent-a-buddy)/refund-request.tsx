@@ -32,6 +32,8 @@ const PROGRESS: Record<string, string> = {
   support: 'Our support team has your request and will decide on it. Nothing is decided yet.',
   finished: 'This request is closed. The payment above shows what happened.',
 };
+/** With support, after all the money came back or nothing was taken: that much is certain, whatever they still decide. */
+const SUPPORT_SETTLED = 'Our support team has your request. The payment above shows what is certain by now. They will close the request, or answer what is still open.';
 const DETAILS_MAX = 2000; // the server's limit
 
 export default function RefundRequest() {
@@ -72,7 +74,12 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
     setBusy('send'); setNotice('');
     const res = await submitRefundRequest(bookingId, { reason, details: details.trim(), after: view.request?.id ?? null });
     setBusy(null);
-    if (res.ok) { setView(res.data); setReason(null); setDetails(''); setNotice('Your request was received.'); return; }
+    if (res.ok) {
+      setView(res.data);
+      // These words are not in the request that is shown, so they stay on the page.
+      if (res.data.received === false) { setNotice(res.data.mayAsk ? 'What you wrote was not sent, because your last request was closed in the meantime. Look at what happened, and send it again if you still need to.' : 'What you wrote could not be added to the request you already have. Contact support if they need to know it.'); return; }
+      setReason(null); setDetails(''); setNotice('Your request was received.'); return;
+    }
     if (noReply(res)) {
       // It may have been stored. The page is read again and shows whether it was. Sending it twice is one request.
       setNotice(await load() ? 'No reply came back. If your request is not shown here, send it again.' : 'No reply came back. Your request may have been received. Check again before you send it again.');
@@ -112,7 +119,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
           <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? 'Your last request' : 'Your request'}</Text>
           <Text style={s.small}>Sent {new Date(request.createdAt).toLocaleString()}</Text>
           {!!request.details && <Text style={s.text}>{request.details}</Text>}
-          <Text accessibilityLiveRegion="polite" style={s.text}>{PROGRESS[request.progress] ?? PROGRESS['support']}</Text>
+          <Text accessibilityLiveRegion="polite" style={s.text}>{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Text>
         </View>}
         {!!notice && <Text accessibilityRole="alert" style={s.text}>{notice}</Text>}
 
@@ -129,7 +136,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
           </View>
           <TextInput style={s.input} accessibilityLabel="What happened" value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline
             placeholder={reason === 'other' ? 'Tell us what happened' : 'Tell us what happened (optional)'} placeholderTextColor={color.mute} />
-          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking is cancelled and its start has not passed, money that was taken is refunded. In all other cases our support team decides.</Text>
+          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, money that was taken is refunded. In all other cases our support team decides.</Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} style={({ pressed }) => [s.send, !ready && { opacity: 0.4 }, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => void once(send)}>
             <Text style={s.sendText}>{busy === 'send' ? 'Sending…' : 'Send request'}</Text>

@@ -2322,6 +2322,8 @@ export interface RefundRequestView {
   request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;
   mayAsk: boolean;
   windowHours: number;
+  /** In the answer to a request that was sent: whether what was written is in the request that is shown. */
+  received?: boolean;
 }
 const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
 export function getRefundRequest(bookingId: string) {

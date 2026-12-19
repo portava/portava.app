@@ -69,7 +69,7 @@ export interface BookingForPayment {
   readonly startsAt: string | null;
   /** How `startsAt` was derived: in the booking city's zone, or the earliest-possible instant (no zone known). */
   readonly startBasis: "appointment" | "city_timezone" | "earliest_possible" | null;
-  readonly completedAt: string | null;
+  readonly completedAt: string | null; /** When it was cancelled, by the server's clock. */ readonly cancelledAt?: string | null;
   readonly disputeWindowExpiresAt: string | null;
   readonly isTestBooking: boolean; /** rent_buddy_bookings.payment_mode. Only 'full_in_app' is charged in the app (checkout.ts, foot). */ readonly paymentMode: string;
 }

@@ -215,6 +215,28 @@ describe('booking page', () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/refund-request', params: { bookingId: 'bk-1' } });
   });
 
+  it('the booking was read after the cancellation, and the payment went on meanwhile: the message says the later word', async () => {
+    await open({ viewerIsTraveler: true });
+    on('cancelBooking').mockResolvedValue(ok({ ok: true, payment: 'pending' }));
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Cancel booking'));
+    on('getBooking').mockResolvedValue(booking({ viewerIsTraveler: true, status: 'cancelled_by_traveler', cancelledPayment: 'captured' }));
+    await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+    await settle();
+    expect(alerts()).toEqual([expect.stringMatching(/was taken and has not been fully refunded/)]);
+  });
+
+  it('the booking cannot be read after the cancellation: the message says what the cancellation answered', async () => {
+    await open({ viewerIsTraveler: true });
+    on('cancelBooking').mockResolvedValue(ok({ ok: true, payment: 'pending' }));
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Cancel booking'));
+    on('getBooking').mockResolvedValue({ ok: false, error: 'Network request failed', transportFailed: true } as never);
+    await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+    await settle();
+    expect(alerts()).toEqual([expect.stringMatching(/still pending and may still go through/)]);
+  });
+
   it('says nothing about a payment when the server does not, or uses a word this version does not know', async () => {
     for (const payment of [undefined, 'settled', 'constructor']) {
       (Alert.alert as jest.Mock).mockClear();

@@ -236,7 +236,7 @@ export function ServicePlanPanel({
   onManaged,
 }: {
   booking: BuddyBooking;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
   onManaged?: (id: string | null) => void;
 }) {
   const [plans, setPlans] = useState<ServicePlan[]>([]),

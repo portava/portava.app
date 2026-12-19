@@ -62,11 +62,35 @@ const requests: RefundRequestStore = {
     queue[i] = { ...queue[i]!, ...patch };
     return { ok: true };
   },
+  async say(held, patch) {
+    if (queueDown.say) return { ok: false, conflict: false, detail: "down" };
+    const i = queue.findIndex((r) => r.id === held.id && ["open", "in_review"].includes(r.status) && r.updatedAt === held.updatedAt);
+    if (i < 0) return { ok: false, conflict: true, detail: "changed" };
+    queue[i] = { ...queue[i]!, ...patch };
+    return { ok: true };
+  },
+  async pass(id, updatedAt) {
+    const i = queue.findIndex((r) => r.id === id && r.status === "open");
+    if (i < 0) return { ok: false, conflict: true, detail: "changed" };
+    queue[i] = { ...queue[i]!, updatedAt };
+    return { ok: true };
+  },
   async waiting(newSince, limit) {
-    const open = queue.filter((r) => r.status === "open" && (r.notes === null ? r.createdAt >= newSince : r.notes.startsWith("Automatic")));
-    return { ok: true, value: open.slice(0, limit) };
+    const open = queue.filter((r) => r.status === "open").sort((a, b) => a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0);
+    const fresh = open.filter((r) => r.notes === null && r.createdAt >= newSince), held = open.filter((r) => /^Automatic.*\(auto .{8}\)$/s.test(r.notes ?? ""));
+    return { ok: true, value: [...fresh.slice(0, limit), ...held.slice(0, limit)] };
   },
 };
+/** What a note says, without the code that tells whether somebody has changed it. */
+const noted = (i = 0) => queue[i]!.notes?.replace(/ \(auto [0-9a-f]{8}\)$/, "") ?? null;
+const later = (ms: number) => { now = new Date(now.getTime() + ms); };
+const HOUR = 3_600_000, WAITS = "Automatic: waiting for the payment provider to confirm. No decision is needed yet.";
+/** The first attempt is taken late, at the processor, after the bank had refused it. */
+async function takenLate() {
+  const first = attempts()[0]!;
+  const r = await fake.confirmPaymentIntent({ intent: { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef }, idempotencyKey: "late", paymentMethodRef: "fake_pm", returnUrl: null } as any);
+  assert.equal(r.status, "ok");
+}
 const client = {
   auth: { getUser: async (token: string) => USERS[token] ? { data: { user: { id: USERS[token] } }, error: null } : { data: { user: null }, error: { message: "invalid token" } } },
   from: () => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { enabled: flag }, error: null }) }; return q; },
@@ -96,6 +120,17 @@ async function declined() {
   assert.equal((await confirm("fake_pm_3ds")).httpStatus, 202);
   fake.control.completePayerAction(attempts().at(-1)!.intentRef!, "failed");
   await heard();
+}
+/**
+ * Two attempts stand side by side, and the bank refused the first. A checkout that ends the first one before it opens
+ * another (claude/finance-attempts) does not leave this behind, but an older server may have.
+ */
+async function twoAttempts() {
+  await declined();
+  const first = attempts()[0]!;
+  store.payments.set(first.id, { ...first, state: "canceled", intentState: "canceled", providerCancelOwed: false });
+  await checkout();
+  store.payments.set(first.id, first);
 }
 async function paid() { await checkout(); assert.equal((await confirm()).httpStatus, 200); await heard(); assert.equal(taken(), 4400); }
 
@@ -142,7 +177,7 @@ describe("nothing was taken yet", () => {
   });
 
   it("an attempt that failed at the bank is ended too, and one next to it", async () => {
-    await declined(); await checkout(); seed({ status: "cancelled_by_traveler" });
+    await twoAttempts(); seed({ status: "cancelled_by_traveler" });
     assert.deepEqual([attempts().map((p) => p.state), await atProcessor(0)], [["failed", "awaiting_payment"], "requires_payment_method"]);
     assert.deepEqual(told(await submit()), [201, "ended", "finished"]);
     assert.deepEqual([await atProcessor(0), await atProcessor(1)], ["canceled", "canceled"]);
@@ -212,11 +247,7 @@ describe("money was taken", () => {
   });
 
   it("another attempt is still open: it is ended although the money of the first waits for a person", async () => {
-    await declined(); await checkout();
-    const first = attempts()[0]!;
-    const late = await fake.confirmPaymentIntent({ intent: { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef }, idempotencyKey: "late", paymentMethodRef: "fake_pm", returnUrl: null } as any);
-    assert.equal(late.status, "ok");
-    await heard();
+    await twoAttempts(); await takenLate(); await heard();
     seed({ status: "cancelled_by_traveler" }); now = AFTER;
     assert.deepEqual(told(await ask()), [200, "captured_and_pending", undefined]);
     assert.deepEqual(told(await submit()), [201, "captured", "support"]);
@@ -225,14 +256,13 @@ describe("money was taken", () => {
   });
 
   it("the same while the processor does not answer: a person decides, and the open attempt is still being ended", async () => {
-    await declined(); await checkout();
-    const first = attempts()[0]!;
-    await fake.confirmPaymentIntent({ intent: { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef }, idempotencyKey: "late", paymentMethodRef: "fake_pm", returnUrl: null } as any);
-    await heard();
+    await twoAttempts(); await takenLate(); await heard();
     seed({ status: "cancelled_by_buddy" }); now = AFTER;
-    fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    const answering = deps;
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async () => ({ status: "unavailable", reason: "provider_unreachable" }) as any } };
     assert.deepEqual(told(await submit()), [201, "captured_and_pending", "support"]);
-    assert.match(queue[0]!.notes!, /^Automatic, and needs a decision: .*The Buddy cancelled it, which is a full refund by the rules\. Another payment attempt is still being ended\.$/);
+    deps = answering;
+    assert.match(noted()!, /^Automatic, and needs a decision: .*The Buddy cancelled it, which is a full refund by the rules\. Another payment attempt is still being ended\.$/);
     assert.equal(await sweep(), 1);
     assert.deepEqual([await atProcessor(1), await sweep()], ["canceled", 0]);
     assert.match(queue[0]!.notes!, /^Needs a decision: /);
@@ -244,7 +274,8 @@ describe("money was taken", () => {
     for (const status of ["completed", "in_progress", "disputed", "confirmed"]) {
       queue = []; seed({ status, completedAt: status === "completed" ? BEFORE.toISOString() : null });
       assert.deepEqual(told(await submit({ reason: "not_as_agreed", details: "We stopped after an hour." })), [201, "captured", "support"], status);
-      assert.equal(queue[0]!.notes, `Needs a decision: the booking is not cancelled (${status}). It was asked for before the start.`);
+      const why = `eeds a decision: the booking is not cancelled (${status}). It was asked for before the start.`;
+      assert.equal(noted(), status === "confirmed" ? `Automatic, and n${why} If it is cancelled before its start, the refund goes on by itself.` : `N${why}`);
     }
     assert.equal(refunds().length, 0);
   });
@@ -261,6 +292,126 @@ describe("money was taken", () => {
   });
 });
 
+describe("money that the first refund did not cover", () => {
+  it("two attempts were both taken: each is being refunded, or a person is told. Never that no decision is needed", async () => {
+    await twoAttempts(); await takenLate(); assert.equal((await confirm()).httpStatus, 200); await heard();
+    assert.deepEqual(attempts().map((p) => p.amountCapturedMinor), [4400, 4400]);
+    seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    assert.equal((await submit()).status, 201);
+    for (let i = 0; i < 3; i++) { await heard(); later(HOUR); await sweep(); }
+    const held = attempts().filter((p) => p.amountCapturedMinor > p.amountRefundedMinor);
+    const seen = told(await ask());
+    if (held.length === 0) assert.deepEqual(seen, [200, "returned", "finished"], "the refund process covers every payment of the booking (claude/finance-attempts)");
+    else {
+      assert.deepEqual(seen, [200, "captured", "support"], "the refund process covers the first payment only");
+      assert.match(noted()!, /^Needs a decision: money for this booking is held that no refund is on its way for, such as a second payment\./);
+    }
+  });
+
+  it("a refund that support made and the provider never answered: Finance settles it first, and then the rest goes back by itself", async () => {
+    await paid(); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    const p = attempts()[0]!;
+    store.refunds.set("by-support", { id: "by-support", bookingPaymentId: p.id, provider: p.provider, idempotencyKey: `rab-refund:${p.id}:support_decision:req:1`, refundRef: null, state: "pending", reason: "support_decision", amountMinor: 400,
+      currency: "USD", refundPlatformFee: true, requestedByRole: "admin", requestedByPartyId: null, lastSnapshot: null, createdAt: now.toISOString(), updatedAt: now.toISOString() });
+    later(HOUR);
+    assert.deepEqual(told(await submit()), [201, "captured", "support"]);
+    assert.match(noted()!, /^Automatic, and needs a person: another refund .* never answered .*before Finance has settled it: refund_outcome_unknown .*reconcile-refund/);
+    assert.equal(refunds().length, 1);
+    store.refunds.set("by-support", { ...store.refunds.get("by-support")!, state: "failed" });
+    await sweep();
+    assert.deepEqual([refunds().length, noted()], [2, WAITS]);
+    await heard(); await sweep();
+    assert.deepEqual(told(await ask()), [200, "returned", "finished"]);
+  });
+});
+
+describe("asked before the start", () => {
+  for (const withSupport of [false, true]) it(`and cancelled afterwards, still before the start: ${withSupport ? "support has it, so nothing happens by itself" : "the request goes on by itself"}`, async () => {
+    await paid();
+    assert.deepEqual(told(await submit({ reason: "wrong_charge" })), [201, "captured", "support"]);
+    later(HOUR);
+    if (withSupport) queue[0] = { ...queue[0]!, status: "in_review" };
+    seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    later(HOUR); await sweep();
+    await heard(); await sweep();
+    assert.deepEqual([refunds().length, ...told(await ask())], withSupport ? [0, 200, "captured", "support"] : [1, 200, "returned", "finished"]);
+  });
+
+  it("the capture is known only after the start: a booking that was cancelled before it is refunded in full", async () => {
+    await checkout(); assert.equal((await confirm()).httpStatus, 200);
+    seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    assert.deepEqual(told(await submit()), [201, "pending", "waiting"]);
+    now = AFTER; await heard(); await sweep();
+    assert.deepEqual(refunds().map((r) => r.reason), ["cancelled_before_service"]);
+    await heard(); await sweep();
+    assert.deepEqual(told(await ask()), [200, "returned", "finished"]);
+  });
+
+  it("the start passed and it was not cancelled, or was cancelled after it: a person decides for good", async () => {
+    await paid();
+    await submit({ reason: "no_show" });
+    now = AFTER; await sweep();
+    assert.equal(noted(), "Needs a decision: the booking is not cancelled (confirmed). It was asked for before the start.");
+    queue = []; seed({ status: "cancelled", cancelledAt: new Date(Date.parse(START)).toISOString() });
+    assert.deepEqual(told(await submit({ reason: "no_show" })), [201, "captured", "support"]);
+    assert.deepEqual([queue[0]!.notes, refunds().length], ["Needs a decision: the booking had already started when the refund was asked for.", 0], "at the start is not before it");
+  });
+});
+
+describe("nothing waits for ever", () => {
+  it("the provider does not end a payment: after a day a person is asked to look, with its last answer, and it is still asked again", async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    const real = deps.provider.cancelPaymentIntent;
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async () => ({ status: "unavailable", reason: "provider_unreachable" }) as any } };
+    await submit();
+    later(24 * HOUR); await sweep();
+    assert.deepEqual([noted(), told(await ask())], [WAITS, [200, "pending", "waiting"]]);
+    later(1); await sweep();
+    assert.equal(noted(), "Automatic, and needs a person: the payment provider has not ended a payment attempt for more than a day (provider_unreachable).");
+    assert.deepEqual(told(await ask()), [200, "pending", "support"]);
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: real } };
+    await sweep();
+    assert.deepEqual(told(await ask()), [200, "ended", "finished"]);
+  });
+
+  it("the refund is not confirmed: the same, and the day counts from the cancellation", async () => {
+    await paid(); await submit({ reason: "wrong_charge" });
+    later(48 * HOUR); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() }); await sweep();
+    assert.equal(noted(), WAITS);
+    later(24 * HOUR + 1); await sweep();
+    assert.equal(noted(), "Automatic, and needs a person: the payment provider has not confirmed the refund for more than a day.");
+    assert.equal(refunds().length, 1);
+  });
+
+  it("an attempt without a reference: a person looks at once when the provider cannot say, and it ends when the provider can", async () => {
+    // The same amounts have the same tax answer. Otherwise this test provider takes the second request for another one.
+    const tax = deps.tax!, answers = new Map<string, ReturnType<typeof tax.computeTax>>();
+    deps = { ...deps, tax: { ...tax, computeTax: (q) => { const k = JSON.stringify(q); if (!answers.has(k)) answers.set(k, tax.computeTax(q)); return answers.get(k)!; } } };
+    await checkout(); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    const p = attempts()[0]!, real = deps.provider.createPaymentIntent;
+    store.payments.set(p.id, { ...p, state: "creating", intentRef: null, intentState: null });
+    deps = { ...deps, provider: { ...deps.provider, createPaymentIntent: async () => ({ status: "unavailable", reason: "provider_unreachable" }) as any } };
+    assert.deepEqual(told(await submit()), [201, "pending", "waiting"], "its checkout may still be at work");
+    later(61_000); await sweep();
+    assert.equal(noted(), "Automatic, and needs a person: a payment attempt has no reference from the payment provider, so it cannot be ended from here. It has to be looked up there.");
+    assert.deepEqual(told(await ask()), [200, "pending", "support"]);
+    deps = { ...deps, provider: { ...deps.provider, createPaymentIntent: real } };
+    later(61_000); await sweep();
+    assert.deepEqual(told(await ask()), [200, "ended", "finished"]);
+    assert.equal(p.intentRef && (await fake.getPaymentIntent({ intentRef: p.intentRef, chargeModel: p.chargeModel, recipientRef: p.recipientRef }) as any).value.state, "canceled");
+  });
+
+  it("our own records cannot be read, or nothing was done for a day: a person too", async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    queueDown.note = true; await submit(); queueDown = {};
+    later(24 * HOUR + 1);
+    assert.deepEqual([queue[0]!.notes, told(await ask())], [null, [200, "pending", "support"]]);
+    store.failNext("listPaymentsForBooking", 1);
+    await submit();
+    assert.equal(noted(), "Automatic, and needs a person: our records of this payment cannot be read.");
+  });
+});
+
 describe("a booking that still stands", () => {
   it("only the payments from before the request are ended: one that was started later is the traveller's new choice", async () => {
     await declined();
@@ -272,6 +423,13 @@ describe("a booking that still stands", () => {
     await sweep();
     assert.deepEqual([await atProcessor(0), await atProcessor(1)], ["canceled", "requires_confirmation"]);
     assert.deepEqual([queue[0]!.status, (await ask()).body["payment"]], ["resolved", "pending"]);
+    assert.equal(store.bookings.get(BOOKING)!.paymentStatus, "pending", "the new payment is open, so the booking's payment did not fail");
+  });
+
+  it("a payment status that says something else than pending is left as it is", async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler", paymentStatus: "refunded" });
+    assert.deepEqual(told(await submit()), [201, "ended", "finished"]);
+    assert.equal(store.bookings.get(BOOKING)!.paymentStatus, "refunded");
   });
 });
 
@@ -307,10 +465,14 @@ describe("the request itself", () => {
     assert.deepEqual([(await submit()).status, (await ask()).status, queue.length], [503, 503, 0]);
   });
 
-  it("the payment cannot be read: unknown, and nothing is asked or closed", async () => {
+  it("the payment cannot be read, or reading it breaks: unknown, and nothing is asked or closed", async () => {
     await checkout(); seed({ status: "cancelled_by_traveler" });
     store.failNext("listPaymentsForBooking", 2);
     assert.deepEqual(told(await submit()), [201, "unknown", "waiting"]);
+    const working = deps;
+    deps = { ...deps, store: { ...store, listPaymentsForBooking: async () => { throw new Error("broken"); } } };
+    assert.deepEqual([told(await submit()), told(await ask())], [[200, "unknown", "waiting"], [200, "unknown", "waiting"]]);
+    deps = working;
     await sweep();
     assert.deepEqual(told(await ask()), [200, "ended", "finished"]);
   });
@@ -319,12 +481,15 @@ describe("the request itself", () => {
     await checkout(); seed({ status: "cancelled_by_traveler" });
     fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
     await submit();
-    for (const mine of [{ status: "in_review" as const }, { status: "open" as const, notes: "Called the traveller." }]) {
-      queue[0] = { ...queue[0]!, ...mine };
+    const automatic = queue[0]!.notes!;
+    for (const mine of [{ status: "in_review" as const }, { status: "open" as const, notes: "Called the traveller." }, { status: "open" as const, notes: `${automatic} I called them.` },
+      { status: "open" as const, notes: `${automatic}\nCalled.\n(auto 00000000)` }, { status: "open" as const, notes: automatic.replace("No decision", "I look at it. No decision") }]) {
+      queue[0] = { ...queue[0]!, ...mine }; later(60_000);
       assert.equal(await sweep(), 0);
       const seen = await submit();
       assert.deepEqual(told(seen), [200, "pending", "support"]);
-      assert.doesNotMatch(JSON.stringify(seen.body), /notes|Called|Automatic/);
+      assert.doesNotMatch(JSON.stringify(seen.body), /notes|[Cc]alled|Automatic/);
+      assert.equal(queue[0]!.notes, "notes" in mine ? mine.notes : automatic, "what support wrote stays");
     }
     assert.equal(await atProcessor(), "requires_confirmation");
   });
@@ -376,8 +541,70 @@ describe("the request itself", () => {
   it("a Buddy's own report in the same category moves nothing", async () => {
     await checkout(); seed({ status: "cancelled_by_traveler" });
     queue.push({ id: "buddy-report", bookingId: BOOKING, reporterId: BUDDY, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString() });
-    assert.equal(await sweep(), 1);
+    assert.equal(await sweep(), 0);
     assert.deepEqual([await atProcessor(), queue[0]!.notes, await sweep()], ["requires_confirmation", "Needs a decision: this was not asked by the traveller of the booking.", 0]);
+  });
+
+  for (const [what, booking] of [["this booking", BOOKING], ["another booking", "dddddddd-0000-4000-8000-00000000beef"]]) it(`somebody stored a report of their own about ${what} under the id that this request would get: it is stored all the same, once`, async () => {
+    seed({ status: "cancelled_by_traveler" });
+    await submit();
+    const own = { ...queue[0]!, bookingId: booking!, reporterId: "stranger-9", status: "open" as const, notes: null };
+    queue = [own]; seed({ status: "confirmed" }); await checkout(); seed({ status: "cancelled_by_traveler" });
+    assert.deepEqual(told(await submit()), [201, "ended", "finished"]);
+    assert.deepEqual([queue.length, queue[0], queue[1]!.reporterId], [2, own, TRAVELER]);
+    assert.deepEqual([(await submit()).status, queue.length], [200, 2], "pressed again it is the same one");
+  });
+
+  it("new words go into the request that is under way, once each, also from two devices. A finished one takes none, and says so", async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler" });
+    fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    const first = await submit({ reason: "cancelled", details: "Plans changed." });
+    assert.equal(first.body["received"], true);
+    together(2);
+    const both = await Promise.all([submit({ reason: "wrong_charge", details: "I was charged 60." }), submit({ reason: "cancelled", details: "Plans changed." })]);
+    assert.deepEqual(both.map((x) => x.body["received"]), [true, true]);
+    const again = await submit({ reason: "wrong_charge", details: "I was charged 60." });
+    const want = "Reason: The booking was cancelled\nPlans changed.\n\nAdded 2026-08-10 12:00 UTC: Reason: The amount or the number of payments is wrong\nI was charged 60.";
+    assert.deepEqual([again.status, again.body["received"], again.body["request"].details, queue.length], [200, true, want, 1]);
+    // Somebody else writes to the request between the reading and the writing: the words of both are kept.
+    const say = requests.say;
+    let met = 0;
+    requests.say = async (held, patch) => { if (met++ === 0) queue[0] = { ...queue[0]!, details: `${queue[0]!.details}\n\nAdded by another press`, updatedAt: "2026-08-10T12:00:30.000Z" }; return say(held, patch); };
+    try { assert.equal((await submit({ reason: "no_show", details: "Nobody came." })).body["received"], true); } finally { requests.say = say; }
+    assert.match(queue[0]!.details!, /Added by another press\n\nAdded .*Nobody came\.$/s);
+    queue[0] = { ...queue[0]!, details: want };
+    assert.equal((await submit({ reason: "wrong_charge", details: "I was charged" })).body["received"], true, "a part of what was said is not what was said");
+    assert.match(queue[0]!.details!, /I was charged$/);
+    // Support reads it: what is added while they do stays readable for them.
+    queue[0] = { ...queue[0]!, status: "in_review" };
+    assert.equal((await submit({ reason: "other", details: "One more thing." })).body["received"], true);
+    assert.match(queue[0]!.details!, /Reason: Something else\nOne more thing\.$/);
+    queueDown.say = true;
+    assert.equal((await submit({ reason: "other", details: "Lost." })).body["received"], false);
+    queueDown = {};
+    queue[0] = { ...queue[0]!, details: "x".repeat(9_990) };
+    assert.equal((await submit({ reason: "other", details: "Too much." })).body["received"], false);
+    queue[0] = { ...queue[0]!, details: want, status: "resolved" };
+    const late = await submit({ reason: "other", details: "And this?" });
+    assert.deepEqual([late.status, late.body["received"], late.body["request"].progress, late.body["mayAsk"], queue.length], [200, false, "finished", true, 1]);
+    assert.equal((await submit({ reason: "cancelled", details: "Plans changed." })).body["received"], true, "a late second press of what is in there");
+    queue = [];
+    assert.deepEqual([(await submit({ reason: "cancelled", after: "dddddddd-0000-4000-8000-00000000dead" })).body["received"], queue.length], [false, 0], "it follows a request that never was");
+  });
+
+  it("pressed again at once, the provider is not asked again. A little later it is", async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler" });
+    let asked = 0;
+    const real = deps.provider.cancelPaymentIntent;
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: async () => { asked++; return { status: "unavailable", reason: "provider_unreachable" } as any; } } };
+    for (let i = 0; i < 5; i++) { assert.deepEqual(told(await submit()).slice(1), ["pending", "waiting"]); later(1000); }
+    assert.equal(asked, 1);
+    later(10_000);
+    await submit();
+    assert.equal(asked, 2);
+    deps = { ...deps, provider: { ...deps.provider, cancelPaymentIntent: real } };
+    later(10_000);
+    assert.deepEqual(told(await submit()), [200, "ended", "finished"]);
   });
 
   it("needs a reason that is known, and words for any other", async () => {
@@ -386,6 +613,46 @@ describe("the request itself", () => {
       assert.deepEqual([r.status, r.body["error"]], [400, "invalid_payload"], JSON.stringify(body).slice(0, 60));
     }
     assert.equal(queue.length, 0);
+  });
+});
+
+describe("the sweep", () => {
+  const OTHER = "dddddddd-0000-4000-8000-000000000005";
+  const row = (id: string, over: Partial<RefundRequestRow> = {}): RefundRequestRow => ({ id, bookingId: BOOKING, reporterId: TRAVELER, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString(), ...over });
+  /** The traveller's request waits, and the provider would end the payment now. */
+  const waiting = async () => {
+    await checkout(); seed({ status: "cancelled_by_traveler" });
+    fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    assert.deepEqual(told(await submit()), [201, "pending", "waiting"]);
+    later(60_000);
+  };
+
+  it("a pile of reports that somebody stored with old dates does not stand in front of it", async () => {
+    await waiting();
+    const old = "2020-01-01T00:00:00.000Z", auto = queue[0]!.notes;
+    queue.push(...Array.from({ length: 900 }, (_, i) => row(`pile-${i}`, { reporterId: "stranger-9", updatedAt: i % 2 ? "-infinity" : old, notes: i % 3 ? null : auto })));
+    queue.push(...Array.from({ length: 60 }, (_, i) => row(`mine-${i}`, { bookingId: OTHER, updatedAt: old })));
+    store.bookings.set(OTHER, { ...store.bookings.get(BOOKING)!, bookingId: OTHER, status: "confirmed" });
+    const loads = store.loadBooking.bind(store), turns: string[] = [];
+    deps = { ...deps, store: { ...store, loadBooking: async (id) => { turns.push(id); return loads(id); } } };
+    assert.equal(await sweep(), 2, "one turn for each booking");
+    assert.equal(turns.filter((id) => id === OTHER).length, 1);
+    assert.ok(queue.filter((r) => r.id.startsWith("mine-")).every((r) => !/not asked by the traveller/.test(r.notes ?? "")), "their traveller asked, 60 times");
+    assert.equal(await atProcessor(), "canceled");
+    assert.ok(queue.filter((r) => r.id.startsWith("pile-")).every((r) => r.notes === "Needs a decision: this was not asked by the traveller of the booking."));
+  });
+
+  it("one whose booking or payment cannot be read, or that fails, goes behind the others", async () => {
+    await waiting();
+    const loads = store.loadBooking.bind(store), lists = store.listPaymentsForBooking.bind(store), turns: string[] = [];
+    queue.push(...Array.from({ length: 240 }, (_, i) => row(`stuck-${i}`, { bookingId: `stuck-${i}`, updatedAt: "2020-01-01T00:00:00.000Z", notes: queue[0]!.notes })));
+    deps = { ...deps, store: { ...store,
+      loadBooking: async (id) => { turns.push(id); if (!id.startsWith("stuck")) return loads(id); if (id.endsWith("1")) return { ok: false, detail: "down" }; if (id.endsWith("2")) throw new Error("broken"); return { ok: true, value: { ...store.bookings.get(BOOKING)!, bookingId: id } }; },
+      listPaymentsForBooking: async (id) => { if (!id.startsWith("stuck")) return lists(id); if (id.endsWith("3")) throw new Error("broken"); return { ok: false, detail: "down" }; } } };
+    for (let i = 0; i < 8 && await atProcessor() !== "canceled"; i++) { await sweep(); later(60_000); }
+    assert.equal(await atProcessor(), "canceled");
+    const before = turns.slice(0, turns.indexOf(BOOKING));
+    assert.equal(new Set(before).size, before.length, "before any of the others has a second turn");
   });
 });
 
@@ -407,9 +674,9 @@ describe("where it runs", () => {
       startBuddyRequestSweeper();
       assert.ok(tick, "a pass is planned");
       tick();
-      for (let i = 0; i < 100 && !asked.includes("rent_buddy_support_reports.like(admin_notes,Automatic%)"); i++) await new Promise((r) => real(r, 10));
+      for (let i = 0; i < 100 && !asked.includes("rent_buddy_support_reports.like(admin_notes,Automatic%(auto ________))"); i++) await new Promise((r) => real(r, 10));
     } finally { stopBuddyRequestSweeper(); globalThis.setTimeout = real; }
     const mine = asked.filter((a) => a.startsWith("rent_buddy_support_reports."));
-    for (const part of ["eq(category,refund_request)", "eq(status,open)", "is(admin_notes,)", "like(admin_notes,Automatic%)"]) assert.ok(mine.some((a) => a.endsWith(part)), `${part} in ${mine.join(" ")}`);
+    for (const part of ["eq(category,refund_request)", "eq(status,open)", "is(admin_notes,)", "like(admin_notes,Automatic%(auto ________))"]) assert.ok(mine.some((a) => a.endsWith(part)), `${part} in ${mine.join(" ")}`);
   });
 });

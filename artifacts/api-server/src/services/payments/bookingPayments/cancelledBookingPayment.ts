@@ -10,7 +10,6 @@
 import { logger } from "../../../lib/logger.js";
 import type { BookingPaymentRecord, BookingPaymentStore } from "./model.js";
 import { mayStillBeTaken } from "./openAttempts.js";
-import { supabaseBookingPaymentStore } from "./supabaseStore.js";
 
 export const CANCELLED_STATUSES: readonly string[] = ["cancelled", "cancelled_by_traveler", "cancelled_by_buddy"];
 
@@ -44,6 +43,12 @@ export function paymentOutcome(attempts: readonly Attempt[]): Exclude<BookingPay
   return taken ? "returned" : attempts.some((p) => p.intentRef !== null) ? "ended" : "none";
 }
 
+/** What lost disputes took back from an attempt, or null when that is not recorded. */
+function lostMinor(disputes: unknown): number | null {
+  const lost = Object.values((disputes ?? {}) as Record<string, { accepted?: { state: string; amountMinor: number } | null }>).flatMap((d) => d.accepted?.state === "lost" ? [d.accepted.amountMinor] : []);
+  return lost.length ? lost.reduce((sum, n) => sum + n, 0) : null;
+}
+
 const unread = (bookingId: string, err: unknown) => { logger.warn({ err, bookingId }, "payment of a booking could not be read"); return "unknown" as const; };
 
 /** The outcome of a booking's attempts, or of those that `covers` names. Never throws: what cannot be read is `unknown`. */
@@ -58,19 +63,41 @@ export async function readPaymentOutcome(
       if (p.state !== "reversed") { attempts.push(p); continue; }
       const held = await store.readDisputeEvidence(p.id);
       if (!held.ok) return unread(bookingId, held.detail);
-      const lost = Object.values(held.value).flatMap((d) => d.accepted?.state === "lost" ? [d.accepted.amountMinor] : []);
-      if (!lost.length) return unread(bookingId, "a lost dispute without its amount");
-      attempts.push({ ...p, lostMinor: lost.reduce((sum, n) => sum + n, 0) });
+      const lost = lostMinor(held.value);
+      if (lost === null) return unread(bookingId, "a lost dispute without its amount");
+      attempts.push({ ...p, lostMinor: lost });
     }
     return paymentOutcome(attempts);
   } catch (err) { return unread(bookingId, err); }
+}
+
+/**
+ * The booking's attempts as this file needs them, in a read of its own: the payment store also reaches the payouts, and
+ * the booking's page has nothing to do with those. `*`, because a database without `disputes` can still answer for every
+ * payment but a lost one.
+ */
+async function attemptsOf(sc: any, bookingId: string, stop: AbortSignal): Promise<BookingPaymentOutcome> {
+  const { data, error } = await sc.from("rent_buddy_booking_payments").select("*").eq("booking_id", bookingId).abortSignal(stop);
+  if (error || !Array.isArray(data)) return unread(bookingId, error ?? "no rows");
+  const attempts: Attempt[] = [];
+  for (const r of data) {
+    const lost = r.state === "reversed" ? lostMinor(r.disputes) : 0, captured = Number(r.amount_captured_minor), refunded = Number(r.amount_refunded_minor);
+    if (lost === null) return unread(bookingId, "a lost dispute without its amount");
+    if (!Number.isSafeInteger(captured) || !Number.isSafeInteger(refunded)) return unread(bookingId, "an attempt without its amounts");
+    attempts.push({ state: r.state, intentRef: r.intent_ref, intentState: r.intent_state, providerCancelOwed: r.provider_cancel_owed !== false,
+      amountCapturedMinor: captured, amountRefundedMinor: refunded, lostMinor: lost });
+  }
+  return paymentOutcome(attempts);
 }
 
 /** For the payer only, and null until the booking is cancelled. Never waits long: the cancellation stands whatever this finds. */
 export async function cancelledBookingPayment(sc: any, booking: { id: string; status: string }): Promise<BookingPaymentOutcome | null> {
   const { id, status } = booking;
   if (!CANCELLED_STATUSES.includes(status)) return null;
+  const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"unknown">((r) => { timer = setTimeout(() => r(unread(id, "no answer in time")), PAYMENT_READ_LIMIT_MS); });
-  try { return await Promise.race([readPaymentOutcome(supabaseBookingPaymentStore(sc), id), late]); } finally { clearTimeout(timer); }
+  const late = new Promise<"unknown">((r) => { timer = setTimeout(() => { r(unread(id, "no answer in time")); stop.abort(); }, PAYMENT_READ_LIMIT_MS); });
+  try { return await Promise.race([attemptsOf(sc, id, stop.signal), late]); }
+  catch (err) { return unread(id, err); }
+  finally { clearTimeout(timer); }
 }

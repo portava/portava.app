@@ -16,6 +16,11 @@
  *      stops the sweep and is never sent to the traveller
  *   Q6 support takes it over while the processor is being asked: what support wrote stays
  *   Q7 the sweep takes neither a Buddy's report in the same category nor one that is finished or a day old
+ *   Q8 cancelled before the start, and the capture is known only after it: refunded in full, by the time that the
+ *      server wrote when it cancelled the booking
+ *   Q9 anybody can store reports with ids, notes and dates of their own choosing: such a one neither takes the id of the
+ *      traveller's request nor stands in front of it in the sweep
+ *   Q10 words that the traveller adds, from two workers at once, are all in the request that support reads
  *
  * Synthetic people and integer minor units. Skips without LOCAL_DB_URL exactly as the other db tests do.
  */
@@ -95,7 +100,8 @@ describe("a refund request from the booking", { skip: !HAVE_DB }, () => {
       const lost = ask(b, gone, { reason: "cancelled" }).then(() => "answered", () => "gone");
       await held.arrived;
       const [row] = await queue(b);
-      assert.deepEqual([row!["status"], row!["admin_notes"]], ["open", "Automatic: waiting for the payment provider to confirm. No decision is needed yet."], "stored before the processor is asked");
+      assert.equal(row!["status"], "open", "stored before the processor is asked");
+      assert.match(row!["admin_notes"], /^Automatic: waiting for the payment provider to confirm\. No decision is needed yet\. \(auto [0-9a-f]{8}\)$/);
       held.release(how);
       assert.equal(await lost, "gone");
       assert.equal(await atProcessor(b), when === "before" ? "requires_confirmation" : "canceled");
@@ -168,7 +174,7 @@ describe("a refund request from the booking", { skip: !HAVE_DB }, () => {
     await cancelled(b, "pending");
     assert.equal((await http(worker, b.user, "GET", `/rent-a-buddy/bookings/${b.booking}/refund-request`)).status, 403);
     assert.equal((await http(worker, b.user, "POST", `/rent-a-buddy/bookings/${b.booking}/support/report`, { category: "refund_request" })).status, 201);
-    assert.equal(await sweep(), 1);
+    assert.equal(await sweep(), 0);
     assert.deepEqual((await queue(b)).map((r) => [r["status"], r["admin_notes"]]), [["open", "Needs a decision: this was not asked by the traveller of the booking."]]);
     await w.db.query("INSERT INTO public.rent_buddy_support_reports(booking_id,reporter_id,category,status,created_at) VALUES($1,$2,'refund_request','open',now()-interval '25 hours'),($1,$2,'refund_request','closed',now())", [b.booking, b.as.actorUserId]);
     assert.equal(await sweep(), 0);
@@ -176,6 +182,62 @@ describe("a refund request from the booking", { skip: !HAVE_DB }, () => {
     // The traveller asks again in the app: the old one is gone on with.
     assert.deepEqual(told(await ask(b, worker, { reason: "cancelled" })), [200, "ended", "finished"]);
     assert.equal((await queue(b)).length, 3);
+  });
+
+  it("Q8 cancelled in time, captured later: refunded in full after the start. Cancelled after the start: a person decides", async () => {
+    for (const inTime of [true, false]) {
+      const b = await opened(`q8${inTime}`);
+      assert.equal((await b.confirm(worker)).httpStatus, 200);
+      await cancelled(b, "pending");
+      const [at] = await w.all<Json>("SELECT cancelled_at > now()-interval '1 minute' AS now FROM public.rent_buddy_bookings WHERE id=$1", [b.booking]);
+      assert.equal(at!["now"], true, "the cancellation wrote its time");
+      assert.deepEqual(told(await ask(b, worker, { reason: "cancelled" })), [201, "pending", "waiting"]);
+      // Two days later. The booking began yesterday.
+      await w.db.query("UPDATE public.rent_buddy_bookings SET booking_date=current_date-1, cancelled_at=now()-make_interval(days => $2) WHERE id=$1", [b.booking, inTime ? 4 : 0]);
+      await w.deliver(worker);
+      await sweep(other); await w.deliver(worker); await sweep(other);
+      assert.deepEqual(told(await ask(b)), inTime ? [200, "returned", "finished"] : [200, "captured", "support"]);
+      assert.deepEqual((await b.stored()).payments.map((p: Json) => p["refunded"]), [inTime ? CHARGE : 0]);
+    }
+  });
+
+  it("Q9 reports that somebody else stored, with any id, note and date", async () => {
+    const b = await opened("q9"), spy = await opened("q9spy");
+    await cancelled(b, "pending");
+    // The id is made from what others can know, so the stranger is there first.
+    const first = await ask(b, worker, { reason: "cancelled" });
+    const id = (await queue(b))[0]!["id"];
+    assert.deepEqual(told(first), [201, "ended", "finished"]);
+    await w.db.query("DELETE FROM public.rent_buddy_support_reports WHERE id=$1", [id]);
+    await w.db.query("INSERT INTO public.rent_buddy_support_reports(id,booking_id,reporter_id,category,status) VALUES($1,$2,$3,'refund_request','open')", [id, spy.booking, spy.user]);
+    const again = await ask(b, other, { reason: "cancelled" });
+    assert.deepEqual([told(again), (await queue(b)).length], [[201, "ended", "support"], 1], "it is stored. The payment had ended before, so a person reads what is asked");
+    assert.deepEqual([(await ask(b, worker, { reason: "cancelled" })).status, (await queue(b)).length], [200, 1], "pressed again it is the same one");
+
+    const c = await opened("q9c"), gone = await w.worker();
+    await cancelled(c, "pending");
+    const held = w.stall("cancelPaymentIntent"), lost = ask(c, gone, { reason: "cancelled" }).then(() => "answered", () => "gone");
+    await held.arrived; held.release("never sent"); assert.equal(await lost, "gone");
+    const note = (await queue(c))[0]!["admin_notes"];
+    await w.db.query("INSERT INTO public.rent_buddy_support_reports(booking_id,reporter_id,category,status,admin_notes,updated_at) SELECT $1,$2,'refund_request','open',CASE WHEN n%2=0 THEN $3::text END,CASE WHEN n%3=0 THEN '-infinity'::timestamptz ELSE '2001-01-01'::timestamptz END FROM generate_series(1,700) n",
+      [c.booking, spy.user, note]);
+    assert.equal(await sweep(other), 1);
+    assert.equal(await atProcessor(c), "canceled");
+    assert.deepEqual(told(await ask(c)), [200, "ended", "finished"]);
+    assert.deepEqual(await w.all<Json>("SELECT DISTINCT admin_notes FROM public.rent_buddy_support_reports WHERE booking_id=$1 AND reporter_id=$2", [c.booking, spy.user]),
+      [{ admin_notes: "Needs a decision: this was not asked by the traveller of the booking." }], "each is looked at once and then left to a person");
+  });
+
+  it("Q10 what is added from two places at once is all there", async () => {
+    const b = await opened("q10");
+    await b.confirm(worker); await w.deliver(worker);
+    assert.deepEqual(told(await ask(b, worker, { reason: "wrong_charge", details: "First." })), [201, "captured", "support"]);
+    const both = await Promise.all([ask(b, worker, { reason: "other", details: "Second, 100% \"sure\"; it's, (off)." }), ask(b, other, { reason: "other", details: "Third." })]);
+    assert.deepEqual(both.map((r) => [r.status, r.body["received"]]), [[200, true], [200, true]]);
+    const [row, ...more] = await queue(b);
+    assert.equal(more.length, 0);
+    for (const words of ["First.", "Second, 100% \"sure\"; it's, (off).", "Third."]) assert.equal(String(row!["details"]).split(words).length, 2, words);
+    assert.equal(String(row!["details"]).split("\n\nAdded ").length, 3);
   });
 
   // Two presses meet on the request's own id, and two sweeps on the refund's own key. Every other refusal is a surprise.

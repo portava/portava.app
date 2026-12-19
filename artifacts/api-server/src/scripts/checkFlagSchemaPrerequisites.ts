@@ -479,9 +479,9 @@ export const KNOWN: Record<string, Known> = {
       "rent_buddy_bookings.rab_quote_version",
       "rent_buddy_bookings.rab_supersedes",
       "rent_buddy_earnings_ledger.platform_fee_basis_points",
-      "rent_buddy_offers.rab_gap_plan", "rab_payout_balance()", "rab_payout_credits()", "rent_buddy_booking_payments.disputes", "rent_buddy_bookings.rab_handoff_started_at", "rent_buddy_bookings.rab_settlement_hold", "rent_buddy_bookings.rab_settlement_terms", "rent_buddy_bookings.rab_starts_at", "rent_buddy_monthly_payouts.adjustment_minor", "rent_buddy_monthly_payouts.gross_minor", "rent_buddy_monthly_payouts.minimum_minor", "rent_buddy_monthly_payouts.resolution",
+      "rent_buddy_offers.rab_gap_plan",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates. The payment and payout objects are reached by a traveller's refund request, which then stores nothing and says that the payment could not be loaded.",
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates.",
   },
   trip_operational_projections_enabled: {
     classification: "guarded",

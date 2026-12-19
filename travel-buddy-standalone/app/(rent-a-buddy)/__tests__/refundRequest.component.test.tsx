@@ -68,6 +68,14 @@ describe('what it says about the payment', () => {
     expect(screen.getByText(/This request is closed/)).toBeTruthy();
   });
 
+  it.each([
+    ['returned', true], ['ended', true], ['none', true], ['captured', false], ['pending', false], ['returned_and_pending', false], ['unknown', false], ['a word of a later version', false],
+  ])('support has it and the payment is %s: what is left to decide is said only while something is', async (payment, settled) => {
+    await open(view({ payment, request: request('support'), mayAsk: false }));
+    expect(!!screen.queryByText(/support team has your request and will decide/)).toBe(!settled);
+    expect(!!screen.queryByText('Our support team has your request. The payment above shows what is certain by now. They will close the request, or answer what is still open.')).toBe(settled);
+  });
+
   it('a check that fails keeps the latest known state and says that it may be old', async () => {
     await open(view({ request: request('waiting'), mayAsk: false }));
     read.mockResolvedValue(lost);
@@ -95,6 +103,27 @@ describe('sending it', () => {
     expect(screen.getByText('Your request was received.')).toBeTruthy();
     expect(screen.getByText(/waiting for the payment provider to confirm/)).toBeTruthy();
     expect(screen.getByText(/It was not cancelled or refunded/)).toBeTruthy();
+  });
+
+  it.each([
+    ['is still under way', { request: request('support'), mayAsk: false }, 'What you wrote could not be added to the request you already have. Contact support if they need to know it.'],
+    ['was closed meanwhile', { payment: 'returned', request: request('finished') }, 'What you wrote was not sent, because your last request was closed in the meantime. Look at what happened, and send it again if you still need to.'],
+  ])('the words did not get into a request that %s: it says so, and they are not lost', async (_, over, words) => {
+    await open(view({ request: request('finished', { id: 'r-0' }) }));
+    await fireEvent.press(screen.getByText('The Buddy did not come'));
+    await fireEvent.changeText(screen.getByLabelText('What happened'), 'I waited an hour.');
+    send.mockResolvedValue(view({ ...over, received: false }));
+    await fireEvent.press(button('Send request'));
+    await settle();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText('Your request was received.')).toBeNull();
+    if ('mayAsk' in over) return;
+    expect(screen.getByLabelText('What happened').props.value).toBe('I waited an hour.');
+    send.mockResolvedValue(view({ request: request('support', { id: 'r-2' }), mayAsk: false, received: true }));
+    await fireEvent.press(button('Send request'));
+    await settle();
+    expect(send.mock.calls[1]).toEqual(['bk-1', { reason: 'no_show', details: 'I waited an hour.', after: 'r-1' }]);
+    expect(screen.getByText('Your request was received.')).toBeTruthy();
   });
 
   it('something else needs words', async () => {

@@ -13,7 +13,7 @@
  *   service_unavailable       an admin                                       → full
  *   safety_issue_upheld       an admin (a safety report was upheld)          → full
  *   cancelled_before_service  the TRAVELLER, strictly before the start time  → full
- *                             (an unknown start time is not "before": support)
+ *                             (an unknown start time is not "before": support). For a cancelled booking its cancellation counts
  *   support_decision          an admin, after the service began, with an
  *                             explicit amount — local rules are support's
  * Every refund returns the platform's fee IN PROPORTION (`refundPlatformFee:
@@ -54,7 +54,7 @@ const REFUNDABLE_STATES: readonly BookingPaymentState[] = ["succeeded", "partial
 export function decideRefund(input: {
   readonly trigger: RefundTrigger;
   readonly role: RefundActorRole;
-  readonly booking: Pick<BookingForPayment, "startsAt">;
+  readonly booking: Pick<BookingForPayment, "startsAt" | "cancelledAt">;
   readonly payment: Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">;
   readonly now: Date;
   /** support_decision only: the amount support decided, minor units. */
@@ -78,7 +78,7 @@ export function decideRefund(input: {
       if (!Number.isFinite(startMs)) {
         return deny(409, "contact_support", "We can't confirm this booking hasn't started, so this refund goes through support.");
       }
-      if (input.now.getTime() >= startMs) {
+      if (input.now.getTime() >= startMs && !(Date.parse(input.booking.cancelledAt ?? "") < startMs)) { // a capture can be recorded, or the refund asked for, long after a cancellation that was in time
         return deny(409, "service_already_started", "This booking has already started. Refunds after the start are handled by support.");
       }
       return { ok: true, amount: "full", reason: "cancelled_before_service", refundPlatformFee: true };

@@ -426,7 +426,7 @@ function BookingForViewer() {
   const cancelOnce=useOneAtATime(), disputeOnce=useOneAtATime(), addTimeOnce=useOneAtATime(), rebookOnce=useOneAtATime(); // a slow one must not swallow the others
   const [offline,setOffline]=useState(false);
   const [cardNotice,setCardNotice]=useState('');
-  const load = useCallback(async (saveCard=false) => {
+  const load = useCallback(async (saveCard=false): Promise<BuddyBooking | undefined> => {
     const generation=++reads.current;
     setOffline(false);
     setLoading(true); setError(null); setLoadGate(null);
@@ -448,6 +448,7 @@ function BookingForViewer() {
       const saved=await updateMeetingCard(userId,res.data.booking,saveCard===true).catch(()=>false);
       if(generation===reads.current && saveCard===true)setCardNotice(saved?'Meeting card saved on this device.':'Meeting card could not be saved.');
     } else if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
+    return res.data.booking ?? undefined;
   }, [id,userId]);
 
   useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
@@ -503,8 +504,8 @@ function BookingForViewer() {
     setCancelVisible(false);
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
-      await load();
-      const payment = (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
+      const fresh = await load(); // read after the cancellation was answered, so it is the later word on the payment
+      const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
       if (told && !buddyPaymentSettled(payment)) Alert.alert('Booking cancelled', said, [{ text: 'OK' }, { text: 'Ask for a refund', onPress: askForRefund }]); else Alert.alert('Booking cancelled', said);
     } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));

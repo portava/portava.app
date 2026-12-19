@@ -14,7 +14,7 @@ export function BookingRecoveryOptions({
   reload,
 }: {
   booking: BuddyBooking;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
 }) {
   const [result, setResult] = useState<RecoveryOptions | null>(null);
   const [busy, setBusy] = useState(false);

@@ -30,7 +30,7 @@ const attempt = (over: Row = {}): Row => ({
 const CAPTURED = { state: "succeeded", intent_state: "succeeded", amount_captured_minor: 10000 };
 const ENDED = { state: "canceled", intent_state: "canceled" };
 
-let rows: Record<string, Row[]>, broken: Record<string, object>, silent: string | null, onRead: (table: string) => void;
+let rows: Record<string, Row[]>, broken: Record<string, object>, silent: string | null, stopped: string[], onRead: (table: string) => void;
 const booking = () => rows["rent_buddy_bookings"]![0]!;
 
 /** Only what these routes ask: equality, membership, order and limit over the rows above. */
@@ -50,6 +50,7 @@ function query(table: string) {
     if (name === "eq") return (c: string, v: unknown) => { tests.push((r) => !(c in r) || r[c] === v); return q; };
     if (name === "in") return (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; };
     if (name === "update") return (p: Row) => { patch = p; return q; };
+    if (name === "abortSignal") return (s: AbortSignal) => { s.addEventListener("abort", () => stopped.push(table)); return q; };
     if (name === "limit") return (n: number) => { most = n; return q; };
     if (name === "maybeSingle" || name === "single") return one;
     return () => q;
@@ -109,7 +110,7 @@ describe("cancelling a Buddy booking", () => {
   });
   after(async () => { await new Promise((r) => setTimeout(r, 250)); await new Promise((r) => server.close(r)); _setTestClient(null as any, true); });
   beforeEach(() => {
-    broken = {}; silent = null; onRead = () => {};
+    broken = {}; silent = null; stopped = []; onRead = () => {};
     rows = {
       feature_flags: [{ enabled: true }],
       rent_buddy_profiles: [{ id: PROFILE, user_id: BUDDY, status: "active", admin_status: "active", cancel_count: 0 }],
@@ -199,6 +200,17 @@ describe("cancelling a Buddy booking", () => {
     assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "unknown" } });
     assert.equal(booking().status, "cancelled_by_traveler");
     assert.equal(await shown(), "unknown");
+    assert.deepEqual(stopped, ["rent_buddy_booking_payments", "rent_buddy_booking_payments"], "and it is not left running");
+  });
+
+  it("an attempt whose amounts are missing is not called untaken, and one that answers is not stopped", async () => {
+    for (const over of [{ amount_captured_minor: undefined }, { amount_refunded_minor: undefined }, { amount_captured_minor: "a lot" }]) {
+      booking().status = "scheduled"; rows["rent_buddy_booking_payments"] = [attempt({ ...ENDED, ...over })];
+      assert.equal((await cancel()).body.payment, "unknown", JSON.stringify(over));
+    }
+    rows["rent_buddy_booking_payments"] = [attempt({ ...ENDED, provider_cancel_owed: undefined })];
+    assert.equal(await shown(), "pending", "whether its end is still owed is not known");
+    assert.deepEqual(stopped, []);
   });
 
   it("is said whoever cancelled the booking, and not before it is cancelled", async () => {
