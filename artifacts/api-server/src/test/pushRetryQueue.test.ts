@@ -5450,7 +5450,8 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const lost = life(Array.from({ length: 40 }, () => R503));
     await lost.run(2_200);
     assert.deepEqual([lost.item.status, lost.item.last_error, lost.alarms.length], ["failed", "queued too long ago to be worth sending", 1]);
-    assert.equal((attemptWrites(lost.db).at(-1)!.metadata as { operationalFailure?: boolean }).operationalFailure, true);
+    const record = attemptWrites(lost.db).at(-1)!.metadata as { operationalFailure?: boolean; fallbackChannel?: string };
+    assert.deepEqual([record.operationalFailure, record.fallbackChannel], [true, "none: no fallback channel is configured"], "decision J: no fallback exists, and the record says so");
 
     const ordinary = life([R503, R503, R503], { data: ORDINARY });
     await ordinary.run(1_000);

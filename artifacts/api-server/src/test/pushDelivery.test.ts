@@ -31,6 +31,7 @@ import express from "express";
 
 import { sendPushNotification, pushEvidence, _setTestFetch, _setTestPushTimeoutMs, PUSH_REQUEST_TIMEOUT_MS } from "../lib/push.js";
 import { RETRY_RATE_LIMITED_SAFETY_PUSH, _setTestRetryRateLimited } from "../lib/push.js";
+import { PAGE_AGAIN_AFTER_MS, reportPushProviderProblem, setPushProviderPager, _resetPushProviderAlarm, type PushProviderPage } from "../lib/pushProviderAlarm.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
@@ -395,6 +396,62 @@ describe("sendPushNotification — HTTP error handling", () => {
 
     assert.equal(result.sent, 0);
     assert.deepEqual(result.errors, []);
+  });
+});
+
+// Owner decision J (2026-12-18): a failure of the provider as a whole is paged; one bad address is not.
+describe("sendPushNotification — a systemic provider failure is paged, once per cause", () => {
+  const pages: PushProviderPage[] = [];
+  let clock = 0;
+  const send = () => sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+  const answer = (status: number) => _setTestFetch(async () => new Response("x", { status }));
+  const ticket = (error: string) => _setTestFetch(async () => new Response(JSON.stringify({ data: [{ status: "error", message: "m", details: { error } }] }), { status: 200 }));
+  const fresh = () => { pages.length = 0; clock = 1_000_000; _resetPushProviderAlarm(() => clock); setPushProviderPager((p) => { pages.push(p); }); };
+  after(() => _resetPushProviderAlarm());
+
+  it("401 and 403 page at once; 404 on the endpoint pages; 400, 429 and 503 do not", async () => {
+    fresh();
+    for (const status of [401, 403, 404, 400, 429, 503]) { answer(status); await send(); }
+    assert.deepEqual(pages.map((p) => p.key), ["credentials_refused:401", "credentials_refused:403", "endpoint_missing:404"]);
+  });
+
+  it("an address the provider no longer knows concerns that address alone: nobody is paged", async () => {
+    fresh();
+    ticket("DeviceNotRegistered");
+    const r = await send();
+    assert.deepEqual([r.errors.map((e) => e.error), pages.length], [["DeviceNotRegistered"], 0]);
+  });
+
+  it("wrong project credentials reported for an address are paged", async () => {
+    fresh();
+    ticket("InvalidCredentials"); await send();
+    ticket("MismatchSenderId"); await send();
+    assert.deepEqual(pages.map((p) => p.key), ["project_credentials:InvalidCredentials", "project_credentials:MismatchSenderId"]);
+  });
+
+  it("the same cause is paged once per window; the next page says how many were held back", async () => {
+    fresh();
+    answer(401);
+    for (let i = 0; i < 5; i++) await send();
+    assert.equal(pages.length, 1);
+    clock += PAGE_AGAIN_AFTER_MS - 1; await send();
+    assert.equal(pages.length, 1);
+    clock += 1; await send();
+    assert.deepEqual([pages.length, pages[1]!.suppressedSince], [2, 5]);
+  });
+
+  it("with no pager plugged in, or one that throws or rejects, the send still answers as before", async () => {
+    fresh();
+    answer(401);
+    setPushProviderPager(null);
+    assert.deepEqual([(await send()).refusedStatus, reportPushProviderProblem({ kind: "endpoint_missing", status: 404 })], [401, true]);
+    setPushProviderPager(() => { throw new Error("pager down"); });
+    answer(403);
+    assert.equal((await send()).refusedStatus, 403);
+    clock += PAGE_AGAIN_AFTER_MS;
+    setPushProviderPager(async () => { throw new Error("pager down"); });
+    assert.equal((await send()).refusedStatus, 403);
+    await new Promise((r) => setImmediate(r));
   });
 });
 

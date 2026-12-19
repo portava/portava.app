@@ -211,6 +211,13 @@ let resendWhenUnknown: Readonly<Record<PushRetryClass, boolean>> = RESEND_WHEN_A
 /** @internal Only call from tests. Pass null to restore the setting. */
 export function _setTestResendWhenUnknown(v: Readonly<Record<PushRetryClass, boolean>> | null): void { resendWhenUnknown = v ?? RESEND_WHEN_ACCEPTANCE_UNKNOWN; }
 
+/**
+ * Owner decision J: a lost safety alert uses an eligible fallback channel. None exists in this
+ * system today (no text-message or other authorised second channel), and none is introduced
+ * here; the record of a lost alert says so in as many words instead of leaving it out.
+ */
+export const NO_FALLBACK_CHANNEL = "none: no fallback channel is configured";
+
 export const OUTCOME_UNKNOWN = "outcome unknown: the provider may have accepted this push";
 
 /**
@@ -632,7 +639,7 @@ export class PushRetryQueue {
       // an operational failure record: the mark on its delivery attempt, and the alarm below.
       const lostAlert = safety && outcome === "failed" && accepted.length === 0 && !DELIBERATE_ENDS.has(reason ?? "");
       const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason,
-        { ...(unknown ? { pushOutcome: "unknown" as const } : evidence), ...(lostAlert ? { operationalFailure: true } : {}) });
+        { ...(unknown ? { pushOutcome: "unknown" as const } : evidence), ...(lostAlert ? { operationalFailure: true, fallbackChannel: NO_FALLBACK_CHANNEL } : {}) });
       // "unfinished": the final write failed and the row is still in processing under this claim.
       // Stale recovery takes it up again and that pass ends it, so an alarm here would be early.
       // Recovery runs on every pass that is not switched off, also while the switch is unreadable.

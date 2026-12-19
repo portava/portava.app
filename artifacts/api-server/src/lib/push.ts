@@ -12,7 +12,7 @@
  * Has zero effect in production because tests never run in the Expo runtime.
  */
 
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { problemForStatus, problemForTicketError, reportPushProviderProblem } from "./pushProviderAlarm.js";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
@@ -155,6 +155,9 @@ export async function sendPushNotification(
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "expo push: non-2xx response");
+      // Owner decision J: refused credentials or a missing endpoint is the provider as a whole. Page.
+      const systemic = problemForStatus(res.status);
+      if (systemic) reportPushProviderProblem(systemic);
       // 429 is a refusal of THIS request, not of the message: nothing was accepted,
       // so sending it again cannot duplicate a push. Other 4xx replies say the
       // request itself is wrong, and repeating it would only be refused again.
@@ -189,6 +192,9 @@ export async function sendPushNotification(
             : undefined,
         }, "expo push: per-token error");
         errors.push({ token, error: errCode, message: errMsg });
+        // Owner decision J: wrong project credentials are not this address's fault. Page (once per cause).
+        const systemic = problemForTicketError(errCode);
+        if (systemic) reportPushProviderProblem(systemic);
       }
     });
 
