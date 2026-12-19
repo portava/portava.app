@@ -351,6 +351,20 @@ describe("handoff payment and payout timing", () => {
     assert.equal(rows(result.body["ineligible"])[0]?.reason, "segment_settlement_review");
     assert.deepEqual(w.store.payments.get(id), payment);
   });
+  it("holds money back for an internal hold too, which the booking itself does not show", async () => {
+    const id = await paidBooking(w);
+    seedBooking(w, { status: "completed", completedAt: "2026-08-20T18:00:00Z", disputeWindowExpiresAt: "2026-08-23T18:00:00Z" });
+    w.clock.now = new Date("2026-09-03T00:00:00Z");
+    const plan = async () => rows((await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08")).body["ineligible"])[0]?.reason;
+    w.store.internalHolds.add(BOOKING);
+    assert.equal(await plan(), "segment_settlement_review");
+    w.store.failNext("internalHold");
+    assert.equal(await plan(), "booking_unreadable", "an unreadable hold is not a free payment");
+    assert.equal(w.store.payments.get(id)!.payoutId, null);
+    w.store.internalHolds.clear();
+    assert.equal(await plan(), undefined);
+    assert.notEqual(w.store.payments.get(id)!.payoutId, null, "without the hold the same payment is planned");
+  });
 });
 
 describe("checkout refusals — every one creates nothing", () => {
@@ -1538,6 +1552,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     ["an open dispute", "carried_forward", async () => { w.fake.control.openDispute(charge().intentRef!, "fraudulent"); await deliverAll(w); }],
     ["a lost dispute", "carried_forward", async () => { const d = w.fake.control.openDispute(charge().intentRef!, "fraudulent"); w.fake.control.resolveDispute(d.disputeRef, "lost"); await deliverAll(w); }],
     ["a Finance review", "segment_settlement_review", async () => { w.store.bookings.set(BOOKING, { ...w.store.bookings.get(BOOKING)!, settlementHold: true }); }],
+    ["an internal hold", "segment_settlement_review", async () => { w.store.internalHolds.add(BOOKING); }],
+    ["an internal hold that cannot be read", "payments_unreadable", async () => { w.store.failNext("internalHold"); }],
     ["a charge that belongs to another payout", "payments_changed", async () => { w.store.payments.set(charge().id, { ...charge(), payoutId: "another" }); }],
     ["payments that cannot be read", "payments_unreadable", async () => { w.store.failNext("listPaymentsForPayout"); }],
     ["refunds that cannot be read", "payments_unreadable", async () => { w.store.failNext("listRefundsForPayment"); }],

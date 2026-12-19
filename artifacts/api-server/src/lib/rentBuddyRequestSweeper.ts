@@ -249,7 +249,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
   try {
   const { data: pendingConfirm } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id")
+    .select("id, traveler_id")
     .eq("status", "completed_pending_traveler_confirmation")
     .lt("dispute_window_expires_at", now);
 
@@ -266,35 +266,18 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       .select("id");
 
     if (!autoCompleteErr) {
-      // Resolve buddy user IDs in one batch for completion notifications.
-      // Wrapped in try/catch (rather than just checking `error`) so that an
-      // actual thrown/rejected lookup — not just a returned DB error — can
-      // never abort the loop below and silence the TRAVELER's notification.
-      const buddyProfileIds = [...new Set(pendingConfirm.map((r: any) => r.buddy_id as string))];
-      const buddyUserIdMap: Record<string, string> = {};
-      try {
-        const { data: buddyProfiles, error: buddyLookupErr } = await serviceClient
-          .from("rent_buddy_profiles")
-          .select("id, user_id")
-          .in("id", buddyProfileIds);
-        if (buddyLookupErr) {
-          logger.error({ err: buddyLookupErr }, "buddy-profile lookup failed during auto-completion — traveler notifications still proceed");
-        } else {
-          for (const bp of buddyProfiles ?? []) {
-            buddyUserIdMap[(bp as any).id] = (bp as any).user_id;
-          }
-        }
-      } catch (err) {
-        logger.error({ err }, "buddy-profile lookup threw during auto-completion — traveler notifications still proceed");
-      }
-
-      // Same rule as phase 1: both parties are told a booking COMPLETED, and
-      // that claim may only be made about bookings this update actually moved.
+      // Both people are told 15 minutes later, like after every other ending. The
+      // update above wrote a row in rab_ending_notices for each booking it moved, in
+      // the same transaction (4406), and lib/rentBuddyEndingNotices.ts sends from it.
+      // Sending from here would make the moment depend on how the booking ended.
+      //
+      // Same rule as phase 1: the event log may only say COMPLETED about bookings
+      // this update actually moved.
       const completedIds = affectedIds(completedRows);
       if (completedIds.size < pendingConfirm.length) {
         logger.warn(
           { selected: pendingConfirm.length, completed: completedIds.size },
-          "auto-completion matched fewer rows than it selected — notifying only the bookings that really completed",
+          "auto-completion matched fewer rows than it selected — recording only the bookings that really completed",
         );
       }
       for (const bk of pendingConfirm) {
@@ -304,11 +287,6 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           from_status: "completed_pending_traveler_confirmation", to_status: "completed",
           metadata: { reason: "dispute_window_expired" },
         });
-        await notifyBookingParty(serviceClient, bk.traveler_id as string, "rent_buddy.booking_completed", bk.id as string);
-        const buddyUserId = buddyUserIdMap[bk.buddy_id as string];
-        if (buddyUserId) {
-          await notifyBookingParty(serviceClient, buddyUserId, "rent_buddy.booking_completed", bk.id as string);
-        }
       }
       autoCompletedCount = completedIds.size;
     }

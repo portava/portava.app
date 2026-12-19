@@ -49,6 +49,7 @@ export const REFERENCE_READS = {
   rab_cash_reports: { booking_id: sc => sc.from('rab_cash_reports').select('booking_id') },
   rab_gap_feedback: { booking_id: sc => sc.from('rab_gap_feedback').select('booking_id') },
   rab_gap_recovery_consents: { booking_id: sc => sc.from('rab_gap_recovery_consents').select('booking_id') },
+  rab_internal_holds: { booking_id: sc => sc.from('rab_internal_holds').select('booking_id') },
   rab_intro_trials: { booking_id: sc => sc.from('rab_intro_trials').select('booking_id') },
   rab_late_rescues: { offer_id: sc => sc.from('rab_late_rescues').select('offer_id'), successor: sc => sc.from('rab_late_rescues').select('successor') },
   rab_meetup_devices: { booking_id: sc => sc.from('rab_meetup_devices').select('booking_id') },

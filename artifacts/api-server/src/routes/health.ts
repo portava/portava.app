@@ -22,7 +22,7 @@ import { getBuildIdentity } from "../lib/buildIdentity.mjs";
 import { getReconcileStatus } from "../lib/inviteSlotReconciler.js";
 import { getSweepStatus as getZombieTokenSweepStatus } from "../lib/zombieTokenSweeper.js";
 import { getSweepStatus as getEventWaitlistSweepStatus } from "../lib/eventWaitlistSweeper.js";
-import { getSweepStatus as getBuddyRequestSweepStatus } from "../lib/rentBuddyRequestSweeper.js";
+import { getSweepStatus as getBuddyRequestSweepStatus } from "../lib/rentBuddyRequestSweeper.js"; import { getEndingNoticeStatus } from "../lib/rentBuddyEndingNotices.js";
 import { getSweeperStatus as getInviteSlotSweeperStatus } from "../lib/inviteSlotSweeper.js";
 import { callSweepFailureState } from "../lib/callSweepScheduler.js";
 import { getLiveShareSweepStatus } from "../server/trips/projectionWorkers/tripCrewLiveShareScheduler.js";
@@ -406,7 +406,7 @@ function schedulerReports(): JobReport[] {
     lastSuccessAt: null,
     consecutiveFailures: waitlist.consecutiveFailures,
   });
-
+  const endings = getEndingNoticeStatus(); reports.push({ job: "rentBuddyEndingNotices", status: classify(endings), lastRunAt: endings.lastRunAt, lastSuccessAt: null, consecutiveFailures: endings.consecutiveFailures }); // 4406
   const buddy = getBuddyRequestSweepStatus();
   reports.push({
     job: "rentBuddyRequestSweeper",

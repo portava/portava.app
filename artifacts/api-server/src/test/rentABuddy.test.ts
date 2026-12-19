@@ -4140,12 +4140,10 @@ describe("Rent a Buddy — grace-period sweep: no_show_pending → disputed", ()
     );
   });
 
-  it("still sends the TRAVELER's auto-completion notification when the buddy-profile lookup errors", async () => {
-    // The auto-complete step resolves buddy_id -> user_id via a batch lookup
-    // against rent_buddy_profiles purely to notify the BUDDY side. If that
-    // lookup itself returns a DB error, the traveler's own notification must
-    // still fire — a buddy-ID resolution failure must never silence the
-    // traveler side.
+  it("auto-completes when the buddy profile cannot be read, and tells nobody at that moment", async () => {
+    // The sweep no longer needs the profile: both people are told 15 minutes
+    // later from the row the database writes with the completion (4406), and a
+    // failed read there is tried again (lib/rentBuddyEndingNotices.ts).
     const client = withVerifiedBookingParties(makeClient(USER_ID), "everyone");
     _setTestClient(client as any, false);
     _setTestServiceClient(client as any);
@@ -4184,24 +4182,8 @@ describe("Rent a Buddy — grace-period sweep: no_show_pending → disputed", ()
       "booking must still be promoted to completed when the buddy-profile lookup errors",
     );
 
-    // The traveler's notification must still have fired. notifyBookingParty
-    // is fire-and-forget (a void async IIFE that starts with dynamic imports),
-    // so poll with a bounded deadline instead of a single setImmediate flush —
-    // under full-suite CPU load the dynamic import can straddle one tick.
-    const deadline = Date.now() + 5000;
-    let travelerNotified = false;
-    while (!travelerNotified && Date.now() < deadline) {
-      const notifications = (state as any).notifications ?? [];
-      travelerNotified = notifications.some(
-        (n: any) => n.user_id === USER_ID && n.event_type === "rent_buddy.booking_completed",
-      );
-      if (!travelerNotified) await new Promise((r) => setTimeout(r, 25));
-    }
-    assert.equal(
-      travelerNotified,
-      true,
-      "traveler auto-completion notification must fire even when the buddy-profile lookup errors",
-    );
+    await new Promise((ok) => setTimeout(ok, 100));
+    assert.deepEqual((state as any).notifications ?? [], []);
   });
 });
 
@@ -4493,50 +4475,20 @@ describe("Rent a Buddy — message payload: booking_id and sender_id correctness
     assert.equal(cardBody.status, "in_progress");
   });
 
-  it("complete (traveler path): milestone and card carry traveler sender_id and correct booking_id", async () => {
-    setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
-    // Traveler completes (no buddy profile for USER_ID) → isBuddyCompleting = false
-    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`);
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-
-    const msgs: any[] = (state as any).messages ?? [];
-
-    const milestone = msgs.find((m: any) => m.subtype === "rent_buddy_completed");
-    assert.ok(milestone, "expected rent_buddy_completed milestone in state.messages");
-    assert.equal(milestone.sender_id, USER_ID, "complete milestone sender_id must be the traveler (actor), not blank or swapped");
-    assert.equal(milestone.msg_type, "system");
-    assert.equal(milestone.body, "Booking completed — hope you had a great time!");
-
-    const card = msgs.find((m: any) => m.subtype === "booking_status_completed");
-    assert.ok(card, "expected booking_status_completed card in state.messages");
-    assert.equal(card.sender_id, USER_ID, "complete card sender_id must be the traveler (actor)");
-    assert.equal(card.msg_type, "booking_card");
-    const cardBody = JSON.parse(card.body);
-    assert.equal(cardBody.booking_id, BOOKING_ID, "card body booking_id must match the booking");
-    assert.equal(cardBody.status, "completed");
-  });
-
-  it("complete (buddy path): milestone and card carry buddy sender_id and pending-confirmation subtypes", async () => {
-    setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
-    // Buddy (BUDDY_USER) completes — buddy_id on the booking matches their profile → isBuddyCompleting = true
-    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`, undefined, BUDDY_TOKEN);
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-
-    const msgs: any[] = (state as any).messages ?? [];
-
-    const milestone = msgs.find((m: any) => m.subtype === "rent_buddy_pending_confirmation");
-    assert.ok(milestone, "expected rent_buddy_pending_confirmation milestone in state.messages — not rent_buddy_completed");
-    assert.equal(milestone.sender_id, BUDDY_USER, "pending-confirmation milestone sender_id must be the buddy (actor), not blank or swapped");
-    assert.equal(milestone.msg_type, "system");
-
-    const card = msgs.find((m: any) => m.subtype === "booking_status_completed_pending_traveler_confirmation");
-    assert.ok(card, "expected booking_status_completed_pending_traveler_confirmation card in state.messages — not booking_status_completed");
-    assert.equal(card.sender_id, BUDDY_USER, "pending-confirmation card sender_id must be the buddy (actor)");
-    assert.equal(card.msg_type, "booking_card");
-    const cardBody = JSON.parse(card.body);
-    assert.equal(cardBody.booking_id, BOOKING_ID, "card body booking_id must match the booking");
-    assert.equal(cardBody.status, "completed_pending_traveler_confirmation", "card body status must be completed_pending_traveler_confirmation — not completed");
-  });
+  // Who completes decides the status. The message, the card, their sender and the
+  // notice come 15 minutes later (lib/rentBuddyEndingNotices.ts) and are checked on
+  // the real schema in src/test/db/rentBuddySafetyExitParity.db.test.ts.
+  for (const [name, token, status] of [["traveler", undefined, "completed"], ["buddy", BUDDY_TOKEN, "completed_pending_traveler_confirmation"]] as const) {
+    it(`complete (${name} path): the booking is ${status}, and nobody is told at that moment`, async () => {
+      setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });
+      const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/complete`, undefined, ...(token ? [token] : []));
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.status, status);
+      await new Promise((ok) => setTimeout(ok, 100));
+      assert.deepEqual((state as any).messages ?? [], []);
+      assert.deepEqual((state as any).notifications ?? [], []);
+    });
+  }
 
   it("dispute: milestone and card carry traveler sender_id and correct booking_id", async () => {
     setupState({ bookings: { [BOOKING_ID]: baseBooking("in_progress") } });

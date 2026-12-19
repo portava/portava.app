@@ -266,6 +266,11 @@ export interface WebhookEventReceipt {
 
 export interface BookingPaymentStore {
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
+  /**
+   * Is this booking's money held where only administrators can see it (rab_internal_holds, 4406)?
+   * Payouts ask. Nothing that a person of the booking can read, or be refused by, may ask.
+   */
+  internalHold(bookingId: string): Promise<Read<boolean>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
   setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed", expectedStatus?: string): Promise<Write>;
 

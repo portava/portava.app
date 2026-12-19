@@ -41,7 +41,7 @@
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord } from "./model.js";
+import type { BookingForPayment, BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -158,7 +158,7 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
     const booking = await deps.store.loadBooking(p.bookingId);
     const refunds = await deps.store.listRefundsForPayment(p.id);
     if (!booking.ok || !booking.value || !refunds.ok) return "payments_unreadable";
-    if (booking.value.settlementHold) return "segment_settlement_review";
+    const held = await reviewOf(deps, p.bookingId, booking.value); if (held) return held === "unreadable" ? "payments_unreadable" : held;
     if (refundUnbooked(p, refunds.value)) return "refund_pending";
     const amount = await available(deps, p);
     if (amount === null) return "payments_unreadable";
@@ -227,7 +227,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     const b = await deps.store.loadBooking(p.bookingId);
     if (!b.ok || !b.value) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const booking = b.value;
-    if (booking.settlementHold) { ineligible.push({ paymentId: p.id, reason: "segment_settlement_review" }); continue; }
+    const held = await reviewOf(deps, p.bookingId, booking); if (held) { ineligible.push({ paymentId: p.id, reason: held === "unreadable" ? "booking_unreadable" : held }); continue; }
     if (!booking.completedAt) { ineligible.push({ paymentId: p.id, reason: "not_completed" }); continue; }
     if (Date.parse(booking.completedAt) >= bounds.endExclusive.getTime()) { ineligible.push({ paymentId: p.id, reason: "completed_after_period" }); continue; }
     if (!booking.disputeWindowExpiresAt) { ineligible.push({ paymentId: p.id, reason: "finalisation_unknown" }); continue; }
@@ -500,4 +500,11 @@ export async function resolvePayout(deps: PaymentSliceDeps, id: string, actor: s
   }
   const unsettled = await settlePayout(deps, id);
   return unsettled ? refusal(503, unsettled.unresolved, unsettled.detail) : outcome(200, { payoutId: id, state });
+}
+
+/** Is Finance still looking at this booking: in the review both people see, or in a hold that only administrators see (4406)? */
+async function reviewOf(deps: PaymentSliceDeps, bookingId: string, booking: BookingForPayment): Promise<"segment_settlement_review" | "unreadable" | null> {
+  if (booking.settlementHold) return "segment_settlement_review";
+  const internal = await deps.store.internalHold(bookingId);
+  return !internal.ok ? "unreadable" : internal.value ? "segment_settlement_review" : null;
 }

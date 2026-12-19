@@ -821,7 +821,7 @@ export async function emitBookingMilestone(
   bookingId: string,
   actorId: string,
   subtype: string,
-  body: string,
+  body: string, id?: string, // a fixed id, so that a delivery that is tried again cannot write it twice (lib/rentBuddyEndingNotices.ts)
 ): Promise<void> {
   try {
     const { data: bk, error: readErr } = await client
@@ -842,7 +842,7 @@ export async function emitBookingMilestone(
     // are separated rather than sharing one `if (!threadId)`.
     if (!threadId) return;
     const { error: insertErr } = await client.from("messages").insert({
-      thread_id: threadId,
+      ...(id ? { id } : {}), thread_id: threadId,
       sender_id: actorId,
       body,
       msg_type: "system",
@@ -866,7 +866,7 @@ export async function emitBookingCard(
   client: any,
   bookingId: string,
   actorId: string,
-  newStatus: string,
+  newStatus: string, id?: string,
 ): Promise<void> {
   try {
     const { data: bk, error: readErr } = await client
@@ -897,7 +897,7 @@ export async function emitBookingCard(
       safety_reminder: "Always meet in public places. Share your itinerary with someone you trust.",
     });
     const { error: insertErr } = await client.from("messages").insert({
-      thread_id: threadId,
+      ...(id ? { id } : {}), thread_id: threadId,
       sender_id: actorId,
       body: cardBody,
       msg_type: "booking_card",
@@ -3717,8 +3717,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     event: isBuddyCompleting ? "buddy_marked_complete" : "completed",
     from_status: "in_progress", to_status: finalStatus,
     metadata: isBuddyCompleting ? { disputeWindowH, disputeWindowExpiresAt } : {},
-  }); await settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus, nowMs }); return res.json({ ok: true, status: finalStatus }); });
-/** Everything that follows a session's end, for /complete and for the safety exit alike: one copy, so the other person cannot tell the two apart. */ async function settleEndedSession({ serviceClient, booking, bookingId, auth, isBuddyCompleting, disputeWindowH, finalStatus, nowMs }: EndedSession): Promise<void> {
+  });
+  await settleEndedSession({
+    serviceClient, booking, bookingId, auth, isBuddyCompleting: !!isBuddyCompleting, disputeWindowH, finalStatus,
+  });
+  return res.json({ ok: true, status: finalStatus });
+});
+
+/**
+ * Everything that follows a session's end at once, for /complete and for the
+ * safety exit alike: one copy, so the other person cannot tell the two apart.
+ *
+ * It must never learn how the session ended. `EndedSession` has no such field,
+ * and the one difference between its callers is that /complete waits for it.
+ * What is sent to the two people is not here: it waits 15 minutes, see below.
+ *
+ * Not affected by that wait, because they keep somebody safe or answer the person
+ * who pressed the button: the alert to the administrators (storeSafetyAlert, before
+ * this is called), Safe Return, and the response of the route.
+ *
+ * Every step is safe to lose on its own. None of them may fail the booking.
+ */
+async function settleEndedSession({ serviceClient, booking, bookingId, auth }: EndedSession): Promise<void> {
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
   const { data: profRow } = await serviceClient
     .from("rent_buddy_profiles")
@@ -3757,14 +3777,25 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     });
   }
 
-  if (isBuddyCompleting) {
-    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_pending_confirmation",
-      `Session finished! Traveler has ${disputeWindowH}h to review or raise a dispute.`)
-      .then(() => emitBookingCard(serviceClient, bookingId, auth.user.id, "completed_pending_traveler_confirmation")); // after the message, always: the order must not depend on how the session ended
-  } else {
-    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_completed", "Booking completed — hope you had a great time!")
-      .then(() => emitBookingCard(serviceClient, bookingId, auth.user.id, "completed"));
-  }
+  // NOTHING IS SENT HERE. A message or a push that arrives in the second the
+  // session ends tells the other person that somebody just pressed a button, and
+  // they may still be standing next to each other. The database has written a row
+  // in rab_ending_notices in the transaction that ended the session (4406), and
+  // lib/rentBuddyEndingNotices.ts sends from it when it is 15 minutes old:
+  //
+  //   how it ends                         status it reaches     told after 15 minutes
+  //   traveller: /complete or safety exit completed             the Buddy; chat archived
+  //   Buddy: /complete or safety exit     waits for traveller   the traveller
+  //   /traveler-confirm                   completed             the Buddy; chat archived
+  //   the sweep, after 24 hours           completed             both
+  //
+  // The row says which status was reached and never how, so the sending cannot
+  // treat a safety exit differently. Do not send from this function, and do not
+  // send from the routes that call it.
+  //
+  // What the two can see at once when they open the app themselves is the same
+  // after every ending: the status, the time, the count on the Buddy's profile,
+  // the booking's event log, and the stamps below.
 
   // Await invalidation before response — active_booking state changed for both parties
   const scComplete = getServiceClient();
@@ -3780,32 +3811,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
   }
 
   // Fire-and-forget: award first_buddy_booking (traveler) and first_buddy_hosted (buddy).
+  // The notices about them wait with everything else.
+  //
+  // The stamps themselves are on the passport at once, after every ending alike.
+  // The person who ENDS the session gets first_buddy_booking, also when that is
+  // the Buddy, and then the traveller gets none. That was so before and is the
+  // same for both endings; it is not decided here.
+  //
+  // A server that stops in this moment loses the stamps, as before. Awarding is
+  // safe to repeat (one live stamp for each person, definition and booking), but
+  // nothing repeats it.
   void (async () => {
     try {
       const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
-      const { NotificationService } = await import("../services/notifications/NotificationService.js");
-      const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
       const sc = getServiceClient();
       if (!sc) return;
 
-      const travelerResult = await awardStamp(sc, {
+      await awardStamp(sc, {
         userId:        auth.user.id,
         definitionSlug: "first_buddy_booking",
         sourceType:    "rent_buddy",
         sourceId:      bookingId,
       });
-      if (travelerResult.awarded) {
-        const notifSvc    = new NotificationService(sc);
-        const notifRouter = new NotificationRouter(sc);
-        const row = await notifSvc.create({
-          userId:     auth.user.id,
-          eventType:  "passport.stamp_earned",
-          sourceType: "rent_buddy",
-          sourceId:   bookingId,
-          params:     { location: "Rent a Buddy" },
-        });
-        if (row) await notifRouter.route(row);
-      }
 
       if (buddyUserId) {
         const bookingCategory: string = (booking as any).category ?? "";
@@ -3821,62 +3848,35 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
         // food_guide: completed a food & dining session
         if (bookingCategory === "food" || bookingCategory === "food_dining") buddyAwards.push({ slug: "food_guide" });
 
-        const buddySettled = await Promise.allSettled(
+        await Promise.allSettled(
           buddyAwards.map(({ slug }) =>
             awardStamp(sc, {
               userId:        buddyUserId,
               definitionSlug: slug,
               sourceType:    "rent_buddy",
               sourceId:      bookingId,
-            }).then((r) => ({ slug, ...r })),
+            }),
           ),
         );
-
-        const awardedBuddySlugs = buddySettled
-          .filter((r) => r.status === "fulfilled" && (r as any).value.awarded)
-          .map((r) => (r as any).value.slug as string);
-
-        if (awardedBuddySlugs.length > 0) {
-          const notifSvc    = new NotificationService(sc);
-          const notifRouter = new NotificationRouter(sc);
-          const row = await notifSvc.create({
-            userId:     buddyUserId,
-            eventType:  "passport.stamp_earned",
-            sourceType: "rent_buddy",
-            sourceId:   bookingId,
-            params: { stamps: awardedBuddySlugs.join(","), count: String(awardedBuddySlugs.length) },
-          });
-          if (row) await notifRouter.route(row);
-        }
       }
-    } catch {}
+    } catch (err) {
+      // The session has ended all the same. Without this line a lost stamp left no trace.
+      logger.warn({ err, bookingId }, "the stamps of a completed booking were not all awarded");
+    }
   })();
 
-  // Push notification to the other party
-  if (isBuddyCompleting) {
-    await notifyBookingParty(scComplete, (booking as any).traveler_id as string,
-      "rent_buddy.booking_pending_confirmation", bookingId);
-  } else {
-    if (buddyUserId) {
-      await notifyBookingParty(scComplete, buddyUserId, "rent_buddy.booking_completed", bookingId);
-    }
-  }
-
-  // Archive the booking thread only when the booking is fully completed (not pending confirmation).
-  // For pending confirmation, the thread stays open so traveler can dispute or confirm.
-  const bothStayConnected = !!((booking as any).stay_connected_traveler && (booking as any).stay_connected_buddy);
-
-  if (finalStatus === "completed" && !bothStayConnected) {
-    const telegraphThreadId2: string | null = (booking as any).telegraph_thread_id ?? null;
-    if (telegraphThreadId2) {
-      const archiveNow = new Date(nowMs).toISOString();
-      await serviceClient
-        .from("message_thread_members")
-        .update({ archived_at: archiveNow })
-        .eq("thread_id", telegraphThreadId2)
-        .is("archived_at", null);
-    }
-  }
+  // The chat is archived with the notice, for both at the same moment, and only
+  // when the booking is fully completed: while the traveller may still confirm or
+  // dispute, it stays open. Archiving it here moved the chat out of the other
+  // person's inbox in the second somebody left.
+  //
+  // A booking in a service plan has three more effects. They belong to the
+  // database, in the same transaction (rab_plan_end_segment, 4209 and 4406):
+  //   - the served time is recorded in rab_served_segments;
+  //   - a session that ended before its booked time is put under review, and the
+  //     Buddy leaves the plan's chat. This follows from the time alone;
+  //   - money that is held because of a safety exit is recorded in
+  //     rab_internal_holds, for administrators. Nobody else may read it.
   // /complete waits for this and then answers; /safety/end-early answers without waiting.
 }
 
@@ -5366,7 +5366,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
       error: "invalid_transition",
       message: "The booking changed state. Refresh and try again.",
     });
-  } const alertId = exitAlertId(bookingId, auth.user.id); exitsBeingStored.add(alertId); recordSafetyExit({ serviceClient, booking, bookingId, auth, isBuddyCompleting: party.isBuddy, disputeWindowH, finalStatus, nowMs }, disputeWindowExpiresAt, req.log); // not awaited: the exit never waits for what the other person is told
+  } const alertId = exitAlertId(bookingId, auth.user.id); exitsBeingStored.add(alertId); recordSafetyExit({ serviceClient, booking, bookingId, auth, isBuddyCompleting: party.isBuddy, disputeWindowH, finalStatus }, disputeWindowExpiresAt, req.log); // not awaited: the exit never waits for what the other person is told
 
   // The safety event is the point of this endpoint, so it is written even if the
   // audit row fails.
@@ -8868,7 +8868,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
   const { bookingId } = req.params;
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("traveler_id, buddy_id, status, telegraph_thread_id, stay_connected_traveler, stay_connected_buddy")
+    .select("traveler_id, status")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -8920,32 +8920,32 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
     from_status: "completed_pending_traveler_confirmation", to_status: "completed", metadata: {},
   });
 
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_completed",
-    "Confirmed — booking complete! Thank you for using Rent a Buddy.");
-
-  // Notify buddy
-  const { data: bProf } = await serviceClient
-    .from("rent_buddy_profiles")
-    .select("user_id")
-    .eq("id", (booking as any).buddy_id)
-    .maybeSingle();
-  const buddyUserIdConfirm: string = (bProf as any)?.user_id ?? "";
-  if (buddyUserIdConfirm) {
-    await notifyBookingParty(getServiceClient(), buddyUserIdConfirm, "rent_buddy.booking_completed", bookingId);
-  }
-
-  // Archive thread
-  const bothStayConnected3 = !!((booking as any).stay_connected_traveler && (booking as any).stay_connected_buddy);
-  if (!bothStayConnected3) {
-    const threadId3: string | null = (booking as any).telegraph_thread_id ?? null;
-    if (threadId3) {
-      await serviceClient
-        .from("message_thread_members")
-        .update({ archived_at: now })
-        .eq("thread_id", threadId3)
-        .is("archived_at", null);
-    }
-  }
+  // NOTHING IS SENT HERE, as after every other ending (see settleEndedSession).
+  // Until 4406 the message, the notice and the archiving followed at once.
+  // The compare-and-set above has written a row in rab_ending_notices in its own
+  // transaction (4406). Fifteen minutes later lib/rentBuddyEndingNotices.ts reads
+  // the booking again and, if it is still completed:
+  //
+  //   - writes "Confirmed — booking complete!" in the booking's chat;
+  //   - tells the Buddy that the booking is completed;
+  //   - archives the chat for both, unless both chose to stay connected. That
+  //     choice is read at that moment, so one made in the meantime counts.
+  //
+  // It recognises a confirmation by the `traveler_confirmed` event written above.
+  // Without that event the booking looks as if its 24 hours had run out, and both
+  // people get the plain "Booking completed" notice instead.
+  //
+  // If the booking is disputed, or an administrator takes the completion back,
+  // within those 15 minutes, nothing is sent at all.
+  //
+  // The person who confirmed gets their answer now, from this response. Their own
+  // copy of the chat is archived with the Buddy's, 15 minutes later, and no longer
+  // at once: one moment for both, and one place that archives.
+  //
+  // To change what is sent or when, change that file and the 15 minutes in
+  // rab_ending_notices.available_at. The test that plays every ending and compares
+  // what the other person can read or receive is
+  // src/test/db/rentBuddySafetyExitParity.db.test.ts.
 
   await invalidateCompassCache(getServiceClient(), auth.user.id, "booking_confirm");
   return res.json({ ok: true });
@@ -9654,7 +9654,6 @@ type EndedSession = {
   isBuddyCompleting: boolean;
   disputeWindowH: number;
   finalStatus: string;
-  nowMs: number;
 };
 
 /**

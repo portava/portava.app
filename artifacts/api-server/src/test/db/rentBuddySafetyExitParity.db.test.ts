@@ -15,9 +15,11 @@
  * schema) are real; PostgREST is postgrestSqlBridge. All data is synthetic, and
  * any request to another computer is refused.
  *
- * NOT covered: an appointment in a service plan. There the safety flag alone
- * holds the payment and takes the Buddy out of the chat (the database function
- * rab_plan_end_segment). That is a decision about money and is left as it is.
+ * Owner, 2026-12-19: everything that reaches the other person by itself goes out 15
+ * minutes after EVERY ending, and an appointment in a service plan looks the same
+ * too. So each story is compared twice, at once and after the 15 minutes, with and
+ * without a service plan, before and after the booked time is over. The 15 minutes
+ * are read from the row the database wrote and then shortened in the database.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -29,8 +31,12 @@ import express from "express";
 import pg from "pg";
 import { specAliasRewrite } from "../../lib/specAliasRewrite.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
+import { sendDueEndingNotices } from "../../lib/rentBuddyEndingNotices.js";
+import { runBuddyRequestSweep } from "../../lib/rentBuddyRequestSweeper.js";
+import { planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.js";
+import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
-import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.js";
+import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 type Row = Record<string, any>;
@@ -60,10 +66,12 @@ async function quiet(ms = 150): Promise<void> {
   while (running > 0 || Date.now() - lastWork < ms) await new Promise((ok) => setTimeout(ok, 20));
 }
 
-let server: Server, origin: string;
+let server: Server, origin: string, bridge: Bridge;
 let reads: string[] = [];
 let writes: Array<[string, string]> = [];
 const people: Record<string, string> = {};
+/** The three people of the story that is being told. */
+let ours: string[] = [];
 const realFetch = globalThis.fetch;
 const realHttps = https.request;
 
@@ -82,10 +90,18 @@ before(async () => {
   globalThis.fetch = ((input: any, init?: any) =>
     String(input?.url ?? input).startsWith(origin) ? realFetch(input, init) : Promise.reject(new Error("no other computer"))) as typeof fetch;
   https.request = (() => { throw new Error("no other computer"); }) as any;
-  const bridge = makeBridge(engine, { url: "https://safety-exit.invalid", tokens: () => people });
+  bridge = makeBridge(engine, { url: "https://safety-exit.invalid", tokens: () => people });
   bridge.faults.push(({ method, target, params }) =>
     method === "GET" && target === "feature_flags" && params.get("flag") === "eq.rent_buddy_enabled"
       ? { status: 200, body: [{ flag: "rent_buddy_enabled", enabled: true }] } : null);
+  // "People you may know" shows ten people of the whole database, in an order made from their ids.
+  // The people other suites left behind would push ours out, so it chooses among ours.
+  bridge.faults.push(({ method, target, params }) => {
+    if (method === "GET" && target === "profiles" && params.get("select") === "id" && params.get("account_status") === "in.(active)") params.append("id", `in.(${ours.join(",")})`);
+    // So do the lists of Buddies, which are counted and cut into pages.
+    if (target === "rent_buddy_profiles" && (method === "GET" || method === "HEAD") && !params.has("id") && !params.has("user_id")) params.append("user_id", `in.(${ours.join(",")})`);
+    return null;
+  });
   _setTestServiceClient(bridge.client);
   const { default: api } = await import("../../routes/index.js");
   const walk = (router: any) => {
@@ -112,6 +128,7 @@ before(async () => {
 });
 
 after(async () => {
+  for (const w of [...left]) forget(w);
   if (!HAVE_DB) return;
   await quiet();
   server.closeAllConnections();
@@ -123,9 +140,17 @@ after(async () => {
 });
 
 /** Removes a finished story, so that the lists of all Buddies and all people show only the next one. */
+const left = new Set<World>(); // a test that fails must not leave its people behind for the next comparison
 function forget(w: World): void {
+  left.delete(w);
   const who = `'${w.traveler}','${w.buddy}','${w.stranger}'`;
   exec([
+    // The records of a service plan are kept on purpose, so the tables are cleared without their guards.
+    "SET LOCAL session_replication_role = replica;",
+    ...["rab_finance_followups", "rab_segment_settlements", "rab_segment_decisions", "rab_cash_reports", "rab_internal_holds", "rab_served_segments", "rab_service_members", "rent_buddy_booking_payments", "rab_ending_notices"]
+      .map((t) => `DELETE FROM public.${t} WHERE booking_id='${w.booking}';`),
+    `DELETE FROM public.rab_service_plans WHERE anchor='${w.booking}';`,
+    "SET LOCAL session_replication_role = origin;",
     `DELETE FROM public.message_threads WHERE id='${w.thread}';`,
     // These keep their booking: no cascade, on purpose.
     ...["rent_buddy_safety_events", "rent_buddy_support_reports", "rent_buddy_policy_flags"].map((t) => `DELETE FROM public.${t} WHERE booking_id='${w.booking}';`),
@@ -146,16 +171,22 @@ async function call(who: string | null, method: string, path: string, body?: unk
   return { status: res.status, text: await res.text() };
 }
 
-async function makeWorld(): Promise<World> {
+/** `plan`: the booking is a date of a service plan. `over`: its three booked hours are over. */
+interface Shape { plan?: boolean; over?: boolean }
+async function makeWorld({ plan, over }: Shape = {}): Promise<World> {
   const traveler = seedUser("exittraveler"), buddy = seedUser("exitbuddy"), stranger = seedUser("exitstranger");
   const profile = randomUUID(), booking = randomUUID(), thread = randomUUID(), city = `Testville${booking.slice(0, 8)}`;
-  for (const id of [traveler, buddy, stranger]) people[id] = id;
+  ours = [traveler, buddy, stranger];
+  for (const id of ours) people[id] = id;
   exec(`SET LOCAL session_replication_role = replica;
     INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,status,admin_status,completed_count) VALUES('${profile}','${buddy}','Synthetic Buddy','${city}','active','active',4);
     INSERT INTO public.message_threads(id,thread_type,created_by) VALUES('${thread}','direct','${buddy}');
     INSERT INTO public.message_thread_members(thread_id,user_id) VALUES('${thread}','${traveler}'),('${thread}','${buddy}');
     INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,start_time,duration_h,group_size,city,category,total_usd,cash_balance_usd,payment_mode,status,telegraph_thread_id,started_at,created_at,updated_at)
-    VALUES('${booking}','${profile}','${traveler}',CURRENT_DATE,'10:00',3,1,'${city}','food',60,40,'deposit_plus_cash','in_progress','${thread}',now()-interval '1 hour',now()-interval '1 day',now()-interval '1 hour');`, { single: true });
+    VALUES('${booking}','${profile}','${traveler}',CURRENT_DATE,'10:00',3,1,'${city}','food',60,40,'deposit_plus_cash','in_progress','${thread}',now()-interval '${over ? 4 : 1} hour',now()-interval '1 day',now()-interval '1 hour');
+    ${!plan ? "" : `UPDATE public.rent_buddy_bookings SET rab_quote_version=1, rab_starts_at=started_at, rab_zone='UTC', reviewed_total_minor=6000 WHERE id='${booking}';
+    INSERT INTO public.rab_service_plans(id,traveler,kind,anchor,state,initial_occurrences) VALUES('${booking}','${traveler}','team','${booking}','applied',ARRAY['${booking}'::uuid]);
+    INSERT INTO public.rab_service_members VALUES('${booking}','${booking}','date');`}`, { single: true });
   const handles = rows<Row>(`SELECT id, handle FROM public.profiles WHERE id IN ('${traveler}','${buddy}','${stranger}')`);
   const handle = (id: string) => handles.find((r) => r.id === id)!.handle as string;
   const world: World = {
@@ -163,6 +194,7 @@ async function makeWorld(): Promise<World> {
     names: [[traveler, "<traveler>"], [buddy, "<buddy>"], [stranger, "<stranger>"], [profile, "<profile>"], [booking, "<booking>"], [thread, "<thread>"],
       [city, "<city>"], [city.toLowerCase(), "<city>"], [handle(traveler), "<traveler handle>"], [handle(buddy), "<buddy handle>"], [handle(stranger), "<stranger handle>"]],
   };
+  left.add(world);
   // Made on first use, which two reads side by side would both try.
   for (const who of [traveler, buddy, stranger]) await call(who, "GET", "/api/me/preferences");
   return world;
@@ -214,13 +246,18 @@ async function everythingReadBy(w: World, who: string | null, about: string[]): 
       if (path.startsWith("/me/buddy-bookings")) paths.add("/api/ME/buddy-bookings");
     }
   }
-  const queue = [...paths];
+  // The export counts the settings rows that some of the other reads create, so it is read when they are there.
+  const EXPORT = "/api/me/export";
+  const queue = [...paths].filter((p) => p !== EXPORT);
+  const read = async (path: string) => {
+    const r = await call(who, "GET", path);
+    seen[even(w, path)] = `${r.status} ${even(w, LISTS_EVERYBODY.test(path.slice(4)) ? onlyOurs(w, r.text) : r.text)}`;
+  };
   await Promise.all(Array.from({ length: 6 }, async () => {
-    for (let path = queue.shift(); path; path = queue.shift()) {
-      const r = await call(who, "GET", path);
-      seen[even(w, path)] = `${r.status} ${even(w, LISTS_EVERYBODY.test(path.slice(4)) ? onlyOurs(w, r.text) : r.text)}`;
-    }
+    for (let path = queue.shift(); path; path = queue.shift()) await read(path);
   }));
+  await quiet();
+  if (paths.has(EXPORT)) await read(EXPORT);
   await quiet();
   return seen;
 }
@@ -248,10 +285,21 @@ async function everyButton(w: World, who: string, other: string): Promise<string
   return answers;
 }
 
+/** The 15 minutes are over for this booking: what is due is sent, as the server does every few seconds. */
+async function waited(w: World): Promise<void> {
+  exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
+  const pass = await sendDueEndingNotices(bridge.client);
+  assert.equal(pass.failed, 0);
+  await quiet();
+}
+const waiting = (w: World) => rows<Row>(`SELECT n.*, extract(epoch FROM n.available_at-b.completed_at)::int AS after_s FROM public.rab_ending_notices n JOIN public.rent_buddy_bookings b ON b.id=n.booking_id WHERE b.id='${w.booking}' ORDER BY n.from_session DESC`);
+const noticesOf = (userId: string) => rows<Row>(`SELECT event_type FROM public.notifications WHERE user_id='${userId}' ORDER BY event_type`).map((n) => n.event_type as string);
+const messagesIn = (w: World) => rows<Row>(`SELECT subtype FROM public.messages WHERE thread_id='${w.thread}' ORDER BY created_at, id`).map((m) => m.subtype as string);
+
 type Person = "traveler" | "buddy";
 /** Everything everybody else can read or be refused, after a session of this history. */
-async function story(ender: Person, signals: string[], ending: "complete" | "safety/end-early") {
-  const w = await makeWorld();
+async function story(ender: Person, signals: string[], ending: "complete" | "safety/end-early", shape: Shape = {}) {
+  const w = await makeWorld(shape);
   const me = w[ender], other = ender === "traveler" ? w.buddy : w.traveler;
   const on = (p: string) => `/api/rent-a-buddy/bookings/${w.booking}/${p}`;
   for (const signal of signals) assert.equal((await call(me, "POST", on(signal), { details: "he would not let me leave" })).status, 200);
@@ -259,10 +307,16 @@ async function story(ender: Person, signals: string[], ending: "complete" | "saf
   assert.equal(ended.status, 200, ended.text);
   await quiet();
   const both = [w.traveler, w.buddy];
-  const seen: Record<string, unknown> = { "the other person": await everythingReadBy(w, other, [me]) };
+  const seen: Record<string, unknown> = { "the other person, at once": await everythingReadBy(w, other, [me]) };
+  // What a message or a notice would have shown, also where no route reads it.
+  seen["sent at once"] = { notices: noticesOf(other).join(), messages: messagesIn(w).join(), waiting: JSON.stringify(waiting(w).map((n) => [n.ended_status, n.from_session, Math.abs(n.after_s - 900) <= 5])) };
+  await waited(w);
+  seen["sent after 15 minutes"] = { notices: noticesOf(other).join(), messages: messagesIn(w).join(), waiting: JSON.stringify(waiting(w)) };
+  seen["the other person"] = await everythingReadBy(w, other, [me]);
   seen["a stranger"] = await everythingReadBy(w, w.stranger, both);
   seen["a signed-out visitor"] = await everythingReadBy(w, null, both);
   seen["the other person's buttons"] = await everyButton(w, other, me);
+  await waited(w); // the traveller's confirmation, which is one of the buttons
   seen["the other person, afterwards"] = await everythingReadBy(w, other, [me]);
   forget(w);
   return seen as Record<string, Record<string, string>>;
@@ -289,6 +343,11 @@ describe("a session ended through the safety exit, and one completed normally", 
       it("the comparison looks at what it should", () => {
         const theirs = ordinary["the other person"]!, status = ender === "traveler" ? "completed" : "completed_pending_traveler_confirmation";
         assert.match(theirs["/api/buddy-bookings/<booking>"]!, new RegExp(`^200 .*"status":"${status}"`));
+        const first = ordinary["the other person, at once"]!;
+        assert.match(first["/api/buddy-bookings/<booking>"]!, new RegExp(`^200 .*"status":"${status}"`), "the status itself is not delayed");
+        assert.doesNotMatch(JSON.stringify(first), /Booking completed|Session finished|booking_card|rent_buddy\.booking_|passport\.stamp_earned/);
+        assert.deepEqual(ordinary["sent at once"], { notices: "", messages: "", waiting: JSON.stringify([[status, true, true]]) });
+        assert.equal(ordinary["sent after 15 minutes"]!.waiting, "[]");
         assert.match(theirs["/api/threads/<thread>/messages"]!, ender === "traveler" ? /Booking completed/ : /Session finished!/);
         assert.match(theirs["/api/threads/<thread>/messages"]!, /booking_card/);
         assert.match(theirs["/api/me/notifications"]!, ender === "traveler" ? /rent_buddy\.booking_completed/ : /rent_buddy\.booking_pending_confirmation/);
@@ -310,6 +369,17 @@ describe("a session ended through the safety exit, and one completed normally", 
           assert.deepEqual(differences(ordinary, await story(ender, signals, "safety/end-early")), []);
         });
       }
+      for (const [name, shape] of [["after the booked time", { over: true }], ["in a service plan, before its booked time is over", { plan: true }], ["in a service plan, after its booked time", { plan: true, over: true }]] as const) {
+        it(`${name}: nobody else can tell either`, async () => {
+          const usual = await story(ender, [], "complete", shape);
+          const theirs = usual["the other person"]!, plans = theirs["/api/rent-a-buddy/bookings/<booking>/service-plans"]!, money = theirs["/api/rent-a-buddy/bookings/<booking>/segment-settlement"]!;
+          if ("plan" in shape) {
+            assert.match(plans, /^200 .*"agreedMinor":/, "the plan itself is compared");
+            assert.match(money, "over" in shape ? /"state":"cash_reports_open".*"dueMinor":6000|"dueMinor":6000.*"state":"cash_reports_open"/ : /"state":"decision_required"/);
+          }
+          assert.deepEqual(differences(usual, await story(ender, ["safety/feel-unsafe"], "safety/end-early", shape)), []);
+        });
+      }
     });
   }
 
@@ -323,10 +393,176 @@ describe("a session ended through the safety exit, and one completed normally", 
     const answers = [...await press(), ...await press()];
     await quiet();
     assert.deepEqual(answers.map((r) => r.status).sort(), [200, ...Array(9).fill(409)]);
+    assert.equal(waiting(w).length, 1);
+    assert.deepEqual([messagesIn(w), noticesOf(w.traveler), noticesOf(w.buddy)], [[], [], []]);
+    await Promise.all([waited(w), waited(w)]);
     assert.equal(rows(`SELECT id FROM public.messages WHERE thread_id='${w.thread}'`).length, 2);
     assert.equal(rows(`SELECT id FROM public.notifications WHERE user_id IN ('${w.traveler}','${w.buddy}') AND event_type LIKE 'rent_buddy.%'`).length, 1);
     assert.equal(rows(`SELECT id FROM public.buddy_booking_events WHERE booking_id='${w.booking}'`).length, 1);
     assert.equal(rows<Row>(`SELECT completed_count FROM public.rent_buddy_profiles WHERE id='${w.profile}'`)[0]!.completed_count, 5);
     forget(w);
+  });
+});
+
+describe("what the two people are told after an ending waits 15 minutes", { skip }, () => {
+  const on = (w: World, p: string) => `/api/rent-a-buddy/bookings/${w.booking}/${p}`;
+  const press = async (w: World, who: Person, what: string, sent: unknown = {}) => {
+    const r = await call(w[who], "POST", on(w, what), sent);
+    assert.equal(r.status, 200, `${what}: ${r.text}`);
+    await quiet();
+  };
+  const told = (w: World) => ({ traveler: noticesOf(w.traveler).filter((n) => n.startsWith("rent_buddy.")), buddy: noticesOf(w.buddy).filter((n) => n.startsWith("rent_buddy.")), chat: messagesIn(w) });
+  const nothing = { traveler: [], buddy: [], chat: [] };
+  const inInbox = (w: World) => rows(`SELECT user_id FROM public.message_thread_members WHERE thread_id='${w.thread}' AND archived_at IS NULL`).length;
+  const closeWindow = (w: World) => exec(`UPDATE public.rent_buddy_bookings SET dispute_window_expires_at=now()-interval '1 minute' WHERE id='${w.booking}'`);
+  const booked = (w: World) => rows<Row>(`SELECT * FROM public.rent_buddy_bookings WHERE id='${w.booking}'`)[0]!;
+
+  it("to the second, whichever way the booking ended, also when the sweep ended it", async () => {
+    const byTraveler = { traveler: [], buddy: ["rent_buddy.booking_completed"], chat: ["rent_buddy_completed", "booking_status_completed"] };
+    const byBuddy = { traveler: ["rent_buddy.booking_pending_confirmation"], buddy: [], chat: ["rent_buddy_pending_confirmation", "booking_status_completed_pending_traveler_confirmation"] };
+    const waits: number[] = [];
+    const wait = (w: World, reached: string, fromSession: boolean) => {
+      const [row, ...more] = rows<Row>(`SELECT n.*, extract(epoch FROM n.available_at-b.updated_at)::float8 AS wait_s FROM public.rab_ending_notices n JOIN public.rent_buddy_bookings b ON b.id=n.booking_id WHERE b.id='${w.booking}'`);
+      assert.deepEqual([more.length, row?.ended_status, row?.from_session], [0, reached, fromSession]);
+      assert.deepEqual(Object.keys(row!).sort(), ["available_at", "booking_id", "ended_status", "from_session", "id", "lease", "wait_s"], "the row has nowhere to say how it ended");
+      waits.push(row!.wait_s);
+    };
+    for (const [who, how] of [["traveler", "complete"], ["traveler", "safety/end-early"], ["buddy", "complete"], ["buddy", "safety/end-early"]] as const) {
+      const w = await makeWorld();
+      await press(w, who, how);
+      wait(w, who === "traveler" ? "completed" : "completed_pending_traveler_confirmation", true);
+      assert.equal((await sendDueEndingNotices(bridge.client)).failed, 0);
+      assert.deepEqual([told(w), inInbox(w)], [nothing, 2], "nothing before its time");
+      await waited(w);
+      const first = who === "traveler" ? byTraveler : byBuddy;
+      assert.deepEqual([told(w), inInbox(w)], [first, who === "traveler" ? 0 : 2], `${who} ${how}`);
+      const written = rows<Row>(`SELECT sender_id, msg_type, body FROM public.messages WHERE thread_id='${w.thread}' ORDER BY created_at`);
+      assert.deepEqual(written.map((m) => [m.sender_id, m.msg_type]), [[w[who], "system"], [w[who], "booking_card"]]);
+      const card = JSON.parse(written[1]!.body);
+      assert.deepEqual([card.booking_id, card.status], [w.booking, who === "traveler" ? "completed" : "completed_pending_traveler_confirmation"]);
+      const [notice] = rows<Row>(`SELECT source_id, action_url, metadata FROM public.notifications WHERE user_id='${w[who === "traveler" ? "buddy" : "traveler"]}' AND event_type LIKE 'rent_buddy.%'`);
+      assert.deepEqual([notice!.source_id, notice!.action_url], [w.booking, `/rent-a-buddy/bookings/${w.booking}`]);
+      if (who === "buddy") {
+        // The two ways in which such a booking is closed, one after each way of ending it.
+        if (how === "complete") await press(w, "traveler", "traveler-confirm");
+        else { closeWindow(w); await runBuddyRequestSweep(bridge.client); await quiet(); }
+        assert.equal(booked(w).status, "completed");
+        wait(w, "completed", false);
+        assert.equal((await sendDueEndingNotices(bridge.client)).failed, 0);
+        assert.deepEqual(told(w), first, "nothing before its time");
+        await waited(w);
+        const done = "rent_buddy.booking_completed";
+        assert.deepEqual([told(w), inInbox(w)], how === "complete"
+          ? [{ traveler: first.traveler, buddy: [done], chat: [...first.chat, "rent_buddy_completed"] }, 0]
+          : [{ traveler: [done, ...first.traveler], buddy: [done], chat: first.chat }, 2]);
+      }
+      assert.deepEqual(waiting(w), []);
+      forget(w);
+    }
+    assert.equal(waits.length, 6);
+    for (const s of waits) assert.ok(Math.abs(s - 900) < 2, `the six waits: ${waits.join(", ")}`);
+  });
+
+  it("is sent once: by two servers together, and after a server that stopped half-way", async () => {
+    const w = await makeWorld();
+    await press(w, "traveler", "safety/end-early");
+    let refuse = true;
+    const fault = ({ target }: { target: string }) => (refuse && target === "rpc/notification_insert_unless_duplicate" ? { status: 500, body: { code: "57P01", message: "the server stops" } } : null);
+    bridge.faults.push(fault);
+    exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
+    assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 0, failed: 1 });
+    assert.deepEqual([told(w).buddy, told(w).chat.length, waiting(w).length], [[], 2, 1], "the chat was written, the notice was not, and the row is still there");
+    refuse = false;
+    assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 0, failed: 0 }, "the row is leased for two minutes");
+    exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
+    const passes = await Promise.all([1, 2, 3].map(() => sendDueEndingNotices(bridge.client)));
+    await quiet();
+    assert.equal(passes.reduce((n, p) => n + p.handled, 0), 1);
+    assert.deepEqual([told(w).buddy, told(w).chat.length, waiting(w).length], [["rent_buddy.booking_completed"], 2, 0]);
+    bridge.faults.splice(bridge.faults.indexOf(fault), 1);
+    forget(w);
+  });
+
+  it("is dropped or corrected when the booking has changed in the meantime", async () => {
+    const changed = async (who: Person, change: (w: World) => Promise<void> | void, expected: object, members?: number) => {
+      const w = await makeWorld();
+      await press(w, who, "safety/end-early");
+      await change(w);
+      await waited(w);
+      const now = told(w);
+      assert.deepEqual([{ ...now, chat: now.chat.sort() }, waiting(w)], [{ ...nothing, ...expected }, []]); // a dispute writes its card and its message side by side
+      if (members !== undefined) assert.equal(inInbox(w), members);
+      forget(w);
+    };
+    const set = (sql: string) => (w: World) => exec(`SET LOCAL session_replication_role = replica; ${sql.replaceAll("$id", w.booking).replaceAll("$traveler", w.traveler).replaceAll("$buddy", w.buddy)}`, { single: true });
+    const done = ["rent_buddy.booking_completed"], chat = ["booking_status_completed", "rent_buddy_completed"];
+    // The traveller disputes. The Buddy hears of the dispute at once, as always, and of nothing else.
+    await changed("buddy", (w) => press(w, "traveler", "dispute", { reason: "other", details: "words" }), { buddy: ["rent_buddy.dispute_opened"], chat: ["booking_status_disputed", "rent_buddy_disputed"] }, 2);
+    // The ending was taken back.
+    await changed("traveler", set("UPDATE public.rent_buddy_bookings SET status='cancelled' WHERE id='$id'"), {}, 2);
+    // The traveller has confirmed already: nobody asks for it any more.
+    await changed("buddy", (w) => press(w, "traveler", "traveler-confirm"), { buddy: done, chat: ["rent_buddy_completed"] }, 0);
+    // Both chose to stay in touch after the end: the chat stays in the inbox.
+    await changed("traveler", set("UPDATE public.rent_buddy_bookings SET stay_connected_traveler=true, stay_connected_buddy=true WHERE id='$id'"), { buddy: done, chat }, 2);
+    // Deleted accounts: the person themselves is told nothing, and nothing is written in their name.
+    await changed("traveler", set("UPDATE public.profiles SET account_status='deleted' WHERE id='$buddy'"), { chat });
+    await changed("traveler", set("UPDATE public.profiles SET account_status='deleted' WHERE id='$traveler'"), { buddy: done });
+    // A block right after the exit changes nothing, or its absence would tell the Buddy about it.
+    await changed("traveler", set("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES('$traveler','$buddy')"), { buddy: done, chat }, 0);
+    const w = await makeWorld();
+    await press(w, "traveler", "safety/end-early");
+    forget(w);
+    assert.deepEqual(rows(`SELECT id FROM public.rab_ending_notices WHERE booking_id='${w.booking}'`), [], "it goes with its booking");
+  });
+
+  it("holds the money of a safety exit in a service plan where only Finance can see it", async () => {
+    const finance = async (w: World) => rows<Row>(`SELECT q FROM public.rab_finance_queue() q WHERE q->>'id'='${w.booking}'`).map((r) => r.q.internal_hold as boolean);
+    const decide = (w: World, due: number) => rows<Row>(`SELECT public.rab_decide_segment('${w.stranger}','${w.booking}',${due},'looked at it') AS s`)[0]!.s as Row;
+    const store = supabaseBookingPaymentStore(bridge.client);
+    const lastMonth = new Date(Date.now() - 32 * 86_400_000).toISOString();
+    const ended = async (how: string) => {
+      const w = await makeWorld({ plan: true, over: true });
+      exec(`SET LOCAL session_replication_role = replica;
+        INSERT INTO public.payment_parties(kind,profile_id) SELECT 'user','${w.buddy}' WHERE NOT EXISTS(SELECT FROM public.payment_parties WHERE profile_id='${w.buddy}');
+        INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
+          commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
+        SELECT gen_random_uuid(),'${w.booking}',1,'stripe','${w.booking}','acct_${w.booking}',id,'direct','succeeded','USD',6000,6000,0,0,0,600,0,0,1000,'fixture','none','PT','PT',6000 FROM public.payment_parties WHERE profile_id='${w.buddy}'`, { single: true });
+      await press(w, "traveler", how);
+      exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET completed_at='${lastMonth}',dispute_window_expires_at='${lastMonth}' WHERE id='${w.booking}'`, { single: true });
+      const payment = rows<Row>(`SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id='${w.booking}'`)[0]!.id as string;
+      const plan = async () => {
+        const deps = { store, now: () => new Date(), newId: randomUUID, personVerified: async () => "verified",
+          provider: { id: "stripe", validateRecipient: async (ref: string) => ({ status: "ok", value: { recipientRef: ref, onboarding: "verified", payoutsEnabled: true } }) } };
+        const r = await planMonthlyPayouts(deps as any, { minimumByCurrency: { USD: 100 } }, lastMonth.slice(0, 7));
+        assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+        return (r.body.ineligible as Row[]).find((x) => x.paymentId === payment)?.reason ?? rows<Row>(`SELECT payout_id IS NOT NULL AS planned FROM public.rent_buddy_booking_payments WHERE id='${payment}'`)[0]!.planned;
+      };
+      return { w, payment, plan };
+    };
+    const gone = (w: World) => { exec(`SET LOCAL session_replication_role = replica; DELETE FROM public.rent_buddy_monthly_payouts WHERE recipient_ref='acct_${w.booking}'`, { single: true }); forget(w); };
+
+    const usual = await ended("complete");
+    assert.deepEqual([await finance(usual.w), await usual.plan()], [[], true], "control: an ordinary ending at that time is paid");
+    gone(usual.w);
+
+    const kept = await ended("safety/end-early");
+    const aboutIt = async () => Object.fromEntries(Object.entries(await everythingReadBy(kept.w, kept.w.buddy, [kept.w.traveler])).filter(([path]) => /buddy|payments|notifications|threads/.test(path)));
+    const before = await aboutIt();
+    assert.match(before["/api/rent-a-buddy/bookings/<booking>/segment-settlement"]!, /"cash_reports_open"/);
+    assert.deepEqual([await finance(kept.w), await kept.plan()], [[true], "segment_settlement_review"]);
+    assert.throws(() => exec(`UPDATE public.rent_buddy_booking_payments SET payout_id='${randomUUID()}' WHERE id='${kept.payment}'`), /segment_payment_review_required/, "also for a server that does not ask");
+    exec(`SELECT public.rab_finance_followup('${kept.w.stranger}','${kept.w.booking}',now()+interval '2 days')`);
+    assert.deepEqual([decide(kept.w, 6000).state, decide(kept.w, 6000).state], ["released", "released"], "pressing twice is one decision");
+    assert.deepEqual(differences({ buddy: before }, { buddy: await aboutIt() }), [], "the Buddy never sees that there was a hold");
+    assert.deepEqual([await finance(kept.w), await kept.plan()], [[], true]);
+    gone(kept.w);
+
+    const lowered = await ended("safety/end-early");
+    assert.throws(() => decide(lowered.w, 6001), /segment_terms_changed/);
+    assert.equal(decide(lowered.w, 4000).state, "refund_due");
+    assert.deepEqual([await finance(lowered.w), await lowered.plan(), booked(lowered.w).rab_settlement_hold], [[false], "segment_settlement_review", true], "from here it is the review that both can see");
+    const theirs = JSON.parse((await call(lowered.w.buddy, "GET", on(lowered.w, "segment-settlement"))).text).statement;
+    assert.deepEqual([theirs.dueMinor, theirs.refundDueMinor], [4000, 2000]);
+    gone(lowered.w);
   });
 });
