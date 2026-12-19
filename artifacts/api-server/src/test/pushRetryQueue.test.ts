@@ -5116,32 +5116,69 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual([delivered.sends.length, delivered.alarms.length], [1, 0]);
   });
 
-  it("push switch unreadable: nothing is sent, nothing is counted, and a safety push that outlives its useful time ends with an alarm", async () => {
+  it("push switch unreadable: queued rows are left untouched, and only a safety push past its useful time is ended, with an alarm", async () => {
+    // Review of 7ef9e4962: every due row was claimed and put back for 15 s, so one failed read
+    // of the switch delayed a retry and, for a call, could outlast it.
+    const touched = (l: ReturnType<typeof life>) => l.db.updateCalls.filter((c) => c.table === "push_retry_queue" && c.filters.id === QUEUE_ROW_ID).length;
     const young = life([], { fake: { pushSwitchUnreadable: true } });
     await young.run(60);
-    assert.deepEqual([young.item.status, young.sends.length, young.item.attempt_count, young.item.last_error, young.alarms.length],
-      ["queued", 0, 1, "push switch unreadable; nothing sent", 0]);
+    assert.deepEqual([young.item.status, young.sends.length, young.item.attempt_count, young.item.next_retry_at, young.item.last_error, touched(young), young.alarms.length],
+      ["queued", 0, 1, QUEUED_AT, undefined, 0, 0]);
 
     const whole = life([], { fake: { pushSwitchUnreadable: true } });
     await whole.run(4_000);
     assert.deepEqual([whole.item.status, whole.sends.length, whole.item.last_error, whole.alarms.length],
       ["failed", 0, SWITCH_UNREADABLE_TOO_LONG, 1]);
+    assert.equal(SWITCH_UNREADABLE_TOO_LONG, "too old; the push switch could not be read at the end");
 
-    // The outage ends inside the useful time: the push is sent, with no attempt lost to it.
+    // One unreadable pass costs no time: the push goes out on the next pass, 5 s later, not 15 s later.
     const fake: FakeClientOpts = { pushSwitchUnreadable: true };
-    const back = life([], { fake, beforeTick: (tick) => { if (tick === 20) fake.pushSwitchUnreadable = false; } });
+    const back = life([], { fake, beforeTick: (tick) => { fake.pushSwitchUnreadable = tick === 0; } });
     await back.run(600);
-    assert.deepEqual([back.item.status, back.sends.length, back.item.attempt_count, back.alarms.length], ["sent", 1, 2, 0]);
+    assert.deepEqual([back.item.status, back.sends.map((x) => x.at), back.item.attempt_count, back.alarms.length], ["sent", [5], 2, 0]);
 
-    // An ordinary push is put back too, and is never ended by this.
+    // An ordinary push is left alone too, and is never ended by this.
     const ordinary = life([], { data: { category: "trips", eventType: "trip.updated", priority: "normal" }, fake: { pushSwitchUnreadable: true } });
     await ordinary.run(4_000);
-    assert.deepEqual([ordinary.item.status, ordinary.sends.length, ordinary.alarms.length], ["queued", 0, 0]);
+    assert.deepEqual([ordinary.item.status, ordinary.sends.length, touched(ordinary), ordinary.alarms.length], ["queued", 0, 0, 0]);
+
+    // Past its useful time with a dismissed notice: ended as that decision, no alarm.
+    const dismissed = life([], { noticeId: NOTIF_ID, fake: { pushSwitchUnreadable: true, notice: { id: NOTIF_ID, user_id: USER_ID, dismissed_at: QUEUED_AT, expires_at: null } } });
+    await dismissed.run(4_000);
+    assert.deepEqual([dismissed.item.status, dismissed.item.last_error, dismissed.alarms.length], ["failed", "notice dismissed, expired or gone before the retry", 0]);
 
     // A switch that is really off touches nothing, as before.
     const off = life([], { fake: { pushEnabled: false } });
     await off.run(60);
     assert.deepEqual([off.item.status, off.db.updateCalls.length, off.alarms.length], ["queued", 0, 0]);
+  });
+
+  it("a final write that fails while the row is read back still in processing raises no alarm; recovery finishes it", async () => {
+    // Review of 7ef9e4962: this raised "undelivered", and two minutes later the row was taken
+    // again and delivered: one alarm and one delivery for the same push.
+    const stuck = life([R403], { fake: { dropFinalWrites: 2 } });
+    await stuck.run(5);
+    assert.deepEqual([stuck.item.status, stuck.alarms.length, stuck.sends.length], ["processing", 0, 1]);
+    // What stale recovery does two minutes later.
+    Object.assign(stuck.item, { status: "queued", next_retry_at: QUEUED_AT });
+    await stuck.run(5);
+    assert.deepEqual([stuck.item.status, stuck.alarms.length, stuck.sends.length], ["sent", 0, 2]);
+
+    // Positive control: one dropped write is written again and confirmed, with its alarm.
+    const once = life([R403], { fake: { dropFinalWrites: 1 } });
+    await once.run(5);
+    assert.deepEqual([once.item.status, once.alarms.length], ["failed", 1]);
+  });
+
+  it("any failed end of a row that still carries the asked mark is recorded as outcome unknown", async () => {
+    // Review of 7ef9e4962: only the too-old end looked at the mark.
+    const refused = life([R403], { marks: { asked: true } });
+    await refused.run(5);
+    assert.deepEqual([refused.item.status, refused.alarms.length, refused.alarms[0]!.outcome], ["failed", 1, "unknown"]);
+    assert.deepEqual(refused.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { pushOutcome?: string }).pushOutcome), ["unknown"]);
+    const plain = life([R403]);
+    await plain.run(5);
+    assert.equal(plain.alarms[0]!.outcome, "undelivered");
   });
 
   it("no address and a notice that is dismissed, or a recipient who may no longer get it: ended as that decision, at once, with no alarm", async () => {
@@ -5180,6 +5217,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     await unknown.run(5);
     assert.deepEqual([unknown.item.status, unknown.item.last_error, unknown.sends.length], ["failed", TOO_OLD_UNCONFIRMED, 0]);
     assert.deepEqual([unknown.alarms.length, unknown.alarms[0]!.outcome], [1, "unknown"]);
+    assert.match(TOO_OLD_UNCONFIRMED, /an earlier attempt may have asked the provider/);
     assert.deepEqual(unknown.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { pushOutcome?: string }).pushOutcome), ["unknown"]);
 
     // Without the mark the same row ends as before: undelivered.

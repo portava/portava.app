@@ -206,10 +206,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     userId: user, eventType: EVENT, category: "trips", priority: "normal",
     title: "Synthetic review", body: "Synthetic review notice", sourceType: "trip", sourceId: source,
   });
+  const SEND_LIMIT_MS = 30_000;
   async function send(worker: Worker, body: object): Promise<{ status: number; body: any }> {
+    // A worker that does not answer fails this step by name, not the whole case five minutes later.
     const res = await fetch(`${worker.url}/api/internal/notifications/send`, {
       method: "POST", headers: { "content-type": "application/json", "x-internal-secret": SECRET }, body: JSON.stringify(body),
-    });
+      signal: AbortSignal.timeout(SEND_LIMIT_MS),
+    }).catch((err: unknown) => { throw new Error(`send to worker ${worker.label} got no answer within ${SEND_LIMIT_MS} ms (${String(err)})`); });
     return { status: res.status, body: await res.json() };
   }
   const control = async (worker: Worker, action: string, body: object = {}): Promise<void> => {
@@ -1101,6 +1104,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
         const res = await fetch(`${G1.url}/api/circle/contexts/trip/${trip}/need-help`, {
           method: "POST", headers: { authorization: `Bearer ${signIn(asker, "phone")}`, "content-type": "application/json" }, body: "{}" });
         const body = await res.json() as { acknowledged?: boolean; hostAlerted?: boolean };
+        // Take the signal this point sent. Left unread, a later reached("guarded-store") on G1
+        // returns at once, its release comes before the hold, and that case waits for ever.
+        if (loseStoreReply) await G1.reached("guarded-store");
         assert.deepEqual([res.status, body.acknowledged, body.hostAlerted], [200, true, true], label);
         await retryQueued(host.id);
         assert.deepEqual(rows<{ actor_id: string | null }>(`SELECT actor_id FROM public.notifications WHERE user_id='${host.id}' AND event_type='circle.need_help_host_alert'`),
@@ -1425,6 +1431,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await untilGateway(true);
     assert.deepEqual(writers(), BOTH);
     assert.deepEqual([plan().pending, plan().drifted], [[], []], "applied by the planner's statement, with its receipt");
+    // A worker that read the ledger while the migration was rolled back keeps "schema missing" for
+    // up to 30 s. Wait until each worker stores again; only then is the race about the writers.
+    await ready();
     const guarded = person("reapplied");
     assert.deepEqual([...await race(G1, G2, notice(guarded.id))].sort(), [200, 201]);
     await settled(guarded.id);

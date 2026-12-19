@@ -51,12 +51,12 @@ repaired in code or in the steps below. The lettered decisions need the owner.
 | A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired for the cases listed under "Where the alarm is logged" below, which also lists the cases that still log none. It is a log line containing `ALARM`; nothing pages anybody yet |
 | A safety retry kept the addresses of its first attempt: a phone that registered a new address in the meantime was not reached, and an address already accepted could be sent again | Repaired: a safety retry reads the recipient's current addresses and leaves out those the provider accepted earlier (`accepted` in the queued payload) |
 | One failed read on the first dispatch lost a safety push: an unreadable push switch was recorded as "suppressed, push_notifications_enabled=false", an unreadable device table ended as failed with nothing queued, and a queue insert that failed after a 503 left the attempt pending without a word | Repaired. With the switch or the device table unreadable, a safety push is queued for the retry worker, which reads both again before it sends. The reason recorded for an unreadable switch is "push switch unreadable", for every push. A failed queue insert logs `ALARM` for a safety push. Two statuses are pinned by older tests and kept: `suppressed` for the unreadable switch (`notificationRouterPushKillSwitch.test.ts`) and `failed` / `push_tokens_unreadable` for the device table (`notificationPushTokenRegistryUnreadable.test.ts`); the retry worker writes the final status over them |
-| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200, with `acknowledged: false` (owner decision L, below), `hostAlerted: false` and a message that does not claim an alert. Every try writes the same notice id and reads it back after a try with no usable answer, so a write that was stored with its reply lost leaves one notice, not up to three. The store step is limited to 5 seconds (`NEED_HELP_STORE_LIMIT_MS`); a notice stored later is still pushed, after the asker was told the host could not be alerted. The wording of that message is provisional (**owner decision K**) |
+| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200, with `acknowledged: false` (owner decision L, below), `hostAlerted: false` and a message that does not claim an alert. Every try writes the same notice id and reads it back after a try with no usable answer, so a write that was stored with its reply lost leaves one notice, not up to three. A "duplicate" answer counts as stored only when the notice is found. When no try gave a row and a read-back failed, the notice is read once more after a second: found, it is pushed; still unreadable, the log says the alert "could not be confirmed" and not that it reached nobody, because the host may hold a notice that was never pushed. The store step is limited to 5 seconds (`NEED_HELP_STORE_LIMIT_MS`); a notice stored later is still pushed, after the asker was told the host could not be alerted. That limit covers the store step only: the host lookup before it has no limit of its own, so a slow lookup makes the asker wait longer. The wording of that message is provisional (**owner decision K**) |
 | A Safe Return retry did not read trip membership again: after the traveller or a crew member left the trip, the place was still sent | Repaired: the retry applies the first dispatch's rule. A trusted-circle contact (the circle is on for the session and the session lists the recipient as an in-app contact) is held to the block rule; a host or crew member keeps the place only while the traveller and they are both on the trip. For a session attached to a subgroup the recipient must also be a current member of that subgroup, or the trip's host, whom the first dispatch alerts whatever the subgroup. Any read that fails hides the place. The notice already in the inbox is not rewritten: it keeps the text of the first dispatch, place included |
 | Addresses the provider took on the first dispatch were not stored, so a safety retry that reads the current addresses could send to them again (more than 100 addresses, or with `RETRY_RATE_LIMITED_SAFETY_PUSH` on) | Repaired: the router stores them with the queued retry (`accepted`) |
 | A safety retry with no usable address ended at once | Repaired: it is put back every 30 seconds without using an attempt until its useful time ends, then ends with the alarm |
-| A final write that was stored while its reply was lost raised no alarm and left the attempt pending | Repaired: the worker reads the row back, twice if the first read fails. Stored: the attempt is updated and the alarm raised. Still its own and unfinished: the write is made once more. Neither confirmed nor readable: one alarm that says the end could not be confirmed |
-| The retry worker treated an unreadable push switch as "off": it stopped before looking at any row and logged `push_notifications_enabled=false` at info level | Repaired: off still touches nothing. Unreadable sends nothing and counts no attempt, but due rows are claimed and put back, and a safety push that outlives its useful time behind the outage ends with its alarm |
+| A final write that was stored while its reply was lost raised no alarm and left the attempt pending | Repaired: the worker reads the row back, twice if the first read fails. Stored: the attempt is updated and the alarm raised. Still its own and unfinished: the write is made once more. Still unfinished after that: no alarm, because stale recovery takes the row again after two minutes and that pass ends it. Neither confirmed nor readable: one alarm that says the end could not be confirmed |
+| The retry worker treated an unreadable push switch as "off": it stopped before looking at any row and logged `push_notifications_enabled=false` at info level | Repaired: off still touches nothing. Unreadable sends nothing and leaves queued rows as they are, with their time, so one failed read delays no retry (the first repair claimed every due row and put it back for 15 seconds, which delayed safety pushes and could outlast a call). Only a safety push whose useful time is already over is claimed, to end it: as a decision without alarm when its notice is dismissed or its recipient may no longer get it, otherwise with the alarm and the reason "too old; the push switch could not be read at the end" |
 | A send with no address the provider client accepts (zero accepted, nothing refused) was recorded as `sent` | Repaired: the router records `suppressed`, "no push tokens"; the retry worker treats it as no current destination |
 | "Safety" included every urgent push (booking disputes, admin notices, layover warnings) | Repaired: only the categories `safety` and `safe_return`. Layover leave-now and get-help get a useful time of their own (**owner decision E**) |
 | A failed read of the notice or its audience used up one of the three attempts | Repaired: the row goes back without counting. Its useful time ends a row that can never be read; that check now runs first, raises the alarm for a safety push and writes the final state (before, such a row was put back for ever) |
@@ -242,13 +242,17 @@ One log line containing `ALARM`, for a push in the categories `safety` or
 - from the retry worker, when a retry ends undelivered or with its outcome
   unknown and its final write is confirmed, read back if the reply was lost.
   The ends are: refused with a 4xx, lost replies at their limit, no address
-  for the whole useful time, a check or the push switch unreadable for the
-  whole useful time, and a row whose useful time ran out;
+  for the whole useful time, a check unreadable for the whole useful time, a
+  row whose useful time ran out, and a row whose useful time was over while
+  the push switch could not be read. Any of these ends is recorded as outcome
+  unknown, not undelivered, when the row still carries the mark of an earlier
+  attempt that may have asked the provider and never wrote its result;
 - from the retry worker, with the words "that end could not be confirmed in
   the queue", when the final write had no usable reply and two read-backs
   failed as well. The row may be final with its attempt still `pending`, or
   still claimed, in which case stale recovery takes it again after two
-  minutes and a second alarm can follow;
+  minutes and a second alarm can follow. A row that was read back still
+  claimed and unfinished raises no alarm on that pass;
 - from the router, when the first dispatch is refused with no retry (a 4xx,
   or every address rejected), fails with an error, or its queue write is not
   confirmed. That last line says "may not be queued": a write that was stored
@@ -483,9 +487,36 @@ ones, and earlier ones whose fixture follows the renewal write, which now
 carries a mark). 5 of 6 runs passed all 44 cases. In the other one R5 (the
 clean rollback) failed: its first request to a worker got no answer for 300
 seconds, with the machine at a load average above 30 from other work; R5 took
-about 3 seconds in every other run. The cause was not established. The unconfirmed final write, the unreadable switch
+about 3 seconds in every other run. The review of `7ef9e4962` found the
+cause, a fault in the test: S10 armed "lose the reply" on a worker and never
+read the signal that point sent. The spare signal made a later wait return at
+once, a release came before its hold, and R4 or R5 waited for ever. S10 now
+reads the signal, a send that gets no answer fails after 30 seconds naming the
+worker, and R5 waits until both workers store again after the re-apply (a
+worker that read the ledger during the rollback keeps "schema missing" for up
+to 30 seconds). The unconfirmed final write, the unreadable switch
 in the retry worker, the subgroup and contact-method rules and the store
 limit are asserted in unit cases only.
+
+The review of `7ef9e4962` adds no case (44 cases) and changes the three test
+faults above. 4 of 4 runs passed all 44 cases. Seven unit cases fail on the
+source of `7ef9e4962`: queued rows left untouched while the switch is
+unreadable, no alarm for a row read back still unfinished, outcome unknown for
+any failed end of a row that carries the mark, and the need-help store that
+nobody could confirm or that was answered "duplicate" with no notice.
+
+The same commit was tested merged locally with `claude/rc-ci-green`
+(`472f35d0e`; the merge was not pushed): 1,449 unit cases in 54 files and the
+44 database cases passed, and so did `check:flag-schema-prerequisites`, flag
+polarity, the telegraph inventory, guard coverage and test registration. That
+merge showed one fault of round 5 first: the retry worker read the push switch
+only through `readFlagState`, which the schema check does not follow, so the
+check called the green branch's entry for `push_retry_queue.claim_nonce`
+stale. The worker now reads the switch through `isFlagEnabled` first and asks
+`readFlagState` only when the answer is not "on". On this branch alone, which
+does not have the green branch's entry, that check fails naming
+`push_notifications_enabled`. One file conflicts in the merge,
+`routerRegression.test.ts`: both branches repaired the same comparison.
 
 An ordinary (not safety) push still uses one of its three attempts when the
 device registry cannot be read. `notificationRedeliveryAfterAccessChange.test.ts`
@@ -501,10 +532,9 @@ reset in W3, then a five-minute headers timeout in W3a, with the machine's
 load average near 40 from other jobs. It was seen once in about 60 runs. A
 hosted run on a quiet machine is the next evidence to get.
 
-433 related unit cases passed (nine files), and 151 in eight more files (the
-need-help file, `circle.test.ts`, the two pinned router files, the three
-hosted-check tests and `telegraphSafetyNotifications.test.ts`). 41 of the 42
-other test files that import the changed code passed (971 cases).
+435 related unit cases passed (nine files). 41 of the 42 other test files that
+import the changed code passed (974 cases; they include the need-help file and
+`circle.test.ts`), and so did the three hosted-check tests.
 `eventFailedReads.test.ts` was left out of that run: on `e52e6e9b9` one of its
 cases ran past its 240 second limit on a busy machine (a fare read answered
 503 "Fare publication is unconfigured"). This branch does not edit it, and its

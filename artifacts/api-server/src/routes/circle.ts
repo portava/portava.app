@@ -1800,7 +1800,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // than re-levelled, because raising it would re-level all eleven.
       req.log?.error?.(
         { err, contextType: type, contextId: id, userId: user.id },
-        "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
+        (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
       );
     }
   }
@@ -2315,6 +2315,9 @@ import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
+/** Before the last read of a notice nobody could confirm. Tests shorten it. */
+export const NEED_HELP_CONFIRM = { waitMs: 1_000 };
+const NEED_HELP_UNCONFIRMED_LOG = "need-help host alert could not be confirmed — the host's notice may be stored without a push, and the caller is told the host was not alerted";
 /** The longest the asker waits for the store step. A notice stored later is still pushed. */
 export const NEED_HELP_STORE_LIMIT_MS = 5_000;
 
@@ -2327,8 +2330,13 @@ export const NEED_HELP_STORE_LIMIT_MS = 5_000;
  * Every try writes the SAME notice id. This event has no dedupe window, so a write that was
  * stored while its reply was lost would otherwise be stored again by the next try. After a try
  * with no usable answer the notice is read by that id, and a notice found there is the answer.
- * A store that finishes after the limit still reaches `onStored`; the asker was told by then
- * that the host could not be alerted, which a second press repeats harmlessly.
+ * That holds for a "duplicate" answer too: it counts as stored only when the notice is there.
+ * When a read-back failed and no try gave a row, the notice is read once more after a short
+ * wait: found, it is pushed; still unreadable, the error says the store could not be confirmed
+ * (`unconfirmed`), because the host may hold a notice that was never pushed.
+ * The limit covers this store step only, not the host lookup before it. A store that finishes
+ * after the limit still reaches `onStored`; the asker was told by then that the host could not
+ * be alerted, which a second press repeats harmlessly.
  */
 export async function storeNeedHelpHostAlert(
   sc: any, hostId: string, params: Record<string, string>, actorId: string,
@@ -2336,20 +2344,32 @@ export async function storeNeedHelpHostAlert(
 ): Promise<void> {
   const svc = new NotificationService(sc);
   const noticeId = globalThis.crypto.randomUUID();
+  const readBack = async (): Promise<NonNullable<Awaited<ReturnType<NotificationService["create"]>>> | null | "unreadable"> => {
+    try {
+      const { data, error } = await sc.from("notifications").select("*").eq("id", noticeId).maybeSingle();
+      if (error) return "unreadable";
+      return data && (data as any).id === noticeId && (data as any).user_id === hostId ? rowToDto(data) : null;
+    } catch { return "unreadable"; }
+  };
   const store = async (): Promise<void> => {
     let refusal = "unknown";
+    let unreadable = false;
     for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
       try {
         const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId });
         if (made.row) return onStored(made.row);
-        if (made.refusal === "duplicate") return; // the host already holds this alert
         refusal = made.refusal;
       } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
-      try {
-        const { data, error } = await sc.from("notifications").select("*").eq("id", noticeId).maybeSingle();
-        if (!error && data && (data as any).id === noticeId && (data as any).user_id === hostId) return onStored(rowToDto(data));
-      } catch { /* the next try, or the error below, answers */ }
+      const found = await readBack();
+      if (found === "unreadable") unreadable = true;
+      else if (found) return onStored(found);
       if (attempt < NEED_HELP_STORE_TRIES) await new Promise((resolve) => setTimeout(resolve, NEED_HELP_STORE_WAIT_MS * attempt));
+    }
+    if (unreadable) {
+      await new Promise((resolve) => setTimeout(resolve, NEED_HELP_CONFIRM.waitMs));
+      const found = await readBack();
+      if (found === "unreadable") throw Object.assign(new Error(`need-help host notice could not be confirmed after ${NEED_HELP_STORE_TRIES} tries (${refusal}); it may be stored`), { unconfirmed: true });
+      if (found) return onStored(found);
     }
     throw new Error(`need-help host notice could not be stored after ${NEED_HELP_STORE_TRIES} tries (${refusal})`);
   };

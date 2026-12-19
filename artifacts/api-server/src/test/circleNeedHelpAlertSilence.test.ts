@@ -69,6 +69,8 @@ let storedNotices: Array<Record<string, unknown>> = [];
 let failNoticeInserts = 0;
 /** How many of the next notice inserts are stored while their reply is lost. */
 let loseNoticeReplies = 0;
+/** How many of the next reads of a notice by its id fail, and what a refused insert of a stored id answers. */
+let failNoticeReadBacks = 0;
 
 function makeClient(o: { failReads?: string[] }) {
   const failReads = new Set(o.failReads ?? []);
@@ -88,6 +90,7 @@ function makeClient(o: { failReads?: string[] }) {
         return { data: row, error: null };
       }
       if (op === "select" && table === "notifications" && typeof eq.id === "string") {
+        if (failNoticeReadBacks > 0) { failNoticeReadBacks--; return { data: null, error: DB_ERROR }; }
         return { data: storedNotices.find((n) => n.id === eq.id) ?? null, error: null };
       }
       if (op !== "select") return { data: null, error: null };
@@ -117,8 +120,8 @@ function makeClient(o: { failReads?: string[] }) {
   } as any;
 }
 
-function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number }) {
-  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0;
+function install(o: { failReads?: string[]; failNoticeInserts?: number; loseNoticeReplies?: number; failNoticeReadBacks?: number }) {
+  storedNotices = []; failNoticeInserts = o.failNoticeInserts ?? 0; loseNoticeReplies = o.loseNoticeReplies ?? 0; failNoticeReadBacks = o.failNoticeReadBacks ?? 0;
   const c = makeClient(o);
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -301,6 +304,53 @@ describe("POST /circle/contexts/trip/:id/need-help — one notice, however many 
     assert.match(r.body.message, /alerting your host/i);
     await new Promise((res) => setTimeout(res, 50));
     assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), false, errorLogs.join(" | "));
+  });
+});
+
+// ── Review of 7ef9e4962 ──────────────────────────────────────────────────────
+describe("POST /circle/contexts/trip/:id/need-help — a store nobody could confirm", () => {
+  it("every reply lost and every read-back failed: the notice is read once more, found and pushed", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.waitMs = 20;
+    try {
+      // Three tries, three failed read-backs; the fourth read, after the wait, answers.
+      install({ loseNoticeReplies: 99, failNoticeReadBacks: 3 });
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, true, true, 1]);
+      assert.equal(errorLogs.some((l) => /need-help host alert/i.test(l)), false, errorLogs.join(" | "));
+    } finally { NEED_HELP_CONFIRM.waitMs = 1_000; }
+  });
+
+  it("still unreadable after the wait: the log says it could not be confirmed, not that it reached nobody", async () => {
+    const { NEED_HELP_CONFIRM } = await import("../routes/circle.js");
+    NEED_HELP_CONFIRM.waitMs = 20;
+    try {
+      install({ loseNoticeReplies: 99, failNoticeReadBacks: 99 });
+      const r = await post(PATH);
+      assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, false, false, 1]);
+      assert.equal(errorLogs.some((l) => /could not be confirmed/i.test(l)), true, errorLogs.join(" | "));
+      assert.equal(errorLogs.some((l) => /reached NOBODY/.test(l)), false, "the host may hold the notice");
+    } finally { NEED_HELP_CONFIRM.waitMs = 1_000; }
+  });
+
+  it("a 'duplicate' answer counts as stored only when the notice is there", async () => {
+    const { storeNeedHelpHostAlert } = await import("../routes/circle.js");
+    // A client whose guarded insert answers "duplicate" (as a consent rule could) and stores nothing.
+    const reads: string[] = [];
+    const client = {
+      rpc: async () => ({ data: { outcome: "duplicate", reason: "consent_withheld" }, error: null }),
+      from: (table: string) => { const b: any = new Proxy({}, { get(_t, prop) {
+        if (prop === "then") return (res: any, rej: any) => Promise.resolve({ data: table === "notifications" ? null : [], error: null }).then(res, rej);
+        if (prop === "maybeSingle" || prop === "single") return async () => { reads.push(table); return { data: null, error: null }; };
+        return () => b;
+      } }); return b; },
+    };
+    const pushed: unknown[] = [];
+    await assert.rejects(
+      storeNeedHelpHostAlert(client, HOST, { actor: "Asker", contextTitle: "Trip", contextType: "trip", contextId: TRIP }, USER, (row) => { pushed.push(row); }, 4_000),
+      /could not be stored after 3 tries \(duplicate\)/);
+    assert.equal(pushed.length, 0);
+    assert.ok(reads.includes("notifications"), "the notice was looked for");
   });
 });
 
