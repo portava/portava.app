@@ -38,7 +38,7 @@ const unsent: readonly string[] = ['authorized_by_payer','expired'];
 const blocked = {
   terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
   share_ended:'. Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.',
-  released:'.', share_unsettled:'. Somebody else\'s payment for this fare is being cancelled, and its outcome is not known yet. If it was taken after all, you can go on.',
+  released:'.', share_unsettled:'. Somebody else\'s payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through. If their payment stands after all, you can go on.',
   not_now:' now. An approval may be missing, somebody\'s plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.',
   unavailable:' right now. Payments are being updated. Try again later.',
 };
@@ -141,7 +141,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
         }}/>
         : <Text>{o.recorded ? 'Your recorded fare decision appears below.' :
           o.share_ended ? 'Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.' :
-          o.share_unsettled ? 'Somebody else\'s payment for this fare is being cancelled, and its outcome is not known yet. You can give your permission if it was taken after all.' :
+          o.share_unsettled ? 'Somebody else\'s payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through. You can give your permission if their payment stands after all.' :
           o.terms_changed ? 'The terms are not the ones you gave permission for before. Paying for this takes new fares.' : 'Fare authorization unavailable for these terms.'}</Text>}
     </View>)}
     {data?.instructions.map(row=><View key={row.id}>

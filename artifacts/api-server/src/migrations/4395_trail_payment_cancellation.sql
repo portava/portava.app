@@ -21,8 +21,9 @@
 --       'share_ended'      one of the payments has ended for good, or all of its money went back (refunds
 --                          and lost disputes). The review names those fares too, and refuses an approval
 --                          with no other fare left. A hold that is left is for operators to cancel.
---       'share_unsettled'  one of them was sent, its permission has ended, and it has no outcome yet. If it
---                          is captured after all, the others can go on. So nothing else follows from it:
+--       'share_unsettled'  one of them was sent, its permission has ended, and it has no outcome yet. Or it was
+--                          taken, all that is left of it was asked back, and the answer is not on record. If that
+--                          payment stands after all, the others can go on. So nothing else follows from it:
 --                          their holds are good, and no operator can cancel them.
 --   * Nobody is charged for a shared fare before every share of it is on hold ('share_waiting'). It is
 --     checked when a capture is claimed. The captures still follow one another, so one can fail after
@@ -38,7 +39,8 @@
 --     The same activity is the same occurrence of the same issuer, whatever the booking is called. A ride is
 --     the same one between the same places with the same provider when the times to leave overlap.
 --   * A review notes what the carrier confirms now (carrier_terms, carrier_until). A hold for other terms
---     cannot be taken, so it is on the operators' list as well, until the carrier goes back to them.
+--     cannot be taken, so it is on the operators' list as well, until the carrier goes back to them. The list
+--     says when the carrier last answered (carrier_said_at).
 --   * trail_fare_due_releases is the list of what is still held although its permission ended.
 --     It is worked out from the records, so a hold that lands late is on it too, and so is a payment
 --     whose creation the processor never answered. Whoever takes a row asks the processor to cancel
@@ -90,6 +92,7 @@ ALTER TABLE public.trail_fare_instructions
   ADD COLUMN IF NOT EXISTS payer_told_at timestamptz,
   ADD COLUMN IF NOT EXISTS carrier_terms jsonb,
   ADD COLUMN IF NOT EXISTS carrier_until bigint,
+  ADD COLUMN IF NOT EXISTS carrier_said_at timestamptz,
   ADD COLUMN IF NOT EXISTS activity jsonb,
   ADD COLUMN IF NOT EXISTS hold_read_at timestamptz,
   ADD COLUMN IF NOT EXISTS news_told text;
@@ -102,6 +105,8 @@ COMMENT ON COLUMN public.trail_fare_instructions.carrier_terms IS
   'What the carrier last confirmed for this fare, as [issuer, booking, receipt, settlement], whichever payer asked. Empty when it confirmed another price or other terms than the review has. Null: not asked yet.';
 COMMENT ON COLUMN public.trail_fare_instructions.carrier_until IS
   'Until when this payer could pay by that answer. Only from their own review: the same fare can end earlier for another payer.';
+COMMENT ON COLUMN public.trail_fare_instructions.carrier_said_at IS
+  'When the carrier last answered about this fare, whichever payer asked, to the minute. Null: not since the permission was given.';
 COMMENT ON COLUMN public.trail_fare_instructions.activity IS
   'What this pays for, kept because the review can be deleted with its trip: a digest of issuer and occurrence, and for a ride also when it may leave. Null: it could not be worked out.';
 COMMENT ON COLUMN public.trail_fare_instructions.hold_read_at IS
@@ -137,9 +142,13 @@ $$;
 
 -- A payment that was captured and whose money all went back: refunded, or lost in a dispute. The latest
 -- report counts, so a refund that failed later is not one. Of each dispute, the state that stands.
-CREATE FUNCTION public.trail_fare_returned(instruction_id uuid) RETURNS boolean
+-- `asked`: what was asked back counts as well, as long as the answer to one of those requests is not on record.
+CREATE FUNCTION public.trail_fare_returned(instruction_id uuid, asked boolean DEFAULT false) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT coalesce((SELECT o.captured > 0 AND o.captured <= o.refunded + coalesce((SELECT sum(d.amount_minor) FROM (
+ SELECT coalesce((SELECT o.captured > 0 AND o.captured <= greatest(o.refunded,CASE WHEN $2 THEN (SELECT sum(c.amount_minor)
+     + (SELECT coalesce(sum(m.minor),0) FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund')
+    FROM public.trail_fare_credit_requests c WHERE c.instruction = $1 AND c.no_effect_event IS NULL AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m
+     WHERE m.instruction = $1 AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor)) END) + coalesce((SELECT sum(d.amount_minor) FROM (
     SELECT DISTINCT ON (k.processor,k.dispute) k.state,k.amount_minor FROM public.trail_fare_disputes k WHERE k.instruction = $1
      ORDER BY k.processor,k.dispute,k.state_rank DESC,(k.state='lost') DESC,k.provider_time DESC) d WHERE d.state='lost'),0)
   FROM public.trail_fare_observations o WHERE o.instruction = $1
@@ -155,12 +164,14 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
 $$;
 
 -- Somebody else's payment for the same fare was sent, its permission has ended, and nobody knows yet whether
--- it is taken. Not a case of the one above, which says that a hold is of no use: this one may still be.
+-- it is taken. Or it was taken, all of it was asked back, and nobody knows yet whether it goes: the processor can
+-- still refuse. Not a case of the one above, which says that a hold is of no use: this one may still be.
 CREATE FUNCTION public.trail_fare_share_unsettled(payer_id uuid, quote uuid, line integer) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT EXISTS (SELECT FROM public.trail_fare_bookings b JOIN public.trail_fare_instructions g ON g.issuer = b.issuer AND g.booking = b.booking
-  WHERE b.quote_id = $2 AND b.line_index = $3 AND g.payer <> $1 AND g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL
-   AND NOT public.trail_fare_settled(g.id) AND NOT public.trail_fare_payment_ended(g.id));
+  WHERE b.quote_id = $2 AND b.line_index = $3 AND g.payer <> $1 AND g.claimed_at IS NOT NULL
+   AND ((g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id) AND NOT public.trail_fare_payment_ended(g.id))
+    OR (public.trail_fare_returned(g.id,true) AND NOT public.trail_fare_returned(g.id))));
 $$;
 
 -- By its last answer, the carrier does not stand by the terms this permission is for.
@@ -374,11 +385,12 @@ BEGIN
  -- because of it. `other_terms`: it confirms this fare, and not for what the review says. No more to check then.
  IF op='observe' THEN
   IF public.trail_fare_context(actor,target,request_id)->>'quote' IS DISTINCT FROM p->>'quote' THEN RETURN '{"error":"conflict"}'; END IF;
-  UPDATE public.trail_fare_instructions g SET carrier_terms=said.terms,carrier_until=CASE WHEN g.payer=actor THEN coalesce(said.ends,g.carrier_until) ELSE g.carrier_until END
+  UPDATE public.trail_fare_instructions g SET carrier_terms=said.terms,carrier_said_at=statement_timestamp(),carrier_until=CASE WHEN g.payer=actor THEN coalesce(said.ends,g.carrier_until) ELSE g.carrier_until END
    FROM public.trail_fare_bookings b, (SELECT CASE WHEN p?'other_terms' THEN '[]' ELSE jsonb_build_array(p->'issuer',p->'booking',p->'receipt',p->'settlement') END AS terms,
     CASE WHEN NOT p?'other_terms' THEN (p->>'until')::bigint END AS ends) said
    WHERE b.quote_id=(p->>'quote')::uuid AND b.line_index=(p->>'line')::integer AND g.issuer=b.issuer AND g.booking=b.booking
-    AND (g.carrier_terms IS DISTINCT FROM said.terms OR (g.payer=actor AND said.ends IS DISTINCT FROM g.carrier_until));
+    AND (g.carrier_terms IS DISTINCT FROM said.terms OR (g.payer=actor AND said.ends IS DISTINCT FROM g.carrier_until)
+     OR g.carrier_said_at IS NULL OR g.carrier_said_at<statement_timestamp()-interval '1 minute');
   IF p?'other_terms' THEN RETURN '{"error":"conflict"}'; END IF;
  END IF;
  -- A permission that was never sent can be given again after its withdrawal: no payment exists for it.
@@ -519,7 +531,8 @@ $$;
 -- somebody to settle them: the others' shares cannot follow (`others_unpaid`), or the payer's new fare for the
 -- same activity waits for the money to go back (`blocks_new_fare`). Those end with a refund, not with a cancellation.
 -- `share_waiting` and `earlier_payment` are what the payer reads about the same payment.
--- `linked` false means that the processor's reference has not come back yet.
+-- `linked` false means that the processor's reference has not come back yet. `over` goes by the carrier's last
+-- answer about the terms, and nobody asks it again for this list: `carrier_answered_at` says how old that one is.
 CREATE FUNCTION public.trail_fare_open_payments(after_id uuid) RETURNS SETOF jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT jsonb_build_object('instruction',g.id,'trip',g.trip_id,'request',g.request_id,'payer',g.payer,'provider',g.issuer,
@@ -528,7 +541,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   'operator_canceled_at',g.operator_canceled_at,'operator_case',g.operator_case,'release_tries',g.release_tries,'release_tried_at',g.release_tried_at,
   'last_verified',(SELECT jsonb_build_object('at',o.provider_time,'state',o.state) FROM public.trail_fare_observations o
    WHERE o.instruction=g.id ORDER BY o.provider_time DESC,o.state_rank DESC LIMIT 1),
-  'taken',public.trail_fare_settled(g.id),'others_unpaid',public.trail_fare_others_unpaid(g.id),'blocks_new_fare',public.trail_fare_blocks_new(g.id),
+  'carrier_answered_at',coalesce(g.carrier_said_at,g.created_at),'taken',public.trail_fare_settled(g.id),'others_unpaid',public.trail_fare_others_unpaid(g.id),'blocks_new_fare',public.trail_fare_blocks_new(g.id),
   'share_waiting',public.trail_fare_share_waiting(g.payer,g.quote_id,g.line_index),'earlier_payment',public.trail_fare_earlier(g.payer,g.quote_id,g.activity))
  FROM public.trail_fare_instructions g LEFT JOIN public.trail_fare_intent_links l ON l.instruction=g.id
  WHERE g.claimed_at IS NOT NULL AND ($1 IS NULL OR g.id>$1) AND CASE WHEN public.trail_fare_settled(g.id)
@@ -583,7 +596,7 @@ $$;
 REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_permission(uuid,uuid,uuid),
  public.trail_fare_sent(uuid,uuid,uuid), public.trail_fare_ended(uuid,uuid), public.trail_fare_over(uuid),
  public.trail_fare_payment_ended(uuid), public.trail_fare_share_ended(uuid,uuid,integer),
- public.trail_fare_returned(uuid), public.trail_fare_share_unsettled(uuid,uuid,integer), public.trail_fare_terms_changed(uuid),
+ public.trail_fare_returned(uuid,boolean), public.trail_fare_share_unsettled(uuid,uuid,integer), public.trail_fare_terms_changed(uuid),
  public.trail_fare_end_withdrawn(), public.trail_fare_unreleased(), public.trail_fare_activity(uuid,integer,uuid), public.trail_fare_earlier(uuid,uuid,jsonb),
  public.trail_fare_share(uuid), public.trail_fare_share_waiting(uuid,uuid,integer), public.trail_fare_others_unpaid(uuid), public.trail_fare_blocks_new(uuid),
  public.trail_fare_news(uuid), public.trail_fare_due_reads(integer), public.trail_fare_untold_news(), public.trail_fare_news_told(uuid,text),
@@ -605,14 +618,14 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false, '82aded55af702cd6366ecd65165d9caf6ea8fb6072b3f9e11c44aba1366ac3a9'),
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false, '0a2629ba061cb577ed8ba8b517353d7c8b82e1c0685905478cc46f19a4dee3b7'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true, 'c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400'),
     ('public.trail_fare_settled(uuid)', true, true, NULL),
     ('public.trail_fare_sent(uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_ended(uuid,uuid)', true, true, NULL),
     ('public.trail_fare_payment_ended(uuid)', true, false, NULL),
     ('public.trail_fare_share_ended(uuid,uuid,integer)', true, false, NULL),
-    ('public.trail_fare_returned(uuid)', true, false, NULL),
+    ('public.trail_fare_returned(uuid,boolean)', true, false, NULL),
     ('public.trail_fare_share_unsettled(uuid,uuid,integer)', true, false, NULL),
     ('public.trail_fare_terms_changed(uuid)', true, false, NULL),
     ('public.trail_fare_over(uuid)', true, false, NULL),
@@ -646,9 +659,9 @@ BEGIN
     END LOOP;
   END LOOP;
   IF (SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.trail_fare_instructions'::regclass AND NOT attisdropped
-      AND attname IN ('capture_claimed_at','cancel_requested_at','operator_canceled_at','release_tried_at','payer_told_at','hold_read_at')
-      AND atttypid = 'timestamptz'::regtype) <> 6 THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4395): a payment cannot record its capture claim, its cancellation, its release, its notice or its last reading';
+      AND attname IN ('capture_claimed_at','cancel_requested_at','operator_canceled_at','release_tried_at','payer_told_at','hold_read_at','carrier_said_at')
+      AND atttypid = 'timestamptz'::regtype) <> 7 THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4395): a payment cannot record its capture claim, its cancellation, its release, its notice, its last reading or the carrier''s last answer';
   END IF;
   IF (SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.trail_fare_instructions'::regclass AND NOT attisdropped
       AND (attname, atttypid) IN (('carrier_terms','jsonb'::regtype), ('carrier_until','bigint'::regtype), ('activity','jsonb'::regtype), ('news_told','text'::regtype))) <> 4 THEN

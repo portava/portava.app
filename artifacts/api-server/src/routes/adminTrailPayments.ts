@@ -10,7 +10,8 @@
  * terms have ended. So are payments that were taken (`taken`) and cannot stay as they are: somebody else's share
  * of the fare cannot follow (`others_unpaid`), or the payer's new fare for the same activity waits until this
  * money went back (`blocks_new_fare`). Those cannot be cancelled. They leave the list when the other share is
- * paid or the money was refunded in full, which takes the carrier's credit. Guarded by the shared `requireAdmin`. Every list read and every request, refused
+ * paid or the money was refunded in full, which takes the carrier's credit. The carrier is not asked for this list:
+ * whether its terms still stand goes by its last answer, and `carrier_answered_at` says when that was. Guarded by the shared `requireAdmin`. Every list read and every request, refused
  * ones too, goes to the admin access log before it is answered or carried out. The payment itself
  * keeps who asked first.
  */

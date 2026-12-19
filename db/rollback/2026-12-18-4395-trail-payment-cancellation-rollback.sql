@@ -23,7 +23,7 @@ DO $guard$
 DECLARE held bigint; taking bigint; item record;
 BEGIN
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '82aded55af702cd6366ecd65165d9caf6ea8fb6072b3f9e11c44aba1366ac3a9'),
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '0a2629ba061cb577ed8ba8b517353d7c8b82e1c0685905478cc46f19a4dee3b7'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
@@ -131,7 +131,7 @@ DROP FUNCTION public.trail_fare_over(uuid);
 DROP FUNCTION public.trail_fare_terms_changed(uuid);
 DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
-DROP FUNCTION public.trail_fare_returned(uuid);
+DROP FUNCTION public.trail_fare_returned(uuid,boolean);
 DROP FUNCTION public.trail_fare_payment_ended(uuid);
 DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_settled(uuid);

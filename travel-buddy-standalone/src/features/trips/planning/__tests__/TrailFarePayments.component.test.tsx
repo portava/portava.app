@@ -199,7 +199,7 @@ describe('a held payment that cannot be taken', () => {
   const CHANGED = '. What was agreed has changed since you approved it.';
   const SHARE = "Somebody else's payment for this fare has ended, so it cannot be booked any more. It takes new fares.";
   const NOT_NOW = " now. An approval may be missing, somebody's plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.";
-  const UNSETTLED = "Somebody else's payment for this fare is being cancelled, and its outcome is not known yet.", GO_ON = UNSETTLED + ' If it was taken after all, you can go on.';
+  const UNSETTLED = "Somebody else's payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through.", GO_ON = UNSETTLED + ' If their payment stands after all, you can go on.';
 
   it('does not describe a refused new hold as money already held', async () => {
     await open({ ...held, state: 'authorized_by_payer', can_place_hold: false, can_capture: false, hold_blocked: 'terms_changed' });
@@ -277,7 +277,7 @@ describe('a held payment that cannot be taken', () => {
     expect(screen.queryByRole('button', { name: /^Place fare hold/ })).toBeNull();
   });
 
-  it.each([[{ share_ended: true }, SHARE], [{ share_unsettled: true }, UNSETTLED + ' You can give your permission if it was taken after all.'], [{ terms_changed: true }, 'The terms are not the ones you gave permission for before. Paying for this takes new fares.'], [{}, 'Fare authorization unavailable for these terms.'],
+  it.each([[{ share_ended: true }, SHARE], [{ share_unsettled: true }, UNSETTLED + ' You can give your permission if their payment stands after all.'], [{ terms_changed: true }, 'The terms are not the ones you gave permission for before. Paying for this takes new fares.'], [{}, 'Fare authorization unavailable for these terms.'],
     [{ recorded: true }, 'Your recorded fare decision appears below.']])('%j: a fare that cannot be permitted has no button, and says why', async (more, text) => {
     const head = { request, version: uid(31), quote: uid(32), revision: 1, generation: 1 }, until = Math.floor(Date.now() / 1000) + 600;
     const offer = { kind: 'activity', line: 0, provider: 'Test transit', amount: 600, currency: 'USD', from_stop: uid(33), to_stop: uid(33), depart_from: until, depart_until: until, party: 2, recorded: false, booking: 'b-1', token: null, until, ...more };
