@@ -4616,7 +4616,7 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "bb52619ad13af72d1d2ed86fdf72fe4e97ee5a0b",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "5bd1d8e3d1f5e0e14c0f12d2a519aa9268b5e090",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "5625f7339e489b9ff4b1bd0dc5ff65d50e1e94ca",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "87bae8c89b48ca8695ef939e3f65cec7bdb59955",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",

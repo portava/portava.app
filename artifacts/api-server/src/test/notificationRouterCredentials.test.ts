@@ -1472,7 +1472,7 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     // The Buddy safety alert to administrators (category admin, band P0_SAFETY) got the ordinary rules.
     const { TEMPLATES } = await import("../services/notifications/NotificationTemplateService.js");
     const { bandFor } = await import("../domain/telegraph/policies/attentionLadder.js");
-    const p0 = Object.values(TEMPLATES as Record<string, { eventType: string }>).find((t) => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
+    const p0 = TEMPLATES.find((t) => bandFor(t.eventType) === "P0_SAFETY")!.eventType;
     const queued = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(502));
     assert.deepEqual([queued.db.retryQueueInserts.length, queued.db.retryQueueInserts[0]?.payload.retryClass], [1, "safety"], "a gateway error is sent again for a safety push");
     const lost = await send({ category: "admin", eventType: p0, priority: "urgent" }, refused(401));
