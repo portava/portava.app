@@ -39,6 +39,8 @@ import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
 import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
+import { startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
+import { runNotificationWorker } from "../../scripts/runNotificationWorker.ts";
 import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import { insertInAppNotice } from "../../services/notifications/insertInAppNotice.ts";
@@ -59,6 +61,8 @@ interface Config {
   writer: "guarded" | "unguarded";
   inbox: "cursor" | "offset";
   retry?: "current" | "main";
+  /** Run the worker-only entry (scripts/runNotificationWorker.ts) instead of a server, and exit with its code. */
+  entry?: boolean;
 }
 type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
 
@@ -156,6 +160,11 @@ _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fet
   body: init?.body as string,
 }))) as typeof fetch);
 
+if (cfg.entry) {
+  // No server and no control port: the entry's own function, its signal handling and its exit code.
+  process.exit(await runNotificationWorker());
+}
+
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
@@ -166,6 +175,19 @@ app.post("/__control/in-app", async (req, res) => {
 app.post("/__control/recover", async (_req, res) => {
   try { await recoverNotificationDispatches(client); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+});
+// Worker-only mode (owner decision B): the production loop, with this harness's client and sink, until nothing is waiting.
+app.post("/__control/worker-only", async (req, res) => {
+  const at = typeof req.body?.now === "string" ? req.body.now : null;
+  _setTestNow(at ? () => at : null);
+  try {
+    const worker = startNotificationWorkerOnly({ db: () => client, exitWhenEmpty: true, pollMs: 50 });
+    const limit = new Promise<"limit">((done) => setTimeout(() => done("limit"), 20_000));
+    const ended = await Promise.race([worker.done, limit]);
+    if (ended === "limit") await worker.stop(5_000);
+    res.json({ ended, startedUnconfirmed: worker.lastBacklog()?.startedUnconfirmed ?? null });
+  } catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
+  finally { _setTestNow(null); }
 });
 app.post("/__control/retry", async (req, res) => {
   const at = typeof req.body?.now === "string" ? req.body.now : null;
