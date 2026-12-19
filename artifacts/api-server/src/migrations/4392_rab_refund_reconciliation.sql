@@ -131,7 +131,7 @@ $$;
 -- requestIds, checkedAt, and namedRef, the only part an operator can supply.
 -- `p_snapshot` is the provider's refund in the form the server stores.
 CREATE FUNCTION public.rab_reconcile_refund(p_operator uuid,p_refund uuid,p_reason text,p_seen timestamptz,p_evidence jsonb,p_snapshot jsonb) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE
  r public.rent_buddy_payment_refunds; p public.rent_buddy_booking_payments; done public.rab_refund_reconciliations;
  refunds_ jsonb:=p_evidence->'refunds'; named text:=p_evidence->>'namedRef'; ours jsonb; ref text; said text; result text; next_state text;

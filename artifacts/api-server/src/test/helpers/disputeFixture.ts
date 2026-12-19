@@ -107,6 +107,8 @@ export const chargebacks = (id: string) => rows<{ ref: string; amount: number; e
           (SELECT sum(e.amount_minor) FROM public.payment_ledger_entries e WHERE e.transaction_id=t.id)::int AS sum
      FROM public.payment_transactions t WHERE t.scope='rab_payments' AND t.kind='chargeback' AND t.idempotency_key LIKE 'rabpay:${id}:%' ORDER BY 1`);
 
+/** A person runs the report once. The suites run it a hundred times, and a server that has JIT would compile it each time, for seconds. */
+process.env.PGOPTIONS ??= "-c jit=off";
 /** The owner's report as its file has it, and its three queries: what is unresolved, what is waiting, and the journal per currency. */
 export const REPORT = readFileSync(new URL("../../../sql/rab-dispute-payout-reconciliation.sql", import.meta.url), "utf8");
 export const [UNRESOLVED, WAITING, PER_CURRENCY] = REPORT.replace(/--.*$/gm, "").split(";").map((q) => q.trim()).filter((q) => /^(WITH|SELECT)/.test(q)) as [string, string, string];

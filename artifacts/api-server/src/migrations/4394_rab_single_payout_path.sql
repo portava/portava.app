@@ -147,7 +147,7 @@ $$;
 -- not what its row says, so that a payout with it could be too much, and every charge with an unsettled dispute (4344's
 -- findings). One that the owner set aside is still listed.
 CREATE FUNCTION public.rab_payout_findings() RETURNS TABLE(record uuid,state text,finding text,since timestamptz)
-LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT p.id,p.state,coalesce(p.proof_needed,'payout_outcome_unknown'),p.updated_at FROM public.rent_buddy_monthly_payouts p
   WHERE p.proof_needed IS NOT NULL OR p.state IN ('planned','held') AND p.payout_ref IS NULL
     AND (p.failure_code='no_answer_recorded' OR to_jsonb(p)->>'first_dispatch_attempted_at' IS NOT NULL)
@@ -164,7 +164,7 @@ $$;
 -- needs. What a disputed charge holds stays held (4393). Any other charge is blocked by nothing but the journal, which no
 -- payout may exceed. This call is the record of who decided that. It must name them all, and nothing else.
 CREATE FUNCTION public.rab_enable_payouts(p_by text,p_reason text,p_set_aside uuid[] DEFAULT '{}') RETURNS boolean
-LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE open_ bigint; named bigint;
 BEGIN
  -- The table first, as a worker takes the two. Nobody is writing a payout while they are counted.
@@ -222,7 +222,7 @@ CREATE TRIGGER rpr_no_truncate BEFORE TRUNCATE ON public.rab_payout_reconciliati
 -- As it was, and: a resolution needs the record of exactly that beside it, which is also the only thing that replaces an
 -- administrator's statement; a worker writes its mark only while payouts are enabled; and no payout leaves that the journal
 -- does not owe, whatever the rows add up to.
-CREATE OR REPLACE FUNCTION public.rab_dispatch_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+CREATE OR REPLACE FUNCTION public.rab_dispatch_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public SET jit=off AS $$
 BEGIN
  IF NEW.resolution IS DISTINCT FROM OLD.resolution THEN
   IF OLD.resolution->>'reconciliation' IS NOT NULL THEN RAISE EXCEPTION 'payout resolution is immutable'; END IF;
@@ -259,7 +259,7 @@ END $$;
 -- ── What an API server may write ─────────────────────────────────────────────
 -- Every server writes as service_role, the older ones too. rab_reconcile_payout runs as its owner, and checks more than this.
 CREATE FUNCTION public.rab_payout_api_guard() RETURNS trigger
-LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public SET jit=off AS $$
 BEGIN
  IF current_user<>'service_role' THEN RETURN NEW; END IF;
  IF TG_OP='INSERT' THEN
@@ -360,7 +360,7 @@ $$;
 -- had been refunded before that was not paid out, so its fee is not in this, unless that refund failed since.
 -- Nothing while it is not known whether the payout arrived: the owner's report names the fee until then.
 CREATE FUNCTION public.rab_refund_fees_owed(p_party uuid,p_currency text) RETURNS TABLE(payment_id uuid,intent_ref text,total_minor bigint)
-LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT p.id,p.intent_ref,x.total FROM public.rent_buddy_booking_payments p JOIN public.rent_buddy_monthly_payouts o ON o.id=p.payout_id
   CROSS JOIN LATERAL (SELECT o.refunds_counted->p.id::text AS c) w CROSS JOIN LATERAL public.rab_refunded_low(p,(w.c->>'at')::timestamptz,(w.c->>'refundedMinor')::bigint,(w.c->>'feeReturnedMinor')::bigint) l
   CROSS JOIN LATERAL public.rab_loss_share(p) n
@@ -377,7 +377,7 @@ $$;
 -- was closed here, its charge was planned again, and then it was found to have left after all. Without it nobody could say
 -- which charge the Buddy was paid for, and a refund of it would not be told from one made before its payout.
 CREATE FUNCTION public.rab_charge_released() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 BEGIN
  SELECT o.id INTO NEW.payout_id FROM public.rab_sent_payouts(NEW.recipient_party_id,NEW.currency,OLD.payout_id) s JOIN public.rent_buddy_monthly_payouts o ON o.id=s.id
   WHERE o.state IN ('requested','pending','in_transit','paid') AND NEW.id=ANY(o.booking_payment_ids) ORDER BY o.created_at,o.id LIMIT 1;
@@ -406,7 +406,7 @@ CREATE TRIGGER rab_charge_released BEFORE UPDATE OF payout_id ON public.rent_bud
 -- A reference that an administrator typed gives way to the provider's, on this payout and on any other that has it. The other
 -- one still needs its proof. A reference that the provider gave never gives way to another record's payout.
 CREATE FUNCTION public.rab_reconcile_payout(p_operator uuid,p_payout uuid,p_reason text,p_seen timestamptz,p_evidence jsonb,p_snapshot jsonb) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE
  r public.rent_buddy_monthly_payouts; done public.rab_payout_reconciliations; reason_ text:=btrim(p_reason,E' \t\r\n');
  matches_ jsonb:=p_evidence->'matches'; unlabelled_ jsonb:=p_evidence->'unlabelled'; ours jsonb; ref text; result text; next_state text;

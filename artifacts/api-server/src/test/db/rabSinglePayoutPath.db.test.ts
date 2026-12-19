@@ -1869,6 +1869,13 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     assert.deepEqual(await shape(), used);
   });
 
+  /** The planner takes 1000 rows for each nested function: compiling a read of 6 ms took up to 2 s a call on a server that has JIT. */
+  it("no money function is compiled before it runs", async () => {
+    const readers = (await (await world()).all<{ name: string; off: boolean }>(`SELECT p.proname AS name, coalesce('jit=off'=ANY(p.proconfig),false) AS off FROM pg_proc p
+      WHERE p.pronamespace='public'::regnamespace AND p.prosrc ~ 'rab_(sent_payouts|write_offs|payout_position|payout_balance|charge_shortfalls|refund_attempts|refund_position|refund_owed|loss_findings|journal_payable|payment_books|refund_fees_owed)\\('`));
+    assert.ok(readers.length > 15, `premise: ${readers.length}`);
+    assert.deepEqual(readers.filter((r) => !r.off).map((r) => r.name), []);
+  });
   it("4082 applied last grants its claim again, and the rollback takes it away", async () => {
     const w = await world(), may = () => w.one<boolean>("SELECT has_function_privilege('service_role','public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)','EXECUTE')");
     await w.db.query(PR_827);
