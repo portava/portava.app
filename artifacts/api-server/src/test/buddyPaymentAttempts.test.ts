@@ -342,7 +342,28 @@ describe("one attempt", () => {
     assert.equal(r.httpStatus, 409);
     assert.equal(r.body["error"], "payment_reconciling");
     saysNothingIsCancelled(r);
+    // A minute later no checkout can be running any more. The provider is asked for the intent under the same key, and it is ended.
+    clock = new Date(clock.getTime() + 61_000);
+    const made = intentsMade(), again = await ask();
+    assert.deepEqual([again.httpStatus, again.body["canceled"]], [200, true], JSON.stringify(again.body));
+    assert.deepEqual([[...made], row(p).intentRef, row(p).state, row(p).providerCancelOwed, await atProvider(p)], [[p.intentRef], p.intentRef, "canceled", false, "canceled"]);
+    assert.notEqual(await lateConfirm(p), "ok");
   });
+
+  for (const [what, wrong] of [["with money taken", { amountCapturedMinor: 4400 }], ["about another payment", { intentRef: "fake_pi_of_somebody_else" }]] as const)
+    it(`the provider answers "canceled" ${what}: the attempt is not over, and ending it stays owed`, async () => {
+      const p = await failedAtTheBank(), real = deps.provider;
+      deps = { ...deps, provider: { ...real, cancelPaymentIntent: async (req) => {
+        const r = await real.getPaymentIntent(req.intent);
+        return r.status === "ok" ? { ...r, value: { ...r.value, state: "canceled", ...wrong } } : r;
+      } } };
+      const r = await ask();
+      saysNothingIsCancelled(r);
+      assert.deepEqual([row(p).state, row(p).providerCancelOwed, await atProvider(p)], ["failed", true, "requires_payment_method"]);
+      deps = { ...deps, provider: real };
+      assert.equal((await ask()).httpStatus, 200);
+      assert.equal(await atProvider(p), "canceled");
+    });
 });
 
 describe("two attempts, nothing captured", () => {

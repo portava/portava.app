@@ -733,7 +733,8 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     async createPaymentIntent(req: CreatePaymentIntentRequest): Promise<PaymentResult<PaymentIntentSnapshot>> {
       const refused = gate("createPaymentIntent") ?? validateCreatePaymentIntent(id, req);
       if (refused) return refused;
-      return once("createPaymentIntent", req.idempotencyKey, req, () => {
+      // Compared without the tax calculation's own reference and time: a provider is sent the amounts, and never those.
+      return once("createPaymentIntent", req.idempotencyKey, { ...req, tax: req.tax?.map((t) => ({ ...t, calculationRef: null, computedAt: null })) }, () => {
         if (!capabilities.chargeModels.includes(req.chargeModel)) {
           return paymentUnavailable(id, "charge_model_not_supported", `this provider cannot create ${req.chargeModel} charges`);
         }

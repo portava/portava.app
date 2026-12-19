@@ -1064,6 +1064,30 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     assert.deepEqual([amounts(b).slice(2), await atStripe(b), await payable(b)], [["1100"], [4400, 800], 0]);
   });
 
+  for (const forgotten of [false, true]) it(`a checkout whose answer from Stripe was lost, and the booking is cancelled ${forgotten ? "two days" : "a minute"} later: ${forgotten ? "Stripe makes another payment for it, and that one is ended" : "Stripe names the payment it made, and it is ended"}`, async () => {
+    const b = await buddy("setup_unheard"), made: string[] = [];
+    const booking = await w.one<string>(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,trip_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,deposit_usd,status,payment_mode)
+      VALUES($1,$2,$3,'Lisbon','US','synthetic-service',(now()+make_interval(days=>$4))::date,'10:00',2,40,40,'confirmed','full_in_app') RETURNING id`, [b.profile, w.id.ana, w.trip, 10 + days++]);
+    transport = async (r) => { const a = await sim.transport(r); if (r.method === "POST" && r.path === "/v1/payment_intents") { made.push((a.body as Json)["id"]); if (made.length === 1) throw new Error("socket hang up (stub)"); } return a; };
+    const as = { bookingId: booking, actorUserId: w.id.ana }, opened = await startBookingCheckout(one.deps, { ...as, expectedTotalMinor: 4400 });
+    assert.equal(opened.httpStatus, 503, JSON.stringify(opened));
+    const cancel = () => requestBookingRefund(two.deps, { ...as, actorIsAdmin: false, trigger: "cancelled_before_service" });
+    const row = async () => (await w.all<Json>("SELECT state, intent_ref AS intent, provider_cancel_owed AS owed FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [booking]))[0]!;
+    const early = await cancel();
+    assert.deepEqual([early.httpStatus, early.body["error"], await row()], [409, "payment_reconciling", { state: "creating", intent: null, owed: true }], "that checkout may still be running");
+    if (forgotten) sim.control.forgetKeys();
+    ms += forgotten ? 2 * DAY : 61_000;
+    const late = await cancel();
+    assert.deepEqual([late.httpStatus, late.body["canceled"]], [200, true], JSON.stringify(late.body));
+    const ended = made.at(-1)!;
+    assert.deepEqual([new Set(made).size, await row()], [forgotten ? 2 : 1, { state: "canceled", intent: ended, owed: false }]);
+    const at = await one.deps.provider.getPaymentIntent({ provider: "stripe", intentRef: ended, chargeModel: "direct", recipientRef: b.recipient } as never);
+    assert.equal(at.status === "ok" && at.value.state, "canceled", JSON.stringify(at));
+    assert.equal(opened.body["clientSecret"] ?? null, null, "nobody was ever given what it takes to pay the first one");
+    await hear();
+    assert.equal((await row())["state"], "canceled");
+  });
+
   const everything = 4400;
   const OTHER: Array<[string, (b: Paid) => ReturnType<typeof back>, number, number, boolean, number]> = [
     ["11.00", back, 1100, 400, false, 700], ["11.00", back, 1100, 1500, false, 0], ["11.00", back, 1100, 1100, true, 0],
