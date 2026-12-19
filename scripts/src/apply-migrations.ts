@@ -471,9 +471,12 @@ export function listMigrationFiles(dir: string = MIGRATIONS_DIR): string[] {
   );
 }
 
-/** The leading numeric prefix of a migration filename, or null. */
+/**
+ * The digits a filename starts with, or null. The same expression as in check:migration-prefixes, so
+ * `4075-third.sql` and `4075.sql` carry the number 4075 here too.
+ */
 export function prefixOf(filename: string): string | null {
-  const m = /^(\d+)_/.exec(filename);
+  const m = /^(\d+)/.exec(filename);
   return m ? m[1] : null;
 }
 
@@ -537,6 +540,9 @@ export function readSharedPrefixes(dir: string = MIGRATIONS_DIR): SharedPrefix[]
  * third file, or one of them under another name, is refused even when it is the
  * only one pending.
  *
+ * A pending file whose name does not start with digits and an underscore has no
+ * place in the order at all, and is refused.
+ *
  * `known` is every filename on disk and in the ledger. Without `shared` there is
  * no exception. Returns a list of human-readable problems; empty means the order
  * is defined.
@@ -554,7 +560,9 @@ export function assertUnambiguousOrder(
     if (bucket) bucket.push(f);
     else byPrefix.set(p, [f]);
   }
-  const problems: string[] = [];
+  const problems = pending
+    .filter((f) => !/^\d+_/.test(f))
+    .map((f) => `${JSON.stringify(f)}: a migration's name starts with its number and an underscore, as in 4390_roam_last_call.sql.`);
   for (const [prefix, files] of byPrefix) {
     const pair = shared.find((s) => s.apply_together && prefixOf(s.files[0]) === prefix);
     if (pair) {
@@ -1374,6 +1382,33 @@ export function buildApplyStatement(args: {
   ].join("\n");
 }
 
+/**
+ * Keep a second planner off the same file. `statement` is what buildApplyStatement() returned.
+ *
+ * The file's transaction first takes one lock that every planner takes, without waiting for it, and
+ * then asks whether the file was applied after this run made its plan. Either one stops the run, and
+ * the file's own SQL has not started. The lock ends with the transaction, so it says nothing about
+ * the time between two files: only one person may apply a batch, as the README says.
+ */
+export function guardAgainstSecondPlanner(filename: string, statement: string): string {
+  if (!statement.startsWith("BEGIN;\n")) throw new Error(`${filename}: the statement does not start its own transaction`);
+  const guard = [
+    "DO $one_planner$",
+    "BEGIN",
+    `  IF NOT pg_try_advisory_xact_lock(hashtextextended('${LEDGER_TABLE}', 0)) THEN`,
+    "    RAISE EXCEPTION 'another apply-migrations run is applying a file to this database. Nothing of this file was applied. Wait for the other run to end, then start again.';",
+    "  END IF;",
+    // Asked separately, because the ledger's own migration runs before the table exists.
+    `  IF to_regclass('${LEDGER_TABLE}') IS NOT NULL THEN`,
+    `    IF EXISTS (SELECT 1 FROM ${LEDGER_TABLE} WHERE filename = '${filename.replace(/'/g, "''")}' AND applied_by IN ('ci', 'manual') AND checksum ~ '${SHA256_HEX_RE.source}') THEN`,
+    "      RAISE EXCEPTION 'another run applied this file after this run had made its plan. It was not applied again. Start again, so that the plan is made anew.';",
+    "    END IF;",
+    "  END IF;",
+    "END $one_planner$;",
+  ].join("\n");
+  return `BEGIN;\n${guard}\n${statement.slice("BEGIN;\n".length)}`;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // STOP-AT-FIRST-FAILURE
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1505,11 +1540,14 @@ export const TRIAL_FEE_RULE_SQL = `select flag from public.feature_flags where f
  * this: the steps below come first, and the owner approves the apply to shared CI separately.
  *
  * TO LIFT IT, follow steps 7 and 11 under "Rollback" in
- * docs/qualification/migration-crosswalk-dec18/README.md: remove this function, the two constants
- * above, the calls in main() and the tests in a commit of their own, apply from a checkout of that
- * commit, and merge it after the checks that follow the apply. Until it is merged, the next ordinary
- * migration is refused as well. There is deliberately no flag or variable for it, because a workflow
- * could set one.
+ * docs/qualification/migration-crosswalk-dec18/README.md: remove this function, PR827_MARKS,
+ * PR827_OBJECTS_SQL, stopIfHeld() with its two calls in main(), and the hold's own tests in a commit
+ * of their own, apply from a checkout of that commit, and merge it after the checks that follow the
+ * apply. Until it is merged, the next ordinary migration is refused as well. There is deliberately no
+ * flag or variable for it, because a workflow could set one.
+ *
+ * TRIAL_FEE_RULE, its two queries, stopIfTrialFeeRuleIsOn() and their tests are not part of the hold.
+ * They stay.
  *
  * Not held: a database or a batch without PR 827's files. A merged tree is held everywhere, on a
  * fresh database and on beta too, because the batch itself holds them. `present` is what
@@ -1749,26 +1787,48 @@ async function main(): Promise<never> {
     process.exit(1);
   };
 
-  /** Owner decision D3. `when` says what had already been written. */
-  const stopIfTrialFeeRuleIsOn = async (when: string): Promise<void> => {
-    let on: boolean;
+  /** Owner decision D3. What is wrong with the switch, or null. `when` says what had already been written. */
+  const trialFeeRuleProblem = async (when: string): Promise<{ text: string; exit: 1 | 2 } | null> => {
     try {
       const [table] = await query<{ present: boolean }>(FLAG_TABLE_SQL);
       if (typeof table?.present !== "boolean") throw new Error("the database gave no answer");
-      on = table.present && (await query(TRIAL_FEE_RULE_SQL)).length > 0;
+      if (!table.present || (await query(TRIAL_FEE_RULE_SQL)).length === 0) return null;
     } catch (err) {
-      console.error(`::error::apply-migrations: could not read whether ${TRIAL_FEE_RULE} is on: ${(err as Error).message}. ${when}`);
-      process.exit(2);
+      return { exit: 2, text: `could not read whether ${TRIAL_FEE_RULE} is on: ${(err as Error).message}. ${when}` };
     }
-    if (!on) return;
-    console.error(
-      `::error::apply-migrations: the switch ${TRIAL_FEE_RULE} is on here. ${when} Owner decision D3 keeps PR 827's trial fee rule off ` +
+    return {
+      exit: 1,
+      text:
+        `the switch ${TRIAL_FEE_RULE} is on here. ${when} Owner decision D3 keeps PR 827's trial fee rule off ` +
         "in this release, because bookings made under it cannot be paid out. Find out who turned it on, and look for bookings with " +
         "hold_booking_commission, before turning it off. See D3 in docs/qualification/migration-crosswalk-dec18/README.md.",
-    );
+    };
+  };
+  const stopIfTrialFeeRuleIsOn = async (when: string): Promise<void> => {
+    const problem = await trialFeeRuleProblem(when);
+    if (problem === null) return;
+    console.error(`::error::apply-migrations: ${problem.text}`);
+    process.exit(problem.exit);
+  };
+
+  const stopIfOrderIsUndefined = (pending: readonly string[], known: readonly string[]): void => {
+    const problems = assertUnambiguousOrder(pending, known, shared);
+    if (problems.length === 0) return;
+    console.error("::error::apply-migrations: the pending set has no defined order.");
+    for (const p of problems) console.error(`  ✖ ${p}`);
     process.exit(1);
   };
 
+  const send = async (filename: string, statement: string, phase: "apply" | "postcondition"): Promise<void> => {
+    await query(phase === "apply" ? guardAgainstSecondPlanner(filename, statement) : statement);
+    console.log(
+      phase === "apply"
+        ? `  → ${filename}: applied + recorded (one transaction)`
+        : `  → ${filename}: postconditions verified (separate transaction)`,
+    );
+  };
+
+  let written = "Nothing was applied.";
   if (bootstrapping) {
     const readFile = (f: string) => readFileSync(join(MIGRATIONS_DIR, f), "utf8");
     const bootstrapFile = listMigrationFiles().find((f) =>
@@ -1796,22 +1856,20 @@ async function main(): Promise<never> {
       process.exit(0);
     }
 
-    await stopIfHeld(listMigrationFiles()); // before the ledger itself is written
-    await stopIfTrialFeeRuleIsOn("Nothing was applied.");
+    // All of this comes before the ledger itself is written. 2254 gives both files of a documented
+    // number a receipt, so after it they are not pending. A pair that may be applied together is.
+    const excused = new Set(shared.filter((s) => !s.apply_together).flatMap((s) => s.files));
+    const everyFile = listMigrationFiles();
+    stopIfOrderIsUndefined(orderMigrations(everyFile, overrides).filter((f) => !excused.has(f)), everyFile);
+    await stopIfHeld(everyFile);
+    await stopIfTrialFeeRuleIsOn(written);
     console.log(
       `\n${LEDGER_TABLE} does not exist — bootstrapping with ${bootstrapFile} before anything else.`,
     );
     const bootOutcomes = await runPlan(
       [bootstrapFile],
       readFile,
-      async (filename, statement, phase) => {
-        await query(statement);
-        console.log(
-          phase === "apply"
-            ? `  → ${filename}: applied + recorded (one transaction)`
-            : `  → ${filename}: postconditions verified (separate transaction)`,
-        );
-      },
+      send,
       {
         appliedBy: process.env.GITHUB_ACTIONS ? "ci" : "manual",
         notes: "bootstrap: created the ledger it records itself in",
@@ -1825,6 +1883,7 @@ async function main(): Promise<never> {
       );
       process.exit(decideExitCode(bootOutcomes));
     }
+    written = `Only ${bootstrapFile}, which creates the ledger, was applied.`;
     // Re-read: the ledger now exists AND has backfilled itself, so the normal
     // proven/unproven classification below applies from here as usual.
     ledger = await query<LedgerRow>(
@@ -1894,12 +1953,7 @@ async function main(): Promise<never> {
     process.exit(1);
   }
 
-  const orderProblems = assertUnambiguousOrder(plan.pending, [...files, ...ledger.map((r) => r.filename)], shared);
-  if (orderProblems.length > 0) {
-    console.error("::error::apply-migrations: the pending set has no defined order.");
-    for (const p of orderProblems) console.error(`  ✖ ${p}`);
-    process.exit(1);
-  }
+  stopIfOrderIsUndefined(plan.pending, [...files, ...ledger.map((r) => r.filename)]);
 
   const classify = (f: string) => classifyMigration(read(f), f);
 
@@ -1948,7 +2002,7 @@ async function main(): Promise<never> {
 
   // The same place, for the same reason: also before the skip receipts.
   await stopIfHeld(plan.pending);
-  await stopIfTrialFeeRuleIsOn("Nothing was applied.");
+  await stopIfTrialFeeRuleIsOn(written);
 
   if (dryRun) {
     const refusals = plan.pending.filter((f) => classify(f).kind === "refuse");
@@ -2025,14 +2079,7 @@ async function main(): Promise<never> {
   const outcomes = await runPlan(
     plan.pending,
     read,
-    async (filename, statement, phase) => {
-      await query(statement);
-      console.log(
-        phase === "apply"
-          ? `  → ${filename}: applied + recorded (one transaction)`
-          : `  → ${filename}: postconditions verified (separate transaction)`,
-      );
-    },
+    send,
     { appliedBy, notes },
   );
 
@@ -2060,6 +2107,9 @@ async function main(): Promise<never> {
       `  applied before the stop : ${appliedCount}\n` +
         `  not attempted           : ${plan.pending.length - outcomes.length}`,
     );
+    // A second error, if there is one. The stop above stays the first thing to look at, and its exit code stands.
+    const feeRule = await trialFeeRuleProblem("The run had already stopped, as reported above.");
+    if (feeRule !== null) console.error(`::error::apply-migrations: also, ${feeRule.text}`);
   } else {
     // A file of this batch could have turned it on.
     await stopIfTrialFeeRuleIsOn(`All ${outcomes.length} pending file(s) had been applied and recorded.`);

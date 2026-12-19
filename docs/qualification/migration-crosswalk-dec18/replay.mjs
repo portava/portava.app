@@ -18,7 +18,7 @@ import {
   assertUnambiguousOrder, buildSkipRecordStatement, checksumOf, classifyMigration, formatDryRun,
   planApply, runPlan, serviceGrantConflicts, TRIAL_FEE_RULE,
 } from '../../../scripts/src/apply-migrations.ts';
-import { localDatabase } from './local-database.mjs';
+import { localDatabase, trySql, whileOpen } from './local-database.mjs';
 import { rehearse } from './planner-command.mjs';
 import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
@@ -223,9 +223,12 @@ for (const [i, stage] of ARMS[arm].entries()) {
   if (stage.command) {
     const flag = `public.feature_flags WHERE flag = ${quote(TRIAL_FEE_RULE)}`;
     try {
-      const done = rehearse({
+      const done = await rehearse({
         trees, target, pending: plan.pending, receipts: () => JSON.stringify(ledgerRows()),
-        setFeeRule: () => psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES (${quote(TRIAL_FEE_RULE)}, true);`), clearFeeRule: () => psql(`DELETE FROM ${flag};`),
+        // The column takes no NULL. For that one case the limit goes, and it comes back with the row gone.
+        setFeeRule: (value) => psql(`ALTER TABLE public.feature_flags ALTER enabled DROP NOT NULL; INSERT INTO public.feature_flags(flag, enabled) VALUES (${quote(TRIAL_FEE_RULE)}, ${value});`),
+        clearFeeRule: () => psql(`DELETE FROM ${flag}; ALTER TABLE public.feature_flags ALTER enabled SET NOT NULL;`),
+        sql: trySql, whileOpen,
       });
       rec.steps = done.steps; rec.applied = done.order.length;
       for (const filename of done.order) files.push({ stage: label, tree: stage.tree, filename, status: 'applied' });

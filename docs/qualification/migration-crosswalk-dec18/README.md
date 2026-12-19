@@ -383,10 +383,11 @@ In each pair one file is PR 827's and one is release's. They touch different obj
 
 [SHARED_PREFIXES.json](../../../artifacts/api-server/src/migrations/SHARED_PREFIXES.json) is now the only list of files that may share a number. `check:migration-prefixes` and the planner both read it. The planner applies the two files of a pair in one batch, in filename order, so PR 827's goes first. It still refuses:
 
-- a third file numbered 4075 or 4076, whether it is pending, only on disk, or only in the ledger
+- a third file numbered 4075 or 4076, whether it is pending, only on disk, or only in the ledger, and whatever follows its number (`4075-third.sql` counts too)
 - one of the four files under another name, also when it is the only one pending
 - the two files of a pair in the other order
 - any other two pending files with one number. That includes 2059 and 2089, which the list excuses only on disk.
+- any pending file whose name does not start with digits and an underscore
 
 | Target | What the planner does with a merged tree once the hold is lifted |
 | --- | --- |
@@ -402,6 +403,16 @@ In each pair one file is PR 827's and one is release's. They touch different obj
 
 Then [compare-command.mjs](compare-command.mjs) compared the result with the `merged` replay. On both versions these were the same: all catalog facts (26,249 on 16 and 26,246 on 17), every row of the 37 populated tables, 1,146 receipts, 12 readiness answers, 47 behaviour checks, and the order of the files. Only the connection differed from a real run: each query went to the local database as one message, the way the Management API sends it. PostgreSQL 17 had a stand-in for the pg_cron scheduler. No hosted run has done this yet. The replay workflow now includes it.
 
+**Changed after the review of December 19.** The review found no way past the hold, the pairs or the switch, and repeated the run above on release `de32f4ebf` with 248 files. It listed eight small points. The runs above were made before these changes:
+
+- The copy without the hold can only reach `127.0.0.1`, whoever starts it. Its folder is also removed when the program is interrupted.
+- The planner counts a file by its leading digits, as `check:migration-prefixes` does.
+- On a database without a ledger, the planner checks the pairs before it writes the ledger migration. After that write its messages say that this one file was applied.
+- A run that stops half-way also reads the trial fee switch and reports it as a second error.
+- Each file's transaction first takes one lock that all planners share. A second planner stops at once, and a file that another run has applied in the meantime is not applied again.
+
+I ran the new rehearsal on PostgreSQL 16.15 with 17 small files that stand in for the real ones, and it passed every step. It has not been run with the full history. That comes with the final evidence.
+
 These runs still end with an error, and only for one reason: the committed target check ends at 4390, so it does not recognise 4391, 4395, 4396 and the three functions they change. It has to be recorded again after the last migration.
 
 Do not start `beta-db.yml` with `RESET-BETA` from a merged tree while the hold is in place. It empties beta, and the planner then refuses to fill it again.
@@ -412,7 +423,7 @@ With `rab_verified_booking_commission` on, the platform's fee counts as earned o
 
 No migration was needed, because 4079 adds the switch as off. These checks watch it:
 
-- **The planner** reads the switch before its first write and again after its last file. If the switch is on, or if it cannot be read, the run stops with an error and the planner changes nothing about it. This check is separate from the release hold and stays when the hold is lifted.
+- **The planner** reads the switch before its first write, and again after its last file or where it stopped. If the switch is on, or if it cannot be read, the run stops with an error and the planner changes nothing about it. This check is separate from the release hold and stays when the hold is lifted.
 - **The replay** reads it after every stage of every order and fails if it is on. On December 19 I ran all eight orders on PostgreSQL 16 with release `9cf0f95f6`. The switch was off wherever 4079 had run, and not there where it had not. A ninth run started with the switch already on and failed, because 4079 leaves an existing setting alone.
 - **[verify-target.sql](verify-target.sql)** prints STOP if it is on.
 - **PR 827's `beta-flag-policy.json`** lists it as off. The policy test fails on a merged tree until that entry is carried over.
@@ -560,7 +571,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
 **While applying**
 
-7. Lift the hold on purpose, once steps 1 to 6 are done and the owner has approved the apply. On a separate branch of the merged tree, remove `releaseHold`, its two constants, its calls and its tests in one commit, and have it reviewed. Leave the check of the trial fee rule in. The same commit must update `docs/migrations.md` and `docs/qualification/ci-ledger-dec18.md`, which describe the hold. Work from a checkout of that commit. Do not merge it before step 11, so that no workflow on `main` runs without the hold. Then run the planner without applying:
+7. Lift the hold on purpose, once steps 1 to 6 are done and the owner has approved the apply. On a separate branch of the merged tree, remove `releaseHold`, `PR827_MARKS`, `PR827_OBJECTS_SQL`, `stopIfHeld` with its two calls, and the hold's own tests in one commit, and have it reviewed. Leave the check of the trial fee rule in, with its constants and its tests. The same commit must update `docs/migrations.md` and `docs/qualification/ci-ledger-dec18.md`, which describe the hold. Work from a checkout of that commit. Do not merge it before step 11, so that no workflow on `main` runs without the hold. Then run the planner without applying:
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
@@ -572,7 +583,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
    pnpm --filter @workspace/scripts run db:apply-migrations
    ```
 
-8. If a file fails, the planner stops, and the earlier files stay applied and recorded. If the database rejected the file, it and its receipt leave nothing behind. If the message is a timeout, a lost connection or a 5xx reply, or says `postcondition-failed`, the file may be applied and recorded. Check that no session is still running it, then run the dry run again and see whether it is still pending. Do not edit the ledger. Then either fix the cause and run the planner again, or restore and start the server that [step 6 below](#after-a-restore) names.
+8. If a file fails, the planner stops, and the earlier files stay applied and recorded. If the database rejected the file, it and its receipt leave nothing behind. If the message is a timeout, a lost connection or a 5xx reply, or says `postcondition-failed`, the file may be applied and recorded. Check that no session is still running it, then run the dry run again and see whether it is still pending. While a session still is, another start stops with `another apply-migrations run is applying a file`. That lock covers one file at a time and not the moments between files, so only one person may apply. Do not edit the ledger. Then either fix the cause and run the planner again, or restore and start the server that [step 6 below](#after-a-restore) names.
 
 **After applying, with writers still stopped**
 

@@ -30,7 +30,7 @@ test('every script that opens the replay database goes through that check', () =
   for (const f of readdirSync(HERE).filter((f) => /\.mjs$/.test(f) && !/\.test\.mjs$/.test(f) && f !== 'local-database.mjs')) {
     const text = readFileSync(join(HERE, f), 'utf8');
     assert.ok(!/env\.LOCAL_DB_URL/.test(text), `${f} reads LOCAL_DB_URL itself`);
-    if (/spawnSync\('psql'/.test(text)) assert.match(text, /localDatabase\(\)/, f);
+    if (/spawn(Sync)?\('psql'/.test(text)) assert.match(text, /localDatabase\(\)/, f);
   }
   for (const f of readdirSync(HERE).filter((f) => f.endsWith('.sh') && /psql|pg_basebackup|\.mjs/.test(readFileSync(join(HERE, f), 'utf8')))) {
     assert.match(readFileSync(join(HERE, f), 'utf8'), /\$\{!PG@\}/, f);

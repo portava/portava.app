@@ -49,7 +49,7 @@ import {
   formatDryRun,
   listMigrationFiles,
   planApply,
-  readOrderOverrides,
+  readOrderOverrides, readSharedPrefixes,
   runPlan,
   type LedgerRow,
 } from "../../../../scripts/src/apply-migrations.js";
@@ -355,10 +355,12 @@ function modelLedger(): void {
 }
 
 function plan(): string[] {
-  const p = planApply(onDisk(), readLedger(), [], readOrderOverrides());
+  const ledger = readLedger();
+  const p = planApply(onDisk(), ledger, [], readOrderOverrides());
   const classify = (f: string) => classifyMigration(read(f), f);
   console.log(formatDryRun(p, classify));
-  const order = assertUnambiguousOrder(p.pending);
+  const known = [...listMigrationFiles(), ...ledger.map((r) => r.filename)];
+  const order = assertUnambiguousOrder(p.pending, known, readSharedPrefixes());
   if (order.length > 0) die(`order undefined: ${order.join("; ")}`);
   if (p.drifted.length > 0) die(`drift: ${p.drifted.map((d) => d.filename).join(", ")}`);
   const same =
