@@ -33,9 +33,12 @@
  *     The test captures the request logger's calls and polls to a deadline; the
  *     readable case asserts that NO fan-out failure is logged, so "a log line
  *     appeared" cannot be satisfied by unrelated noise.
- *   - Both cases assert the response is an unchanged 200 `acknowledged: true`:
- *     the direction must NOT change, and a fix that started refusing would be
- *     wrong.
+ *   - Both cases assert the response is an unchanged 200: the direction must
+ *     NOT change, and a fix that started refusing would be wrong. Until
+ *     2026-12-18 both also pinned `acknowledged: true`, on purpose. The owner
+ *     then decided that `acknowledged` is true only when a host was alerted,
+ *     because installed apps show "Alert sent to the host" for any true and
+ *     "Alert not sent" otherwise. The failed-read case below now asserts false.
  *   - The `trips` read is failed on its own; `circle_presence` and
  *     `trip_members` keep working, so the 200 above proves the handler ran its
  *     real path and the log came from the host lookup specifically.
@@ -201,11 +204,11 @@ describe("POST /circle/contexts/trip/:id/need-help — the host alert", () => {
   it("trips read FAILS: response is unchanged, but the lost alert IS recorded", async () => {
     install({ failReads: ["trips"] });
     const r = await post(PATH);
-    // Direction unchanged: the presence row committed and the caller is still
-    // acknowledged. The log is the only thing that can distinguish this from a
-    // successful alert — which is exactly what did not exist before.
+    // Still 200, and the presence row committed. `acknowledged` is false since the owner's
+    // decision of 2026-12-18 (see the header): no host was alerted, and the installed app
+    // shows "Alert not sent" for it. The log still records the lost alert.
     assert.equal(r.status, 200);
-    assert.equal(r.body.acknowledged, true);
+    assert.equal(r.body.acknowledged, false);
     assert.equal(await waitForLog(/need-help host alert FAILED/i), true, errorLogs.join(" | "));
   });
 });
@@ -255,8 +258,9 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
   it("a store that keeps failing is logged as a lost alert, and the asker is not told the host is being alerted", async () => {
     install({ failNoticeInserts: 99 });
     const r = await post(PATH);
-    // Still acknowledged: the presence row is written, so the circle can see the request.
-    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, true, false, 0]);
+    // Still 200, and the presence row is written, so the circle can see the request. Not acknowledged:
+    // the installed app shows "Alert not sent" for that (owner decision 2026-12-18).
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, false, false, 0]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
     assert.match(r.body.message, /could not alert your host/i);
     assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), true, "logged before the response, not after");
@@ -265,7 +269,7 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
   it("an unreadable host is answered the same honest way", async () => {
     install({ failReads: ["trips"] });
     const r = await post(PATH);
-    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, true, false]);
+    assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted], [200, false, false]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
   });
 });

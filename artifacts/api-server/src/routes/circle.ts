@@ -1807,7 +1807,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
 
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
-    acknowledged: true, hostAlerted: hostAlert === "stored",
+    acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored",
     message: hostAlert === "nobody" ? NEED_HELP_NOBODY_ALERTED : "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.", // TM-create: the block above alerts the HOST only
   });
 });

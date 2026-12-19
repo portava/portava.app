@@ -51,7 +51,7 @@ repaired in code or in the steps below. The lettered decisions need the owner.
 | A safety push could end undelivered with no alarm (lost replies, a 4xx, no address left) | Repaired for the cases listed under "Where the alarm is logged" below, which also lists the cases that still log none. It is a log line containing `ALARM`; nothing pages anybody yet |
 | A safety retry kept the addresses of its first attempt: a phone that registered a new address in the meantime was not reached, and an address already accepted could be sent again | Repaired: a safety retry reads the recipient's current addresses and leaves out those the provider accepted earlier (`accepted` in the queued payload) |
 | One failed read on the first dispatch lost a safety push: an unreadable push switch was recorded as "suppressed, push_notifications_enabled=false", an unreadable device table ended as failed with nothing queued, and a queue insert that failed after a 503 left the attempt pending without a word | Repaired. With the switch or the device table unreadable, a safety push is queued for the retry worker, which reads both again before it sends. The reason recorded for an unreadable switch is "push switch unreadable", for every push. A failed queue insert logs `ALARM` for a safety push. Two statuses are pinned by older tests and kept: `suppressed` for the unreadable switch (`notificationRouterPushKillSwitch.test.ts`) and `failed` / `push_tokens_unreadable` for the device table (`notificationPushTokenRegistryUnreadable.test.ts`); the retry worker writes the final status over them |
-| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200 `acknowledged`, with `hostAlerted: false` and a message that does not claim an alert. Every try writes the same notice id and reads it back after a try with no usable answer, so a write that was stored with its reply lost leaves one notice, not up to three. The store step is limited to 5 seconds (`NEED_HELP_STORE_LIMIT_MS`); a notice stored later is still pushed, after the asker was told the host could not be alerted. The wording of that message is provisional (**owner decision K**) |
+| A circle need-help request was lost when storing the host's notice failed once: no notice, no push, no retry, no log, and the asker was told the host was being alerted | Repaired: the route stores the notice itself, up to three times, before it answers. The push is still detached. When nobody could be alerted (store failed, host unreadable, no host on record) the answer is still 200, with `acknowledged: false` (owner decision L, below), `hostAlerted: false` and a message that does not claim an alert. Every try writes the same notice id and reads it back after a try with no usable answer, so a write that was stored with its reply lost leaves one notice, not up to three. The store step is limited to 5 seconds (`NEED_HELP_STORE_LIMIT_MS`); a notice stored later is still pushed, after the asker was told the host could not be alerted. The wording of that message is provisional (**owner decision K**) |
 | A Safe Return retry did not read trip membership again: after the traveller or a crew member left the trip, the place was still sent | Repaired: the retry applies the first dispatch's rule. A trusted-circle contact (the circle is on for the session and the session lists the recipient as an in-app contact) is held to the block rule; a host or crew member keeps the place only while the traveller and they are both on the trip. For a session attached to a subgroup the recipient must also be a current member of that subgroup, or the trip's host, whom the first dispatch alerts whatever the subgroup. Any read that fails hides the place. The notice already in the inbox is not rewritten: it keeps the text of the first dispatch, place included |
 | Addresses the provider took on the first dispatch were not stored, so a safety retry that reads the current addresses could send to them again (more than 100 addresses, or with `RETRY_RATE_LIMITED_SAFETY_PUSH` on) | Repaired: the router stores them with the queued retry (`accepted`) |
 | A safety retry with no usable address ended at once | Repaired: it is put back every 30 seconds without using an attempt until its useful time ends, then ends with the alarm |
@@ -194,25 +194,36 @@ alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
 text and does not yet read `hostAlerted`; that client change is not in this
 branch.
 
-**L. What `acknowledged` says when nobody could be alerted.** Today the
-answer is 200 `acknowledged: true` in every case, and
-`circleNeedHelpAlertSilence.test.ts` pins that on purpose. Installed apps do
-not read `hostAlerted`: they show "Alert sent to the host" for any
-`acknowledged: true`, and "Alert not sent" with a pointer to Safe Return
-otherwise. Proposed, not built: keep status 200 and the presence row, and
-answer `acknowledged: false` in the three cases where no host could be
-alerted (the notice could not be stored, the host could not be read, no host
-is on record). Tried locally, it changes that one pinned test and no other
-older test.
+**L. What `acknowledged` says when nobody could be alerted. DECIDED by the
+owner on 2026-12-18 (relayed through the integration review session).** The
+answer stays 200 and the presence row stays; `acknowledged` is true only when
+the host's notice is stored (`hostAlert === "stored"`). It is false when the
+notice could not be stored, the host could not be read, no host is on record,
+and when the caller is the host. Five assertions pinned the old answer, three
+of them on purpose (`circleNeedHelpAlertSilence.test.ts`, `circle.test.ts`);
+they now assert false and say why.
 
-Two things follow from L and are also open:
+What the installed app shows, read from its code
+(`travel-buddy-standalone/src/services/circle.ts`, `CheckInActions.tsx`), the
+same for a trip and for an event:
 
+| Answer | Title | Text |
+|---|---|---|
+| 200, `acknowledged: true` | Alert sent to the host | "The trip host has been alerted that you need help…" (or "event host") |
+| 200, `acknowledged: false` | Alert not sent | "The host could not be alerted. Check your connection and try again, or open Safe Return." |
+| 429 | Alert not sent | "You have sent several alerts in a short time…" |
+| 403 | Alert not sent | "You are not a member of this circle…" |
+
+Still open after L, not changed here:
+
+- The app's text for `acknowledged: false` blames the connection and asks to
+  try again. For "no host on record" and for a host pressing the button
+  himself, trying again cannot help. The app does not show the server's
+  message, which says the request is saved and the circle can see it.
 - The presence row (`needs_help = true`) is written before the alert, so the
-  circle sees that help is needed while the asker is told the alert was not
-  sent. If L is accepted, the message should say so.
-- When the caller is the host, the answer is `acknowledged: true`,
-  `hostAlerted: false`, with the message "We're alerting your host". That
-  wording is wrong for a host. Not changed here.
+  circle sees that help is needed while the asker reads "Alert not sent".
+- When the caller is the host, the server message still says "We're alerting
+  your host". The app does not show it; the wording is wrong all the same.
 
 **Open, not changed here (each needs one rule):**
 
