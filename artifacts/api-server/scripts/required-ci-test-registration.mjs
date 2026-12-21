@@ -194,7 +194,7 @@ export function requireEveryShard(workflow) {
 
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "caedb7c5d8d7651b37434fff2e1c1840ec8a2e9dc047f06d454a1ddcb174d190") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "02317a25ef6e4ed6590b0804d96c8b9fef654e002774c059a6a33b2167e5a98d") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
 }
 

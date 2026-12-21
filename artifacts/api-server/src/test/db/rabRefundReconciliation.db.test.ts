@@ -584,9 +584,11 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
   // ── taking it back ─────────────────────────────────────────────────────────
 
   it("the rollback refuses while a decision is on record, and on an unused copy returns the schema exactly", async () => {
+    // A restored table can have a NULL ACL while REVOKE materializes its
+    // owner-only default. Compare the actual grants, including the owner.
     const shape = async (c: pg.Client) => (await c.query(`SELECT string_agg(x, E'\\n' ORDER BY x) AS s FROM (
       SELECT 'f '||p.oid::regprocedure||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'') AS x FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
-      UNION ALL SELECT 't '||c.relname||' '||coalesce(c.relacl::text,'') FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+      UNION ALL SELECT 't '||c.relname||' '||coalesce(c.relacl,acldefault('r',c.relowner))::text FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
       UNION ALL SELECT 'g '||tgname||' '||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal) q`)).rows[0].s as string;
     const c = await w.session();
     try {

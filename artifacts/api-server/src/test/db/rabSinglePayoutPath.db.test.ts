@@ -1869,9 +1869,11 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
 
   it("the rollback refuses once it has been used, and unused it returns the schema exactly", async () => {
     const w = await world();
+    // A restored table can have a NULL ACL while REVOKE materializes its
+    // owner-only default. Compare the actual grants, including the owner.
     const shape = async () => (await w.one<string>(`SELECT string_agg(x, E'\\n' ORDER BY x) AS s FROM (
       SELECT 'f '||p.oid::regprocedure||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'') AS x FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
-      UNION ALL SELECT 't '||c.relname||' '||coalesce(c.relacl::text,'') FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
+      UNION ALL SELECT 't '||c.relname||' '||coalesce(c.relacl,acldefault('r',c.relowner))::text FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r'
       UNION ALL SELECT 'c '||attrelid::regclass||' '||attname||' '||format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid='public.rent_buddy_monthly_payouts'::regclass AND attnum>0 AND NOT attisdropped
       UNION ALL SELECT 'g '||tgname||' '||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal) q`)).split("\n");
     const back = async () => { const r = await refusedWith(w.db.query(ROLLBACK)); if (r !== "allowed") await w.db.query("ROLLBACK"); return r; };
