@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { closeDeletionReceipt, listDeletionReceipts, markText, type DeletionReceipt } from '../../services/adminDeletionReceipts.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts';
+import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[] };
 

@@ -11,7 +11,7 @@ jest.mock('../../../services/apiToken.ts', () => ({
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { DeletionReceipts } from '../DeletionReceipts';
+import { DeletionReceipts } from '../DeletionReceipts.tsx';
 
 const mockToken = async () => observedOwnerAccessToken('operator-A', 'initial');
 const [FIRST, SECOND, GENERATION] = ['1', '2', '3'].map(n => `${n.repeat(8)}-1111-4111-8111-111111111111`);
