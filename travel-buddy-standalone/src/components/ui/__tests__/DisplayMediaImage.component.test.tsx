@@ -48,10 +48,10 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 // useHydratedMedia is re-implemented here to call mockHydrateMediaUrls so individual
 // tests can control the hydration result without any network calls.
 jest.mock('../../../services/mediaUrl.ts', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     PRIVATE_BUCKETS: ['post-media', 'profile-media'],
-    hydrateMediaUrls: (...args: any[]) => mockHydrateMediaUrls(...args),
+    hydrateMediaUrls: (...args: Parameters<typeof mockHydrateMediaUrls>) => mockHydrateMediaUrls(...args),
     useHydratedMedia: (urls: (string | null | undefined)[]) => {
       const [resolved, setResolved] = React.useState<Record<string, string | null>>({});
       const [loading, setLoading] = React.useState(false);
@@ -84,7 +84,7 @@ jest.mock('../../../lib/batchSignMedia.ts', () => ({
 // ── expo-image mock ──────────────────────────────────────────────────────────
 
 jest.mock('expo-image', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   // Named export "Image" — accepts onError/onLoad so we can call them in tests.
   function MockExpoImage({ onError, onLoad, accessibilityLabel, testID, source }: any) {
@@ -106,7 +106,7 @@ jest.mock('expo-image', () => {
 });
 
 jest.mock('expo-linear-gradient', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     LinearGradient: ({ children, ...rest }: any) =>

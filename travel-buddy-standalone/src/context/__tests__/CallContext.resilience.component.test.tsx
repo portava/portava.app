@@ -70,7 +70,7 @@ function makeBridge(over: Partial<LiveKitBridge> = {}) {
     setCameraEnabled: jest.fn().mockResolvedValue(undefined),
     flipCamera: jest.fn().mockResolvedValue(undefined),
     setSpeakerphone: jest.fn().mockResolvedValue(undefined),
-    onConnectionState: (cb) => { connCb = cb; return () => { connCb = null; }; },
+    onConnectionState: (cb: (s: CS) => void) => { connCb = cb; return () => { connCb = null; }; },
     ...over,
   } as any;
   const emitConn = (s: CS) => connCb?.(s);
