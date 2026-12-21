@@ -509,15 +509,15 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
  * next delivery of that dispute books what is missing. disputeReconciliation.ts
  * also comes through here, with what it read from the provider itself.
  */
-export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string> {
+export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-    const r = await applyDisputeOnce(deps, snap);
+    const r = await applyDisputeOnce(deps, snap, event);
     if (r !== CAS_MISS) return done(r) ? (await returnFees(deps, snap.intentRef)) ?? r : r;
   }
   return "payment changed concurrently on every attempt";
 }
 
-async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
+async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment: BookingPaymentRecord | null = found.value;
@@ -528,6 +528,14 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): 
     const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
     // A held loss is stored and withholds the fare's credit; a retry would not settle it, so it is acknowledged.
     return fare === "recorded" || fare === "held" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
+  }
+  // Buddy checkout only creates direct charges. A Finance read has no webhook
+  // envelope, but its snapshot still has to name this payment's account.
+  if (payment.provider !== deps.provider.id || payment.intentRef !== snap.intentRef ||
+      payment.chargeModel !== "direct" || !payment.recipientRef || snap.recipientRef !== payment.recipientRef ||
+      (event && (event.provider !== payment.provider || event.endpoint !== "connect" ||
+        event.accountRef !== payment.recipientRef || event.livemode !== snap.livemode))) {
+    return "dispute payment binding differs";
   }
   const held = await deps.store.readDisputeEvidence(payment.id);
   if (!held.ok) return "dispute evidence unreadable";
@@ -595,7 +603,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       case "refund": result = await applyRefund(deps, event.body.refund, event.providerEventId); break;
       case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
-      case "dispute": result = await applyDispute(deps, event.body.dispute); break;
+      case "dispute": result = await applyDispute(deps, event.body.dispute, event); break;
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);

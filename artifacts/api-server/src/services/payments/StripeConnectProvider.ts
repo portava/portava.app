@@ -75,6 +75,7 @@ import {
 import { verifyPaymentWebhookSignature } from "./paymentWebhookSignature.js";
 import {
   paymentDeclined,
+  isCurrencyCode,
   paymentFailed,
   paymentNotSent,
   paymentOk,
@@ -565,6 +566,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   };
 
   const DISPUTE_STATE: Record<string, DisputeState> = {
+    appeal_needs_response: "needs_response", appeal_under_review: "under_review",
     warning_needs_response: "needs_response", needs_response: "needs_response",
     warning_under_review: "under_review", under_review: "under_review",
     won: "won", warning_closed: "won", lost: "lost",
@@ -575,8 +577,9 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     const intentRef = str(d["payment_intent"]);
     const amount = int(d["amount"]);
     const currency = str(d["currency"]);
-    const state = DISPUTE_STATE[String(d["status"])];
-    if (!disputeRef || !intentRef || amount === null || !currency || !state) return null;
+    const status = str(d["status"]);
+    const state = status && Object.hasOwn(DISPUTE_STATE, status) ? DISPUTE_STATE[status] : null;
+    if (!disputeRef || !intentRef || !amount || amount >= 1e15 || !currency || !isCurrencyCode(currency.toUpperCase()) || !state) return null;
     return {
       disputeRef, intentRef, recipientRef, state,
       amount: { amountMinor: amount, currency: currency.toUpperCase() },
@@ -1048,7 +1051,18 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       }
       if (type.startsWith("charge.dispute.")) {
         const snap = disputeSnapshot(object, accountRef, occurredAt);
-        return done(snap ? { kind: "dispute", dispute: snap } : { kind: "ignored" });
+        if (snap) return done({ kind: "dispute", dispute: snap });
+        // A missing amount cannot be posted as a zero loss. Recover the facts
+        // only for this report, without attaching a later state to its timestamp.
+        const ref = str(object["id"]), intent = str(object["payment_intent"]);
+        if (ref && intent && object["status"] === "lost" && accountRef && delivery.endpoint === "connect" && object["livemode"] === false) {
+          const read = await send("GET", `/v1/disputes/${encodeURIComponent(ref)}`, { account: accountRef });
+          const fresh = read.ok && read.body["livemode"] === false ? disputeSnapshot(read.body, accountRef, occurredAt) : null;
+          if (fresh && fresh.disputeRef === ref && fresh.intentRef === intent && fresh.state === "lost") {
+            return done({ kind: "dispute", dispute: fresh });
+          }
+        }
+        return paymentFailed(id, "provider_error", "Dispute facts incomplete. Retry and reconcile with the provider.", true);
       }
       return done({ kind: "ignored" });
     },

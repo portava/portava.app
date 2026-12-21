@@ -689,9 +689,35 @@ describe("SC9 — reading a dispute", () => {
       const r = await provider.findDispute!({ intent, disputeRef });
       return r.status === "ok" ? r.value.dispute.state : `${r.status}/${r.reason}`;
     };
-    const states = { needs_response: "needs_response", under_review: "under_review", won: "won", lost: "lost", warning_needs_response: "needs_response", warning_under_review: "under_review", warning_closed: "won" };
+    const states = { appeal_needs_response: "needs_response", appeal_under_review: "under_review", needs_response: "needs_response", under_review: "under_review", won: "won", lost: "lost", warning_needs_response: "needs_response", warning_under_review: "under_review", warning_closed: "won" };
     for (const [status, state] of Object.entries(states)) assert.deepEqual([status, await read(status)], [status, state]);
     for (const status of ["prevented", "charge_refunded", "closed", "LOST", "", null, 4]) assert.deepEqual([status, await read(status)], [status, "failed/provider_error"]);
+  });
+
+  it("appeal notices keep the dispute open and unreadable losses require matching account evidence", async () => {
+    const { sim, provider, intent, recipient } = await chargedFor("dispute_missing_facts");
+    sim.control.deliveries();
+    const ref = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 });
+    const event = JSON.parse(sim.control.deliveries()[0]!.rawBody);
+    const hear = (fields: Record<string, unknown>) => provider.verifyAndParseWebhook(sim.control.sign(
+      JSON.stringify({ ...event, data: { object: { ...event.data.object, ...fields } } }), "connect"));
+    for (const [status, state] of [["appeal_needs_response", "needs_response"], ["appeal_under_review", "under_review"]]) {
+      const { body } = okValue(await hear({ status }), "appeal");
+      assert.equal(body.kind === "dispute" && body.dispute.state, state);
+    }
+    sim.control.changeDispute(ref, { status: "lost" });
+    for (const amount of [undefined, null, -1, 0, 1.5, "1200", 1e15]) {
+      const { body } = okValue(await hear({ status: "lost", amount }), "recovered loss");
+      assert.deepEqual(body.kind === "dispute" && [body.dispute.disputeRef, body.dispute.amount.amountMinor, body.dispute.state], [ref, 1200, "lost"]);
+      assert.equal(sim.requests.at(-1)?.headers["Stripe-Account"], recipient);
+    }
+    for (const patch of [{ amount: null }, { currency: "?" }, { status: "won" }, { livemode: true }, { id: "dp_elsewhere" }, { payment_intent: "pi_elsewhere" }]) {
+      sim.control.changeReads(DISPUTE, (a) => ({ ...a, body: { ...(a.body as Record<string, unknown>), ...patch } }));
+      const r = await hear({ status: "lost", amount: null });
+      assert.equal(r.status, "failed");
+    }
+    sim.control.changeReads(DISPUTE, null);
+    assert.equal((await hear({ status: "unrecognised" })).status, "failed");
   });
 
   it("three reads: the dispute and its charge on the Buddy's account, the fee on the platform's, and the ids Stripe gave them", async () => {

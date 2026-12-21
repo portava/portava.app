@@ -739,6 +739,23 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
   const updatedAtOf = (d: Delivery) => (JSON.parse(d.rawBody) as { data: { dispute: { updatedAt: string } } }).data.dispute.updatedAt;
   const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
 
+  for (const mismatch of ["account", "snapshot", "both", "endpoint", "mode"] as const) {
+    it(`a dispute with a different ${mismatch} leaves the charge intact and its corrected delivery can still settle`, async () => {
+      const { paymentId, ref, closure } = await closedDispute("lost");
+      const event = JSON.parse(closure.rawBody);
+      if (mismatch === "account" || mismatch === "both") event.account = "acct_elsewhere";
+      if (mismatch === "snapshot" || mismatch === "both") event.data.dispute.recipientRef = "acct_elsewhere";
+      if (mismatch === "mode") event.data.dispute.livemode = true;
+      const wrong = w.fake.control.webhooks.signRawBody(JSON.stringify(event), mismatch === "endpoint" ? "platform" : closure.endpoint);
+      const response = await run(wrong);
+      assert.deepEqual([response.httpStatus, response.body["detail"]], [503, "dispute payment binding differs"]);
+      assert.deepEqual([stateOf(paymentId), await evidenceOf(paymentId, ref), chargebacks().length], ["succeeded", undefined, 0]);
+      assert.equal((await run(closure)).httpStatus, 200);
+      assert.equal((await run(closure)).body["outcome"], "duplicate");
+      assert.deepEqual([stateOf(paymentId), chargebacks().length], ["reversed", 1]);
+    });
+  }
+
   for (const outcome of ["won", "lost"] as const) {
     it(`${outcome}: either order, every event twice, ends ${closedState[outcome]} with ${outcome === "lost" ? "one chargeback" : "no chargeback"}`, async () => {
       for (const order of [[0, 1], [1, 0]]) {
