@@ -224,13 +224,6 @@ export interface PlansScreenProps {
   stateOverride?: UsePassportPlansResult;
 }
 
-function defaultConnect(targetUserId: string | null, overlap: TripOverlap): void {
-  router.push({
-    pathname: '/telegraph/new',
-    params: { userId: targetUserId ?? '', city: overlap.city },
-  } as never);
-}
-
 export default function PlansScreen({ targetUserId, viewerUserId, onConnect, stateOverride }: PlansScreenProps) {
   const insets = useSafeAreaInsets();
   const hook = usePassportPlans({ targetUserId, viewerUserId });
@@ -244,7 +237,12 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
     // filters KEYS not VALUES, so a handle value would leak (§23/§24/§32).
     trackMakePlanStarted(vm.identity?.userId ?? '', 'plans_overlap');
     if (onConnect) onConnect(overlap);
-    else defaultConnect(targetUserId, overlap);
+    else if (vm.identity?.userId && vm.identity.handle) {
+      router.push({
+        pathname: '/telegraph/new',
+        params: { recipientId: vm.identity.userId, recipientHandle: vm.identity.handle },
+      } as never);
+    }
   };
 
   const showEmpty = !vm.loading && !vm.error && vm.plans.length === 0 && vm.overlaps.length === 0;
@@ -286,7 +284,7 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
             {vm.overlaps.length > 0 ? (
               <View style={s.overlaps}>
                 {vm.overlaps.map((o) => (
-                  <OverlapCard key={o.tripId} overlap={o} canConnect={vm.canMakePlan} onConnect={() => connect(o)} />
+                  <OverlapCard key={o.tripId} overlap={o} canConnect={vm.canMakePlan && Boolean(onConnect || (vm.identity?.userId && vm.identity.handle))} onConnect={() => connect(o)} />
                 ))}
               </View>
             ) : null}

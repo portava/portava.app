@@ -280,6 +280,20 @@ describe('PlansScreen — §32 make-plan telemetry (no @handle leak)', () => {
 // ── Other view: overlap + Connect ────────────────────────────────────────────
 
 describe('PlansScreen — another passport', () => {
+  it('uses the projected identity for the Telegraph recipient', async () => {
+    // First fetch = owner (them); second = viewer's own plans (me).
+    mockGetProjection
+      .mockResolvedValueOnce({ ok: true, data: otherProjection([bangkokTheirs], true) })
+      .mockResolvedValueOnce({ ok: true, data: selfProjection([bangkokMine]) });
+
+    await render(<PlansScreen targetUserId="@mai" viewerUserId="me" />);
+    await fireEvent.press(await screen.findByLabelText('Connect for Bangkok'));
+    expect(require('expo-router').router.push).toHaveBeenCalledWith({
+      pathname: '/telegraph/new',
+      params: { recipientId: 'them', recipientHandle: 'mai' },
+    });
+  });
+
   it('renders trip overlap and a Connect CTA when the server permits it', async () => {
     // First fetch = owner (them); second = viewer's own plans (me).
     mockGetProjection

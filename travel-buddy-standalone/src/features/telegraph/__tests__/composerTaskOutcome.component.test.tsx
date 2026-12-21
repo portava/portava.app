@@ -37,7 +37,9 @@ import {
 
 const mockReplace = jest.fn();
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigation container.
+let mockRecipientParams = {};
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockRecipientParams,
   router: { replace: (...a: unknown[]) => mockReplace(...a), push: jest.fn(), back: jest.fn() },
 }));
 // NOTE: intentionally exhaustive — the screen reads insets; no native provider here.
@@ -80,6 +82,7 @@ beforeEach(() => {
   setOutcomePoster(async (b) => { posts.push(b); return true; });
   mockReplace.mockReset();
   mockOpenDirect.mockReset();
+  mockRecipientParams = {};
 });
 afterEach(() => {
   resetTelemetrySink();
@@ -150,6 +153,17 @@ describe('G320 — the composer\'s outcome rules', () => {
 });
 
 describe('G320 — the real New Telegraph screen', () => {
+  it.each(['u-ana', 'someone-else'])('prefills a plan and only offers the matching recipient %s', async recipientId => {
+    mockRecipientParams = { recipientId, recipientHandle: '@ana' };
+    const NewTelegraphScreen = require('../../../../app/telegraph/new.tsx').default;
+    await render(<NewTelegraphScreen />);
+    expect(screen.getByTestId('new-telegraph-search').props.value).toBe('ana');
+    expect(Boolean(screen.queryByLabelText('Message Ana'))).toBe(recipientId === 'u-ana');
+    expect(mockOpenDirect).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Clear recipient search'));
+    expect(screen.getByLabelText('Message Ana')).toBeTruthy();
+  });
+
   it('N1 picking a person holds the pick for the thread it opened; that thread\'s first send reports it', async () => {
     consent(true);
     mockOpenDirect.mockResolvedValue({ ok: true, data: { threadId: THREAD } });
