@@ -36,7 +36,7 @@ jest.mock('react-native', () => {
       if (prop === 'Modal') {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const R = require('react') as typeof import('react');
-        return ({ children, visible }: { children: R.ReactNode; visible?: boolean }) =>
+        return ({ children, visible }: { children: import('react').ReactNode; visible?: boolean }) =>
           visible ? R.createElement(target.View as React.ComponentType, null, children) : null;
       }
       return Reflect.get(target, prop, receiver);

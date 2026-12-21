@@ -55,6 +55,10 @@
  * modules via the Proxy `this` context in some jest-expo / RN 0.81 builds.
  */
 
+declare global {
+  var __testOnResultCount: number | undefined;
+}
+
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { CreateMemoryModal } from '../MemoriesTab.tsx';
@@ -78,7 +82,7 @@ jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require('react') as typeof import('react');
-  const MockModal = ({ children, visible }: { children: R.ReactNode; visible?: boolean }) =>
+  const MockModal = ({ children, visible }: { children: import('react').ReactNode; visible?: boolean }) =>
     visible ? R.createElement(actual.View as React.ComponentType, null, children) : null;
   const MockActivityIndicator = () => null;
   return new Proxy(actual, {
@@ -131,7 +135,7 @@ jest.mock('expo-av', () => {
   const { View } = jest.requireActual('react-native') as typeof import('react-native');
   return {
     Video: (props: Record<string, unknown>) =>
-      R.createElement(View as React.ComponentType, { testID: 'expo-av-video', ...props }),
+      R.createElement(View, { testID: 'expo-av-video', ...props }),
     ResizeMode: { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch', NONE: 'none' },
   };
 });
@@ -161,7 +165,7 @@ jest.mock('../SaveButton', () => ({ SaveButton: () => null }));
 // restriction); global IS in Jest's allowed-reference list.
 jest.mock('../ui/MediaSourceSheet', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     MediaSourceSheet: ({
       visible,

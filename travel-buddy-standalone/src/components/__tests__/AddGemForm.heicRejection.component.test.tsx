@@ -143,7 +143,7 @@ function makeVideoAsset() {
 // ── Helper: pick → advance → fill → submit ────────────────────────────────────
 
 async function pickAdvanceAndSubmit(
-  utils: ReturnType<typeof render>,
+  utils: Awaited<ReturnType<typeof render>>,
 ) {
   const { getByText, getByPlaceholderText } = utils;
 

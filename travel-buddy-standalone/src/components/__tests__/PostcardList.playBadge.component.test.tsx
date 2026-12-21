@@ -58,7 +58,7 @@ jest.mock('expo-router', () => ({
 // ImageModule internals that crash the jest-expo runner when loaded via
 // requireActual.  A lightweight stub is sufficient for these render tests.
 jest.mock('expo-image', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     Image: ({ testID, ...rest }: { testID?: string; [k: string]: unknown }) =>
@@ -77,10 +77,10 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 });
 
 jest.mock('../../services/mediaUrl.ts', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     PRIVATE_BUCKETS: ['post-media', 'profile-media'],
-    hydrateMediaUrls: (...args: any[]) => mockHydrateMediaUrls(...args),
+    hydrateMediaUrls: (...args: Parameters<typeof mockHydrateMediaUrls>) => mockHydrateMediaUrls(...args),
     useHydratedMedia: (urls: (string | null | undefined)[]) => {
       const [resolved, setResolved] = React.useState<Record<string, string | null>>({});
       const [loading, setLoading]   = React.useState(false);

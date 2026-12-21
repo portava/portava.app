@@ -60,7 +60,6 @@ function makeEvent(overrides: Partial<CityEvent> & { startAt: string }): CityEve
     title: 'Test Event',
     city: 'Cebu City',
     category: 'nightlife',
-    startAt: overrides.startAt,
     attendeeCount: undefined,
     capacity: undefined,
     host: undefined,

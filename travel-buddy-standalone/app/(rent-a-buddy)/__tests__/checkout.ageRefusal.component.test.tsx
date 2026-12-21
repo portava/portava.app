@@ -549,7 +549,7 @@ it('carries a Compass choice through profile, exact offer review and booking rec
       expect(String(url)).toMatch(/\/api\/rent-a-buddy\/bookings$/);
       const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
         const req = http.request(
-          new URL('/api/rent-a-buddy/bookings', endpoint),
+          new URL('/api/rent-a-buddy/bookings', endpoint).href,
           {
             method: init?.method,
             headers: { 'content-type': 'application/json', authorization: 'Bearer ' + fixture.token },

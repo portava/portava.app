@@ -79,7 +79,7 @@ jest.mock('react-native', () => {
   const R = require('react') as typeof import('react');
   // Stable reference — same function returned on every 'Modal' access so
   // React's reconciler never sees a type change and remounts the component.
-  const MockModal = ({ children, visible }: { children: R.ReactNode; visible?: boolean }) =>
+  const MockModal = ({ children, visible }: { children: import('react').ReactNode; visible?: boolean }) =>
     visible ? R.createElement(actual.View as React.ComponentType, null, children) : null;
   // Safe stub — avoids the getter-with-Proxy-receiver issue described above.
   const MockActivityIndicator = () => null;
@@ -135,7 +135,7 @@ jest.mock('expo-av', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { View } = jest.requireActual('react-native') as typeof import('react-native');
   return {
-    Video: (props: Record<string, unknown>) => R.createElement(View as React.ComponentType, { testID: 'expo-av-video', ...props }),
+    Video: (props: Record<string, unknown>) => R.createElement(View, { testID: 'expo-av-video', ...props }),
     ResizeMode: { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch', NONE: 'none' },
   };
 });
@@ -162,7 +162,7 @@ jest.mock('../SaveButton', () => ({ SaveButton: () => null }));
 // mocked expo-image-picker, so tests exercise the real upload code path.
 jest.mock('../ui/MediaSourceSheet', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     MediaSourceSheet: ({
       visible,

@@ -242,7 +242,11 @@ describe('PulseFeedCard PostCard — no-media renders as compact text card', () 
     await render(
       <PulseFeedCard
         item={makePostItem({
-          media: [{ url: 'https://example.com/photo.jpg', thumbnail_url: 'https://example.com/thumb.jpg' }],
+          media: [{
+            id: 'photo', media_type: 'image', processing_status: 'ready',
+            url: 'https://example.com/photo.jpg', thumbnail_url: 'https://example.com/thumb.jpg',
+            duration_seconds: null, width: null, height: null, sort_order: 0,
+          }],
         })}
       />,
     );

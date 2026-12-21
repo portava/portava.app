@@ -31,7 +31,7 @@ const SIGNED_URL =
 // contract so the test controls resolution timing precisely.
 jest.mock('../../services/mediaUrl.ts', () => ({
   useHydratedMedia: (urls: (string | null | undefined)[]) => {
-    const { useState, useEffect } = require('react');
+    const { useState, useEffect } = require('react') as typeof import('react');
     const key = urls.filter(Boolean).join('|');
     const [resolved, setResolved] = useState<Record<string, string>>({});
     useEffect(() => {
@@ -60,7 +60,7 @@ jest.mock('../../services/mediaUrl.ts', () => ({
 // storage path, which a real <img>/ExpoImage cannot fetch after the bucket
 // went private.
 jest.mock('expo-image', () => {
-  const ReactLib = require('react');
+  const ReactLib = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     Image: ({ source, onError, testID }: any) => {

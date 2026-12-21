@@ -38,21 +38,23 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── rentABuddy services ───────────────────────────────────────────────────────
-const RESULT_BUDDY = {
+const RESULT_BUDDY: import('../../../src/services/rentABuddy.ts').BuddyProfile = {
   id: 'result-7', userId: 'user-result-7', displayName: 'Sophie',
   city: 'Paris', country: 'France', categories: ['culture'],
   languages: ['English', 'French'], verified: true, averageRating: 4.6,
   reviewCount: 22, hourlyRateUsd: 40, status: 'active',
   tagline: null, bio: null, coverPhotoUrl: null,
-  responseTimeH: 3, distanceKm: null, buddyLevel: null,
+  responseTimeH: 3, distanceKm: null,
   meetupBaseLat: null, meetupBaseLng: null,
+  verifiedAt: null, galleryUrls: [],
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 };
 
 // NOTE: intentional stub — only searchBuddies is exercised here.
 jest.mock('../../../src/services/rentABuddy', () => ({
   searchBuddies: jest.fn().mockResolvedValue({
     ok: true,
-    data: { buddies: [RESULT_BUDDY], total: 1 },
+    data: { buddies: [RESULT_BUDDY], total: 1, page: 1, perPage: 1 },
   }),
 }));
 
@@ -181,7 +183,7 @@ it('keeps offscreen image sources deferred and activates the visible rows after 
   const rows = Array.from({ length: 100 }, (_, i) => ({
     ...RESULT_BUDDY, id: 'fixture-' + i, coverPhotoUrl: 'profile-media/fixture-' + i + '.jpg',
   }));
-  jest.mocked(searchBuddies).mockResolvedValueOnce({ ok: true, data: { buddies: rows, total: rows.length } } as Awaited<ReturnType<typeof searchBuddies>>);
+  jest.mocked(searchBuddies).mockResolvedValueOnce({ ok: true, data: { buddies: rows, total: rows.length, page: 1, perPage: rows.length } });
   await render(<RentABuddySearch />);
   expect(mockResultList?.data).toBe(rows);
   const source = (index: number) => mockResultList!.renderItem!({ item: rows[index]!, index, separators: {

@@ -929,11 +929,11 @@ describe('category chip picker — auto-default when post type is selected', () 
 
   it('every non-highlight type auto-default is present in CATEGORY_OPTIONS', () => {
     const pickerTypeIds = Object.keys(TYPE_CATEGORY).filter(t => t !== 'share_highlight');
-    const validValues = new Set(CATEGORY_OPTIONS.map(o => o.value));
+    const validValues = new Set<string>(CATEGORY_OPTIONS.map(o => o.value));
     for (const typeId of pickerTypeIds) {
       const cat = resolveDefaultCategory(typeId);
       assert.notEqual(cat, null, `type "${typeId}" must resolve to a non-null category`);
-      assert.ok(validValues.has(cat as string),
+      assert.ok(typeof cat === 'string' && validValues.has(cat),
         `auto-default "${cat}" for type "${typeId}" must be a valid CATEGORY_OPTIONS value`);
     }
   });

@@ -28,7 +28,7 @@ jest.mock('expo-router', () => ({
 
 // ── Stamp mock (./ui.tsx) ─────────────────────────────────────────────────────
 jest.mock('../ui.tsx', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { Text } = require('react-native');
   return {
     Stamp: ({ label }: { label: string }) => React.createElement(Text, null, label),
@@ -37,7 +37,7 @@ jest.mock('../ui.tsx', () => {
 
 // ── VideoThumbnail mock ───────────────────────────────────────────────────────
 jest.mock('../ui/VideoThumbnail.tsx', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     VideoThumbnail: (props: any) => React.createElement(View, props),
@@ -52,10 +52,10 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 });
 
 jest.mock('../../services/mediaUrl.ts', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     PRIVATE_BUCKETS: ['post-media', 'profile-media'],
-    hydrateMediaUrls: (...args: any[]) => mockHydrateMediaUrls(...args),
+    hydrateMediaUrls: (...args: Parameters<typeof mockHydrateMediaUrls>) => mockHydrateMediaUrls(...args),
     useHydratedMedia: (urls: (string | null | undefined)[]) => {
       const [resolved, setResolved] = React.useState<Record<string, string | null>>({});
       const [loading, setLoading] = React.useState(false);
@@ -87,7 +87,7 @@ jest.mock('../../lib/batchSignMedia.ts', () => ({
 
 // ── expo-image mock ───────────────────────────────────────────────────────────
 jest.mock('expo-image', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   function MockExpoImage({ onError, onLoad, accessibilityLabel, testID, source }: any) {
     return (
@@ -107,7 +107,7 @@ jest.mock('expo-image', () => {
 });
 
 jest.mock('expo-linear-gradient', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     LinearGradient: ({ children, ...rest }: any) =>

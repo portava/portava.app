@@ -19,7 +19,6 @@
 
 import React from 'react';
 import { render, screen, within } from '@testing-library/react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — spreading requireActual pulls in native
@@ -194,7 +193,7 @@ import type { PulseFeedItem } from '../../types/models.ts';
  * Because FlatList and nested Views can wrap nodes, we walk only the
  * *direct* children of the given parent node.
  */
-function childIndexByTestId(parent: ReactTestInstance, testID: string): number {
+function childIndexByTestId(parent: ReturnType<typeof screen.getByTestId>, testID: string): number {
   return parent.children.findIndex(
     (child) => typeof child !== 'string' && child.props?.testID === testID,
   );
