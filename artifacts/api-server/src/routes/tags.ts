@@ -146,17 +146,17 @@ router.post('/tags', async (req, res) => {
     .single();
 
   if (error) {
-    // Unique constraint violation → already tagged (idempotent)
-    if ((error as any).code === '23505') {
-      // supabase-js RESOLVES on a DB error, so an unbound `error` here fell
-      // back to the `?? 'approved'` default and told the tagger their tag on
-      // another user is LIVE (200, status approved) when the row it could not
-      // read may still be 'pending' — i.e. awaiting that user's consent under
-      // approval_required. Reporting someone else's pending consent as granted
-      // is the one answer this branch must never guess at.
+    // Consent may have changed since the permission check. Only map the
+    // recipient policy refusals, leaving unrelated database failures visible.
+    if (error.code === '42501' && ['Recipient does not allow tagging', 'Recipient requires mutual follows',
+      'Recipient requires an interaction', 'Recipient requires approval', 'Unknown recipient choice'].includes(error.message)) {
+      sendError(res, 'forbidden', 'This tag is not allowed');
+      return;
+    }
+    if (error.code === '23505') {
       const { data: existing, error: existingErr } = await sc
         .from('tags')
-        .select('id, status')
+        .select('id, status, suppressed')
         .eq('source_type', source_type)
         .eq('source_id', source_id)
         .eq('tagged_user_id', tagged_user_id)
@@ -166,9 +166,15 @@ router.post('/tags', async (req, res) => {
         sendError(res, 'db_error', 'Could not confirm the status of the existing tag');
         return;
       }
-      const existingStatus = (existing as any)?.status ?? 'approved';
+      // A duplicate may have been removed or suppressed before this read.
+      if (!existing || typeof existing.id !== 'string' || !existing.id.trim() || existing.suppressed !== false ||
+          (existing.status !== 'approved' && existing.status !== 'pending')) {
+        sendError(res, 'conflict', 'This tag is unavailable');
+        return;
+      }
+      const existingStatus = existing.status;
       res.status(existingStatus === 'pending' ? 202 : 200).json({
-        tagId: (existing as any)?.id ?? null,
+        tagId: existing.id,
         alreadyTagged: true,
         status: existingStatus,
       });
