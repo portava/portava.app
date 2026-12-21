@@ -4685,7 +4685,7 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "0831666a70aca2a1d8d545bd4e5c65b575c8d72f",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "0917fb8b21a7deb50cc9a1dcb6154211691bda89",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "a7c2bad8379b61208e95d95624e40d100baf3f44",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
@@ -4870,7 +4870,8 @@
       "review20261221FinanceAndPulse": "Live Pulse uses the six-hour check-in window for hosted, saved and RSVP events without a recorded end. Finance fixtures explicitly enable the test payout path. The suites check cancellation timing, stale workers, competing payout plans, dispute losses and refunds after payment. These checks still require hosted SQL execution.",
       "review20261221FinanceSuites": "Nine SQL suites exercise disputed shares, failed and manual refunds, provider evidence, replacement bookings, payout switching and rollback ordering. They use fixture bookings and do not change trip planning.",
       "review20261221LegacyPayoutClock": "Both payout installation orders now test an unanswered transfer. A complete negative provider report must wait through both windows, then be recorded once and retain the original 4082 time. The fixture changes no trip behavior.",
-      "review20261221RefundRollback": "The refund suite now requires the explicit 4393 dependency refusal before undoing 4392. It retains the check for recorded decisions and restores the unused database in dependency order. Trip behavior is unchanged."
+      "review20261221RefundRollback": "The refund suite now requires the explicit 4393 dependency refusal before undoing 4392. It retains the check for recorded decisions and restores the unused database in dependency order. Trip behavior is unchanged.",
+      "review20261221CircleRetry": "The lost-reply test for a trip circle help alert now runs the retry worker beyond the early claim lease before reading a single dispatch. It still requires one notice and one delivered push. Trip membership and access decisions are unchanged."
     },
     {
       "census": "census-map.md",
