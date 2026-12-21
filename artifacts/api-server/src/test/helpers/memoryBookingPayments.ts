@@ -9,6 +9,7 @@
  *           the database refuses it), webhook events recorded once
  *           and marked processed separately, and any operation can be made to
  *           FAIL on demand (`failNext`) to prove the callers fail closed.
+ *           A payment and its postings land together or not at all, as rab_commit_payment (4393) writes them.
  *   ledger  every posting must sum to zero in one currency and carry no zero
  *           entry; a replayed key with the SAME content replays, with
  *           DIFFERENT content conflicts; it can be made unavailable.
@@ -27,9 +28,11 @@ import type {
   Write,
   Read,
 } from "../../services/payments/bookingPayments/model.js";
-import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort } from "../../services/payments/bookingPayments/ledgerPostings.js";
+import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort, PreparedPosting } from "../../services/payments/bookingPayments/ledgerPostings.js";
 import { canonicalJson } from "../../services/payments/paymentEventFold.js";
 import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
+import { heldMinor, lostMinor } from "../../services/payments/bookingPayments/lossShare.js";
+import { refundOwedMinor } from "../../services/payments/bookingPayments/refundAttempts.js";
 import { createHash } from "node:crypto";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
@@ -159,34 +162,52 @@ export function createMemoryStore(): MemoryStore {
       fails("readDisputeEvidence") ? { ok: false, detail: "readDisputeEvidence failed (injected)" }
         : payments.has(id) ? { ok: true, value: clone(disputeEvidence.get(id) ?? {}) }
           : { ok: false, detail: "no payment" }),
-    recordDisputeEvidence: (id, held, patch) => w("recordDisputeEvidence", () => {
+    // Without the journal, which this double does not join, and without Finance: a loss has only its first key here, and
+    // posting it again replays.
+    lossBooked: () => r("lossBooked", () => false),
+    disputeSettledAt: () => r("disputeSettledAt", () => null),
+    commitPayment: (id, held, { disputes, ...patch }, postings) => w("commitPayment", () => {
       const p = payments.get(id);
-      if (!p) return { ok: false, conflict: false, detail: "no payment" };
-      if (!casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
-      const refused = disputeCheck(id, patch.state, patch.disputes);
+      if (!p || !casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
+      const before = disputeEvidence.get(id) ?? {}, after = disputes ?? before;
+      const refused = disputeCheck(id, patch.state ?? p.state, after) ?? (canonicalJson(after) === canonicalJson(before) ? fence(p, patch) : null);
       if (refused) return refused;
-      payments.set(id, { ...p, state: patch.state, updatedAt: patch.updatedAt });
-      disputeEvidence.set(id, clone(patch.disputes));
+      const booked: MemoryPrepared[] = [];
+      for (const posting of postings as readonly MemoryPrepared[]) {
+        // 4344's ptx_rab_chargeback_fence: a loss is booked only once the row accepts it.
+        const lost = posting.planned.kind === "chargeback" ? Object.entries(after).find(([ref]) => posting.planned.key === `rabpay:${id}:dispute:${ref}:lost`)?.[1].accepted?.state === "lost" : true;
+        const r = lost ? posting.book() : { ok: false as const, reason: "rejected", detail: "refused by ptx_rab_chargeback_fence (4344)" };
+        if (!r.ok) { for (const x of booked) x.undo(); return { ok: false, conflict: false, detail: `${r.reason}: ${r.detail}` }; }
+        if (!r.replayed) booked.push(posting);
+      }
+      payments.set(id, { ...p, ...clone(patch) });
+      if (disputes) disputeEvidence.set(id, clone(disputes));
       return ok;
     }),
+    // What a payout had counted is kept by the database alone (4394), and rabLossFindings.db.test.ts covers it there.
+    listRefundFeesOwed: () => r("listRefundFeesOwed", () => []),
+    listUncoveredLosses: (party, currency) => r("listUncoveredLosses", () =>
+      clone([...payments.values()].filter((p) => p.recipientPartyId === party && p.amount.currency === currency && p.state === "reversed" && (p.lossAdjustmentMinor ?? 0) > 0))),
     releasedPayoutCredits: () => r("releasedPayoutCredits", () => [...payouts.values()].filter(payoutMayHaveLeft)),
     payoutBalance: (party, currency, exclude) => r("payoutBalance", () => {
       const committed = [...payouts.values()].filter(x => x.id !== exclude && x.recipientPartyId === party && x.currency === currency && payoutMayHaveLeft(x));
       let balance = -committed.reduce((sum, x) => sum + x.amountMinor, 0);
       for (const p of payments.values()) {
         if (p.recipientPartyId !== party || p.amount.currency !== currency) continue;
-        let net = netForRecipientMinor(p), held = 0;
-        for (const { accepted } of Object.values(disputeEvidence.get(p.id) ?? {})) {
-          if (accepted?.state === "lost") net -= accepted.amountMinor;
-          else if (accepted && accepted.state !== "won") held += accepted.amountMinor;
-        }
-        if (committed.some(x => x.id === p.payoutId)) balance += Math.max(net - held, Math.min(net, 0));
-        else if (p.state === "reversed") balance += Math.min(net, 0);
+        const evidence = disputeEvidence.get(p.id) ?? {}, net = netForRecipientMinor(p) - lostMinor(evidence);
+        const held = heldMinor(evidence, currency, net) + refundOwedMinor(p, [...refunds.values()].filter((x) => x.bookingPaymentId === p.id));
+        balance += committed.some(x => x.id === p.payoutId) ? net - Math.min(held, Math.max(net, 0)) : Math.min(net, 0);
       }
       return balance;
     }),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed" || p.state === "reversed")))),
+    movePaymentToPayout: (held, payoutId, updatedAt) => w("movePaymentToPayout", () => {
+      const p = payments.get(held.id);
+      if (!p || !casMatches(p, held) || p.payoutId !== held.payoutId) return { ok: false, conflict: true, detail: "payment changed since it was read" };
+      payments.set(p.id, { ...p, payoutId, updatedAt });
+      return ok;
+    }),
     releasePayoutPayments: (payoutId, updatedAt) => w("releasePayoutPayments", () => {
       for (const [id, p] of payments) if (p.payoutId === payoutId) payments.set(id, { ...p, payoutId: null, updatedAt });
       return ok;
@@ -208,8 +229,14 @@ export function createMemoryStore(): MemoryStore {
       refunds.set(id, { ...x, updatedAt: new Date().toISOString(), ...clone(patch) });
       return ok;
     }),
+    // Without the journal, which this double does not join: rab_refund_covered (4393) also asks whether the Buddy's account has it.
+    refundCovered: (id, _refund, minor) => r("refundCovered", () => {
+      const p = payments.get(id);
+      return p !== undefined && minor > 0 && minor <= refundOwedMinor(p, [...refunds.values()].filter((x) => x.bookingPaymentId === id));
+    }),
     listRefundsForPayment: (id) => r("listRefundsForPayment", () => clone([...refunds.values()].filter((x) => x.bookingPaymentId === id))),
 
+    payoutReported: () => w("payoutReported", () => ok), // without the proof that 4394 asks for
     insertPayout: (rec) => w("insertPayout", () => {
       if ([...payouts.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
       payouts.set(rec.id, clone(rec));
@@ -251,10 +278,29 @@ export interface MemoryLedger extends PaymentLedgerPort {
   balance(account: string, partyId: string | null, currency: string): number;
 }
 
+/** What `prepare` hands to the memory store in place of the journal's own JSON. */
+interface MemoryPrepared extends PreparedPosting {
+  readonly planned: LedgerPosting;
+  readonly book: () => LedgerPostResult;
+  readonly undo: () => void;
+}
+
 export function createMemoryLedger(): MemoryLedger {
   const postings = new Map<string, LedgerPosting>();
   let available = true;
   let replays = 0;
+  const unavailable = { ok: false, reason: "ledger_unavailable", detail: "ledger off (test)" } as const;
+  const book = (p: LedgerPosting): LedgerPostResult => {
+    if (p.entries.length < 2 || p.entries.some((e) => e.amountMinor === 0 || !Number.isSafeInteger(e.amountMinor))) return { ok: false, reason: "rejected", detail: "a posting needs ≥2 non-zero integer entries" };
+    if (p.entries.reduce((n, e) => n + e.amountMinor, 0) !== 0) return { ok: false, reason: "unbalanced", detail: "entries do not sum to zero" };
+    const held = postings.get(p.key);
+    if (held) {
+      if (canonicalJson(held.entries) === canonicalJson(p.entries) && held.currency === p.currency) { replays += 1; return { ok: true, replayed: true }; }
+      return { ok: false, reason: "idempotency_conflict", detail: "same key, different content" };
+    }
+    postings.set(p.key, JSON.parse(JSON.stringify(p)));
+    return { ok: true, replayed: false };
+  };
   return {
     postings,
     replays: () => replays,
@@ -268,17 +314,10 @@ export function createMemoryLedger(): MemoryLedger {
       return n;
     },
     booked: async (key) => available ? { ok: true, value: postings.has(key) } : { ok: false },
-    async post(p): Promise<LedgerPostResult> {
-      if (!available) return { ok: false, reason: "ledger_unavailable", detail: "ledger off (test)" };
-      if (p.entries.length < 2 || p.entries.some((e) => e.amountMinor === 0 || !Number.isSafeInteger(e.amountMinor))) return { ok: false, reason: "rejected", detail: "a posting needs ≥2 non-zero integer entries" };
-      if (p.entries.reduce((n, e) => n + e.amountMinor, 0) !== 0) return { ok: false, reason: "unbalanced", detail: "entries do not sum to zero" };
-      const held = postings.get(p.key);
-      if (held) {
-        if (canonicalJson(held.entries) === canonicalJson(p.entries) && held.currency === p.currency) { replays += 1; return { ok: true, replayed: true }; }
-        return { ok: false, reason: "idempotency_conflict", detail: "same key, different content" };
-      }
-      postings.set(p.key, JSON.parse(JSON.stringify(p)));
-      return { ok: true, replayed: false };
+    async post(p) { return available ? book(p) : unavailable; },
+    async prepare(p) {
+      if (!available) return unavailable;
+      return { ok: true, posting: { planned: p, book: () => book(p), undo: () => { postings.delete(p.key); } } satisfies MemoryPrepared };
     },
   };
 }

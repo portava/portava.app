@@ -4,7 +4,7 @@
  * reaches Stripe: the adapter has never spoken to it. One test sends the real
  * fetch to a server on this computer, to see what it does with a redirect.
  *
- *   SC0  the same contract suite the fake passes (K1-K11)
+ *   SC0  the same contract suites the fake passes (K1-K20)
  *   SC1  the requests: method, path, form fields, Idempotency-Key, and
  *        Stripe-Account on every direct-charge, refund and payout call (and
  *        NOT on accounts, account links or application fees); no payer profile
@@ -21,6 +21,17 @@
  *        https://api.stripe.com through fetch (trapped here)
  *   SC7  the registry: `stripe` is registered UNCERTIFIED — every operation is
  *        provider_not_certified unless a certification run with a test key
+ *   SC8  looking a refund up for Finance: found by its key or a named reference,
+ *        every page read, what is not proven is said, and nothing is ever sent
+ *   SC9  reading a dispute for Finance: every status this adapter knows and no
+ *        other, the requests and their ids, whose record it is, nothing personal,
+ *        and no guess where a field is missing or an answer is cut short or late
+ *   SC10 the fee given back for a lost dispute: what is sent, and one step for
+ *        two workers or a lost reply
+ *   SC11 a Buddy payout looked up for Finance: the account first, then its payouts in
+ *        every state, matched by the reference release put on them
+ *   SC12 every reading is timed by Stripe's clock, so that this server's cannot make
+ *        the next event look old
  *
  * Run: node --import tsx/esm --test src/test/stripeConnectProvider.test.ts
  */
@@ -38,6 +49,7 @@ import {
   STRIPE_API_ORIGIN,
   createStripeConnectProvider,
   fetchStripeTransport,
+  type StripeResponse,
   type StripeTransport,
 } from "../services/payments/StripeConnectProvider.js";
 import { intentHandle, payoutHandle, type PaymentProvider, type PaymentWebhookEvent, type RefundSnapshot } from "../services/payments/PaymentProvider.js";
@@ -45,7 +57,7 @@ import { applyPaymentEvent, emptyPaymentEventState } from "../services/payments/
 import { resolvePaymentProvider } from "../services/payments/providerRegistry.js";
 import { createStripeSimulator, type StripeSimulator } from "./helpers/stripeSimulator.js";
 import { buildCharge, okValue } from "./helpers/paymentFixtures.js";
-import { runPaymentProviderContract, type ContractHarness } from "./helpers/paymentProviderContractSuite.js";
+import { runDisputeContract, runPaymentProviderContract, type ContractHarness, type DisputeHarness } from "./helpers/paymentProviderContractSuite.js";
 
 const T0 = Date.UTC(2026, 9, 5, 12, 0, 0);
 const TEST_ENV = (over: Record<string, string> = {}): NodeJS.ProcessEnv => ({
@@ -85,6 +97,45 @@ runPaymentProviderContract("stripe (stubbed transport)", (): ContractHarness => 
     failNext: () => sim.control.failNext(503),
     deliveries: (o) => sim.control.deliveries(o),
     sign: (raw, endpoint) => sim.control.sign(raw, endpoint),
+  };
+});
+
+/** `body` with the field at `path` changed, or taken out when there is no value for it. */
+function withField(body: unknown, path: readonly string[], value?: unknown): Record<string, unknown> {
+  const [key, ...rest] = path as [string, ...string[]], out = { ...(body as Record<string, unknown>) };
+  if (rest.length > 0) out[key] = withField(out[key], rest, value);
+  else if (value === undefined) delete out[key];
+  else out[key] = value;
+  return out;
+}
+
+/** The three answers a dispute is read from. */
+const DISPUTE = "/v1/disputes/", INTENT = "/v1/payment_intents/", FEE = "/v1/application_fees/";
+
+runDisputeContract("stripe (stubbed transport)", (): DisputeHarness => {
+  const { sim, provider } = world();
+  const on = (path: string, what: string, reason: string, change: (answer: StripeResponse) => StripeResponse): DisputeHarness["faults"][number] =>
+    [`${path} ${what}`, reason, () => { sim.control.changeReads(path, change); return () => sim.control.changeReads(path, null); }];
+  return {
+    provider,
+    market: { country: "US", currency: "USD" },
+    newRecipient: (key) => onboard(provider, sim, key),
+    verify: (ref) => sim.control.verifyAccount(ref),
+    openDispute: (intentRef, amountMinor) => sim.control.openDispute(intentRef, { amountMinor }),
+    closeDispute: (ref, status) => sim.control.changeDispute(ref, { status }),
+    faults: [
+      ...[DISPUTE, INTENT, FEE].flatMap((path) => [
+        on(path, "no answer", "provider_unreachable", () => { throw new Error("the operation timed out"); }),
+        on(path, "429", "rate_limited", () => ({ status: 429, body: { error: { type: "invalid_request_error", code: "rate_limit" } } })),
+        on(path, "500", "provider_unreachable", () => ({ status: 500, body: { error: { type: "api_error" } } })),
+        on(path, "cut short", "provider_unreachable", () => ({ status: 200, body: null })), // what the transport makes of JSON it cannot parse
+        on(path, "a list", "provider_unreachable", (a) => ({ ...a, body: [a.body] })),
+      ]),
+      ...[DISPUTE, INTENT].flatMap((path) => ["id", "amount", "currency", "status"].map((f) => on(path, `no ${f}`, "provider_error", (a) => ({ ...a, body: withField(a.body, [f]) })))),
+      on(DISPUTE, "no payment", "provider_error", (a) => ({ ...a, body: withField(a.body, ["payment_intent"]) })),
+      on(DISPUTE, "an amount that is text", "provider_error", (a) => ({ ...a, body: withField(a.body, ["amount"], "3000") })),
+    ],
+    changes: () => sim.requests.filter((r) => r.method !== "GET").length,
   };
 });
 
@@ -264,7 +315,7 @@ describe("SC1 — what is sent to Stripe", () => {
     const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
     const ask = async (now: number) => {
       const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => now, transport: async (r) => {
-        const answer = await sim.transport(r);
+        const answer = { ...await sim.transport(r), date: new Date(now).toUTCString() };
         return r.method === "POST" && r.path === "/v1/refunds" ? { ...answer, body: { ...(answer.body as object), created: T0 / 1000 + 5, status: "pending" } } : answer;
       } });
       return okValue(await p.refundPayment({ idempotencyKey: "c10-r1", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
@@ -296,7 +347,7 @@ describe("SC1 — what is sent to Stripe", () => {
         if (r.method === "GET" && r.path === "/v1/refunds" && created !== "invalid") now++;
         return sim.transport(r);
       } });
-      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", retryOfCreatedAt: created });
+      const result = await p.refundPayment({ ...original, idempotencyKey: "unanswered", firstSentAt: created });
       assert.equal(result.status, "unavailable");
     }
     assert.equal(sim.requests.filter(r => r.method === "POST" && r.path === "/v1/refunds").length, 1);
@@ -468,6 +519,20 @@ describe("SC5 — markets, models and events this adapter does not serve", () =>
     assert.equal(e.body.kind, "ignored");
   });
 
+  it("charge.refund.updated is about the refund, not its charge: a refund that failed is heard as failed", async () => {
+    const { sim, provider, recipient, intent } = await chargedFor("cru");
+    const { refundRef } = okValue(await provider.refundPayment({ idempotencyKey: "cru-r", intent, amountMinor: 1100, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+    sim.control.deliveries();
+    sim.control.settleRefund(refundRef, "failed");
+    sim.control.refundByHand(intent.intentRef, 200);
+    const [failed, , charge] = sim.control.deliveries();
+    const hear = async (d: typeof failed) => okValue(await provider.verifyAndParseWebhook(d!), "event").body;
+    const e = await hear(sim.control.sign(JSON.stringify({ ...JSON.parse(failed!.rawBody), type: "charge.refund.updated" }), "connect"));
+    assert.deepEqual(e.kind === "refund" && [e.refund.refundRef, e.refund.state, e.refund.amount.amountMinor, e.refund.recipientRef], [refundRef, "failed", 1100, recipient], e.kind);
+    const c = await hear(charge);
+    assert.deepEqual(c.kind === "payment_intent" && [c.intent.intentRef, c.intent.amountRefundedMinor], [intent.intentRef, 200], "charge.refunded still is about the charge");
+  });
+
   it("a dispute on the connected account is reported", async () => {
     const { sim, provider } = world();
     const rec = await onboard(provider, sim, "rd");
@@ -543,5 +608,389 @@ describe("SC7 — registered, UNCERTIFIED: no route can reach it", () => {
     if (run.ok) { assert.equal(run.kind, "adapter"); assert.equal(run.certified, false); assert.equal(run.provider.id, "stripe"); }
     const live = resolvePaymentProvider(env({ STRIPE_SECRET_KEY: "sk_live_x", PAYMENTS_ALLOW_LIVE: "true" }), undefined, { certificationRun: true });
     assert.equal(live.ok, false);
+  });
+});
+
+// ── SC8 ──────────────────────────────────────────────────────────────
+describe("SC8 — looking a refund up", () => {
+  async function charged(key: string) {
+    const w = world(), recipient = await onboard(w.provider, w.sim, key);
+    w.sim.control.verifyAccount(recipient);
+    const pi = okValue(await w.provider.createPaymentIntent(await buildCharge({ key, recipientRef: recipient })), "create");
+    const intent = intentHandle(pi);
+    okValue(await w.provider.confirmPaymentIntent({ idempotencyKey: `${key}-c`, intent, paymentMethodRef: "pm", returnUrl: null }), "confirm");
+    const refund = (requestKey: string, amountMinor: number) => w.provider.refundPayment({
+      idempotencyKey: requestKey, intent, amountMinor, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false });
+    const find = async (requestKey: string, refundRef: string | null = null) => okValue(await w.provider.findRefund!({ intent, requestKey, refundRef }), "find");
+    return { ...w, recipient, intent, refund, find };
+  }
+
+  it("finds the refund by the key it was asked under, with what the charge says and Stripe's own request ids", async () => {
+    const c = await charged("f1");
+    const made = okValue(await c.refund("key-a", 100), "refund") as RefundSnapshot;
+    okValue(await c.refund("key-b", 200), "refund");
+    const from = c.sim.requests.length;
+    const found = await c.find("key-a");
+    assert.equal(found.refund?.refundRef, made.refundRef);
+    assert.deepEqual([found.seen.map((r) => [r.requestKey, r.amount.amountMinor]), found.complete, found.intent.amountRefundedMinor], [[["key-b", 200], ["key-a", 100]], true, 300]);
+    assert.ok(found.requestIds.length >= 2);
+    const sent = c.sim.requests.slice(from);
+    assert.ok(sent.every((r) => r.method === "GET"), "a look-up sends nothing");
+    assert.ok(sent.filter((r) => r.path.startsWith("/v1/refunds")).every((r) => r.headers["Stripe-Account"] === c.recipient), "on the Buddy's account");
+  });
+
+  it("a refund made by hand is found only by the reference a person names, and one that is not there is not found", async () => {
+    const c = await charged("f2");
+    const byHand = c.sim.control.refundByHand(c.intent.intentRef, 150);
+    assert.equal((await c.find("key-a")).refund, null);
+    const named = await c.find("key-a", byHand);
+    assert.deepEqual([named.refund?.refundRef, named.seen.map((r) => r.requestKey)], [byHand, [null]]);
+    assert.equal((await c.find("key-a", "re_unknown")).refund, null);
+  });
+
+  it("reads every page, and says so when it could not read them all", async () => {
+    const c = await charged("f3");
+    const first = okValue(await c.refund("key-first", 1), "refund") as RefundSnapshot;
+    for (let i = 0; i < 230; i++) c.sim.control.refundByHand(c.intent.intentRef, 1);
+    const all = await c.find("key-first");
+    assert.deepEqual([all.refund?.refundRef, all.seen.length, all.complete], [first.refundRef, 231, true]);
+    for (let i = 0; i < 800; i++) c.sim.control.refundByHand(c.intent.intentRef, 1);
+    const cut = await c.find("key-first");
+    assert.deepEqual([cut.refund, cut.complete], [null, false], "missing from an unfinished list proves nothing");
+  });
+
+  it("an answer that is not a refund list, or a Stripe that cannot be reached, settles nothing", async () => {
+    const c = await charged("f4");
+    c.sim.control.failNext(503);
+    assert.equal((await c.provider.findRefund!({ intent: c.intent, requestKey: "key-a", refundRef: null })).status, "unavailable");
+    for (const body of [{ data: [] }, { has_more: false }, { data: [], has_more: true }, { data: [{ id: "re_1", object: "refund" }], has_more: false }]) {
+      const odd = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => r.path.startsWith("/v1/refunds") ? { status: 200, body } : c.sim.transport(r) });
+      assert.notEqual((await odd.findRefund!({ intent: c.intent, requestKey: "key-a", refundRef: null })).status, "ok", JSON.stringify(body));
+    }
+  });
+});
+
+// ── SC9 / SC10 ───────────────────────────────────────────────────────────────
+/** A captured charge of 11,000 with a fee of 2,000 on a Buddy's own account. */
+async function chargedFor(key: string) {
+  const w = world(), recipient = await onboard(w.provider, w.sim, key);
+  w.sim.control.verifyAccount(recipient);
+  const intent = intentHandle(okValue(await w.provider.createPaymentIntent(await buildCharge({ key, recipientRef: recipient })), "create"));
+  okValue(await w.provider.confirmPaymentIntent({ idempotencyKey: `${key}-c`, intent, paymentMethodRef: "pm", returnUrl: null }), "confirm");
+  return { ...w, recipient, intent };
+}
+
+describe("SC9 — reading a dispute", () => {
+  it("every status this adapter knows has its state, and any other is refused, not guessed", async () => {
+    const { sim, provider, intent } = await chargedFor("d1");
+    const read = async (status: unknown) => {
+      const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 });
+      sim.control.changeDispute(disputeRef, { status });
+      const r = await provider.findDispute!({ intent, disputeRef });
+      return r.status === "ok" ? r.value.dispute.state : `${r.status}/${r.reason}`;
+    };
+    const states = { needs_response: "needs_response", under_review: "under_review", won: "won", lost: "lost", warning_needs_response: "needs_response", warning_under_review: "under_review", warning_closed: "won" };
+    for (const [status, state] of Object.entries(states)) assert.deepEqual([status, await read(status)], [status, state]);
+    for (const status of ["prevented", "charge_refunded", "closed", "LOST", "", null, 4]) assert.deepEqual([status, await read(status)], [status, "failed/provider_error"]);
+  });
+
+  it("three reads: the dispute and its charge on the Buddy's account, the fee on the platform's, and the ids Stripe gave them", async () => {
+    const { sim, recipient, intent } = await chargedFor("d2");
+    const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 }), from = sim.requests.length, given: string[] = [];
+    const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 + 250, transport: async (r) => { const a = await sim.transport(r); given.push(a.requestId!); return a; } });
+    const reading = okValue(await provider.findDispute!({ intent, disputeRef }), "reading");
+    const sent = sim.requests.slice(from);
+    assert.deepEqual(sent.map((r) => [r.method, r.path.replace(/fee_.*/, "fee"), r.headers["Stripe-Account"]]), [
+      ["GET", `/v1/disputes/${disputeRef}`, recipient], ["GET", `/v1/payment_intents/${intent.intentRef}`, recipient], ["GET", "/v1/application_fees/fee", undefined],
+    ]);
+    assert.ok(sent.every((r) => r.form.length === 0 && r.headers["Idempotency-Key"] === undefined));
+    assert.deepEqual([reading.requestIds, reading.checkedAt], [given, new Date(T0).toISOString()], "timed in whole seconds, as Stripe times its events");
+    assert.deepEqual(sim.violations, []);
+    for (const requestId of [null, undefined, "", "req 1\nX-Other: 1"]) {
+      sim.control.changeReads(DISPUTE, (a) => ({ ...a, requestId }));
+      const r = okValue(await createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: sim.transport }).findDispute!({ intent, disputeRef }), "reading");
+      assert.equal(r.requestIds.length, 2, "an id that did not come, or is not one, is left out");
+    }
+  });
+
+  it("it is asked for by one reference on one account, and said to be what Stripe answered: its own reference, and live when it is", async () => {
+    const { sim, provider, intent } = await chargedFor("d6");
+    const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 }), from = sim.requests.length;
+    for (const over of [{ recipientRef: null }, { chargeModel: "platform" as const }]) {
+      const r = await provider.findDispute!({ intent: { ...intent, ...over }, disputeRef });
+      assert.deepEqual([r.status, r.status === "unavailable" && r.reason], ["unavailable", "charge_model_not_supported"]);
+    }
+    assert.equal(sim.requests.length, from, "nothing is asked without a Buddy's account");
+    const path = await provider.findDispute!({ intent, disputeRef: "../refunds?limit=1" });
+    assert.deepEqual([path.status, sim.requests.slice(from).map((r) => r.path)], ["failed", [`${DISPUTE}..%2Frefunds%3Flimit%3D1`]], "a reference cannot name another page");
+    sim.control.changeReads(DISPUTE, (a) => ({ ...a, body: withField(a.body, ["livemode"], true) }));
+    assert.equal(okValue(await provider.findDispute!({ intent, disputeRef }), "live").dispute.livemode, true);
+    sim.control.changeReads(DISPUTE, (a) => ({ ...a, body: withField(a.body, ["id"], "dp_other") }));
+    const other = await provider.findDispute!({ intent, disputeRef });
+    assert.notEqual(other.status === "ok" && other.value.dispute.disputeRef, disputeRef, "another dispute's record is not passed off as this one's");
+  });
+
+  it("nothing personal is read: not from the evidence, the card, the charge, a reason in words or Stripe's own message", async () => {
+    const { sim, provider, intent } = await chargedFor("d3");
+    const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 });
+    sim.control.changeDispute(disputeRef, { reason: "Sim Cardholder says it was not them", metadata: { note: "Sim Cardholder" } });
+    const personal = { name: "Sim Cardholder", email: "cardholder@example.invalid" };
+    sim.control.changeReads(INTENT, (a) => ({ ...a, body: withField(withField(withField(a.body, ["receipt_email"], personal.email), ["shipping"], personal), ["latest_charge", "billing_details"], personal) }));
+    const held = JSON.stringify((await sim.transport({ method: "GET", path: `${DISPUTE}${disputeRef}`, query: [], form: [], headers: { Authorization: "Bearer sk_test_x", "Stripe-Account": intent.recipientRef! } })).body);
+    const words = ["Sim Cardholder", "cardholder@example.invalid", "192.0.2.7", "1 Simulated Street", "visa", "10.4"];
+    assert.ok(words.every((x) => held.includes(x)), "Stripe's record has them all");
+    const clean = (v: unknown) => assert.deepEqual(words.filter((x) => JSON.stringify(v).includes(x)), []);
+    const reading = okValue(await provider.findDispute!({ intent, disputeRef }), "reading");
+    clean(reading);
+    assert.deepEqual(Object.keys(reading.dispute).sort(), ["amount", "disputeRef", "intentRef", "livemode", "reasonCode", "recipientRef", "state", "updatedAt"]);
+    assert.equal(reading.dispute.reasonCode, "unknown");
+    sim.control.changeDispute(disputeRef, { status: "Sim Cardholder" });
+    clean(await provider.findDispute!({ intent, disputeRef }));
+    sim.control.changeReads(DISPUTE, () => ({ status: 400, body: { error: { type: "invalid_request_error", code: "Sim Cardholder", message: "cardholder@example.invalid" } } }));
+    clean(await provider.findDispute!({ intent, disputeRef }));
+  });
+
+  it("a charge read without one of its figures is refused: a missing figure is not zero", async () => {
+    const { sim, provider, intent } = await chargedFor("d4");
+    okValue(await provider.refundPayment({ idempotencyKey: "d4-r", intent, amountMinor: 1000, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false }), "refund");
+    const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 }), guessed: string[] = [];
+    for (const [path, field, value] of [
+      [INTENT, ["amount_received"]], [INTENT, ["latest_charge"], "ch_not_expanded"], [INTENT, ["latest_charge", "amount_refunded"]], [INTENT, ["latest_charge", "application_fee"]], [FEE, ["amount"]], [FEE, ["amount_refunded"]],
+    ] as Array<[string, string[], string?]>) {
+      sim.control.changeReads(path, (a) => ({ ...a, body: withField(a.body, field, value) }));
+      const r = await provider.findDispute!({ intent, disputeRef });
+      sim.control.changeReads(path, null);
+      if (r.status === "ok") guessed.push(`${path}${field.join(".")}: captured ${r.value.intent.amountCapturedMinor}, refunded ${r.value.intent.amountRefundedMinor}, fee ${r.value.intent.platformFeeCollectedMinor}, fee back ${r.value.intent.platformFeeRefundedMinor}`);
+    }
+    assert.deepEqual(guessed, []);
+  });
+
+  it("over a real connection: the ids come from Stripe's header, and an answer cut short or late settles nothing", async () => {
+    const { sim, intent } = await chargedFor("d5");
+    const disputeRef = sim.control.openDispute(intent.intentRef, { amountMinor: 1200 });
+    let cut: "whole" | "half the JSON" | "half the bytes" | "late" = "whole", n = 0;
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url!, "http://stub"), account = req.headers["stripe-account"] as string | undefined;
+      void sim.transport({ method: "GET", path: url.pathname, query: [...url.searchParams], form: [], headers: { Authorization: String(req.headers.authorization), ...(account ? { "Stripe-Account": account } : {}) } }).then((a) => {
+        const text = JSON.stringify(a.body), half = text.slice(0, text.length / 2);
+        res.writeHead(a.status, { "request-id": `req_wire${++n}`, "content-length": String(cut === "half the JSON" ? half.length : text.length) });
+        if (cut === "half the bytes") res.write(half, () => res.destroy());
+        else if (cut === "late") setTimeout(() => res.end(text), 2000).unref();
+        else res.end(cut === "whole" ? text : half);
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const real = globalThis.fetch, limit = AbortSignal.timeout, origin = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    globalThis.fetch = (url, init) => real(String(url).replace(STRIPE_API_ORIGIN, origin), init);
+    AbortSignal.timeout = (ms) => limit.call(AbortSignal, cut === "late" ? 50 : ms); // the adapter's own limit, made short
+    try {
+      const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 });
+      const reading = okValue(await provider.findDispute!({ intent, disputeRef }), "reading");
+      assert.deepEqual([reading.dispute.amount.amountMinor, reading.requestIds], [1200, ["req_wire1", "req_wire2", "req_wire3"]]);
+      for (cut of ["half the JSON", "half the bytes", "late"] as const) {
+        const r = await provider.findDispute!({ intent, disputeRef });
+        assert.deepEqual([cut, r.status, r.status === "unavailable" && [r.reason, r.retriable]], [cut, "unavailable", ["provider_unreachable", true]]);
+      }
+    } finally {
+      globalThis.fetch = real;
+      AbortSignal.timeout = limit;
+      await new Promise((done) => server.close(done));
+    }
+  });
+});
+
+describe("SC10 — the fee given back for a lost dispute", () => {
+  const steps = (sim: StripeSimulator) => sim.requests.filter((r) => r.method === "POST" && r.path.startsWith(FEE)).map((r) => [r.formMap["amount"], r.headers["Idempotency-Key"], r.headers["Stripe-Account"]]);
+
+  it("only what is missing from the total is asked for, on the platform's account, under a key that names the step", async () => {
+    const { sim, provider, intent } = await chargedFor("l1");
+    const give = (totalReturnedMinor: number, lostDispute?: true) => provider.returnPlatformFee({ idempotencyKey: "rab-fee:1", intent, totalReturnedMinor, ...(lostDispute && { lostDispute }) });
+    const no = await give(600);
+    assert.deepEqual([no.status, no.status === "failed" && no.reason, steps(sim)], ["failed", "illegal_state", []], "without a lost dispute or a refund it stays refused");
+    for (const total of [600, 600, 2000, 2000]) assert.equal(okValue(await give(total, true), `${total}`).platformFeeRefundedMinor, total);
+    const over = await give(2001, true);
+    assert.deepEqual([over.status, over.status === "failed" && over.reason], ["failed", "amount_exceeds_refundable"]);
+    assert.deepEqual(steps(sim), [["600", "rab-fee:1:0", undefined], ["1400", "rab-fee:1:600", undefined]]);
+    assert.ok(sim.requests.every((r) => r.path !== "/v1/refunds"), "nothing is refunded to the payer");
+    assert.deepEqual(sim.violations, []);
+  });
+
+  for (const [how, totals, answers, back] of [
+    ["for one total: both are answered with the one step", [600, 600], [["ok", null], ["ok", null]], 600],
+    ["for different totals: the second is refused, not added", [600, 700], [["ok", null], ["failed", "idempotency_conflict"]], 600],
+  ] as const) {
+    it(`two workers at once ${how}`, async () => {
+      const { sim, provider, intent } = await chargedFor("l2"), waiting: Array<() => void> = [];
+      // Neither request reaches Stripe before both workers have read the same fee.
+      const worker = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => {
+        if (r.method === "POST") await new Promise<void>((go) => { if (waiting.push(go) === 2) for (const w of waiting) w(); });
+        return sim.transport(r);
+      } });
+      const r = await Promise.all(totals.map((totalReturnedMinor) => worker.returnPlatformFee({ idempotencyKey: "rab-fee:2", intent, totalReturnedMinor, lostDispute: true })));
+      assert.deepEqual(r.map((x) => [x.status, x.status === "ok" ? null : x.reason]), answers);
+      assert.equal(steps(sim).length, 2, "both asked");
+      assert.equal(okValue(await provider.getPaymentIntent(intent), "read").platformFeeRefundedMinor, back);
+    });
+  }
+
+  it("a reply that was lost is not a refusal, and asking again returns nothing more, even after Stripe forgot the key", async () => {
+    const { sim, provider, intent } = await chargedFor("l3");
+    const give = () => provider.returnPlatformFee({ idempotencyKey: "rab-fee:3", intent, totalReturnedMinor: 600, lostDispute: true });
+    sim.control.loseReplyTo("/refunds");
+    const lost = await give();
+    assert.deepEqual([lost.status, lost.status === "unavailable" && lost.retriable], ["unavailable", true]);
+    sim.control.forgetKeys();
+    assert.equal(okValue(await give(), "asked again").platformFeeRefundedMinor, 600);
+    assert.equal(steps(sim).length, 1);
+  });
+});
+
+// ── SC11 ─────────────────────────────────────────────────────────────────────
+describe("SC11 — looking a payout up for Finance", () => {
+  const OURS = { kind: "rab_monthly_payout", id: "0ea7f5d4-62bc-4a51-948a-52237592fbd6" };
+  const label = (id: string, kind = OURS.kind) => ({ metadata: { portava_ref_kind: kind, portava_ref_id: id } });
+  async function buddy(key: string) {
+    const w = world();
+    const recipient = await onboard(w.provider, w.sim, `po-${key}`);
+    const find = async (over: object = {}) => okValue(await w.provider.findPayout!({ recipientRef: recipient, reference: OURS, since: null, ...over }), "find");
+    return { ...w, recipient, find };
+  }
+
+  it("finds the payout by the platform's reference, and lists every other one as it is", async () => {
+    const b = await buddy("p1"), byHand = (amount: number, o?: object) => b.sim.control.payoutByHand(b.recipient, amount, o);
+    const ours = byHand(3600, label(OURS.id)), own = byHand(3600), other = byHand(500, label("another-payout")), debit = byHand(-700, { automatic: true }), half = byHand(40, { metadata: { portava_ref_kind: OURS.kind } });
+    b.sim.control.payPayout(ours);
+    b.sim.control.settlePayout(other, "failed");
+    const from = b.sim.requests.length, found = await b.find();
+    assert.deepEqual([found.recipientRef, found.complete, found.livemode, found.matches.map((p) => [p.payoutRef, p.state, p.amount, p.recipientRef, p.reference])],
+      [b.recipient, true, false, [[ours, "paid", { amountMinor: 3600, currency: "USD" }, b.recipient, OURS]]]);
+    assert.deepEqual(found.seen.map((p) => [p.payoutRef, p.state, p.amountMinor, p.reference?.id ?? null]),
+      [[half, "pending", 40, null], [debit, "pending", -700, null], [other, "failed", 500, "another-payout"], [own, "pending", 3600, null], [ours, "paid", 3600, OURS.id]]);
+    const sent = b.sim.requests.slice(from);
+    assert.deepEqual(sent.map((r) => [r.method, r.path, r.headers["Stripe-Account"] ?? null]), [["GET", `/v1/accounts/${b.recipient}`, null], ["GET", "/v1/payouts", b.recipient]]);
+    assert.deepEqual([found.requestIds.length, found.requestIds.every((id) => id.startsWith("req_"))], [2, true], "Stripe's own request ids");
+    assert.deepEqual((await b.find({ reference: null })).matches, [], "a comparison names no payout");
+    assert.deepEqual((await b.find({ reference: { ...OURS, kind: "trail_fare" } })).matches, []);
+    assert.deepEqual(b.sim.violations, []);
+  });
+
+  it("asks from the time it was given, and for every state", async () => {
+    const b = await buddy("p2");
+    b.sim.control.payoutByHand(b.recipient, 100);
+    b.tick(60_000);
+    const late = b.sim.control.payoutByHand(b.recipient, 200, label(OURS.id));
+    const found = await b.find({ since: new Date(T0 + 30_000).toISOString() });
+    assert.deepEqual([found.seen.length, found.matches.map((p) => p.payoutRef)], [1, [late]]);
+    assert.deepEqual(b.sim.requests.at(-1)!.query, [["created[gte]", String(T0 / 1000 + 30)], ["limit", "100"]]);
+  });
+
+  it("reads every page, and says so when it could not read them all", async () => {
+    const b = await buddy("p3");
+    const first = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    for (let i = 0; i < 230; i++) b.sim.control.payoutByHand(b.recipient, 1);
+    const all = await b.find();
+    assert.deepEqual([all.matches.map((p) => p.payoutRef), all.seen.length, all.complete], [[first], 231, true]);
+    for (let i = 0; i < 800; i++) b.sim.control.payoutByHand(b.recipient, 1);
+    const cut = await b.find();
+    assert.deepEqual([cut.matches, cut.complete], [[], false], "missing from an unfinished list proves nothing");
+  });
+
+  it("two payouts with one reference are both returned", async () => {
+    const b = await buddy("p4"), one = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id)), two = b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    assert.deepEqual((await b.find()).matches.map((p) => p.payoutRef), [two, one]);
+  });
+
+  it("an account Stripe does not know, an answer that is not a list, or a Stripe that cannot be reached, settles nothing", async () => {
+    const b = await buddy("p5"), ask = (provider: PaymentProvider, recipientRef = b.recipient) => provider.findPayout!({ recipientRef, reference: OURS, since: null });
+    assert.notEqual((await ask(b.provider, "acct_nobody")).status, "ok");
+    b.sim.control.failNext(503);
+    assert.equal((await ask(b.provider)).status, "unavailable");
+    const one = { id: "po_1", object: "payout", amount: 100, currency: "usd", status: "paid", metadata: {} };
+    const through = (path: string, body: object) => createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0, transport: async (r) => (r.path.startsWith(path) ? { status: 200, body } : b.sim.transport(r)) });
+    assert.equal((await ask(through("/v1/payouts", { data: [one], has_more: false }))).status, "ok", "premise");
+    for (const body of [{ data: [] }, { has_more: false }, { data: [], has_more: true }, ...[{ status: "done" }, { amount: "100" }, { currency: null }, { id: null }].map((x) => ({ data: [{ ...one, ...x }], has_more: false }))]) {
+      assert.notEqual((await ask(through("/v1/payouts", body))).status, "ok", JSON.stringify(body));
+    }
+    assert.notEqual((await ask(through("/v1/accounts/", { id: "acct_other", object: "account" }))).status, "ok", "the answer is about another account");
+  });
+
+  it("is timed by Stripe's clock, so that this server's cannot make the next event look old. Without Stripe's time it is the server's, in whole seconds", async () => {
+    const b = await buddy("p7");
+    b.sim.control.payoutByHand(b.recipient, 100, label(OURS.id));
+    const ahead = T0 + 3_600_400, asked = { recipientRef: b.recipient, reference: OURS, since: null };
+    for (const [date, at] of [[undefined, T0], [null, T0 + 3_600_000], ["not a date", T0 + 3_600_000]] as const) {
+      const provider = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => ahead, transport: async (r) => ({ ...await b.sim.transport(r), ...(date === undefined ? {} : { date }) }) });
+      const found = okValue(await provider.findPayout!(asked), "find"), iso = new Date(at).toISOString();
+      assert.deepEqual([found.checkedAt, found.matches[0]!.updatedAt], [iso, iso], String(date));
+    }
+  });
+
+  it("the production transport hands on Stripe's time and request id", async () => {
+    const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json", date: "Mon, 05 Oct 2026 12:00:00 GMT", "request-id": "req_1" }); res.end("{}"); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const real = globalThis.fetch, origin = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    globalThis.fetch = (url, init) => real(String(url).replace(STRIPE_API_ORIGIN, origin), init);
+    try {
+      assert.deepEqual(await fetchStripeTransport({ method: "GET", path: "/v1/payouts", query: [], form: [], headers: {} }), { status: 200, body: {}, requestId: "req_1", date: "Mon, 05 Oct 2026 12:00:00 GMT" });
+    } finally {
+      globalThis.fetch = real;
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("an account that Stripe does not let the key read is not found, and a key that Stripe refuses is not that", async () => {
+    const b = await buddy("p8");
+    for (const [status, reason] of [[403, "not_found"], [404, "not_found"], [401, "provider_error"]] as const) {
+      b.sim.control.failNext(status);
+      const r = await b.provider.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null });
+      assert.deepEqual([r.status, r.status === "failed" && r.reason], ["failed", reason], String(status));
+    }
+  });
+
+  it("a live key looks nothing up", async () => {
+    const b = await buddy("p6");
+    let asked = 0;
+    const live = createStripeConnectProvider({ env: TEST_ENV({ STRIPE_SECRET_KEY: "sk_live_not_a_key" }), transport: async (r) => { asked++; return b.sim.transport(r); } });
+    assert.notEqual((await live.findPayout!({ recipientRef: b.recipient, reference: OURS, since: null })).status, "ok");
+    assert.equal(asked, 0);
+  });
+});
+
+// ── SC12 ─────────────────────────────────────────────────────────────────────
+describe("SC12 — a reading is timed by Stripe's clock", () => {
+  type Read = (p: PaymentProvider, c: Awaited<ReturnType<typeof chargedFor>>, disputeRef: string) => Promise<string[]>;
+  const refund = (intent: ReturnType<typeof intentHandle>) => ({ idempotencyKey: "ours", intent, amountMinor: 100, reason: "support_decision" as const, refundPlatformFee: false, reverseTransfer: false });
+  const fee = async (p: PaymentProvider, intent: ReturnType<typeof intentHandle>, totalReturnedMinor: number) =>
+    [okValue(await p.returnPlatformFee({ idempotencyKey: "fee", intent, totalReturnedMinor, lostDispute: true }), "fee").updatedAt];
+  const READINGS: Record<string, Read> = {
+    "a charge": async (p, { intent }) => [okValue(await p.getPaymentIntent(intent), "charge").updatedAt],
+    "a refund asked for once more, and found": async (p, { intent }) => [okValue(await p.refundPayment(refund(intent)), "refund").updatedAt],
+    "a refund looked up for Finance": async (p, { intent }) => { const r = okValue(await p.findRefund!({ intent, requestKey: "ours", refundRef: null }), "look-up"); return [r.checkedAt, r.refund!.updatedAt, r.intent.updatedAt]; },
+    "a dispute": async (p, { intent }, disputeRef) => { const r = okValue(await p.findDispute!({ intent, disputeRef }), "dispute"); return [r.checkedAt, r.dispute.updatedAt, r.intent.updatedAt]; },
+    "a charge whose fee is given back": async (p, { intent }) => fee(p, intent, 600),
+    "a charge whose fee was given back before": async (p, { intent }) => fee(p, intent, 0),
+  };
+  for (const [what, read] of Object.entries(READINGS)) it(`${what}: by Stripe's, with this server's five seconds ahead, and by this server's when Stripe gives none`, async () => {
+    const c = await chargedFor("t1");
+    okValue(await c.provider.refundPayment(refund(c.intent)), "refund");
+    const disputeRef = c.sim.control.openDispute(c.intent.intentRef, { amountMinor: 1200 });
+    for (const [date, at] of [[undefined, T0], [null, T0 + 5000], ["not a date", T0 + 5000]] as const) {
+      const p = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 + 5000, transport: async (r) => ({ ...await c.sim.transport(r), ...(date === undefined ? {} : { date }) }) });
+      const times = await read(p, c, disputeRef);
+      assert.deepEqual(times, times.map(() => new Date(at).toISOString()), String(date));
+    }
+  });
+
+  it("so money that goes back two seconds after a reading is news, not old", async () => {
+    const { sim, provider, intent, recipient, tick } = await chargedFor("t2");
+    const ahead = createStripeConnectProvider({ env: TEST_ENV(), nowMs: () => T0 + 5000, transport: sim.transport });
+    const held = okValue(await ahead.getPaymentIntent(intent), "reading");
+    sim.control.deliveries();
+    tick(2000);
+    sim.control.refundByHand(intent.intentRef, 1100);
+    const event = okValue(await provider.verifyAndParseWebhook(sim.control.deliveries()[1]!), "charge.refunded");
+    const before = applyPaymentEvent(emptyPaymentEventState(), { provider: "stripe", providerEventId: "reading", endpoint: "connect", providerEventType: "payment_intent.succeeded", livemode: false, occurredAt: held.updatedAt, accountRef: recipient, body: { kind: "payment_intent", intent: held } });
+    const now = applyPaymentEvent(before.state, event);
+    assert.deepEqual([now.outcome, now.state.intents.get(intent.intentRef)?.amountRefundedMinor], ["applied", 1100]);
   });
 });

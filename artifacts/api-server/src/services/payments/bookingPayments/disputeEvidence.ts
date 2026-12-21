@@ -29,8 +29,9 @@
  *   otherwise                the money state from the payment's own counters: a
  *                            won dispute after a refund restores neither credit
  *                            nor payout eligibility
- * Nothing here recovers money from a buddy or schedules a deduction. Those
- * policies are not configured; 4344's header lists the open questions.
+ * Who bears a loss, and how much of a charge an open dispute holds, is in
+ * lossShare.ts. A held contradiction is settled by a Finance operator from the
+ * provider's own answer (disputeReconciliation.ts).
  */
 import type { DisputeSnapshot, DisputeState } from "../PaymentProvider.js";
 import { compareDisputeReports } from "../paymentEventFold.js";
@@ -143,6 +144,18 @@ export function stateWithDisputes(
   if (payment.state === "reversed") return "reversed";
   if (entries.some(isHeld)) return "disputed";
   return payment.state === "disputed" ? moneyState(payment) : payment.state;
+}
+
+/** The evidence once the provider's closing answer settles `ref`, as rab_settle_dispute (4393) works it out. A loss already booked for the same amount keeps the time it was booked with. */
+export function settledEvidence(evidence: DisputeEvidence, ref: string, said: DisputeFacts): DisputeEvidence {
+  const was = heldDispute(evidence, ref)?.accepted ?? null;
+  return { ...evidence, [ref]: { accepted: was?.state === "lost" && said.state === "lost" && was.amountMinor === said.amountMinor ? was : said, reconcile: null } };
+}
+
+/** The state that evidence leaves. Unlike a delivery, a settled dispute may take a loss back. */
+export function settledState(payment: Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefundedMinor">, evidence: DisputeEvidence): BookingPaymentState {
+  const entries = Object.values(evidence);
+  return entries.some(isLost) ? "reversed" : entries.some(isHeld) ? "disputed" : moneyState(payment);
 }
 
 /**

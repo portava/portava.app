@@ -63,7 +63,7 @@ describe("non-repeatable stamps are held once", { skip }, () => {
   after(() => {
     const u = users.map((x) => `'${x}'`).join(",") || "NULL";
     exec(`SET LOCAL session_replication_role = replica;
-      DELETE FROM user_stamps WHERE user_id IN (${u}); DELETE FROM stamp_award_events WHERE user_id IN (${u});
+      DELETE FROM user_stamps WHERE user_id IN (${u}); DELETE FROM stamp_progress WHERE user_id IN (${u}); DELETE FROM stamp_award_events WHERE user_id IN (${u});
       DELETE FROM stamp_definitions WHERE slug IN (${slugs.map((s) => `'${s}'`).join(",") || "NULL"});
       DELETE FROM profiles WHERE id IN (${u}); DELETE FROM auth.users WHERE id IN (${u});`, { single: true });
   });

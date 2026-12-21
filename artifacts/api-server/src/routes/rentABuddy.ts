@@ -2440,8 +2440,8 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       route_plan: [],
       updated_at: new Date(nowMs).toISOString(),
     };
-  const { data: booking, error } = layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await serviceClient.from("rent_buddy_bookings").insert(bookingPayload).select().maybeSingle();
-  if (openKey && error?.code==="23505" && await replayOpen()) return;
+  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await serviceClient.from("rent_buddy_bookings").insert(bookingPayload).select().maybeSingle(); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
+  if (openKey && (error?.code==="23505" || error?.message==="prior_payment_reconciliation_required") && await replayOpen()) return;
   if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
     const {data:successor,error:successorError} = await serviceClient.from("rent_buddy_bookings").select("*")
@@ -9770,4 +9770,20 @@ async function addMissingWords(serviceClient: any, log: RouteLog, event: any, wo
   if (error) log?.error?.({ code: error.code, eventId: event.id }, "end-early: the reason given later was NOT STORED");
   else if (event.event_status !== "open") log?.error?.({ eventId: event.id, eventStatus: event.event_status }, "end-early: a reason was added to an alert that is no longer in the open list");
   return !error;
+}
+
+/**
+ * The database refused a replacement because an earlier payment is not settled (4392). Failed attempts whose end is still owed
+ * are ended at the payment provider here: true when the replacement is to be asked for again. The provider is asked only now,
+ * after the checks of the request, and for an offer that was already replaced it is asked nothing.
+ */
+async function endAttemptsOwedBefore(db: any, travelerId: string, offerId: string): Promise<boolean> {
+  const prior = await db.from("rent_buddy_bookings").select("rab_request_id").eq("id", offerId).eq("traveler_id", travelerId).maybeSingle();
+  if (prior.error || !prior.data?.rab_request_id) return false;
+  const all = await db.from("rent_buddy_bookings").select("id,rab_supersedes").eq("rab_request_id", prior.data.rab_request_id).eq("traveler_id", travelerId);
+  if (all.error || !all.data || all.data.some((b: any) => b.rab_supersedes === offerId)) return false;
+  const { productionPaymentDeps } = await import("./rentABuddyPayments.js");
+  const { endOwedAttempts } = await import("../services/payments/bookingPayments/openAttempts.js");
+  await endOwedAttempts(productionPaymentDeps(db), all.data.map((b: any) => b.id));
+  return true;
 }

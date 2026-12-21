@@ -40,10 +40,31 @@ export interface StripeSimulator {
     failNext(status: number): void;
     /** The next POST whose path ends in `path` takes effect, and its answer never arrives. */
     loseReplyTo(path: string): void;
+    /** The next refund asked for is answered with this state. Stripe documents both for cards. */
+    nextRefundIs(status: "pending" | "failed"): void;
+    /**
+     * A refund's state changes later. Stripe documents that a refund can fail after it succeeded, and not whether the
+     * charge's `amount_refunded` then falls: `lowersCharge` says which, so a test can hold for both.
+     */
+    settleRefund(refundRef: string, status: "succeeded" | "failed" | "canceled", opts?: { lowersCharge?: boolean }): void;
+    /** Somebody refunds the charge on Stripe's own pages: no key and no reference of the platform's. */
+    refundByHand(intentRef: string, amountMinor: number): string;
     /** A day passes: every idempotency key is forgotten, as Stripe documents. */
     forgetKeys(): void;
     payPayout(payoutRef: string): void;
-    openDispute(intentRef: string): void;
+    /** The cardholder disputes a charge, whole or in part. Returns Stripe's reference. The record holds made-up personal details, as a real one holds real ones. */
+    openDispute(intentRef: string, opts?: { amountMinor?: number }): string;
+    /** Stripe's record of a dispute changes, and no event says so. */
+    changeDispute(disputeRef: string, fields: Record<string, unknown>): void;
+    /** Every GET whose path starts with `path` is answered with what `change` makes of the answer, until it is called with null. A throw is an answer that never came. */
+    changeReads(path: string, change: ((answer: StripeResponse) => StripeResponse) | null): void;
+    /** A payout's state changes later. Stripe documents that a paid payout can still become failed for a few days. */
+    settlePayout(payoutRef: string, status: "in_transit" | "failed" | "canceled"): void;
+    /**
+     * A payout the platform did not ask for: made on Stripe's own pages, or (`automatic`) by the account's own schedule.
+     * Below zero, Stripe takes money from the bank account to cover a debt. `metadata` puts a reference on it.
+     */
+    payoutByHand(account: string, amountMinor: number, opts?: { currency?: string; automatic?: boolean; metadata?: Record<string, string> }): string;
     /** Signed deliveries of every event not yet handed out, oldest first. */
     deliveries(opts?: { livemode?: boolean }): WebhookDelivery[];
     sign(rawBody: string, endpoint: WebhookEndpoint): WebhookDelivery;
@@ -59,6 +80,8 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   const fees = new Map<string, Obj>();
   const refunds: Array<Obj & { _account: string }> = [];
   const payouts = new Map<string, Obj & { _account: string }>();
+  const disputes = new Map<string, Obj & { _account: string }>();
+  const changedReads = new Map<string, (answer: StripeResponse) => StripeResponse>();
   const idem = new Map<string, { signature: string; response: StripeResponse }>();
   const outbox: Array<{ id: string; type: string; account: string | null; object: Obj; created: number }> = [];
   let seq = 0;
@@ -66,6 +89,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   let actionNext = false;
   let failNext: number | null = null;
   let loseTo: string | null = null;
+  let refundStatus = "succeeded";
   const next = (p: string) => `${p}_sim${String(++seq).padStart(6, "0")}`;
   const now = () => Math.floor(opts.nowMs() / 1000);
   const ok = (body: Obj): StripeResponse => ({ status: 200, body: JSON.parse(JSON.stringify(body)) });
@@ -232,7 +256,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (remaining <= 0) return err(400, "invalid_request_error", "charge_already_refunded");
       if (amount > remaining) return err(400, "invalid_request_error", "amount_too_large");
       ch["amount_refunded"] = Number(ch["amount_refunded"]) + amount;
-      if (f["refund_application_fee"] === "true" && ch["application_fee"]) {
+      if (f["refund_application_fee"] === "true" && ch["application_fee"] && refundStatus !== "failed") {
         const fee = fees.get(String(ch["application_fee"])) as Obj;
         const full = Number(ch["amount_refunded"]) >= Number(pi["amount_received"]);
         // The STUB's rounding for a partial refund (floor of the proportional share); Stripe documents "a proportional amount" only.
@@ -240,8 +264,10 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         fee["amount_refunded"] = Number(fee["amount_refunded"]) + share;
         if (share > 0) emit("application_fee.refunded", null, fee);
       }
-      const re: Obj = { id: next("re"), object: "refund", created: now(), amount, currency: pi["currency"], status: "succeeded", payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
+      const re: Obj = { id: next("re"), object: "refund", created: now(), amount, currency: pi["currency"], status: refundStatus, payment_intent: pi["id"], charge: ch["id"], metadata: {}, livemode: false };
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) (re["metadata"] as Obj)[mm[1]!] = v; }
+      if (refundStatus === "failed") ch["amount_refunded"] = Number(ch["amount_refunded"]) - amount;
+      refundStatus = "succeeded";
       refunds.push({ ...re, _account: account as string });
       emit("refund.created", account, re);
       emit("charge.refunded", account, ch);
@@ -250,7 +276,10 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     if (req.method === "GET" && p === "/v1/refunds") {
       if (!account) violations.push("GET /v1/refunds without Stripe-Account");
       const q = new Map(req.query);
-      return ok({ object: "list", has_more: false, data: refunds.filter((x) => x._account === account && x["payment_intent"] === q.get("payment_intent")).map(({ _account: _a, ...x }) => x) });
+      // Newest first, a page at a time, as Stripe documents.
+      const all = refunds.filter((x) => x._account === account && x["payment_intent"] === q.get("payment_intent")).reverse();
+      const from = q.has("starting_after") ? all.findIndex((x) => x["id"] === q.get("starting_after")) + 1 : 0, limit = Number(q.get("limit") ?? 10);
+      return ok({ object: "list", has_more: from + limit < all.length, data: all.slice(from, from + limit).map(({ _account: _a, ...x }) => x) });
     }
     if (req.method === "GET" && (m = p.match(/^\/v1\/charges\/([^/]+)$/))) {
       if (!account) violations.push("GET /v1/charges without Stripe-Account");
@@ -274,6 +303,13 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       return fee ? ok(fee) : err(404, "invalid_request_error", "resource_missing");
     }
 
+    // ── disputes, on the connected account ───────────────────────────────────
+    if (p.startsWith("/v1/disputes") && !account) violations.push(`${req.method} ${p} without Stripe-Account`);
+    if (req.method === "GET" && (m = p.match(/^\/v1\/disputes\/([^/]+)$/))) {
+      const d = disputes.get(decodeURIComponent(m[1]!));
+      return d && d._account === account ? ok(publicIntent(d)) : err(404, "invalid_request_error", "resource_missing");
+    }
+
     // ── payouts, on the connected account ────────────────────────────────────
     if (p.startsWith("/v1/payouts") && !account) violations.push(`${req.method} ${p} without Stripe-Account`);
     if (req.method === "POST" && p === "/v1/payouts") {
@@ -284,11 +320,20 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (amount > balanceOf(account as string, f["currency"] ?? "")) return err(400, "invalid_request_error", "balance_insufficient");
       const metadata: Obj = {};
       for (const [k, v] of Object.entries(f)) { const mm = k.match(/^metadata\[(.+)\]$/); if (mm) metadata[mm[1]!] = v; }
-      const po = { _account: account as string, id: next("po"), object: "payout", amount, currency: f["currency"], status: "pending", automatic: false, failure_code: null, arrival_date: now() + 2 * 86400, metadata, livemode: false };
+      const po = { _account: account as string, id: next("po"), object: "payout", created: now(), amount, currency: f["currency"], status: "pending", automatic: false, failure_code: null, arrival_date: now() + 2 * 86400, metadata, livemode: false };
       payouts.set(po.id, po);
       const { _account: _x, ...pub } = po;
       emit("payout.created", account, pub);
       return ok(pub);
+    }
+    if (req.method === "GET" && p === "/v1/payouts") {
+      if (!accounts.has(account ?? "")) return err(404, "invalid_request_error", "resource_missing");
+      const q = new Map(req.query);
+      for (const k of q.keys()) if (!["created[gte]", "limit", "starting_after"].includes(k)) violations.push(`GET /v1/payouts asked for ${k}`);
+      // Newest first, a page at a time, as Stripe documents.
+      const all = [...payouts.values()].filter((x) => x._account === account && Number(x["created"]) >= Number(q.get("created[gte]") ?? 0)).reverse();
+      const from = q.has("starting_after") ? all.findIndex((x) => x["id"] === q.get("starting_after")) + 1 : 0, limit = Number(q.get("limit") ?? 10);
+      return ok({ object: "list", has_more: from + limit < all.length, data: all.slice(from, from + limit).map(({ _account: _a, ...x }) => x) });
     }
     if ((m = p.match(/^\/v1\/payouts\/([^/]+)(\/cancel)?$/))) {
       const po = payouts.get(decodeURIComponent(m[1]!));
@@ -307,6 +352,11 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   };
 
   const transport: StripeTransport = async (req) => {
+    const answered = { ...await answer(req), requestId: next("req"), date: new Date(now() * 1000).toUTCString() }; // Stripe's `Request-Id` and `Date` headers
+    const change = req.method === "GET" ? [...changedReads].find(([path]) => req.path.startsWith(path))?.[1] : undefined;
+    return change ? change(answered) : answered;
+  };
+  const answer = async (req: StripeRequest): Promise<StripeResponse> => {
     const formMap: Record<string, string> = {};
     for (const [k, v] of req.form) formMap[k] = v;
     requests.push({ ...req, formMap });
@@ -364,6 +414,26 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       requireActionNextConfirm() { actionNext = true; },
       failNext(status) { failNext = status; },
       loseReplyTo(path) { loseTo = path; },
+      nextRefundIs(status) { refundStatus = status; },
+      settleRefund(ref, status, o = {}) {
+        const re = refunds.find((x) => x["id"] === ref) as Obj & { _account: string };
+        re["status"] = status;
+        if (status !== "succeeded" && o.lowersCharge !== false) {
+          const ch = charges.get(String(re["charge"])) as Obj;
+          ch["amount_refunded"] = Number(ch["amount_refunded"]) - Number(re["amount"]);
+        }
+        const { _account: acct, ...pub } = re;
+        emit(status === "failed" ? "refund.failed" : "refund.updated", acct, pub);
+      },
+      refundByHand(intentRef, amountMinor) {
+        const pi = intents.get(intentRef) as Obj & { _account: string }, ch = charges.get(String(pi["latest_charge"])) as Obj;
+        ch["amount_refunded"] = Number(ch["amount_refunded"]) + amountMinor;
+        const re: Obj = { id: next("re"), object: "refund", created: now(), amount: amountMinor, currency: pi["currency"], status: "succeeded", payment_intent: intentRef, charge: ch["id"], metadata: {}, livemode: false };
+        refunds.push({ ...re, _account: pi._account });
+        emit("refund.created", pi._account, re);
+        emit("charge.refunded", pi._account, ch);
+        return String(re["id"]);
+      },
       forgetKeys() { idem.clear(); },
       payPayout(ref) {
         const po = payouts.get(ref) as Obj & { _account: string };
@@ -371,10 +441,33 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
         const { _account: acct, ...pub } = po;
         emit("payout.paid", acct, pub);
       },
-      openDispute(intentRef) {
-        const pi = intents.get(intentRef) as Obj & { _account: string };
-        emit("charge.dispute.created", pi._account, { id: next("dp"), object: "dispute", payment_intent: intentRef, amount: pi["amount_received"], currency: pi["currency"], status: "needs_response", reason: "fraudulent", livemode: false });
+      settlePayout(ref, status) {
+        const po = payouts.get(ref) as Obj & { _account: string };
+        Object.assign(po, { status, failure_code: status === "failed" ? "account_closed" : null });
+        const { _account: acct, ...pub } = po;
+        emit(status === "in_transit" ? "payout.updated" : `payout.${status}`, acct, pub);
       },
+      payoutByHand(account, amountMinor, o = {}) {
+        const po = { _account: account, id: next("po"), object: "payout", created: now(), amount: amountMinor, currency: o.currency ?? "usd", status: "pending", automatic: o.automatic === true, failure_code: null, arrival_date: now() + 2 * 86400, metadata: { ...o.metadata }, livemode: false };
+        payouts.set(po.id, po);
+        const { _account: _x, ...pub } = po;
+        emit("payout.created", account, pub);
+        return po.id;
+      },
+      openDispute(intentRef, o = {}) {
+        const pi = intents.get(intentRef) as Obj & { _account: string };
+        const d: Obj = {
+          id: next("dp"), object: "dispute", payment_intent: intentRef, charge: pi["latest_charge"], created: now(), amount: o.amountMinor ?? pi["amount_received"], currency: pi["currency"],
+          status: "needs_response", reason: "fraudulent", livemode: false, metadata: {},
+          evidence: { customer_name: "Sim Cardholder", customer_email_address: "cardholder@example.invalid", customer_purchase_ip: "192.0.2.7", billing_address: "1 Simulated Street" },
+          payment_method_details: { type: "card", card: { brand: "visa", network_reason_code: "10.4" } },
+        };
+        disputes.set(String(d["id"]), { ...d, _account: pi._account });
+        emit("charge.dispute.created", pi._account, d);
+        return String(d["id"]);
+      },
+      changeDispute(ref, fields) { Object.assign(disputes.get(ref) as Obj, fields); },
+      changeReads(path, change) { if (change) changedReads.set(path, change); else changedReads.delete(path); },
       deliveries(o = {}) {
         const out = outbox.splice(0, outbox.length);
         return out.map((e) => {

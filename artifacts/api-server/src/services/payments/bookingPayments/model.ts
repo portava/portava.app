@@ -35,6 +35,7 @@ import type {
   RefundState,
 } from "../PaymentProvider.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
+import type { PreparedPosting } from "./ledgerPostings.js";
 
 export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 export type Write = { readonly ok: true } | { readonly ok: false; readonly conflict: boolean; readonly detail: string };
@@ -132,7 +133,7 @@ export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed
 
 export interface BookingPaymentRecord {
   /** Immutable Finance decision linked to this original charge. */
-  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number };
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;
@@ -159,6 +160,8 @@ export interface BookingPaymentRecord {
   readonly amountRefundedMinor: number;
   readonly platformFeeCollectedMinor: number;
   readonly platformFeeRefundedMinor: number;
+  /** What Portava bears of this charge's lost disputes and no returned fee covers yet (4393). It states what is booked. Absent: nothing. */
+  readonly lossAdjustmentMinor?: number;
   /** Settlement and conversion details exactly as the provider reported them (`09` §8). */
   readonly settlement: PaymentIntentSnapshot["settlement"];
   /** The last applied provider snapshot, for stale/duplicate decisions. */
@@ -195,6 +198,16 @@ export interface RefundRecord {
   readonly requestedByRole: "traveler" | "buddy" | "admin";
   readonly requestedByPartyId: string | null;
   readonly lastSnapshot: RefundSnapshot | null;
+  /** When it was first sent to the provider (4392). Absent or null: nobody has sent it, or an older worker did. */
+  readonly firstSentAt?: string | null;
+  /** Finance's decision that this failed refund is not asked for again (4393). Only that decision writes it. */
+  readonly notRepeatedBy?: string | null;
+  /** How much of it was still owed when Finance gave it up, over all its decisions. */
+  readonly givenUpMinor?: number | null;
+  /** How much of that the traveller was paid outside the provider. No refund of the charge sends it again. */
+  readonly paidOutsideMinor?: number | null;
+  /** How much of it money returned by hand had covered when Finance gave it up. It is owed again when that money comes back. */
+  readonly givenUpByHandMinor?: number | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -223,7 +236,13 @@ export interface MonthlyPayoutRecord {
   readonly grossMinor?: number | null;
   readonly adjustmentMinor?: number;
   readonly minimumMinor?: number | null;
-  readonly resolution?: { outcome: "paid" | "failed"; reference: string; reason: string; actor: string; at: string } | null;
+  /**
+   * How a payout nobody had an answer to was settled. With `reconciliation`, Finance read it from the provider (4394).
+   * Without, an administrator stated it, as was possible before.
+   */
+  readonly resolution?: {
+    outcome: "pending" | "in_transit" | "paid" | "failed" | "canceled" | "not_sent"; reference: string | null; reason: string; actor: string; at: string; reconciliation?: string;
+  } | null;
   readonly id: string;
   /** The buddy's payment party (3821). Never a profile id. */
   readonly recipientPartyId: string;
@@ -264,6 +283,10 @@ export interface WebhookEventReceipt {
   readonly alreadyProcessed: boolean;
 }
 
+/** The parts of a payment that only the provider's word changes, and what it has told about the charge's disputes (4344). */
+export type PaymentMoneyPatch = Partial<Pick<BookingPaymentRecord, "state" | "intentState" | "amountCapturedMinor" | "amountRefundedMinor" | "platformFeeCollectedMinor" |
+  "platformFeeRefundedMinor" | "lossAdjustmentMinor" | "settlement" | "lastSnapshot" | "failureReason" | "providerCancelOwed">> & { readonly disputes?: DisputeEvidence; readonly updatedAt: string };
+
 export interface BookingPaymentStore {
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
   /**
@@ -298,6 +321,12 @@ export interface BookingPaymentStore {
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
   /**
+   * Tie a payment to a payout, or let it go (null), only while it is exactly as it was read: the same compare-and-set as
+   * updatePaymentIfUnchanged, and still in `held.payoutId` (null: in none). `conflict: true` when it is not, so a charge
+   * that another month's plan has taken is never moved.
+   */
+  movePaymentToPayout(held: PaymentCasKey & Pick<BookingPaymentRecord, "id" | "payoutId">, payoutId: string | null, updatedAt: string): Promise<Write>;
+  /**
    * Let go of every payment that is still in this payout, in one statement. One that is already in another payout is
    * not touched, and finding none is not a failure.
    */
@@ -307,12 +336,20 @@ export interface BookingPaymentStore {
    * and for payout planning on disputed or reversed charges. A payment with no disputes holds `{}`; a missing row is a failed read.
    */
   readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
+  /** Does a chargeback that nobody took back stand in the journal for this dispute (4393)? */
+  lossBooked(paymentId: string, disputeRef: string): Promise<Read<boolean>>;
+  /** When the provider was read for Finance's last decision on this dispute (4393), or null when there is none. */
+  disputeSettledAt(paymentId: string, disputeRef: string): Promise<Read<string | null>>;
   /**
-   * Write the evidence and the state it implies in ONE compare-and-set
-   * statement, on the same key as updatePaymentIfUnchanged: `conflict: true`
-   * when another write landed first.
+   * What the provider said about a charge's money or disputes, and the postings that owes the journal, in ONE database
+   * transaction (4393) on the same compare-and-set key as updatePaymentIfUnchanged. Both stand or neither does:
+   * `conflict: true` when another write landed first, and any refusal of the journal takes the payment back with it.
    */
-  recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
+  commitPayment(id: string, held: PaymentCasKey, patch: PaymentMoneyPatch, postings: readonly PreparedPosting[]): Promise<Write>;
+  /** Charges with a lost dispute whose share Portava has booked and not yet returned as fee (lossShare.ts). */
+  listUncoveredLosses(recipientPartyId: string, currency: string): Promise<Read<readonly BookingPaymentRecord[]>>;
+  /** Charges of which more went back after this Buddy was paid for them, and the fee Portava has to have returned on each in all (4394). */
+  listRefundFeesOwed(recipientPartyId: string, currency: string): Promise<Read<readonly { readonly paymentId: string; readonly intentRef: string; readonly totalMinor: number }[]>>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
   /** Every payment a payout has been given, as it stands now. */
@@ -323,9 +360,13 @@ export interface BookingPaymentStore {
   /** With `held`, only while the refund is as `held` says: `conflict: true` when it is not. A patch that names no `updatedAt` is stamped now. */
   updateRefund(id: string, patch: Partial<RefundRecord>, held?: RefundCasKey): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
+  /** Is what failed refunds of this charge gave back still held, and enough to give `amountMinor` of it back again beside the other refunds under way (4393)? */
+  refundCovered(bookingPaymentId: string, refund: Pick<RefundRecord, "idempotencyKey" | "refundPlatformFee">, amountMinor: number): Promise<Read<boolean>>;
 
   releasedPayoutCredits(): Promise<Read<readonly Pick<MonthlyPayoutRecord, "recipientPartyId" | "recipientRef" | "provider" | "currency">[]>>;
   payoutBalance(party: string, currency: string, exclude: string | null): Promise<Read<number>>;
+  /** The provider's own signed event says that this payout left. If it is recorded as closed it needs proof from then on (4394). */
+  payoutReported(payoutId: string): Promise<Write>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;

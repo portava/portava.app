@@ -99,7 +99,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual(await shown(maya), agreed(0));
   });
 
-  it("E4 once the Buddy has been paid, a refund waits for Finance and nothing is taken back", async () => {
+  it("E4 once the Buddy has been paid, a refund asked for here waits for Finance, and one made at the processor itself is owed by the Buddy", async () => {
     await paid(maya, 4400);
     await w.db.query("UPDATE public.rent_buddy_bookings SET dispute_window_expires_at=now() WHERE id=$1", [maya.booking]);
     const period = new Date().toISOString().slice(0, 7), later = new Date(Date.now() + 40 * 86_400_000).toISOString();
@@ -124,29 +124,29 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual({ payout: await payout(), processor: w.processor.control.balances(), books: await w.buddyBooks() }, sent);
     assert.equal(await w.one("SELECT count(*)::int FROM public.rent_buddy_payment_refunds"), 0);
 
-    // Somebody refunds it at the processor itself. The journal has no approved entry for that (3822), so it is never
-    // acknowledged: the processor keeps asking, and no screen here claims a balance nobody decided.
+    // Somebody refunds it at the processor itself, with Portava's fee. It comes off what Maya earns next, like a lost dispute
+    // (owner, 2026-12-18), and is taken once, however often the processor reports it.
     const outside = await w.processor.refundPayment({ idempotencyKey: "outside", intent: { intentRef: await intent(maya), chargeModel: "direct", recipientRef: maya.recipient }, amountMinor: "full", reason: "support_decision", refundPlatformFee: true, reverseTransfer: false });
     assert.equal(outside.status, "ok");
     const events = w.processor.control.webhooks.pending().map((e) => e.providerEventId);
     const answers = (await w.deliver(worker)).map((r: { httpStatus: number }) => r.httpStatus);
-    assert.ok(answers.includes(503), JSON.stringify(answers));
-    assert.equal((await worker.call("webhook", w.processor.control.webhooks.redeliver(events.at(-1)!))).httpStatus, 503, "and again");
-    assert.deepEqual({ payout: await payout(), books: await w.buddyBooks() }, { payout: sent.payout, books: sent.books });
-    assert.deepEqual(await shown(maya), agreed(3600, 0));
+    assert.ok(answers.every((status: number) => status === 200), JSON.stringify(answers));
+    assert.equal((await worker.call("webhook", w.processor.control.webhooks.redeliver(events.at(-1)!))).httpStatus, 200, "and again");
+    assert.deepEqual([await payout(), await w.buddyBooks()], [sent.payout, { "processor_clearing fake USD": 0, "user_payable maya USD": 0, "platform_revenue portava USD": 0, "tax_withheld portava USD": 0 }], "the charge itself, without the payout");
+    assert.deepEqual(await shown(maya), agreed(0, -3600), "nothing earned here any more, and 36.00 owed");
     assert.deepEqual(await others(), before);
   });
 
-  it("E5 a lost dispute takes back the whole charge, and the Buddy sees the shortfall", async () => {
+  it("E5 a lost dispute takes back what the Buddy earned from the charge, and Portava bears the rest", async () => {
     await paid(maya, 4400);
     await maya.handedOver(4000);
     const d = w.processor.control.openDispute(await intent(maya), "fraudulent"); await w.deliver(worker);
     assert.deepEqual(await shown(maya), agreed(3600), "an open dispute decides nothing");
     assert.equal((await receipt(w.id.ana)).currentPaymentState, "issuer_dispute");
     w.processor.control.resolveDispute(d.disputeRef, "lost"); await w.deliver(worker); await w.deliver(await w.worker());
-    // 36.00 credited, 44.00 taken back: the platform still holds its 4.00 and the 4.00 of tax.
-    assert.deepEqual(await w.buddyBooks(), { "processor_clearing fake USD": 0, "user_payable maya USD": -800, "platform_revenue portava USD": 400, "tax_withheld portava USD": 400 });
-    assert.deepEqual(await shown(maya), agreed(-800));
+    // 44.00 taken back: the 36.00 the Buddy earned, and 8.00 from Portava, which had 4.00 of it and still owes the 4.00 of tax.
+    assert.deepEqual(await w.buddyBooks(), { "processor_clearing fake USD": 0, "user_payable maya USD": 0, "platform_revenue portava USD": -400, "tax_withheld portava USD": 400 });
+    assert.deepEqual(await shown(maya), agreed(0));
 
     // The receipt still calls the returned 44.00 a card balance. The repair is SQL, so it is a proposal (proposals/).
     const says = async () => { const r = await receipt(w.id.ana); return [r.currentCardNetMinor, r.currentPaymentState, r.state]; };
@@ -219,17 +219,19 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
   it("E8 a payout planned before a refund is not sent at its old amount", async () => {
     await paid(maya, 4400);
     const payout = await plannedPayout(), planned = await payout.row();
-    assert.equal(payout.minor, 3600);
+    assert.deepEqual([payout.minor, planned.state], [3600, "planned"]);
     assert.equal((await back(maya, 1100)).httpStatus, 202);
     assert.equal(await payout.send(worker), "refund_pending", "before the processor confirms it");
     await w.deliver(worker);
     assert.equal(await payout.send(await w.worker()), "payments_changed", "and after");
-    assert.deepEqual(await payout.row(), planned, "it stays planned, for Finance to see");
+    assert.deepEqual(await payout.row(), { ...planned, state: "carried_forward" }, "the plan is taken back, and nothing left");
     const b = w.processor.control.balances();
     // 11.00 back, of which the platform returned floor(800 x 1100 / 4400) = 2.00: Maya is owed 36.00 - 9.00.
     assert.deepEqual([b.recipients[maya.recipient], b.paidOut, await w.buddyBooks()], [{ USD: 2700 }, {}, { "processor_clearing fake USD": -3300, "user_payable maya USD": 2700, "platform_revenue portava USD": 300, "tax_withheld portava USD": 300 }]);
     assert.deepEqual(await shown(maya), agreed(2700));
     w.evidence("V-stale-payout", { planned, refundMinor: 1100, after: { payout: await payout.row(), processor: b, journal: await w.buddyBooks(), buddySees: await shown(maya) } });
+    const next = await plannedPayout();
+    assert.deepEqual([next.minor, await next.send(worker)], [2700, "requested"], "the next plan pays what is left, once");
   });
 
   it("E9 the payout leaves and the worker dies before it hears so: a refund waits, and the next worker pays nothing twice", async () => {

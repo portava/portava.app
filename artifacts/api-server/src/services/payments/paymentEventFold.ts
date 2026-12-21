@@ -28,7 +28,7 @@
  * grow, per kind of object:
  *
  *   payment intent  refunded amount, then captured amount, then state rank
- *   refund          state rank (pending before any terminal state)
+ *   refund          state rank (pending, then succeeded; one that failed or was canceled stays so)
  *   payout          reversed amount, then state rank
  *   dispute         state rank (open before closed)
  *   recipient       state rank
@@ -123,7 +123,7 @@ const INTENT_RANK: Record<string, number> = {
   succeeded: 5,
   canceled: 5,
 };
-const REFUND_RANK: Record<string, number> = { pending: 0, succeeded: 1, failed: 1, canceled: 1 };
+const REFUND_RANK: Record<string, number> = { pending: 0, succeeded: 1, failed: 2, canceled: 2 };
 const PAYOUT_RANK: Record<string, number> = { pending: 0, on_hold: 0, in_transit: 1, paid: 2, canceled: 2, failed: 3, returned: 3, reversed: 3 };
 const DISPUTE_RANK: Record<string, number> = { needs_response: 0, under_review: 1, won: 2, lost: 2 };
 const RECIPIENT_RANK: Record<string, number> = { not_started: 0, in_progress: 1, pending_verification: 2, verified: 3, restricted: 3, rejected: 4 };

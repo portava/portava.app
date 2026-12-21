@@ -13,7 +13,7 @@
  * than a production statement.
  */
 import type { PaymentIntentSnapshot, PayoutSnapshot, RefundSnapshot, SettlementDetails } from "../PaymentProvider.js";
-import { ensurePaymentAccount } from "../PaymentLedger.js";
+import { classifyLedgerError, ensurePaymentAccount } from "../PaymentLedger.js";
 import { majorDecimalToMinor } from "./bookingQuote.js";
 import { serviceStartInstant } from "./serviceStart.js";
 import {
@@ -54,9 +54,11 @@ export const PAYMENT_COLUMNS =
   "id, booking_id, attempt_no, provider, idempotency_key, intent_ref, recipient_ref, recipient_party_id, charge_model, state, intent_state, currency, amount_minor, " +
   "service_minor, payer_fee_minor, tip_minor, tax_minor, commission_minor, platform_payer_fee_minor, platform_tax_minor, commission_bps, commission_rule_version, " +
   "tax_provider, tax_calculation_refs, buyer_market, seller_market, amount_captured_minor, amount_refunded_minor, platform_fee_collected_minor, " +
-  "platform_fee_refunded_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
+  "platform_fee_refunded_minor, loss_adjustment_minor, settlement, last_snapshot, failure_reason, provider_cancel_owed, payout_id, created_at, updated_at";
+/** With the fee a Finance review approved, which decides how much of the fee a refund takes back. */
+export const PAYMENT_WITH_REVIEW_COLUMNS = PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)";
 export const REFUND_COLUMNS =
-  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, created_at, updated_at";
+  "id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, requested_by_party_id, last_snapshot, first_sent_at, not_repeated_by, given_up_minor, paid_outside_minor, given_up_by_hand_minor, created_at, updated_at";
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
@@ -114,7 +116,7 @@ export function projectIntentSnapshot(s: PaymentIntentSnapshot | null | undefine
 }
 
 export function projectRefundSnapshot(s: RefundSnapshot | null | undefined): RefundSnapshot | null {
-  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "reason", "livemode", "updatedAt"]);
+  const out = pick(s, ["refundRef", "intentRef", "recipientRef", "state", "platformFeeRefundedMinor", "fullyRefunded", "chargeRefundedMinor", "chargeReadAt", "reason", "livemode", "updatedAt", "lookedUp"]);
   if (!out || !s) return null;
   return { ...out, amount: money(s.amount) } as unknown as RefundSnapshot;
 }
@@ -130,7 +132,7 @@ export function projectPayoutSnapshot(s: PayoutSnapshot | null | undefined): Pay
   } as unknown as PayoutSnapshot;
 }
 
-function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
+export function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
   const currency = String(r["currency"]);
   return {
     id: String(r["id"]),
@@ -161,6 +163,7 @@ function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
     amountRefundedMinor: num(r["amount_refunded_minor"]),
     platformFeeCollectedMinor: num(r["platform_fee_collected_minor"]),
     platformFeeRefundedMinor: num(r["platform_fee_refunded_minor"]),
+    lossAdjustmentMinor: num(r["loss_adjustment_minor"]),
     settlement: (r["settlement"] ?? null) as BookingPaymentRecord["settlement"],
     lastSnapshot: (r["last_snapshot"] ?? null) as PaymentIntentSnapshot | null,
     failureReason: str(r["failure_reason"]),
@@ -200,6 +203,12 @@ function unchanged(q: any, held: PaymentCasKey): any {
   return held.intentState === null ? f.is("intent_state", null) : f.eq("intent_state", held.intentState);
 }
 
+/** The same key, as rab_commit_payment and rab_settle_dispute (4393) compare it. */
+export const heldRow = (held: PaymentCasKey): Record<string, unknown> => ({
+  updated_at: held.updatedAt, state: held.state, intent_state: held.intentState,
+  amount_captured_minor: held.amountCapturedMinor, amount_refunded_minor: held.amountRefundedMinor,
+});
+
 /** The row for a (partial) payment record. Only the keys present are written. */
 export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unknown> {
   const paymentColumnsWritten: Record<string, unknown> = {
@@ -215,6 +224,7 @@ export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unk
     buyer_market: p.buyerMarket, seller_market: p.sellerMarket,
     amount_captured_minor: p.amountCapturedMinor, amount_refunded_minor: p.amountRefundedMinor,
     platform_fee_collected_minor: p.platformFeeCollectedMinor, platform_fee_refunded_minor: p.platformFeeRefundedMinor,
+    loss_adjustment_minor: p.lossAdjustmentMinor,
     settlement: p.settlement === undefined ? undefined : projectSettlement(p.settlement),
     last_snapshot: p.lastSnapshot === undefined ? undefined : projectIntentSnapshot(p.lastSnapshot),
     failure_reason: p.failureReason, provider_cancel_owed: p.providerCancelOwed, payout_id: p.payoutId,
@@ -239,7 +249,7 @@ function toRecipient(r: Record<string, unknown>): RecipientRecord {
   };
 }
 
-function toRefund(r: Record<string, unknown>): RefundRecord {
+export function toRefund(r: Record<string, unknown>): RefundRecord {
   return {
     id: String(r["id"]),
     bookingPaymentId: String(r["booking_payment_id"]),
@@ -254,6 +264,11 @@ function toRefund(r: Record<string, unknown>): RefundRecord {
     requestedByRole: r["requested_by_role"] as RefundRecord["requestedByRole"],
     requestedByPartyId: str(r["requested_by_party_id"]),
     lastSnapshot: (r["last_snapshot"] ?? null) as RefundSnapshot | null,
+    firstSentAt: str(r["first_sent_at"]),
+    notRepeatedBy: str(r["not_repeated_by"]),
+    givenUpMinor: r["given_up_minor"] == null ? null : Number(r["given_up_minor"]),
+    paidOutsideMinor: r["paid_outside_minor"] == null ? null : Number(r["paid_outside_minor"]),
+    givenUpByHandMinor: r["given_up_by_hand_minor"] == null ? null : Number(r["given_up_by_hand_minor"]),
     createdAt: String(r["created_at"]),
     updatedAt: String(r["updated_at"]),
   };
@@ -266,13 +281,13 @@ export function refundRow(p: Partial<RefundRecord>, updatedAt = p.updatedAt): Re
     refund_ref: p.refundRef, state: p.state, reason: p.reason, amount_minor: p.amountMinor, currency: p.currency,
     refund_platform_fee: p.refundPlatformFee, requested_by_role: p.requestedByRole, requested_by_party_id: p.requestedByPartyId,
     last_snapshot: p.lastSnapshot === undefined ? undefined : projectRefundSnapshot(p.lastSnapshot),
-    created_at: p.createdAt, updated_at: updatedAt,
+    first_sent_at: p.firstSentAt, created_at: p.createdAt, updated_at: updatedAt,
   };
   dropUndefined(refundColumnsWritten);
   return refundColumnsWritten;
 }
 
-function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
+export function toPayout(r: Record<string, unknown>): MonthlyPayoutRecord {
   return {
     id: String(r["id"]),
     recipientPartyId: String(r["recipient_party_id"]),
@@ -330,6 +345,22 @@ async function one<T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r
   }
 }
 
+/** Finance's last decision on one dispute (4393): which it was, the fee it gave up, and when the provider was read for it. */
+export async function settledDispute(sc: any, paymentId: string, disputeRef: string): Promise<Read<{ readonly id: string; readonly feeGivenUpMinor: number; readonly checkedAt: string } | null>> {
+  return one(sc.from("rab_finance_decisions").select("id, amount_minor, evidence").eq("kind", "dispute_settled").eq("payment_id", paymentId).eq("dispute_ref", disputeRef)
+    .order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
+  (row) => ({ id: String(row["id"]), feeGivenUpMinor: Number(row["amount_minor"]), checkedAt: String((row["evidence"] as Record<string, unknown> | null)?.["checkedAt"]) }));
+}
+
+/** A reviewed payment with what the review decided to refund. That stands on the decision beside it, which nobody can change. */
+export async function withReviewedRefund(sc: any, read: Read<BookingPaymentRecord | null>): Promise<Read<BookingPaymentRecord | null>> {
+  const p = read.ok ? read.value : null, credit = p?.refundAllocation;
+  if (!p || !credit) return read;
+  const due = await one(sc.from("rab_segment_decisions").select("due_minor").eq("booking_id", p.bookingId).maybeSingle(), (row) => num(row["due_minor"]));
+  if (!due.ok || due.value === null) return due.ok ? read : due;
+  return readOk({ ...p, refundAllocation: { ...credit, refundMinor: p.components.serviceMinor - due.value + credit.taxCreditMinor } });
+}
+
 /** Read-only payment information used by Buddy discovery and checkout. */
 export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyForProfile" | "getRecipient"> {
   return {
@@ -337,6 +368,9 @@ export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyF
     getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
   };
 }
+
+/** Refusals of the database that the caller answers by name. All but the first are 4394's, for a payout about to be sent. */
+const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
 
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
@@ -355,7 +389,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const { data, error } = await q;
       if (error) {
         const dbError = error as {code?: string; message?: string};
-        if (dbError.code === "P0001" && dbError.message === "fresh_payer_approval_required") return writeFail(dbError.message);
+        if (dbError.code === "P0001" && NAMED_REFUSALS.has(dbError.message)) return writeFail(dbError.message!);
         return writeFail("write failed", isUnique(dbError));
       }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);
@@ -449,7 +483,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       }, { onConflict: "party_id" }).select("party_id")),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
-    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
+    findPaymentByIntent: async (provider, intentRef) => withReviewedRefund(sc, await one(sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment)),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => {
       const q = sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id);
@@ -457,6 +491,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     updatePaymentIfUnchanged: (id, held, patch) =>
       touched(unchanged(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id), held).select("id"), true), // zero rows = another write landed first (F1)
+    movePaymentToPayout: (held, payoutId, updatedAt) => {
+      const q = unchanged(sc.from("rent_buddy_booking_payments").update({ payout_id: payoutId, updated_at: updatedAt }).eq("id", held.id), held);
+      return touched((held.payoutId === null ? q.is("payout_id", null) : q.eq("payout_id", held.payoutId)).select("id"), true); // zero rows = it changed, or another payout has it
+    },
     releasePayoutPayments: async (payoutId, updatedAt) => {
       const r = await touched(sc.from("rent_buddy_booking_payments").update({ payout_id: null, updated_at: updatedAt }).eq("payout_id", payoutId).select("id"), true);
       return r.ok || !r.conflict ? r : writeOk; // zero rows = every payment was already let go
@@ -467,12 +505,37 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       if (!r.ok) return r;
       return r.value ? readOk(r.value) : readFail("dispute evidence missing or malformed");
     },
-    recordDisputeEvidence: (id, held, patch) => {
-      const disputeEvidenceWritten: Record<string, unknown> = {
-        state: patch.state, disputes: projectDisputeEvidence(patch.disputes), updated_at: patch.updatedAt,
-      };
-      return touched(unchanged(sc.from("rent_buddy_booking_payments").update(disputeEvidenceWritten).eq("id", id), held).select("id"), true);
+    lossBooked: async (paymentId, disputeRef) => {
+      try {
+        const { data, error } = await sc.rpc("rab_standing_chargeback", { p_payment: paymentId, p_dispute: disputeRef });
+        return error || !(data === null || typeof data === "string") ? readFail("booked losses unavailable") : readOk(data !== null);
+      } catch { return readFail("booked losses unavailable"); }
     },
+    disputeSettledAt: async (paymentId, disputeRef) => {
+      const r = await settledDispute(sc, paymentId, disputeRef);
+      return r.ok ? readOk(r.value?.checkedAt ?? null) : r;
+    },
+    async commitPayment(id, held, { disputes, ...patch }, postings) {
+      // `state` only when it moves: 4344's fence reads every write that names it as a decision about a dispute.
+      const row = paymentRow({ ...patch, id: undefined, state: patch.state === held.state ? undefined : patch.state });
+      try {
+        const { data, error } = await sc.rpc("rab_commit_payment", {
+          p_payment: id, p_held: heldRow(held), p_row: disputes ? { ...row, disputes: projectDisputeEvidence(disputes) } : row, p_postings: postings,
+        });
+        if (error) {
+          const why = classifyLedgerError(error);
+          return writeFail(`${why.reason}: ${why.detail}`, why.reason === "retryable_contention");
+        }
+        const answer = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+        return Array.isArray(answer["postings"]) ? writeOk : writeFail("payment changed since it was read", "conflict" in answer);
+      } catch {
+        return writeFail("write threw");
+      }
+    },
+    listUncoveredLosses: (partyId, currency) =>
+      many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("recipient_party_id", partyId).eq("currency", currency).eq("state", "reversed").gt("loss_adjustment_minor", 0), toPayment),
+    listRefundFeesOwed: (partyId, currency) =>
+      many(sc.rpc("rab_refund_fees_owed", { p_party: partyId, p_currency: currency }), (row) => ({ paymentId: String(row["payment_id"]), intentRef: String(row["intent_ref"]), totalMinor: Number(row["total_minor"]) })),
     listUnpaidSucceededPayments: (partyId) => {
       let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed", "reversed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
@@ -491,6 +554,13 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
 
+    refundCovered: async (paymentId, refund, amountMinor) => {
+      try {
+        const { data, error } = await sc.rpc("rab_refund_covered", { p_payment: paymentId, p_key: refund.idempotencyKey, p_minor: amountMinor, p_fee: refund.refundPlatformFee });
+        return error || typeof data !== "boolean" ? readFail("refund cover unavailable") : readOk(data);
+      } catch { return readFail("refund cover unavailable"); }
+    },
+
     releasedPayoutCredits: () => many(sc.rpc("rab_payout_credits", {}), row => ({
       recipientPartyId: String(row["recipient_party_id"]), recipientRef: String(row["recipient_ref"]),
       currency: String(row["currency"]), provider: String(row["provider"]),
@@ -500,6 +570,12 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         const { data, error } = await sc.rpc("rab_payout_balance", { p_party: party, p_currency: currency, p_exclude: exclude });
         return error || !Number.isSafeInteger(num(data)) ? readFail("balance unavailable") : readOk(num(data));
       } catch { return readFail("balance unavailable"); }
+    },
+    payoutReported: async (id) => {
+      try {
+        const { error } = await sc.rpc("rab_payout_reported", { p_payout: id });
+        return error ? writeFail("payout report write failed") : writeOk;
+      } catch { return writeFail("payout report write threw"); }
     },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),

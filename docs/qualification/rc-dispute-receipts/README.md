@@ -7,7 +7,7 @@ Roadmap 78, the dispute part. Two pull requests:
 | First | `claude/rc-dispute-receipts` ([portava/portava.app#844](https://github.com/portava/portava.app/pull/844)) | `e124fac18`, merged up to `94468d113` | Merged into the release as `33b3b78be` |
 | Follow-up | `claude/rc-refund-answers` | `5f6e8fa85` | Integrated at `f835828f8` with the Stripe retry cutoff added in `67dac604d` |
 
-Between the two, the release added migration 4386, the [resolve-payout command](../../../artifacts/api-server/src/scripts/resolve-payout.md) and one new rule: **a payout whose answer is unknown is never sent again**, by any worker, at any time. Where the first pull request said something else, this page now says what the release does.
+Between the two, the release added migration 4386, a command for administrators to state an outcome (since replaced by [reconcile-payout](../../../artifacts/api-server/src/scripts/reconcile-payout.md), migration 4394) and one new rule: **a payout whose answer is unknown is never sent again**, by any worker, at any time. Where the first pull request said something else, this page now says what the release does.
 
 Synthetic people and throwaway PostgreSQL databases only. Nothing here was deployed, and no real charge, message or shared database was touched. Payments are in test mode by constraint (`livemode = false`), and the Buddy gates stay as they were.
 
@@ -19,7 +19,7 @@ Synthetic people and throwaway PostgreSQL databases only. Nothing here was deplo
 |---|---|
 | The release worker asked, and no answer came | 4082 answers `first`, so its worker sends the payout again |
 | 4082's worker asked, and no answer came | The row has no mark. The release worker reads it as never sent: it can send it, and a refund or a hold can cross it |
-| Both marks on one row | Each 4082 claim moves `updated_at`, so the 23 hours before resolve-payout accepts the payout start again |
+| Both marks on one row | Each 4082 claim moves `updated_at`, so the 23 hours before an administrator can settle the payout start again. Since 4394 such a claim is refused |
 
 Task 6's [proposal F](../migration-crosswalk-dec18/proposals/f-one-payout-clock.sql) (not applied, and not to be given a number) lets each mark set the other. Its own text names three cases it leaves open, and `payout-clock-check.sql` beside it shows each one. The unsafe one: the release worker clears its mark because it sent nothing, 4082's worker then sends the same payout, and F writes no mark for it. The release worker reads that payout as never sent, so a refund or a hold can cross money that has left.
 
@@ -27,9 +27,9 @@ Until somebody decides whose clock counts, only one of the two workers may send.
 
 ## Before this ships
 
-1. Drain every older payout worker and apply 4386, as [resolve-payout](../../../artifacts/api-server/src/scripts/resolve-payout.md) describes. Older workers send an unanswered payout again.
+1. Drain every older payout worker and apply 4386 and 4394, as [reconcile-payout](../../../artifacts/api-server/src/scripts/reconcile-payout.md) describes. Older workers send an unanswered payout again.
 2. Stop every API process from before the follow-up before the first new one sends a refund. An older process asks for a refund without writing that it did, so a newer one cannot see it and may close a refund the older one's request made. **Old and new processes must not both send refunds.**
-3. Run the report below. Look up every `payout_outcome_unknown` at the provider, by the payout's id in the request's metadata. Have the provider send its event again, or record the answer with resolve-payout.
+3. Run the report below. Look up every `payout_outcome_unknown` at the provider, by the payout's id in the request's metadata. Have the provider send its event again, or settle it with reconcile-payout.
 4. Look up every refund the older workers closed as `refused`. They also closed some that may have been made (see the first table). The report cannot tell those apart:
 
 ```sql
@@ -70,7 +70,7 @@ The report now counts the age of an unsent or unanswered refund from when it was
 | `failed` is handled by a second worker while the first is still booking `paid` | The booking stays, for a payout that failed. | The first worker sees it and reverses its own booking. |
 | The worker stops after recording a failed payout, before letting its charges go | Every later delivery is `stale`. The charges are never paid out. | The next delivery, or running the payout again, lets them go. |
 | A second report about a failed payout arrives after its charges were planned again | The charges are taken out of the new payout, and could be paid a third time. | Only charges still in the failed payout are let go. |
-| The answer to a payout request was lost, and it is run again more than a day later | The provider may have forgotten the request. It pays twice, or refuses, and the refusal is recorded as the outcome. | It is never asked again. The result is `outcome_unknown`, until the provider's event or resolve-payout settles it. |
+| The answer to a payout request was lost, and it is run again more than a day later | The provider may have forgotten the request. It pays twice, or refuses, and the refusal is recorded as the outcome. | It is never asked again. The result is `outcome_unknown`, until the provider's event or reconcile-payout settles it. |
 | Asked a second time, the request is refused or declined | The payout is recorded as failed and its charges are let go, although the first request may have paid. | There is no second request. |
 | The first request is turned away before it is taken: a rate limit, or a market that is off | The mark stays, so the charges can be neither refunded nor held back. | The mark is taken back. |
 | Finance reverses a payout's booking by hand | Nobody looks, and the next report can book the same money back twice. | A reversed posting does not count, and one whose reversal was reversed does. If the two postings do not cancel out, the payout is named and left to a person. |
@@ -191,9 +191,11 @@ The release has changed some of these cases since. The same suites and fixtures 
 
 An uncertain refund stays pending with `unresolved: refund_outcome_unknown`. The report names it after an hour measured from creation, even if someone has just retried it. Its charge stays out of payouts. The provider's signed event can settle it.
 
-[Stripe API v1](https://docs.stripe.com/api/idempotent_requests) may remove a key once it is at least 24 hours old. A reused key can then start a new operation. For a Buddy refund already marked pending without a provider reference, the release uses a conservative 23-hour window from the immutable refund creation time. A retry never restarts that clock. This is the release's safety margin, not a provider setting.
+[Stripe API v1](https://docs.stripe.com/api/idempotent_requests) may remove a key once it is at least 24 hours old. A reused key can then start a new operation. For a Buddy refund already marked pending without a provider reference, the release uses a conservative 23-hour window from when the refund was first sent (`first_sent_at`, migration 4392; the creation time for one sent before that). A retry never restarts that clock. This is the release's safety margin, not a provider setting.
 
-At or after the cutoff, or with an invalid or backwards clock, the Stripe adapter can still find a matching receipt by the original request key. If none is visible it returns an unresolved result without sending another refund. A late or incomplete lookup is not evidence of refusal. Do not issue a replacement under a different key. Reconcile through the provider event or escalate for verification. A fresh request that was definitively refused before sending can still be reconsidered under the existing eligibility checks.
+At or after the cutoff, or with an invalid or backwards clock, the Stripe adapter can still find a matching receipt by the original request key. If none is visible it returns an unresolved result without sending another refund. A late or incomplete lookup is not evidence of refusal.
+
+Only a refund that carries this request's key in its Stripe metadata (`portava_refund_request`) closes the row, by its event or by a lookup. One made by hand in the dashboard carries none: its event moves the charge's totals and leaves the row open, so the row can look unsent although the traveller has the money. Do not refund again, and do not issue a replacement under a different key. A Finance operator settles it with [reconcile-refund](../../../artifacts/api-server/src/scripts/reconcile-refund.md), and names the hand-made refund with `--reference`. A fresh request that was definitively refused before sending can still be reconsidered under the existing eligibility checks.
 
 Local simulator coverage includes the exact cutoff, 72 hours, clock reversal, invalid time, a lookup crossing the cutoff, late recovery of a real simulated receipt and a retry at hour 22 followed by one at hour 23. No live credentials or provider calls were used.
 
@@ -201,7 +203,7 @@ Local simulator coverage includes the exact cutoff, 72 hours, clock reversal, in
 
 **The follow-up.** It has no migration, so it goes back by reverting its merge. That brings back every "Before" in its table. First run the report, and settle `refund_outcome_unknown` and `refund_not_sent`: the earlier worker can close one as refused although it was made, and then pay the Buddy for that charge. As on the way in, the two versions must not both send refunds.
 
-**4386** has its own script and its own refusals, described with [resolve-payout](../../../artifacts/api-server/src/scripts/resolve-payout.md). It goes back before the two below.
+**4394** and then **4386** have their own scripts and their own refusals, described with [reconcile-payout](../../../artifacts/api-server/src/scripts/reconcile-payout.md). They go back before the two below.
 
 **4347**, then **4344**, each only if its previous worker must run again:
 
@@ -229,16 +231,13 @@ Decided by the owner on 2026-12-18, as 4386 has it:
 - A dispute that is lost after the Buddy was paid comes out of that Buddy's later payouts. Their balance may go below zero.
 - 23 hours after an unanswered payout request, any signed-in admin may record what the provider says became of it.
 
-Built one way in the release, and not decided yet:
+Decided later that day, and built on the branch `claude/finance-attempts` ([Finance reconciliation](../rab-finance-reconciliation/README.md)):
 
-- Does the Buddy repay the whole disputed amount, or only their own share? The release takes the whole amount: 44.00 in the table above, of which 36.00 was theirs.
-- How much is held back while a dispute is open? The release holds back the disputed amount and pays the rest of the month.
-
-Still open:
-
-1. **Who settles a held contradiction, or a loss owed by an erased account, and how.** The release refuses to roll 4344 or 4347 back while there is one, and no command settles either.
-2. **Whose payout clock counts** when the release and PR 827 meet (see "Read first").
-3. **What settles a refund whose outcome is unknown** when the provider's event never comes and asking again keeps being refused. Nothing records an answer for refunds today, and the payout for that charge waits. What it would take is a second command like resolve-payout, for Finance only. It would take the refund's id, `made` or `not made`, the provider's refund reference (required for `made`), the amount and a reason. It would accept only a refund that is still open and that nobody has asked for since, keep who recorded it and when, and never call the provider. `made` would book the refund once, as the event does. `not made` would let the payout go. This is a description only. Nothing of it is built.
+- The Buddy repays only their share of a lost dispute, never more than they earned from that charge. Portava bears the rest. In the table above that is 36.00 and 8.00.
+- Only the disputed amount is held back while a dispute is open.
+- Finance settles contradictory reports and the losses of erased accounts by hand, on record.
+- Release's payout worker stays, and PR 827's is switched off.
+- A Finance-only command settles a refund whose outcome is unknown, from Stripe's own records.
 
 Separately, and not touched here: whether a trip may still depart on a fare whose charge was lost.
 

@@ -120,7 +120,7 @@ class Worker {
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
 }
 
-export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } = {}) {
+export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; payoutsOff?: boolean } = {}) {
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
@@ -133,6 +133,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
   const db = new pg.Client({ connectionString: urlFor(name) });
   await db.connect();
   await db.query("SET TIME ZONE 'UTC'");
+  // As the database owner does once, before any worker may send a payout (4394).
+  if (!opts.payoutsOff) await db.query("SELECT public.rab_enable_payouts('paidChangeWorld', 'A synthetic world of its own')");
   const all = async <T = Json>(sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows as T[];
   const one = async <T = any>(sql: string, args: unknown[] = []) => Object.values((await all(sql, args))[0] as object)[0] as T;
   /** A production command, as the service role, answering anything but an error. */
@@ -393,7 +395,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
       booking, user, recipient, as,
       checkout: (by: Worker, expectedTotalMinor: number, tipMinor?: number) => by.call("buddy", "checkout", [{ ...as, expectedTotalMinor, tipMinor }]),
       confirm: (by: Worker) => by.call("buddy", "confirm", [{ ...as, paymentMethodRef: "fake_pm_card", returnUrl: null }]),
-      refund: (by: Worker, request: Json) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }]),
+      /** `at` is the time the worker believes it is: past REFUND_LEASE_MS, a refund whose sender went quiet is sent again. */
+      refund: (by: Worker, request: Json, at?: string) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }], at),
       /** Seeded: the Buddy handed over after `agreedMinor` of the service and Finance holds the booking. Returns the Finance person. */
       async handedOver(agreedMinor: number, tipMinor = 0, milestones: Array<{ id: string; label: string; amountMinor: number }> = []) {
         await db.query("UPDATE public.rent_buddy_profiles SET hourly_rate_usd=$2::numeric/200 WHERE user_id=$1", [user, p.service]);
@@ -502,9 +505,9 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider } 
     return r;
   }
   /** Hand the processor's queued webhooks to a worker, each once unless told otherwise. */
-  async function deliver(w: Worker, plan?: Parameters<FakePaymentProvider["control"]["webhooks"]["deliver"]>[0]) {
+  async function deliver(w: Worker, plan?: Parameters<FakePaymentProvider["control"]["webhooks"]["deliver"]>[0], exactFee = true) {
     const answers: Json[] = [];
-    for (const d of processor.control.webhooks.deliver(plan) as WebhookDelivery[]) answers.push(await w.call("webhook", d));
+    for (const d of processor.control.webhooks.deliver(plan) as WebhookDelivery[]) answers.push(await w.call("webhook", d, exactFee));
     return answers;
   }
 

@@ -271,7 +271,7 @@ it(
             SELECT gen_random_uuid(),pay.id,'stripe','rab-rescue/${id}','pending','service_unavailable',pay.amount_captured_minor,pay.currency,true,'admin'
             FROM rent_buddy_booking_payments pay WHERE pay.booking_id='${id}';
           IF rab_late_rescue_view('${viewer}','${id}')->>'financeState' IS DISTINCT FROM 'requested' THEN RAISE EXCEPTION 'lost pending refund'; END IF;
-          UPDATE rent_buddy_payment_refunds SET state='succeeded' WHERE idempotency_key='rab-rescue/${id}';
+          UPDATE rent_buddy_payment_refunds SET state='succeeded',refund_ref='re_rescue_${id}',last_snapshot='{"refundRef":"re_rescue_${id}","state":"succeeded"}' WHERE idempotency_key='rab-rescue/${id}';
           IF rab_late_rescue_view('${viewer}','${id}')->>'financeState' IS DISTINCT FROM 'requested' THEN RAISE EXCEPTION 'refund confirmed too early'; END IF;
           UPDATE rent_buddy_booking_payments SET state='refunded',amount_refunded_minor=4000 WHERE booking_id='${id}';
           IF rab_claim_rescue_finance()->>'state' IS DISTINCT FROM 'refunded' OR rab_claim_rescue_finance() IS NOT NULL
@@ -617,7 +617,7 @@ it(
           SELECT gen_random_uuid(),id,'stripe','fixture-refund','pending','service_unavailable',8000,'USD',true,'admin'
           FROM rent_buddy_booking_payments WHERE booking_id='${late}';
         IF rab_late_rescue_view('${viewer}','${late}')->>'financeState' IS DISTINCT FROM 'requested' THEN RAISE EXCEPTION 'pending refund lost'; END IF;
-        UPDATE rent_buddy_payment_refunds SET state='succeeded' WHERE idempotency_key='fixture-refund';
+        UPDATE rent_buddy_payment_refunds SET state='succeeded',refund_ref='re_fixture',last_snapshot='{"refundRef":"re_fixture","state":"succeeded"}' WHERE idempotency_key='fixture-refund';
         IF rab_late_rescue_view('${viewer}','${late}')->>'financeState' IS DISTINCT FROM 'requested' THEN RAISE EXCEPTION 'refund bypassed settlement'; END IF;
         UPDATE rent_buddy_booking_payments SET state='refunded',amount_refunded_minor=8000 WHERE booking_id='${late}';
         r:=rab_claim_rescue_finance();
@@ -1016,9 +1016,12 @@ it(
     DO $$ DECLARE pay rent_buddy_booking_payments; payout uuid:=gen_random_uuid(); v jsonb; BEGIN
       BEGIN
         SELECT * INTO STRICT pay FROM rent_buddy_booking_payments WHERE booking_id='${handOld}';
+        -- History, written by the database owner: the server may only plan a payout (4394).
+        PERFORM set_config('role','none',true);
         INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,
           idempotency_key,recipient_ref,booking_payment_ids) VALUES(payout,pay.recipient_party_id,'stripe','2040-01','USD',7200,
           'paid','fixture-prior-payout','fixture-recipient',ARRAY[pay.id]);
+        PERFORM set_config('role','service_role',true);
         UPDATE rent_buddy_booking_payments SET payout_id=payout WHERE id=pay.id;
         v:=rab_decide_segment('${other}','${handOld}',2000,'fixture paid-out partial');
         IF v->>'state' IS DISTINCT FROM 'refund_due' OR (v->>'refundDueMinor')::int<>6000 OR
@@ -1026,7 +1029,7 @@ it(
         INSERT INTO rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,state,reason,amount_minor,currency,refund_platform_fee,requested_by_role)
           VALUES(gen_random_uuid(),pay.id,'stripe','fixture-prior-payout-refund','pending','support_decision',6000,'USD',true,'admin');
         IF rab_segment_statement('${handOld}')->>'state' IS DISTINCT FROM 'refund_pending' THEN RAISE EXCEPTION 'pending refund obscured'; END IF;
-        UPDATE rent_buddy_payment_refunds SET state='succeeded' WHERE booking_payment_id=pay.id;
+        UPDATE rent_buddy_payment_refunds SET state='succeeded',refund_ref='re_prior',last_snapshot='{"refundRef":"re_prior","state":"succeeded"}' WHERE booking_payment_id=pay.id;
         IF rab_segment_statement('${handOld}')->>'state' IS DISTINCT FROM 'refund_pending' THEN
           RAISE EXCEPTION 'receipt ahead of payment reopened refund'; END IF;
         UPDATE rent_buddy_booking_payments SET state='partially_refunded',amount_refunded_minor=6000 WHERE id=pay.id;
@@ -1056,7 +1059,7 @@ it(
       INSERT INTO rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,state,reason,amount_minor,currency,refund_platform_fee,requested_by_role)
         SELECT gen_random_uuid(),id,'stripe','fixture-segment','pending','support_decision',6000,'USD',true,'admin' FROM rent_buddy_booking_payments WHERE booking_id='${handOld}';
       IF rab_segment_statement('${handOld}')->>'state'<>'refund_pending' THEN RAISE EXCEPTION 'unconfirmed refund'; END IF;
-      UPDATE rent_buddy_payment_refunds SET state='succeeded' WHERE idempotency_key='fixture-segment';
+      UPDATE rent_buddy_payment_refunds SET state='succeeded',refund_ref='re_segment',last_snapshot='{"refundRef":"re_segment","state":"succeeded"}' WHERE idempotency_key='fixture-segment';
       UPDATE rent_buddy_booking_payments SET state='partially_refunded',amount_refunded_minor=6000 WHERE booking_id='${handOld}';
       v:=rab_decide_segment('${other}','${handOld}',2000,'fixture finance decision');
       IF v->>'state'<>'reconciled' OR (SELECT rab_settlement_hold FROM rent_buddy_bookings WHERE id='${handOld}') OR
@@ -1206,8 +1209,10 @@ it(
           THEN RAISE EXCEPTION 'restart lost the Finance decision'; END IF;
         IF rab_review_segment_correction('${other}','${marketBooking}',pay,ARRAY['arrival'],212,'credit-1','partial',1107) IS DISTINCT FROM report THEN RAISE EXCEPTION 'correction replay changed'; END IF;
         DECLARE prior uuid:=gen_random_uuid(); BEGIN
+          PERFORM set_config('role','none',true);
           INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,booking_payment_ids)
             VALUES(prior,old_party,'stripe','2040-08','USD',3555,'paid','fixed-prior-payout','fixture',ARRAY[pay]);
+          PERFORM set_config('role','service_role',true);
           UPDATE rent_buddy_booking_payments SET payout_id=prior WHERE id=pay;
           IF rab_segment_statement('${marketBooking}')->>'state' IS DISTINCT FROM 'refund_due' THEN RAISE EXCEPTION 'prior payout blocked traveler refund'; END IF;
           UPDATE rent_buddy_booking_payments SET amount_refunded_minor=2805,platform_fee_refunded_minor=472,state='partially_refunded' WHERE id=pay;
@@ -1220,7 +1225,7 @@ it(
         INSERT INTO rent_buddy_payment_refunds(id,booking_payment_id,provider,idempotency_key,state,reason,amount_minor,currency,refund_platform_fee,requested_by_role)
           VALUES(gen_random_uuid(),pay,'stripe','fixed-refund','pending','support_decision',2805,'USD',true,'admin');
         IF rab_segment_statement('${marketBooking}')->>'state' IS DISTINCT FROM 'refund_pending' THEN RAISE EXCEPTION 'pending credit mistaken for settled'; END IF;
-        UPDATE rent_buddy_payment_refunds SET state='succeeded' WHERE booking_payment_id=pay;
+        UPDATE rent_buddy_payment_refunds SET state='succeeded',refund_ref='re_fixed',last_snapshot='{"refundRef":"re_fixed","state":"succeeded"}' WHERE booking_payment_id=pay;
         UPDATE rent_buddy_booking_payments SET amount_refunded_minor=2805,platform_fee_refunded_minor=471,state='partially_refunded' WHERE id=pay;
         IF rab_segment_statement('${marketBooking}')->>'state' IS DISTINCT FROM 'finance_reconciliation' THEN RAISE EXCEPTION 'missing commission cent reconciled'; END IF;
         UPDATE rent_buddy_booking_payments SET platform_fee_refunded_minor=472 WHERE id=pay;

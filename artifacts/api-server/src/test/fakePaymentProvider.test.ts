@@ -18,6 +18,8 @@
  *   FP8  idempotency: a key replays its answer and refuses a different request
  *   FP9  refused in production and on hosted deployments, on every operation
  *   FP10 deterministic and no I/O; all five result statuses are produced
+ *   FP16 a lost dispute: the contract's cases (K12-K20), where the fee goes, and
+ *        no reading where the fake may not run
  *
  * Run: node --import tsx/esm --test src/test/fakePaymentProvider.test.ts
  */
@@ -39,13 +41,18 @@ import {
 import {
   PAYMENT_PROVIDER_OPERATIONS,
   PAYMENT_RESULT_STATUSES,
+  guardPaymentProvider,
   intentHandle,
   payoutHandle,
   selectChargeModel,
   type PaymentIntentSnapshot,
+  type PaymentProvider,
   type PaymentResult,
 } from "../services/payments/PaymentProvider.js";
+import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
+import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import { LOCAL_ENV, REFUSED_ENVS, buildCharge, okValue, tag, verifiedRecipient } from "./helpers/paymentFixtures.js";
+import { runDisputeContract, type DisputeHarness } from "./helpers/paymentProviderContractSuite.js";
 
 const fresh = (): FakePaymentProvider => createFakePaymentProvider({ env: LOCAL_ENV });
 
@@ -874,6 +881,27 @@ describe("FP14 — partial transfer reversal, and a payout the provider started"
     assert.deepEqual(event.body.kind === "payout" && [event.body.payout.reference, event.body.payout.payoutRef], [null, auto.payoutRef]);
     assert.throws(() => fake.control.providerInitiatedPayout(recipientRef, 6501), /does not cover/);
   });
+
+  it("looks a payout up by the platform's reference, also through the guard and the market policy, and the guard refuses an answer that is not one", async () => {
+    const fake = fresh();
+    const { recipientRef } = await capturedCharge(fake);
+    const auto = fake.control.providerInitiatedPayout(recipientRef, 400), reference = { kind: "rab_monthly_payout", id: "payout-1" };
+    const made = okValue(await fake.requestPayout({ idempotencyKey: "po-1", kind: "payout", recipientRef, amount: { amountMinor: 500, currency: "USD" }, reference }), "payout");
+    const wrapped = (inner: PaymentProvider) => enforcePaymentPolicy(guardPaymentProvider(inner, () => null), { enabledMarkets: () => ["US"], taxProvider: () => createFakeTaxProvider({ env: LOCAL_ENV }) });
+    const found = okValue(await wrapped(fake).findPayout!({ recipientRef, reference, since: null }), "find");
+    assert.deepEqual([found.matches.map((p) => p.payoutRef), found.seen.map((p) => [p.payoutRef, p.reference?.id ?? null]), found.complete], [[made.payoutRef], [[made.payoutRef, "payout-1"], [auto.payoutRef, null]], true]);
+    assert.deepEqual(okValue(await wrapped(fake).findPayout!({ recipientRef, reference: { ...reference, id: "payout-2" }, since: null }), "none").matches, []);
+    assert.deepEqual(tag(await wrapped(fake).findPayout!({ recipientRef: "acct_nobody", reference, since: null })), ["failed", "not_found"]);
+    for (const bad of [{ recipientRef: "" }, { reference: { kind: "", id: "" } }, { since: "yesterday" }]) {
+      assert.deepEqual(tag(await wrapped(fake).findPayout!({ recipientRef, reference, since: null, ...bad })), ["failed", "invalid_request"], JSON.stringify(bad));
+    }
+    for (const value of [null, {}, { ...found, complete: "yes" }, { ...found, matches: [{}] }, { ...found, seen: [{ ...found.seen[0], state: "done" }] }, { ...found, requestIds: [""] }]) {
+      const odd = { ...fake, findPayout: async () => ({ status: "ok", provider: fake.id, value }) } as unknown as PaymentProvider;
+      assert.deepEqual(tag(await wrapped(odd).findPayout!({ recipientRef, reference, since: null })), ["failed", "provider_error"], JSON.stringify(value)?.slice(0, 80));
+    }
+    const { findPayout: _, ...without } = fake;
+    assert.equal(wrapped(without as PaymentProvider).findPayout, undefined, "a provider that cannot look one up does not say it can");
+  });
 });
 
 describe("FP15 — currency granularity", () => {
@@ -891,5 +919,64 @@ describe("FP15 — currency granularity", () => {
     const h = intentHandle(done);
     assert.deepEqual(tag(await fake.refundPayment({ idempotencyKey: "rf1", intent: h, amountMinor: 1005, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false })), ["failed", "invalid_amount"], "1.005 KWD cannot be refunded");
     assert.equal(okValue(await fake.refundPayment({ idempotencyKey: "rf2", intent: h, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "1.000 KWD").amount.amountMinor, 1000);
+  });
+});
+
+// ── FP16 ─────────────────────────────────────────────────────────────────────
+runDisputeContract("fake", (): DisputeHarness => {
+  const fake = fresh();
+  let damage: ((answer: any) => unknown) | null = null;
+  const broken = (change: (answer: any) => unknown) => () => { damage = change; return () => { damage = null; }; };
+  const without = (part: "dispute" | "intent", field: string) =>
+    [`no ${part}.${field}`, "provider_error", broken((a) => ({ ...a, value: { ...a.value, [part]: { ...a.value[part], [field]: undefined } } }))] as const;
+  const scripted = (reason: "provider_unreachable" | "rate_limited") => () => { fake.control.script.failNextOperation("getPaymentIntent", reason); return () => {}; };
+  return {
+    // The fake has no wire to break. Its answer is broken on the way to the guard, which every provider is used behind.
+    provider: guardPaymentProvider({ ...fake, findDispute: async (r) => { const answer = await fake.findDispute!(r); return (damage ? damage(answer) : answer) as typeof answer; } }, () => null),
+    market: { country: "US", currency: "USD" },
+    async newRecipient(key) {
+      const r = await fake.createRecipient({ idempotencyKey: key, profileId: `party-${key}`, country: "US", entityType: "individual", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+      if (r.status !== "requires_action") throw new Error(`createRecipient: ${JSON.stringify(r)}`);
+      return r.value.recipientRef;
+    },
+    verify: (ref) => { fake.control.setRecipientOnboarding(ref, "verified"); },
+    openDispute: (intentRef, amountMinor) => fake.control.openDispute(intentRef, "fraudulent", amountMinor).disputeRef,
+    closeDispute: (ref, outcome) => { fake.control.resolveDispute(ref, outcome); },
+    faults: [
+      ["no answer", "provider_unreachable", scripted("provider_unreachable")],
+      ["rate limited", "rate_limited", scripted("rate_limited")],
+      ["thrown", "provider_error", broken(() => { throw new Error("socket hang up"); })],
+      ["nothing", "provider_error", broken(() => undefined)],
+      ["cut short", "provider_error", broken((a) => JSON.stringify(a).slice(0, 80))],
+      ["no value", "provider_error", broken(({ value: _value, ...a }) => a)],
+      ...["disputeRef", "intentRef", "state", "amount", "livemode", "updatedAt"].map((f) => without("dispute", f)),
+      ...["intentRef", "state", "amount", "amountCapturedMinor", "amountRefundedMinor"].map((f) => without("intent", f)),
+      ...["dispute", "intent", "requestIds", "checkedAt"].map((f) => [`no ${f}`, "provider_error", broken((a) => ({ ...a, value: { ...a.value, [f]: undefined } }))] as const),
+    ],
+    // Every change the fake makes is announced by an event.
+    changes: () => ({ balances: fake.control.balances(), events: fake.control.webhooks.pending().length }),
+  };
+});
+
+describe("FP16 — a lost dispute", () => {
+  it("the fee given back for it leaves the platform's balance for the recipient's, and the disputed amount is not moved", async () => {
+    const fake = fresh();
+    const { recipientRef, intent } = await capturedCharge(fake);
+    const { disputeRef } = fake.control.openDispute(intent.intentRef);
+    fake.control.resolveDispute(disputeRef, "lost");
+    assert.deepEqual(fake.control.balances(), { platform: { USD: 2000 }, recipients: { [recipientRef]: { USD: 10_500 } }, paidOut: {}, providerFees: {} });
+    okValue(await fake.returnPlatformFee({ idempotencyKey: "fee", intent: intentHandle(intent), totalReturnedMinor: 1300, lostDispute: true }), "fee");
+    assert.deepEqual(fake.control.balances(), { platform: { USD: 700 }, recipients: { [recipientRef]: { USD: 11_800 } }, paidOut: {}, providerFees: {} });
+  });
+
+  it("where the fake may not run it reads no dispute either", async () => {
+    for (const [why, env] of REFUSED_ENVS) {
+      const state = { env: LOCAL_ENV };
+      const fake = createFakePaymentProvider({ get env() { return state.env; } });
+      const { intent } = await capturedCharge(fake);
+      const { disputeRef } = fake.control.openDispute(intent.intentRef);
+      state.env = env;
+      assert.deepEqual([why, ...tag(await fake.findDispute!({ intent: intentHandle(intent), disputeRef }))], [why, "unavailable", "fake_not_permitted"]);
+    }
   });
 });
