@@ -1467,7 +1467,8 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${v.id}`,
+        // discovery_places.id belongs to the discovery detail screen.
+        destinationRoute: `/gems/${v.id}`,
         metadata: {
           // The client's SavedSearchResult discriminant. Stated by the server
           // rather than assumed by the adapter, so a future saved Trip or Area
@@ -1505,7 +1506,9 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${s.servedId}`,
+        // The map projection omits private snapshot fields. Carry just the
+        // library key so the screen can re-read it for the current viewer.
+        destinationRoute: `/place/${encodeURIComponent(s.servedId.replace(/^db\//, ""))}?savedPlaceId=${encodeURIComponent(s.servedId)}`,
         metadata: {
           savedKind: "place",
           lat: s.snap.lat,

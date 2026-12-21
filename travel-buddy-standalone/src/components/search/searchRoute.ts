@@ -5,6 +5,10 @@
  * re-exports it next to TypeIcon, and every surface imports it from there.
  */
 import type { UnifiedSearchResult } from '../../services/discovery.ts';
+import { savedPlacePath } from '../../lib/savedPlaceDestination.ts';
+
+type RoutableResult = Pick<UnifiedSearchResult, 'type' | 'id' | 'title'>
+  & Partial<Pick<UnifiedSearchResult, 'destinationRoute' | 'subtitle' | 'metadata'>>;
 
 /**
  * The word a language / interest / vibe row stands for, or null for any other
@@ -15,7 +19,7 @@ import type { UnifiedSearchResult } from '../../services/discovery.ts';
  * "This screen doesn't exist". There is no entity behind them; the useful
  * thing to do with "Spanish" or "Hiking" is to search for it.
  */
-export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
+export function taxonomySearchTerm(result: RoutableResult): string | null {
   const match = result.destinationRoute?.match(/^\/(?:language|interest|vibe)\/([^/?#]+)/);
   if (!match) return null;
   const title = result.title?.trim();
@@ -42,7 +46,7 @@ export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
  * - All other routes (/event/:id, /trip/:id, /hashtag/:slug, /post/:id, …)
  *   pass through verbatim.
  */
-export function resolveRoute(result: UnifiedSearchResult): string | null {
+export function resolveRoute(result: RoutableResult): string | null {
   const { destinationRoute, type } = result;
   if (!destinationRoute) return null;
 
@@ -51,6 +55,21 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
   if (type === 'buddies') {
     const profile = destinationRoute.match(/^\/passport\/([^/?#]+)$/);
     if (profile) return `/u/${profile[1]}`;
+  }
+
+  // Both search surfaces receive saved rows. Check the wire identity before
+  // opening a library preview, including older raw provider IDs with slashes.
+  if (type === 'saved' || type === 'wishlist') {
+    const { id, metadata } = result;
+    if (!id || typeof id !== 'string') return null;
+    if (destinationRoute.startsWith('/gems/')) {
+      return destinationRoute === savedPlacePath(id, 'hidden_gem') ? destinationRoute : null;
+    }
+    if (destinationRoute.startsWith('/place/')) {
+      const snapshot = metadata?.fromSnapshot === true || destinationRoute.includes('?savedPlaceId=');
+      const path = savedPlacePath(id, 'place', snapshot ? { placeId: id } : undefined);
+      return path && (destinationRoute === '/place/' + id || destinationRoute === path) ? path : null;
+    }
   }
 
   // Places and hidden gems both land on /gems/:id, UNLESS the result carries a

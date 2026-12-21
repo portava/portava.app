@@ -10,12 +10,12 @@ export function needsSavedPlaceKind(raw: string | null, kind?: PlaceKind): raw i
   return kind === undefined && typeof raw === 'string' && registryId.test(raw);
 }
 
-export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: Pick<SavedPlaceSummary, 'key' | 'placeId'>): string | null {
+export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: Pick<SavedPlaceSummary, 'placeId'> & Partial<Pick<SavedPlaceSummary, 'key'>>): string | null {
   if (typeof raw !== 'string' || !raw || raw.length > 512 || summary && summary.placeId !== raw) return null;
   if (kind === 'hidden_gem') return singleId.test(raw) ? '/gems/' + raw : null;
   // The registry key may be different from the original provider ID. The
   // collection reference can be a private surrogate and is never a page ID.
-  if (summary && registryId.test(summary.key)) return '/place/' + summary.key;
+  if (summary?.key && registryId.test(summary.key)) return '/place/' + summary.key;
   const id = raw.startsWith('db/') ? raw.slice(3) : raw;
   if (!singleId.test(id) && !mapId.test(raw)) return null;
   const path = '/place/' + encodeURIComponent(id);

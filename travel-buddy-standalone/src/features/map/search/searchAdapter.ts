@@ -23,7 +23,7 @@
  * Pure: no network, no storage, no clock. The single exception is a deduped
  * diagnostic for unknown server types — see `setUnknownServerTypeSink`.
  */
-import { savedPlacePath } from '../../../lib/savedPlaceDestination.ts';
+import { resolveRoute } from '../../../components/search/searchRoute.ts';
 import type {
   AreaSearchResult,
   MapSearchResult,
@@ -271,21 +271,6 @@ export function savedKindFromMetadata(metadata: Record<string, unknown> | null |
  * the type has no map representation (deliberate, silent), the type is unknown
  * (a bug — warns once), or the result carries no usable geometry.
  */
-/**
- * A saved provider place (`node/123`) arrives with a wire route holding a raw
- * slash, which the one-segment place screen cannot open. Rebuild it with the
- * shared saved-place helper so the identifier is encoded once and the screen
- * re-reads the current viewer's library. Other routes pass through verbatim; a
- * malformed or conflicting identity yields no route rather than a wrong page.
- */
-function savedDetailRoute(r: UnifiedSearchResultLike, savedKind: SavedKind): string | undefined {
-  const wire = r.destinationRoute ?? undefined;
-  if (savedKind !== 'place' || typeof r.id !== 'string' || !r.id.includes('/')) return wire;
-  const path = savedPlacePath(r.id, 'place');
-  if (!path || !wire) return undefined;
-  return wire === '/place/' + r.id || wire === path ? path : undefined;
-}
-
 export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult | null {
   const verdict = classifyServerType(r.type);
   if (verdict.kind === 'unknown') {
@@ -299,7 +284,7 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
     id: r.id,
     title: r.title,
     subtitle: r.subtitle ?? r.locationPreview ?? undefined,
-    detailRoute: r.destinationRoute ?? undefined,
+    detailRoute: resolveRoute(r) ?? undefined,
   };
   const center = centerFromMetadata(r.metadata);
   const bounds = boundsFromMetadata(r.metadata);
@@ -328,7 +313,6 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
       const savedKind = savedKindFromMetadata(r.metadata) ?? 'place';
       return {
         ...base,
-        detailRoute: savedDetailRoute(r, savedKind),
         type: 'saved',
         center: center ?? null,
         bounds: bounds ?? null,

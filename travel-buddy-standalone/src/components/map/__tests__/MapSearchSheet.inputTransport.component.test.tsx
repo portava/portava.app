@@ -79,7 +79,7 @@ it('retains the authenticated map.search request, server rows, saved-lane covera
   expect(ui.getByText(/Some of your saved items couldn’t be loaded/)).toBeTruthy();
   await fireEvent.press(ui.getByLabelText('Museum, show on map'));
   expect(onSelect).toHaveBeenLastCalledWith(
-    expect.objectContaining({ id: 'place-1', detailRoute: '/place/place-1' }),
+    expect.objectContaining({ id: 'place-1', detailRoute: '/gems/place-1' }),
     expect.objectContaining({ kind: 'center', center: { lat: 1.3, lng: 103.8 } }),
   );
   await fireEvent.press(ui.getByLabelText('Museum friend, open details'));
@@ -161,6 +161,12 @@ describe('saved provider places in Map Search', () => {
   it('rejects a malformed provider identity', async () => {
     const [r] = await open([row('node/abc', 'Museum', '/place/node/abc', null, null)], 'Museum', 'open details');
     expect(r.detailRoute).toBeUndefined();
+  });
+
+  it.each(['/gems/venue-1', '/place/venue-1?savedPlaceId=venue-1'])('opens a server-selected saved route %s without geometry', async route => {
+    const [r, frame] = await open([row('venue-1', 'Museum', route, null, null)], 'Museum', 'open details');
+    expect(frame.kind).toBe('none');
+    expect(r.detailRoute).toBe(route);
   });
 
   it('leaves canonical saved routes verbatim', async () => {
