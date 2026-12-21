@@ -588,9 +588,10 @@ describe('F: external and copy_link are destinations, not contextual actions', (
 
 it('shared web links for both posts and trips open the existing detail screens', async () => {
   const { readFileSync } = await import('node:fs');
-  const { URL } = await import('node:url');
-  for (const entity of ['post', 'trip']) {
-    const route = new URL(`../../../app/${entity}s/[id].tsx`, import.meta.url);
-    assert.ok(readFileSync(route, 'utf8').includes(`export { default } from '../${entity}/[id].tsx'`));
-  }
+  const { fileURLToPath } = await import('node:url');
+  const __dir = fileURLToPath(new URL('.', import.meta.url));
+  const post = readFileSync(`${__dir}/../../../app/posts/[id].tsx`, 'utf8');
+  const trip = readFileSync(`${__dir}/../../../app/trips/[id].tsx`, 'utf8');
+  assert.ok(post.includes("export { default } from '../post/[id].tsx'"));
+  assert.ok(trip.includes("export { default } from '../trip/[id].tsx'"));
 });
