@@ -565,8 +565,22 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   it("W3a in-app writes still use the two-argument writer without starting dispatch", async () => {
     const who = person("inapp");
+    const owner = person("memory-owner"), memoryId = randomUUID();
+    exec(`INSERT INTO public.memories (id, owner_id, title, visibility, state)
+          VALUES ('${memoryId}', '${owner.id}', 'Notification test', 'only_me', 'published');
+          INSERT INTO public.memory_tags (memory_id, tagged_user_id, status)
+          VALUES ('${memoryId}', '${who.id}', 'pending');`);
     for (const [event_type, category] of [["appeal.approved", "admin"], ["event.review_prompt", "plans"], ["trip.memory_tagged", "trips"]]) {
-      await control(G1, "in-app", { user_id: who.id, event_type, category, title: "In-app", body: "Test" });
+      await control(G1, "in-app", { user_id: who.id, event_type, category, title: "In-app", body: "Test",
+        ...(event_type === "trip.memory_tagged" ? { metadata: { memoryId } } : {}) });
+    }
+    if (process.env["CROSSWALK_PR827_MIGRATIONS"]) {
+      const orphan = await fetch(G1.url + "/__control/in-app", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ user_id: who.id, event_type: "trip.memory_tagged", category: "trips",
+          title: "Missing tag", body: "Test", metadata: { memoryId: randomUUID() } }),
+      });
+      assert.equal(orphan.status, 503);
     }
     assert.deepEqual([stored(who.id), queued(who.id), pushAttempts(who.id)], [3, 0, 0]);
   });
@@ -1673,10 +1687,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const at = new Map((o.hold ?? ["push"]).map((point) => [point, new Promise<void>((resolve) => reached.set(point, resolve))]));
     child.on("message", (m: { at?: string }) => { if (m.at) reached.get(m.at)?.(); });
     // An entry that does not end is ended here after two minutes and reported, so that the suite cannot hang on it.
-    const exited = Promise.race([
-      new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code))),
-      sleep(120_000).then(() => { child.kill("SIGKILL"); return "did not end" as const; }),
-    ]);
+    const exited = new Promise<number | null | "did not end">((resolve) => {
+      const deadline = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        resolve("did not end");
+      }, 120_000);
+      child.once("exit", (code) => { clearTimeout(deadline); resolve(code); });
+    });
     for (const point of at.keys()) child.send({ arm: point, mode: "hold" }); // held until released
     /** The last line the entry printed: how it ended and what is left. */
     const ended = (): EntryEnd => JSON.parse(out.trim().split("\n").filter((l) => l.includes('"state":"ended"')).at(-1) ?? "{}") as EntryEnd;

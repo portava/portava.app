@@ -88,6 +88,7 @@ function drsInput(itemId: string): RankingInput {
 }
 
 describe("DV-52 — the graph and Discovery's debug surfaces explain, and only to an admin (census-discovery §59)", { skip: !HAVE_DB }, () => {
+  const incident = process.env["CROSSWALK_PR827_MIGRATIONS"] ? randomUUID() : null;
   let flagRowsBefore = "";
   const seeded = { nodes: [] as string[], edges: [] as string[] };
 
@@ -96,8 +97,9 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     users.push(viewerA, viewerB, admin);
     exec(`UPDATE public.profiles SET role = 'admin' WHERE id = '${admin}';`);
     flagRowsBefore = scalar(`SELECT COALESCE(json_agg(t ORDER BY flag), '[]'::json)::text FROM (SELECT flag, enabled FROM public.feature_flags WHERE flag IN ('RANKING_EXPERIMENT_ENABLED','discovery_serve_log_enabled','DISCOVERY_ENGINE_MODE')) t`) ?? "";
+    if (incident) exec(`SELECT public.open_ranking_debug_incident('${incident}','test-${incident}','discovery',ARRAY['${viewerA}'::uuid],now()+interval '2 hours','${viewerB}',now()+interval '2 hours');`);
     b = bridge({
-      flags: { discovery_serve_log_enabled: { enabled: true }, RANKING_EXPERIMENT_ENABLED: { enabled: true } },
+      flags: { ...(incident ? { ranking_debug_incident_capture_enabled: { enabled: true } } : {}), discovery_serve_log_enabled: { enabled: true }, RANKING_EXPERIMENT_ENABLED: { enabled: true } },
       tokens: { "a-token": viewerA, "b-token": viewerB, "admin-token": admin },
     });
     _setTestClient(b.client, true);
@@ -122,6 +124,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     _setTestServiceClient(null as any);
     const u = users.map(lit).join(",");
     exec(
+      (incident ? `SELECT public.close_ranking_debug_incident('${incident}'); DELETE FROM public.ranking_debug_access_log WHERE incident_id='${incident}'; DELETE FROM public.ranking_debug_incidents WHERE id='${incident}';\n` : "") +
       `DELETE FROM public.ranking_debug_samples WHERE viewer_id IN (${u});\n` +
       `DELETE FROM public.compass_graph_edges WHERE src_key LIKE 'p12x-%' OR dst_key LIKE 'p12x-%' OR src_key IN (${u}) OR dst_key IN (${u});\n` +
       `DELETE FROM public.compass_graph_nodes WHERE node_key LIKE 'p12x-%' OR node_key IN (${u});\n` +
@@ -147,11 +150,20 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     let out: unknown[] = [];
     try {
       out = await rankItems([drsInput(dbItem), drsInput("node/9912001"), { ...drsInput(uuidItem), itemType: "post" } as RankingInput], "discovery", viewer, b.client,
-        { flags: { RANKING_EXPERIMENT_ENABLED: true } } as any, { emitPerCandidateAnalytics: false });
+        { flags: incident ? { ranking_debug_incident_capture_enabled: true } : { RANKING_EXPERIMENT_ENABLED: true } } as any, { emitPerCandidateAnalytics: false });
     } finally { Math.random = realRandom; }
     assert.equal(out.length, 3, "precondition: the ranker ran and scored all three items");
     await new Promise((r) => setTimeout(r, 500));
     assert.deepEqual(b.failed.filter((f) => f.includes("/rest/v1/ranking_debug_samples")), [], `no sample was refused (was: each refused 23502):\n${b.failed.join("\n")}`);
+    if (incident) {
+      const landed = scalar(`SELECT count(*) FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON s.id=d.incident_subject_id WHERE s.incident_id='${incident}' AND d.viewer_id IS NULL`);
+      assert.equal(landed, "3");
+      const engineer = await call(`/api/admin/ranking/debug-samples?incident=${incident}`, "b-token");
+      assert.equal(engineer.status, 200);
+      assert.equal(engineer.body.samples.length, 3);
+      for (const secret of [viewerA, x1Session, dbItem, uuidItem]) assert.ok(!engineer.text.includes(secret));
+      return;
+    }
     const landed = (scalar(`SELECT string_agg(item_id || '|' || content_type || '|' || coalesce(content_id::text, '-'), ',') FROM public.ranking_debug_samples WHERE viewer_id = '${viewerA}' AND session_id = '${x1Session}'`) ?? "").split(",").sort();
     assert.deepEqual(landed, [`${dbItem}|place|-`, `node/9912001|place|-`, `${uuidItem}|post|${uuidItem}`].sort(), "every sample lands: a type always, a uuid content_id only where the item id is one");
     const asAdmin = await call("/api/admin/ranking/debug-samples?surface=discovery&limit=200", "admin-token");
@@ -159,6 +171,16 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
   });
 
   test("X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer", async () => {
+    if (incident) {
+      for (const token of ["admin-token", "a-token"]) {
+        const denied = await call(`/api/admin/ranking/debug-samples?incident=${incident}`, token);
+        assert.equal(denied.status, 403);
+      }
+      assert.equal((await call(`/api/admin/ranking/debug-samples?incident=${incident}`, null)).status, 401);
+      assert.equal(scalar(`SELECT count(*) FROM public.ranking_debug_access_log WHERE incident_id='${incident}' AND granted`), "1");
+      assert.equal(scalar(`SELECT count(*) FROM public.ranking_debug_access_log WHERE incident_id='${incident}' AND NOT granted`), "2");
+      return;
+    }
     for (const [viewer, score] of [[viewerA, 12.3456], [viewerB, 65.4321]] as const) {
       sampleIds.push(scalar(
         `INSERT INTO public.ranking_debug_samples (viewer_id, content_type, content_id, final_score, surface, item_id, session_id, components, explanation_key) ` +
@@ -238,7 +260,9 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     assert.equal(r.status, 200, r.text.slice(0, 300));
     const refused = b.failed.filter((f) => f.includes("/rest/v1/ranking_debug_samples") && /23502/.test(f));
     assert.equal(refused.length, 0, `the cold fetch's ranker sampled every candidate and none was refused (was: 2 + 3 refused 23502):\n${b.failed.join("\n")}`);
-    assert.equal(Number(scalar(`SELECT count(1) FROM public.ranking_debug_samples WHERE viewer_id = '${viewerA}' AND session_id IS NULL AND surface = 'discovery' AND content_type = 'place' AND content_id IS NULL`)), 3,
+    if (incident) {
+      assert.equal(Number(scalar(`SELECT count(*) FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON s.id=d.incident_subject_id WHERE s.incident_id='${incident}'`)),6, "the authorized cold fetch added three samples");
+    } else assert.equal(Number(scalar(`SELECT count(1) FROM public.ranking_debug_samples WHERE viewer_id = '${viewerA}' AND session_id IS NULL AND surface = 'discovery' AND content_type = 'place' AND content_id IS NULL`)), 3,
       "one landed per candidate (the PDE's DRS pass has no session id; X1's and X2's rows carry theirs)");
     assert.equal(r.body?.meta?.cacheLevel, "miss", "precondition: the cold fetch, which ranks in-request");
     const items = r.body.places as any[];

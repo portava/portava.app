@@ -38,7 +38,16 @@ const ALLOWED = Object.entries(CLIENT_READS).flatMap(([t, { columns }]) => colum
 const POLICIES = `SELECT n.nspname || '.' || c.relname || '.' || p.polname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace WHERE p.polroles && ARRAY[0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid]
   AND (n.nspname IN ('storage', 'realtime') OR (n.nspname = 'public' AND c.relname IN (${Object.keys(CLIENT_READS).map((t) => `'${t}'`).join(",")})))`;
-const ALLOWED_POLICIES = [...CLIENT_POLICIES_OUTSIDE_PUBLIC, ...Object.entries(CLIENT_READS).flatMap(([t, { policies }]) => policies.map((p) => `public.${t}.${p}`))];
+// The pinned PR 827 history adds two policy helpers and a restrictive bucket
+// policy. Match both directions, so removing one or widening a role also fails.
+const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+const expectedFunctions = [...CLIENT_OWNER_RIGHTS_FUNCTIONS, ...(mixedHistory ? [
+  "authenticated authz.memory_owner_can_read_tag_relation(p_relation_id bigint)",
+  "authenticated authz.trail_member_source_visible(p_member_id uuid)",
+] : [])];
+const ALLOWED_POLICIES = [
+  ...(mixedHistory ? ["storage.objects.rent_buddy_landmark_photos_private"] : []),
+  ...CLIENT_POLICIES_OUTSIDE_PUBLIC, ...Object.entries(CLIENT_READS).flatMap(([t, { policies }]) => policies.map((p) => `public.${t}.${p}`))];
 
 // With its owner's rights such a function reads past every right and policy. Trigger functions cannot be called.
 const FUNCTIONS = `SELECT r || ' ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS fn
@@ -52,7 +61,7 @@ const SEQUENCES = `SELECT r || ' ' || p || ' sequence ' || c.relname AS seq FROM
 function undecided(change = ""): string[] {
   const out = exec(`BEGIN; ${change}; SELECT 'x' || held FROM (${RIGHTS}) h; SELECT 'x' || policy FROM (${POLICIES}) q;
     SELECT 'x' || fn FROM (${FUNCTIONS}) f; SELECT 'x' || seq FROM (${SEQUENCES}) s; ROLLBACK;`);
-  const allowed = new Set([...ALLOWED, ...ALLOWED_POLICIES, ...CLIENT_OWNER_RIGHTS_FUNCTIONS]);
+  const allowed = new Set([...ALLOWED, ...ALLOWED_POLICIES, ...expectedFunctions]);
   return out.filter((l) => l.startsWith("x")).map((l) => l.slice(1)).filter((l) => !allowed.has(l)).sort();
 }
 
@@ -64,7 +73,14 @@ describe("4399 — every client right and policy is on the list", { skip }, () =
     const policies = new Set(rows<{ policy: string }>(POLICIES).map((r) => r.policy));
     assert.deepEqual(ALLOWED_POLICIES.filter((p) => !policies.has(p) && !p.endsWith(".trips_insert_test")), []);
     const functions = new Set(rows<{ fn: string }>(FUNCTIONS).map((r) => r.fn));
-    assert.deepEqual(CLIENT_OWNER_RIGHTS_FUNCTIONS.filter((f) => !functions.has(f)), []);
+    assert.deepEqual(expectedFunctions.filter((f) => !functions.has(f)), []);
+    if (mixedHistory) {
+      assert.deepEqual(exec(`SELECT NOT polpermissive AND polcmd = '*' AND
+        polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid] AND
+        pg_get_expr(polqual, polrelid) = '(bucket_id <> ''rent-buddy-landmarks''::text)' AND
+        pg_get_expr(polwithcheck, polrelid) = pg_get_expr(polqual, polrelid)
+        FROM pg_policy WHERE polrelid = 'storage.objects'::regclass AND polname = 'rent_buddy_landmark_photos_private'`), ["t"]);
+    }
   });
 
   it("notices a new right or policy of every kind", () => {
@@ -384,10 +400,12 @@ describe("4399 — the app's own reads", { skip }, () => {
     assert.equal(seen("suspended", put(P.suspended), "UPDATE public.user_account_states SET expires_at = now() - interval '1 minute';"), "rows 1");
   });
 
-  it("the API's role still reads and writes every table", () => {
+  it("the API's table reads match the selected retention rules", () => {
     const lost = rows<{ n: string }>(`SELECT c.relname AS n FROM pg_class c WHERE ${OURS} AND c.relkind IN ('r','p') AND EXISTS (SELECT FROM information_schema.role_table_grants g
       WHERE g.table_schema = 'public' AND g.table_name = c.relname AND g.grantee = 'service_role') AND NOT has_table_privilege('service_role', c.oid, 'SELECT')`);
-    assert.deepEqual(lost, []);
+    // D1 leaves these raw tables closed. serviceGrantRepair also checks column grants.
+    assert.deepEqual(lost.map(({ n }) => n).sort(), mixedHistory
+      ? ["discovery_admin_audit_events", "discovery_shadow_serves", "recommendations"] : []);
   });
 });
 

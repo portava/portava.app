@@ -8,7 +8,7 @@
  *   P1  FLIPPED at §62 (migration 3422). §59 pinned: a signed-in client INSERTed
  *       a tag naming a 'nobody' user on a post it does not own, landing
  *       'approved'. Now a client INSERT, UPDATE and DELETE of `tags` are each
- *       refused 42501 and nothing lands; the tagger still READS its own tag, and
+ *       refused 42501. The recipient sees the tag under either history, and
  *       the service role (the API's only writer) still inserts.
  *   P2  what holds: a third party cannot read a pending tag; the tagger cannot
  *       promote it; anon cannot insert. Since 3422 the last two are refused by
@@ -32,6 +32,9 @@ import { _setTestClient } from "../../lib/http.js"; import { _setTestServiceClie
 /** One rolled-back script: three users, then `body` (which may SET LOCAL ROLE). */
 function inRolledBackTx(ids: { x: string; y: string; z: string }, body: string): { status: number; stdout: string; stderr: string } {
   const seed = [
+    // 4050 evaluates the recipient choice under the reader's rights. Keep
+    // 4399's self-only row policy and restore only this historical column.
+    mixedHistory ? "GRANT SELECT (tag_permission) ON public.profiles TO authenticated;" : "",
     `INSERT INTO auth.users (id, email) VALUES ('${ids.x}', 'p12x-${ids.x.slice(0, 8)}@local.test'), ('${ids.y}', 'p12y-${ids.y.slice(0, 8)}@local.test'), ('${ids.z}', 'p12z-${ids.z.slice(0, 8)}@local.test');`,
     `INSERT INTO public.profiles (id, handle, name) VALUES ('${ids.x}', 'p12x_${ids.x.slice(0, 8)}', 'x'), ('${ids.y}', 'p12y_${ids.y.slice(0, 8)}', 'y'), ('${ids.z}', 'p12z_${ids.z.slice(0, 8)}', 'z');`,
     `UPDATE public.profiles SET tag_permission = 'nobody' WHERE id = '${ids.z}';`,
@@ -40,6 +43,7 @@ function inRolledBackTx(ids: { x: string; y: string; z: string }, body: string):
 }
 const asRole = (role: "authenticated" | "anon", sub: string | null) =>
   `SELECT set_config('request.jwt.claim.sub', '${sub ?? ""}', true);\nSELECT set_config('request.jwt.claim.role', '${role}', true);\nSET LOCAL ROLE ${role};`;
+const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
 const fresh = () => ({ x: randomUUID(), y: randomUUID(), z: randomUUID() });
 
 describe("DV-76 — Phase 0.3 at the database, for a client that skips the route (census-discovery §59, §62)", { skip: !HAVE_DB }, () => {
@@ -56,6 +60,9 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       attempt("p1-delete", `DELETE FROM public.tags WHERE id = '${own}'`),
       `SELECT 'p1-own-visible:' || count(1) FROM public.tags WHERE id = '${own}';`,
       `RESET ROLE;`,
+      asRole("authenticated", ids.y),
+      `SELECT 'p1-recipient-visible:' || count(1) FROM public.tags WHERE id = '${own}';`,
+      `RESET ROLE;`,
       `SELECT 'p1-count:' || count(1) FROM public.tags WHERE tagger_id = '${ids.x}';`,
       `SELECT 'p1-status:' || status FROM public.tags WHERE id = '${own}';`,
       `SET LOCAL ROLE service_role;`,
@@ -67,7 +74,9 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       "p1-insert:42501",            // was `p1:approved` — the 'nobody' user on a stranger's post, landed approved
       "p1-update:42501",
       "p1-delete:42501",
-      "p1-own-visible:1",           // the tagger still READS its own tag: the parties-only SELECT is untouched
+      // 4050 requires a visible recipient. 4399 restricts profiles to self.
+      mixedHistory ? "p1-own-visible:0" : "p1-own-visible:1",
+      "p1-recipient-visible:1",
       "p1-count:1",                 // only the service-written tag exists; the direct insert wrote nothing
       "p1-status:pending",          // the refused UPDATE did not promote it
       "p1-service-insert:ok",       // the API's writer keeps its privilege
@@ -80,7 +89,10 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
     const ids = fresh();
     const pendingId = randomUUID();
     const r = inRolledBackTx(ids, [
+      // A pending invitation can predate an opt-out. 4050 refuses a fresh one afterward.
+      `UPDATE public.profiles SET tag_permission = 'approval_required' WHERE id = '${ids.z}';`,
       `INSERT INTO public.tags (id, source_type, source_id, tagger_id, tagged_user_id, status) VALUES ('${pendingId}', 'post', '${randomUUID()}', '${ids.x}', '${ids.z}', 'pending');`,
+      `UPDATE public.profiles SET tag_permission = 'nobody' WHERE id = '${ids.z}';`,
       asRole("authenticated", ids.y),
       `SELECT 'p2-third-party-sees:' || count(1) FROM public.tags WHERE id = '${pendingId}';`,
       `RESET ROLE;`,

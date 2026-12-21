@@ -50,6 +50,12 @@ describe("census-discovery §133 — DV-78: the trail_open row", { skip: !HAVE_D
 
   it("W1. the written row satisfies every CHECK, and a retry lands nothing", () => {
     const row = trailOpenRowFor(viewer, { trail_id: trailId, client_event_id: CEID }, AT);
+    if (process.env["CROSSWALK_PR827_MIGRATIONS"]) {
+      // 4055 never permits a private open in the general event stream, even on retry.
+      for (let i = 0; i < 2; i++) assert.throws(() => insert(row), /private viewing telemetry cannot be written here/);
+      assert.equal(scalar(`SELECT count(*) FROM public.rank_events WHERE user_id = '${viewer}'`), "0");
+      return;
+    }
     assert.equal(insert(row), "LANDED1");
     assert.equal(insert(row), "LANDED0", "the same open, retried: 2891's arbiter, DO NOTHING");
     assert.equal(insert(trailOpenRowFor(viewer, { trail_id: trailId, client_event_id: randomUUID() }, AT)), "LANDED1", "a new open is a new row");

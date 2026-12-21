@@ -3,7 +3,10 @@
  * scheduled caller `purge_old_ranking_debug_samples()` never had, behind
  * `ranking_debug_samples_purge_enabled` (3922, seeded FALSE).
  *
- * ── WHY IT IS FLAGGED, AND OFF ──────────────────────────────────────────────
+ * Migration 4054 retires the optional switch. The presence of its incident
+ * control identifies mandatory seven-day retention even when capture is off.
+ *
+ * ── WHY THE LEGACY PATH IS FLAGGED, AND OFF ──────────────────────────────────────────────
  * The purge (0203, search_path pinned by 0204) deletes every
  * `ranking_debug_samples` row older than 7 days. Those rows carry `viewer_id`.
  * Nothing called it, and pg_cron is not installed, so the samples accumulate
@@ -81,9 +84,11 @@ function resolveClient(db?: any): any | null {
  * Read here rather than through getFlagRow, which coerces with Boolean(): a
  * DELETE must need the boolean TRUE itself, never something truthy.
  */
-async function readPurgeFlag(client: any): Promise<unknown | null> {
+async function readPurgeFlag(client: any, incident = false): Promise<unknown | null> {
   try {
-    const { data, error } = await client.from("feature_flags").select("enabled").eq("flag", RANKING_DEBUG_SAMPLES_PURGE_FLAG).maybeSingle();
+    const { data, error } = incident
+      ? await client.from("feature_flags").select("enabled").eq("flag", "ranking_debug_incident_capture_enabled").maybeSingle()
+      : await client.from("feature_flags").select("enabled").eq("flag", RANKING_DEBUG_SAMPLES_PURGE_FLAG).maybeSingle();
     if (error || !data) return null;
     return (data as any).enabled ?? null;
   } catch {
@@ -115,17 +120,19 @@ export async function runDebugSamplePurgeTick(db?: any, now: Date = new Date()):
     outcome = "failed"; failure = "no service client";
   } else {
     const flag = await readPurgeFlag(client);
-    if (flag === null) outcome = "no_flag";
-    else if (flag !== true) outcome = "disabled";
+    const incident = flag === null && typeof (await readPurgeFlag(client, true)) === "boolean";
+    const purge = incident ? "purge_ranking_incident_samples" : PURGE_RPC;
+    if (!incident && flag === null) outcome = "no_flag";
+    else if (!incident && flag !== true) outcome = "disabled";
     else {
       try {
-        const { data, error } = await client.rpc(PURGE_RPC);
+        const { data, error } = await client.rpc(purge);
         const n = typeof data === "string" ? Number(data) : data;
-        if (error) { outcome = "failed"; failure = `${PURGE_RPC}: ${error?.code ?? "?"} ${error?.message ?? String(error)}`; }
-        else if (typeof n !== "number" || !Number.isInteger(n) || n < 0) { outcome = "failed"; failure = `${PURGE_RPC} answered ${JSON.stringify(data)?.slice(0, 120)}`; }
+        if (error) { outcome = "failed"; failure = `${purge}: ${error?.code ?? "?"} ${error?.message ?? String(error)}`; }
+        else if (typeof n !== "number" || !Number.isInteger(n) || n < 0) { outcome = "failed"; failure = `${purge} answered ${JSON.stringify(data)?.slice(0, 120)}`; }
         else { outcome = "purged"; deleted = n; }
       } catch (err) {
-        outcome = "failed"; failure = `${PURGE_RPC} threw: ${(err as any)?.message ?? String(err)}`;
+        outcome = "failed"; failure = `${purge} threw: ${(err as any)?.message ?? String(err)}`;
       }
     }
   }
