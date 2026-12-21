@@ -69,6 +69,24 @@ const TRIP_A = {
   openToMeet:         true,
   coverUrl:           null,
   progress:           0,
+  coverMediaType: null,
+  tripType: null,
+  timezone: null,
+  destinationLat: null,
+  destinationLng: null,
+  destinationPlaceId: null,
+  tripNotes: null,
+  showOnProfile: false,
+  showInDiscovery: false,
+  allowFriendSuggestions: false,
+  allowTripCrewInvites: false,
+  allowJoinRequests: false,
+  showExactDates: false,
+  showDestinationCity: true,
+  delayedPostingDefault: false,
+  preciseLocationVisible: false,
+  planEditPermission: null,
+  showHeaderPublicly: false,
 };
 
 const TRIP_B = {
@@ -159,7 +177,7 @@ describe('TripWishlistPicker — toggle behaviour', () => {
   });
 
   it('tapping a pre-saved row calls toggleSave with (bookmark, tripId)', async () => {
-    mockToggleSave.mockResolvedValue(false);
+    mockToggleSave.mockResolvedValue({ added: false, synced: true });
     const { getByText } = await mountPicker();
     await waitFor(() => getByText('Already saved'));
 
@@ -173,8 +191,8 @@ describe('TripWishlistPicker — toggle behaviour', () => {
     });
   });
 
-  it('tapping a pre-saved row removes the "Already saved" chip when toggleSave returns false', async () => {
-    mockToggleSave.mockResolvedValue(false);
+  it('tapping a pre-saved row removes the "Already saved" chip when toggleSave confirms removal', async () => {
+    mockToggleSave.mockResolvedValue({ added: false, synced: true });
     const { getByText, queryByText } = await mountPicker();
     await waitFor(() => getByText('Already saved'));
 
@@ -185,7 +203,7 @@ describe('TripWishlistPicker — toggle behaviour', () => {
     });
   });
 
-  it('tapping an unsaved row adds the "Already saved" chip when toggleSave returns true', async () => {
+  it('tapping an unsaved row adds the "Already saved" chip when toggleSave confirms an addition', async () => {
     mockToggleSave.mockResolvedValue({ added: true, synced: true });
     const { getByText, queryAllByText } = await mountPicker();
     await waitFor(() => getByText('Berlin Weekend'));
@@ -197,7 +215,7 @@ describe('TripWishlistPicker — toggle behaviour', () => {
     });
   });
 
-  it('calls onSaved with the trip when toggleSave returns true', async () => {
+  it('calls onSaved with the trip when toggleSave confirms an addition', async () => {
     mockToggleSave.mockResolvedValue({ added: true, synced: true });
     const onSaved = jest.fn();
     const { getByText } = await mountPicker({ onSaved });
@@ -211,7 +229,7 @@ describe('TripWishlistPicker — toggle behaviour', () => {
   });
 
   it('does NOT call onSaved when toggling a pre-saved row off', async () => {
-    mockToggleSave.mockResolvedValue(false);
+    mockToggleSave.mockResolvedValue({ added: false, synced: true });
     const onSaved = jest.fn();
     const { getByText } = await mountPicker({ onSaved });
     await waitFor(() => getByText('Already saved'));
@@ -250,7 +268,7 @@ describe('TripWishlistPicker — error state', () => {
     mockGetSavedListIds.mockResolvedValue(new Set());
     mockToggleSave
       .mockRejectedValueOnce(new Error('temporary failure'))
-      .mockResolvedValueOnce(true);
+      .mockResolvedValueOnce({ added: true, synced: true });
 
     const { getByText, queryByText } = await mountPicker();
     await waitFor(() => getByText('Paris Adventure'));

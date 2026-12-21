@@ -30,10 +30,10 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 });
 
 jest.mock('../../../services/mediaUrl.ts', () => {
-  const ReactLib = require('react');
+  const ReactLib = require('react') as typeof import('react');
   return {
     PRIVATE_BUCKETS: ['post-media', 'profile-media'],
-    hydrateMediaUrls: (...args: any[]) => mockHydrateMediaUrls(...args),
+    hydrateMediaUrls: (...args: Parameters<typeof mockHydrateMediaUrls>) => mockHydrateMediaUrls(...args),
     useHydratedMedia: (urls: (string | null | undefined)[]) => {
       const [resolved, setResolved] = ReactLib.useState<Record<string, string | null>>({});
       const key = ReactLib.useMemo(() => {
@@ -60,7 +60,7 @@ jest.mock('../../../lib/batchSignMedia.ts', () => ({
 }));
 
 jest.mock('expo-image', () => {
-  const ReactLib = require('react');
+  const ReactLib = require('react') as typeof import('react');
   const { View } = require('react-native');
   function MockExpoImage({ onError, testID, source }: any) {
     return ReactLib.createElement(View, {

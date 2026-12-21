@@ -37,7 +37,7 @@ jest.mock('react-native', () => {
           children,
           visible,
         }: {
-          children: R.ReactNode;
+          children: import('react').ReactNode;
           visible?: boolean;
         }) => (visible ? R.createElement(target.View as React.ComponentType, null, children) : null);
       }

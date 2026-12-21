@@ -23,7 +23,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 // MapLibre native modules are unavailable under jest-expo; stub the whole
 // package.  Marker is a transparent passthrough so children render normally.
 jest.mock('@maplibre/maplibre-react-native', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     Marker: ({ children }: { children?: React.ReactNode }) =>
@@ -41,7 +41,7 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 });
 
 jest.mock('../../../services/mediaUrl', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     useHydratedMedia: (urls: string[]) => {
       const [resolved, setResolved] = React.useState<Record<string, string | null>>({});

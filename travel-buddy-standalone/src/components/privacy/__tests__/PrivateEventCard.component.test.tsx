@@ -164,11 +164,7 @@ describe('PrivateEventCard', () => {
   it('renders "Request to Join" button (accessibility role = button)', async () => {
     await mountCard();
     await waitFor(() => {
-      const btn = screen.getByAccessibilityHint
-        ? undefined
-        : screen.queryByRole?.('button');
-      // At minimum the button text is rendered
-      expect(screen.getByText('Request to Join')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Request to join this event' })).toBeTruthy();
     });
   });
 

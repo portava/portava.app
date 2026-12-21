@@ -54,14 +54,14 @@ const mockBudget = fetchManualBudget    as jest.MockedFunction<typeof fetchManua
 const TRIP_ID = 'trip-fx-test';
 
 const SOURCE_ESTIMATE = {
-  available:   true,
+  available:   true as const,
   days:        5,
-  tier:        'mid',
+  tier:        'mid' as const,
   currency:    'USD',
   perDay:      { low: 100, mid: 150, high: 220 },
   total:       { low: 500, mid: 750, high: 1100 },
   assumptions: [],
-  confidence:  'high',
+  confidence:  'high' as const,
   lastVerifiedAt: null,
   disclaimer:  'Figures are estimates.',
 };
