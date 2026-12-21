@@ -11,7 +11,7 @@
 >    route UPDATEs a served row's `outcome` in place, that filter dropped every
 >    serve that had converted — **differentially, against the serve points that
 >    rank, which convert best.** The report now selects the serve corpus by
->    `event_type IS NULL` (`lib/discoveryServePointReport.ts:589#event_type`). **Every count
+>    `event_type IS NULL` (`lib/discoveryServePointReport.ts:591#event_type`). **Every count
 >    below is therefore a FLOOR.** It happens not to change this run's verdict —
 >    the `GET /discovery` denominator was 0, and no filter turns 0 into a
 >    population — but a *later* comparison against these numbers would be

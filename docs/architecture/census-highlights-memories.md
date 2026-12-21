@@ -2127,14 +2127,14 @@ already runs, so `check:test-registration` covers them:
 
 | what it asserts | file |
 |---|---|
-| the §28.10 gate, stated once and used by both halves | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:783#eligibility` |
-| the gate runs in the QUERY, not only in the loop | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:738#eligibility` |
-| a client that ignores the predicate still gets nothing private in | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:704#IGNORES` |
-| a rebuild revokes deleted / archived / narrowed / vanished experiences | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:799#REVOKES` |
-| an unreadable `memories` read deletes nothing and says so | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:842#unreadable` |
-| the sweep runs before the aggregates are folded | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:964#rebuildIntelligenceGraph` |
-| §1's truth class on every Memory the REST domain serves | `artifacts/api-server/src/test/memories.test.ts:889#historical` |
-| §24's source version, from the route rather than from a hand-built record | `artifacts/api-server/src/test/memories.test.ts:975#source` |
+| the §28.10 gate, stated once and used by both halves | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:784#eligibility` |
+| the gate runs in the QUERY, not only in the loop | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:739#eligibility` |
+| a client that ignores the predicate still gets nothing private in | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:705#IGNORES` |
+| a rebuild revokes deleted / archived / narrowed / vanished experiences | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:800#REVOKES` |
+| an unreadable `memories` read deletes nothing and says so | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:843#unreadable` |
+| the sweep runs before the aggregates are folded | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:965#rebuildIntelligenceGraph` |
+| §1's truth class on every Memory the REST domain serves | `artifacts/api-server/src/test/memories.test.ts:890#historical` |
+| §24's source version, from the route rather than from a hand-built record | `artifacts/api-server/src/test/memories.test.ts:976#source` |
 | §24's failure class, and the audit LINE that has to carry it | `artifacts/api-server/src/test/memoryCommandBus.test.ts:430#failure` |
 
 ### D.4 Row moves
@@ -2424,7 +2424,7 @@ Three corrections, each mechanical:
 
 **The evidence-table line in D.3 is restated the same way.** It reads "an unreadable `memories`
 read deletes nothing and says so", citing
-`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:842#unreadable`. That test
+`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:843#unreadable`. That test
 blinds **every** `memories` read, so what it pins is the all-batches-fail case — where the
 statement is still exactly true — and it still passes unchanged. So does
 `artifacts/api-server/src/test/compassCensusCorrectness.test.ts:251#B3`, which asserts the same
@@ -2584,7 +2584,7 @@ single-batch reports are byte-identical — left **all 72 tests** of
 restoration does go red, but on `compassCensusCorrectness.test.ts`'s `undecided: 2` assertion,
 which the early return skips past — it catches the missing field assignment, not the carry-on.
 
-`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:860#BATCH` seeds 250
+`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:861#BATCH` seeds 250
 experience nodes, fails the first batch's `memories` read and answers the second, and asserts
 **both** halves, because a sweep that carries on wrongly is worse than one that stops: the batch
 that answered has its 17 revocations applied, and the 200 keys of the batch that did not are
@@ -2600,9 +2600,9 @@ to that script at the end.
 | every rung §10 declares is reached by some fact set on this surface | `artifacts/api-server/src/test/memoryParticipantLadder.test.ts:147#declares` |
 | §23's predicate, from the deployed tables, failing closed one table at a time | `artifacts/api-server/src/test/memoryParticipantLadder.test.ts:281#canSeeParticipant` |
 | the error BINDING refuses, not the null it happens to arrive with | `artifacts/api-server/src/test/memoryParticipantLadder.test.ts:334#BINDING` |
-| a pending participant's id does not reach a third party, and a count does | `artifacts/api-server/src/test/memories.test.ts:1049#consented` |
-| the tags route applies the same ladder, not a second copy of the old rule | `artifacts/api-server/src/test/memories.test.ts:1117#ladder` |
-| one batch fails, another succeeds, and the successful one still revokes | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:860#BATCH` |
+| a pending participant's id does not reach a third party, and a count does | `artifacts/api-server/src/test/memories.test.ts:1050#consented` |
+| the tags route applies the same ladder, not a second copy of the old rule | `artifacts/api-server/src/test/memories.test.ts:1118#ladder` |
+| one batch fails, another succeeds, and the successful one still revokes | `artifacts/api-server/src/test/compass-intelligence-graph.test.ts:861#BATCH` |
 
 ### E.3 Row moves
 
@@ -2610,7 +2610,7 @@ to that script at the end.
 |---|---|---|---|
 | H77 | W | **C** | "Person visibility ladder (NAMED → PROFILE_LINKED → CREW_ONLY → ANONYMOUS_COUNT → HIDDEN)." The row's evidence was "`lib/publicIdentity.ts` implements 2 of the 5 rungs … No CREW_ONLY, ANONYMOUS_COUNT or HIDDEN". All five are now reached on a live Memory surface, per viewer and per participant, by `artifacts/api-server/src/services/memory/memoryParticipantVisibility.ts:163#participantRungFor`, and a test asserts that no rung §10 declares is unreachable rather than asserting a list. **CEILING, stated in the row rather than implied: the rung is DERIVED — from consent, audience, crew, blocks and the name opt-in — and is not owner- or participant-SELECTED, because no Memory carries a person-visibility column; that column is 2721 and stays unapplied.** Two narrower limits: the ladder governs the PARTICIPANT list, not the Memory OWNER's own identity, which is still the two-rung universal display-name rule; and `POST /memories/:id/share` and the feed surfaces return no participant list to apply it to |
 | H209 | W | **C** | §23 `canSeeParticipant(userId, memoryId, participantId)`. The row read "Tag rows are returned to any permitted viewer", and at section B "not wired to `memory_tags`; no per-memory policy row". `artifacts/api-server/src/services/memory/memoryParticipantVisibility.ts:357#canSeeParticipant` is the predicate at the spec's own signature, loading its own subject and failing closed on `memories`, `memory_tags`, `blocks` and `trip_members` independently. Both routes that return participants decide through the same function. **THE SECOND HALF OF THE OLD EVIDENCE IS ANSWERED, NOT SATISFIED: there is still no per-memory policy row, and there does not need to be** — §23's other four predicates have none either. That is the re-grouping argument of E.1, and the row moves on it |
-| H237 | C | **C** | **NO MOVE. A CEILING CLOSED, NOT A VERDICT CHANGED.** D.11 named the mixed-batch carry-on as "the half of this change that is new behaviour, and the half with no red-first evidence behind it". It has evidence now (`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:860#BATCH`), and D.11's statement that no test pinned it was verified by restoring the pre-merge behaviour and watching 72 tests stay green. The row's OTHER stated ceiling — daily cadence, no `privacy_revocation_latency` — is untouched |
+| H237 | C | **C** | **NO MOVE. A CEILING CLOSED, NOT A VERDICT CHANGED.** D.11 named the mixed-batch carry-on as "the half of this change that is new behaviour, and the half with no red-first evidence behind it". It has evidence now (`artifacts/api-server/src/test/compass-intelligence-graph.test.ts:861#BATCH`), and D.11's statement that no test pinned it was verified by restoring the pre-merge behaviour and watching 72 tests stay green. The row's OTHER stated ceiling — daily cadence, no `privacy_revocation_latency` — is untouched |
 | H10 | W | **W** | **Evidence corrected, verdict unmoved, and the group placement contested.** The row says "no audience/precision/resurfacing/personalization/publication policy service". Two of those five now exist as a service on this surface — audience, through the participant ladder, and the §23 predicate that answers it. The other three do not and cannot here: resurfacing and personalization are `highlight_resurfacing_preferences` (2720, unapplied) and publication policy is 2721. **D.1 files H10 in (a), "fixable in code". Three-fifths of it is not** — it is (c) wearing (a)'s label, and the next lane should not spend a pass on it expecting a close |
 | H83 | C | **C** | **Evidence extended, verdict unmoved.** D.4 already corrected this row once. What is added: "being tagged does not make another user a co-owner" now has a second, stronger reading on the same surface — being tagged no longer grants the tagged person's identity to third parties either, until they say so. The row's claim was about rights accruing TO the tagged user; the new code is about rights accruing to everyone else ABOUT them, and it holds in the same direction |
 | H198 | W | **W** | **Evidence corrected, verdict unmoved.** The row's ceiling is "every read still runs on the service client — the default is TypeScript, not RLS", and that is unchanged: the two routes above still read `memory_tags` through `getServiceClient()`. What changed is that the TypeScript default is now one function with a fixed branch order instead of an unfiltered `SELECT`. A narrower bypass is still a bypass and the row does not move |
@@ -7802,9 +7802,9 @@ Same branch and rules as §AF. **No row moves in this section.**
 - **The fix.** It now applies lane M's `appMediaRef` rule (verifier M3 D82-1): `https:` from anywhere, `http:` only on the configured storage origin with the port included, and canonical bare storage keys from the existing upload path, whose ownership the SQL writer verifies (`artifacts/api-server/src/routes/memories.ts:307#mediaUrl: z.string().refine`). The rule itself is pure, with the origin passed in (`artifacts/api-server/src/services/memory/memoryMediaOrigin.ts:162#export function memoryItemMediaUrlAccepted(`).
 - **What a refusal does.** A refused URL gets 400 with a fixed message before the command runs, so nothing is written.
 - **Tests.**
-  - The rule with explicit origins (`artifacts/api-server/src/test/memories.test.ts:1198#the rule (pure, the origin passed in)`).
-  - Over the route, every bad scheme gets 400 and `memory_items` is unchanged (`artifacts/api-server/src/test/memories.test.ts:1208#every one of those schemes is 400`).
-  - Over the route, `http:` on the process's configured origin (`artifacts/api-server/src/test/memories.test.ts:1223#http on THIS process's configured storage origin`).
+  - The rule with explicit origins (`artifacts/api-server/src/test/memories.test.ts:1199#the rule (pure, the origin passed in)`).
+  - Over the route, every bad scheme gets 400 and `memory_items` is unchanged (`artifacts/api-server/src/test/memories.test.ts:1209#every one of those schemes is 400`).
+  - Over the route, `http:` on the process's configured origin (`artifacts/api-server/src/test/memories.test.ts:1224#http on THIS process's configured storage origin`).
   - Mutants: 7 of 7 die.
 - **H181 is restated, not moved.** The scheme hole is closed, and the ownership leg stays closed (J.4). The staged media pipeline is still unbuilt, so the row stays BUILT-BUT-WRONG.
 
@@ -7869,7 +7869,7 @@ CI's `api-server · node:test suite` on `e52d333e8` (run 37743328488) failed fiv
 
 - **H7-2 (the H-15a cap's canonical half).** 50 distinct canonical-location rejections hold the cap. The 51st, canonical or place id, is 409 and nothing is recorded (`artifacts/api-server/src/test/memoryCorrections.test.ts:1135#50 distinct canonical rejections hold the cap`). In a mixed case, 25 of each make 50 (`artifacts/api-server/src/test/memoryCorrections.test.ts:1148#mixed: 25 place ids and 25 canonical locations`). Mutant M7 (canonical values not counted) dies.
 - **H7-3 (one merge bound).** `H17_MAX_MERGE_HOPS` is declared once (`artifacts/api-server/src/services/memory/memoryCorrections.ts:789#export const H17_MAX_MERGE_HOPS = 3;`), and the action menu's chain imports it (`artifacts/api-server/src/services/memory/memoryActionService.ts:339#followed.length < H17_MAX_MERGE_HOPS`). The bound can no longer differ between the menu and the doors. A two-hop door case was added (`artifacts/api-server/src/test/memoryCorrections.test.ts:1176#OLDEST → OLD → SUCCESSOR, SUCCESSOR rejected`). Mutant M2 (3 → 1) dies.
-- **H7-4 (the media rule's scheme half).** An https origin admits no http on its own host (`artifacts/api-server/src/test/memories.test.ts:1205#an https origin admits no http on its own host`). Mutant M1 (host-only compare) dies on this case alone.
+- **H7-4 (the media rule's scheme half).** An https origin admits no http on its own host (`artifacts/api-server/src/test/memories.test.ts:1206#an https origin admits no http on its own host`). Mutant M1 (host-only compare) dies on this case alone.
 - **H7-5 (historical outage-time oracle, closed in the 2026-11-05 source).** The earlier distinction between corrected and uncorrected canonical references no longer holds: an unreadable catalog refuses both for non-owners (`artifacts/api-server/src/test/memoryCorrections.test.ts:1016#an unreadable catalog refuses non-owner canonical references with or without owner corrections`). The owner retains their own stored history. This citation reconciliation records the changed boundary without regrading the census.
 
 ### §AV.5 Earlier statements corrected

@@ -6131,7 +6131,7 @@ same rule rather than waiting for the flag.
   it does not have. An empty header is no key; a key held for another item
   does not replay this one; a log that cannot be read replays nothing (the
   write happens, once more, rather than being guessed away).
-- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:916#the plan-item PATCH's flag-off twin is held to §3.3`):
+- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:917#the plan-item PATCH's flag-off twin is held to §3.3`):
   the three arrows refused with the exact body and nothing written; the
   audit row's fields and their order; the replay answering with the first
   body, the second never written, a fresh key writing again. Four mutations
