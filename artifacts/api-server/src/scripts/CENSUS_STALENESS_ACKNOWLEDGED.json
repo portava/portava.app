@@ -4744,7 +4744,7 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "72e47d01a04a2218e39dd9db88a8c3b033d4ef45",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "abaada685a2df969ffb9ddc84f79aa283420bf23",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "ef7cb730be8fe77507d4d3c582ebd432fef67ab0",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "4b773db6947f8a61f579e4c6c23e108cff2e945f",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "65eaf143a73611a4278618b13284ee45aca83ad4",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "8b34d1ef940d266dde720706247d45fec9509089",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "620485b89925b8a9506f61082d682ddbc76113dc",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
@@ -4801,7 +4801,7 @@
         "travel-buddy-standalone/src/components/trip/TripDestinationInfoCard.tsx": "6d1151fb10e271f6e49517d642e71253feac1fa8",
         "artifacts/api-server/src/test/db/discoveryHistoryRetention.db.test.ts": "c77c3e7b4f4e1ccc904cd29dadc66a13f130b177",
         "artifacts/api-server/src/test/db/historicalTrailOpen.ts": "1262c770b327eea619222c19baa42fcb2b3ecbf6",
-        "artifacts/api-server/src/test/db/replayHistory.ts": "40f0b905c2888796cca34ae8d74789c122db55e3",
+        "artifacts/api-server/src/test/db/replayHistory.ts": "2fc7463684b73ae30ad478095b33e197a5184c21",
         "artifacts/api-server/src/test/db/trailRetentionBoundaries.db.test.ts": "c9407b165c86410aec75338b5c1a60b93ad48c73"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -4943,7 +4943,7 @@
       "review20261221MobileTests": "The passport picker test now types mock children as React nodes. Picker behavior and audience rules are unchanged.",
       "review20261221ApiTypes": "The reminder queue test maps each user to their own token list and still asserts both separate deliveries.",
       "review20261221Controls": "The trip form, trip planning and availability controls expose selection, expansion, saving and completion. The chat header still requires an eligible direct profile. Location check markers announce the place and selection. Destination cards describe the current location and notes. Trip writes, membership and booking decisions are unchanged.",
-      "review20261221History": "DB fixtures select the expected migration history explicitly, including media grants and postconditions. New history selectors, historical Trail fixture and two retention suites only exercise disposable databases and do not change trip creation, membership or booking logic."
+      "review20261221History": "DB fixtures select the expected migration history explicitly, including media grants and postconditions. New history selectors, historical Trail fixture and two retention suites only exercise disposable databases and do not change trip creation, membership or booking logic. The release-only fixture excludes the 53 pinned files by full name, retaining both release migrations numbered 4075 and 4076."
     },
     {
       "census": "census-map.md",
