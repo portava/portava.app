@@ -98,3 +98,23 @@ Group 4 had previously stopped immediately before the deliberately delayed off-a
 ### Tagging follow-up
 
 The direct tag route now rejects an unconfirmed duplicate and reports a recipient policy refusal without disclosing the choice. Bulk mentions use the existing unique index to elect one writer for notifications. A concurrent test reproduced two recipients before the fix and one after. The local selection passed 350 checks. These fixes do not establish parity for PR 827's full tagging, mention consent and memory graph rules.
+
+## Mixed database results
+
+The [hosted replay at 81d7607d4](https://github.com/portava/portava.app/actions/runs/50756111988) tested both branches against disposable databases. Rechecking all nine saved results after removing 13 obsolete expectations produced the following counts. No failing test was added to the exceptions list.
+
+| Test source | Database history | Passed | Failed |
+| --- | --- | ---: | ---: |
+| Release | Clean release | 4,231 | 0 |
+| Release | Shared CI order | 4,200 | 31 |
+| Release | PR 827 first | 4,200 | 31 |
+| Release | Forced 4383 control | 4,180 | 34 |
+| Release | Proposed C through F | 3,911 | 321 |
+| PR 827 | Clean PR 827 | 26 | 0 |
+| PR 827 | Each of the two mixed orders and the proposal | 21 | 5 |
+
+The hosted clean release job failed on the obsolete V5 entry. Only the local recheck of its saved results passed. Both primary mixed orders had five duplicate 4082 installations, seven media checks using the wrong historical rights, eight current access checks and eleven discovery, tag or notification failures. The five failures from PR 827 cover two booking cases and three direct reads denied after 4399. Keep the current protections in place. The combined proposals are unsuitable for deployment.
+
+The revised payout fixtures reconstruct the state before 4082 only in disposable clones and refuse to discard a recorded attempt. Four historical media suites now replay the pinned 4047 over the earlier rights. Focused PostgreSQL 16 and 17 checks confirmed both payout refusal paths, backfill, the two historical media permission sets and restoration after teardown. These checks do not establish a new mixed pass count.
+
+The [live check at 59125a5d7](https://github.com/portava/portava.app/actions/runs/50762026480) again stopped before applying any pending migration. It reported 46 missing columns across 15 tables and 356 authorization contract differences. Both require a reconciled migration plan and a fresh target check before deployment.

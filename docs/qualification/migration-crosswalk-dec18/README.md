@@ -6,6 +6,8 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 ## Result
 
+This section describes the December 18 baseline through 4390. Read [the December 21 results](../dec21-integration.md#mixed-database-results) before using the test counts or planning a release.
+
 - **The two histories apply together.** With 4383 left out, all six orders apply through 4390 on local PostgreSQL 17.11. Before that decision, [GitHub Actions passed the same replay](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17, through 4390. One of its orders already left 4383 out. A seventh order runs 4383 anyway, as a control.
 - **The one schema conflict is settled.** Release 4383 gave the server role back four privileges that PR 827 removes on purpose, wherever it ran after PR 827's files. It is now left out of every order. The four stay removed, and the final checks of 4059 and 4075 pass on every mixed order. Neither check was changed.
 - **No running release feature needs the four privileges.** Two other things need attention before a merge: an admin page that needs a fifth privilege, and deletion code that nobody starts yet. [Both are described here](#decision-d1-the-four-server-permissions). I gave no access back for either.
@@ -121,7 +123,7 @@ The remaining files added one more failure, W3a in `notificationCutover`. The 12
 | 1 | `discoveryVerifyPhase03` P2 | 4050 refuses a tag the recipient does not allow |
 | 1 | `notificationCutover` W3a | 4067 withholds a "you were tagged" notice when the tag does not exist. The test stores such a notice without a tag, so the route answers 503. This difference comes from PR 827 and is not a fault of the release |
 
-Finding N16 says how to reconcile them. [known-suite-failures.csv](known-suite-failures.csv) lists them, and each still counts as a failure.
+Finding N16 says how to reconcile them. [known-suite-failures.csv](known-suite-failures.csv) tracks those that still fail. Each listed failure keeps the job red.
 
 Two files needed a second run. `trailsService` lost its connection to its own test server once on each mixed copy, under load. Three repeats on every copy passed 14 of 14. `layoverTimingEvidence` met my seven-minute limit on the mixed copies and passed alone with a longer one. The table counts the repeats.
 
@@ -185,9 +187,7 @@ Four more files failed in my first local run on `shared-ci`, and none of it came
 
 The last three rows belong to the release branch, and I changed none of them. Commit `711abd811` on `claude/rc-ci-green` corrects C4 and the `bookingOwnerBuddy` message. I have read that change and not run it, and it is not in this base yet. The `tripInviteResponse` failure is still open.
 
-**One test is marked todo by its authors:** `trailPaidChangeTerms` V5, "renaming the trip leaves unpaid approvals usable", with the reason "needs the Trips itinerary binding to ignore a title". It did run, and its checks passed on the clean release and on `shared-ci`. Migration 4349 keeps approvals across a title change and is the likely reason, so the mark may be out of date. Its authors decide that. These jobs name it in every result and do not count it as a pass or as an error.
-
-The release branch's own CI does not show any of this. Its third database job hangs earlier, in `bookingOwnerBuddy`. A helper there accepts only `127.0.0.1` while CI uses `localhost`, so its server ends at once, and the cleanup then waits for that end a second time. The job was cancelled after 40 minutes on every run I read, and the files behind it, `trailCompetingFunds` among them, were not tested. `711abd811` corrects this too.
+The table above records an older run. In the [December 21 replay](https://github.com/portava/portava.app/actions/runs/50756111988), V5 ran as a passing test in every release order. Both postMediaModerationDesign3909 cases passed in every mixed release order. Their 13 obsolete entries have been removed. The newer clean release ran all 282 files. See [the current results](../dec21-integration.md#mixed-database-results) for the remaining failures.
 
 ### How each order is replayed
 
