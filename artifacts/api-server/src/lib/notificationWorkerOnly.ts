@@ -188,7 +188,11 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
   };
 
   let reportTimer: ReturnType<typeof setTimeout> | undefined;
-  let ended = false;
+  let reportingEnded = false;
+  const stopReporting = () => {
+    reportingEnded = true;
+    clearTimeout(reportTimer);
+  };
   const report = async (): Promise<void> => {
     try {
       const db = o.db();
@@ -207,7 +211,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
     }
   };
   const scheduleReport = (ms: number): void => {
-    reportTimer = setTimeout(() => { void report().finally(() => { if (!ended) scheduleReport(reportEveryMs); }); }, ms);
+    reportTimer = setTimeout(() => { void report().finally(() => { if (!reportingEnded) scheduleReport(reportEveryMs); }); }, ms);
     // The report alone never keeps the process alive.
     if (typeof reportTimer.unref === "function") reportTimer.unref();
   };
@@ -241,8 +245,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
   // A loop that ended may have left passes running: a first dispatch or a retry still sending.
   const done = loop.then(async (result) => {
     while (!idle()) await Promise.allSettled([recovering, ...retrying]);
-    ended = true;
-    clearTimeout(reportTimer);
+    stopReporting();
     return result;
   });
 
@@ -264,6 +267,9 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
         ]);
         clearTimeout(timer);
         if (result === "unfinished") {
+          // A hung send can outlive the stop limit. Keep done pending and
+          // allow a final explicit backlog read, but retire the periodic poll.
+          stopReporting();
           logger.error({ stopLimitMs: limit, firstDispatchStillSending: recovering !== null, retryPassesRunning: retrying.size },
             "worker-only: a pass did not end inside the stop limit; stale recovery on another worker takes its retry rows, and a started first dispatch needs reconciliation");
         } else {

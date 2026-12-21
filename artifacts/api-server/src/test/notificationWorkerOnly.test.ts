@@ -226,6 +226,9 @@ describe("worker-only mode", () => {
     assert.ok(reads >= 3 && switches >= 3, `backlog read ${reads} times, the push switch ${switches} times`);
     assert.equal(await worker.stop(10), "unfinished");
     assert.deepEqual(await worker.whatIsLeft(), { ...EMPTY, retries: 3 });
+    const stoppedReads = reads;
+    await tick(60);
+    assert.equal(reads, stoppedReads, "an unfinished stop must retire the periodic reporter");
   });
 
   it("the stop limit: the default for anything that is not a positive number, and never above the cap", () => {
@@ -407,7 +410,13 @@ describe("the worker-only entry as a process", () => {
     const runs = [run(no4387.origin), run(no4362.origin), run("http://127.0.0.1:9"), run("")];
     const codes = ["worker_schema_missing", "worker_schema_missing", "worker_schema_unreadable", "worker_database_unconfigured"];
     for (const [i, refused] of runs.entries()) {
-      assert.equal(await Promise.race([refused.exited, tick(90_000).then(() => "still running")]), 1, refused.all());
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<string>(resolve => { timer = setTimeout(() => resolve("still running"), 90_000); });
+      try {
+        assert.equal(await Promise.race([refused.exited, deadline]), 1, refused.all());
+      } finally {
+        clearTimeout(timer);
+      }
       assert.match(refused.err(), new RegExp(`"errorCode":"${codes[i]}"`));
       assert.doesNotMatch(refused.out(), /"state":"started"/);
     }
