@@ -93,17 +93,20 @@ const harness = {
     // A timeout is inconclusive. Only an interrupted incoming request counts.
     for (let i = 0; i < 450 && !incomplete.has(name) && !complete.has(name); i++) await sleep(100);
     // A failed lookup cannot prove absence. Require a successful, untruncated
-    // listing that includes the verified part from the same run as a control.
+    // listing with all verified parts. Do not pass the run ID as a search
+    // prefix: it occurs in the middle of both the control and target names.
     const list = await storage(`/object/list/${BUCKET}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prefix: '', search: String(run), limit: 100 }),
+      body: JSON.stringify({ prefix: '', limit: 100, offset: 0 }),
     });
     const rows = await list.json();
-    const absent = Array.isArray(rows) && rows.length < 100
-      && rows.every((row) => typeof row?.name === 'string')
-      && rows.some((row) => row.name === `parts-${run}-0`)
-      && !rows.some((row) => row.name === name);
-    const state = { absent, aborted: incomplete.has(name), complete: complete.has(name), bytes: received.get(name) ?? 0 };
+    const valid = Array.isArray(rows) && rows.length < 100 && rows.every((row) => typeof row?.name === 'string');
+    const names = new Set(valid ? rows.map((row) => row.name) : []);
+    const controls = [0, 1, 2].filter((i) => names.has(`parts-${run}-${i}`)).length;
+    const present = names.has(name);
+    const absent = valid && controls === 3 && !present;
+    const state = { absent, controls, present, listed: valid ? rows.length : null,
+      aborted: incomplete.has(name), complete: complete.has(name), bytes: received.get(name) ?? 0 };
     log(`cancel observation ${name}: ${JSON.stringify(state)}`);
     return state;
   },
