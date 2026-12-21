@@ -6,17 +6,12 @@
     "baseline never sits above reality. Do not hand-edit."
   ],
   "project": "artifacts/api-server/tsconfig.test.json",
-  "total": 28,
+  "total": 22,
   "files": {
-    "src/test/adminGeocode.test.ts": 2,
     "src/test/discoveryOsmEnrichment.test.ts": 10,
     "src/test/discoveryServePointReport.test.ts": 2,
-    "src/test/moderation.test.ts": 1,
-    "src/test/routePlan.test.ts": 1,
-    "src/test/routePlanMembers.test.ts": 1,
     "src/test/stampAwardEngine.test.ts": 2,
     "src/test/stampGenerationCycle.test.ts": 6,
-    "src/test/stampGeocodeDeletionPropagation.test.ts": 2,
-    "src/test/verification.test.ts": 1
+    "src/test/stampGeocodeDeletionPropagation.test.ts": 2
   }
 }

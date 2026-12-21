@@ -90,7 +90,7 @@ function makeClient(store: Store = { route_plans: [], route_stops: [], route_leg
         return { data: _data, error: _error };
       },
 
-      then: (resolve: Function) => {
+      then: (resolve: (result: { data: unknown; error: unknown }) => unknown) => {
         _flush();
         return Promise.resolve({ data: table === "route_stops" ? store.route_stops : _data, error: _error }).then(resolve);
       },

@@ -76,7 +76,7 @@ function makeClient(state: FakeState = {}) {
       limit(n: number) { limitN = n; return q; },
       single() { isSingle = true; return q; },
       maybeSingle() { isMaybe = true; return q; },
-      then(resolve: Function, reject?: Function) {
+      then(resolve: (result: { data: unknown; error: unknown }) => unknown, reject?: (reason: unknown) => unknown) {
         return Promise.resolve().then(() => {
           if (insertData) {
             state.onInsert?.();
