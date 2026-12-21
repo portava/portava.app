@@ -46,7 +46,10 @@ test('taxonomySearchTerm uses the title, else the decoded slug, and is null for 
 test('search resolves profile handles and preserves other supported routes', () => {
   assert.equal(resolveRoute(row('hidden_gems', '/hidden-gem/g1')), '/gems/g1');
   assert.equal(resolveRoute(row('stamps', '/stamps/first-flight')), '/stamp/first-flight');
-  assert.equal(resolveRoute(row('circles', '/circle/u9')), '/circle?ownerId=u9');
+  const legacy = row('circles', '/circle/c9');
+  assert.equal(resolveRoute(legacy), null);
+  assert.equal(resolveRoute({ ...legacy, metadata: { ownerId: 'u9' } }), '/u/u9');
+  assert.equal(resolveRoute(row('circles', '/u/u9')), '/u/u9');
   assert.equal(resolveRoute(row('buddies', '/passport/ana')), '/u/ana');
   assert.equal(resolveRoute(row('posts', '/post/p1')), '/post/p1');
   assert.equal(resolveRoute(row('posts', null)), null);

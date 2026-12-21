@@ -899,6 +899,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     deepLink: '/trip/[id]',
   },
   {
+    key: 'trip-shared-link',
+    path: 'trips/[id]',
+    title: 'Trip',
+    parent: 'tab-trips',
+    icon: null,
+    requiresAuth: false,
+    deepLink: '/trips/[id]',
+  },
+  {
     key: 'trip-new',
     path: 'trip/new',
     title: 'New Trip',
@@ -1145,6 +1154,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     icon: null,
     requiresAuth: false,
     deepLink: '/post/[id]',
+  },
+  {
+    key: 'post-shared-link',
+    path: 'posts/[id]',
+    title: 'Post',
+    parent: null,
+    icon: null,
+    requiresAuth: false,
+    deepLink: '/posts/[id]',
   },
   {
     key: 'post-edit',

@@ -1807,7 +1807,7 @@ async function searchCircles(
         actionState: null,
         privacyState: { isPublic: true },
         accessState: { canAccess: true },
-        destinationRoute: `/circle/${c.id as string}`,
+        destinationRoute: `/u/${encodeURIComponent(c.owner_id as string)}`,
         metadata: { ownerId: c.owner_id },
         createdAt: (c.created_at as string | null) ?? null,
         startsAt: null,

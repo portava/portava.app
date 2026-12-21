@@ -38,9 +38,7 @@ export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
  * - Plans: /trip/:tripId/plan → /plan/:tripId (app/plan/[id].tsx, which opens the
  *   trip with its plan focused). There is no app/trip/[id]/plan screen.
  * - Languages, interests, vibes: /search?q=<word> (see taxonomySearchTerm).
- * - Circles: app only has a singleton /circle screen (no parameterised :id route,
- *   see circle.tsx comment line ~128). We pass `ownerId` as a query param to preserve
- *   entity identity in the URL for future use when a parameterised route is added.
+ * - Public Circle results open the owner's profile. The /circle screen is personal.
  * - All other routes (/event/:id, /trip/:id, /hashtag/:slug, /post/:id, …)
  *   pass through verbatim.
  */
@@ -119,12 +117,12 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
   const term = taxonomySearchTerm(result);
   if (term) return `/search?q=${encodeURIComponent(term)}`;
 
-  // Circles: the app only has a singleton /circle screen (per-user, no :id param).
-  // Pass ownerId as a query param to preserve entity identity; a parameterised
-  // /circle/:id route can read this when it is eventually added.
-  if (destinationRoute.startsWith('/circle')) {
-    const circleIdMatch = destinationRoute.match(/^\/circle\/(.+)$/);
-    return circleIdMatch ? `/circle?ownerId=${circleIdMatch[1]}` : '/circle';
+  // Older results named the circle ID in the URL. Only owner metadata
+  // identifies a profile. Never mistake the circle ID for a user ID.
+  if (type === 'circles' && /^\/circle(?:\/|$)/.test(destinationRoute)) {
+    const owner = result.metadata?.ownerId;
+    return typeof owner === 'string' && /^[a-zA-Z0-9_-]+$/.test(owner)
+      ? `/u/${encodeURIComponent(owner)}` : null;
   }
 
   // All others: /passport/:handle, /event/:id, /trip/:id, /hashtag/:slug, /post/:id, …

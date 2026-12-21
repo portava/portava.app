@@ -585,3 +585,12 @@ describe('F: external and copy_link are destinations, not contextual actions', (
     assert.equal(d.destination, 'dm', 'currently indistinguishable from a DM send');
   });
 });
+
+it('shared web links for both posts and trips open the existing detail screens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { URL } = await import('node:url');
+  for (const entity of ['post', 'trip']) {
+    const route = new URL(`../../../app/${entity}s/[id].tsx`, import.meta.url);
+    assert.ok(readFileSync(route, 'utf8').includes(`export { default } from '../${entity}/[id].tsx'`));
+  }
+});
