@@ -110,7 +110,7 @@ export async function runTrendRebuildTick(nowMs: number = Date.now()): Promise<T
 
 /** Start the periodic rebuild. Returns the interval handle so tests can cancel it. */
 export function startDiscoveryTrendRebuildScheduler(): ReturnType<typeof setInterval> {
-  const tick = () => { void runDiscoveryHistoryRetentionTick(); runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error")); };
+  const tick = () => { void runDiscoveryHistoryRetentionTick().catch(() => logger.warn("Discovery history retention tick failed")); runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error")); };
   const startupTimer = setTimeout(tick, STARTUP_DELAY_MS);
   const interval = setInterval(tick, TREND_REBUILD_INTERVAL_MS);
   interval.unref();
