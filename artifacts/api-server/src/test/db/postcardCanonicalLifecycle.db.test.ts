@@ -1161,7 +1161,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
   async function restorationSource(sourceOwner=owner, dependencies: "none"|"sidecars"|"alias"|"unresolved"|"foreign"|"unicode"|"long"="none") {
     const r=await retainedOriginal(sourceOwner,undefined,dependencies==='sidecars',false,async s=>{
     if(dependencies!=='none') {
-      const thumbnail=dependencies==='long'?`${sourceOwner}/${'𐀀'.repeat(800)}.jpg`:dependencies==='unicode'?`${sourceOwner}/𐀀?v=1.jpg`:dependencies==='alias'?s.path:dependencies==='foreign'?`${randomUUID()}/foreign.jpg`:`${s.path}.thumb.jpg`;
+      const thumbnail=dependencies==='long'?`${sourceOwner}/${s.media}-${'𐀀'.repeat(800)}.jpg`:dependencies==='unicode'?`${sourceOwner}/𐀀?v=1.jpg`:dependencies==='alias'?s.path:dependencies==='foreign'?`${randomUUID()}/foreign.jpg`:`${s.path}.thumb.jpg`;
       const feed=dependencies==='unicode'?`${sourceOwner}/%3F.jpg`:dependencies==='sidecars'?`${s.path}.feed.jpg`:null;
       await db.exec(`UPDATE post_media SET thumbnail_storage_path=${dependencies==='unresolved'?'NULL':lit(thumbnail)},thumbnail_url=${lit(`post-media/${thumbnail}`)},
         feed_storage_path=${feed?lit(feed):'NULL'},feed_url=${feed?lit(`post-media/${feed}`):'NULL'} WHERE id='${s.media}'`);

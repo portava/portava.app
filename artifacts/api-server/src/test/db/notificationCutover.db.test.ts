@@ -1419,6 +1419,16 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
         assert.deepEqual(rows<{ actor_id: string | null }>(`SELECT actor_id FROM public.notifications WHERE user_id='${host.id}' AND event_type='circle.need_help_host_alert'`),
           [{ actor_id: asker }], "the route stores the asker as the notice's actor; without it the retry has nobody to read blocks against");
         if (blockAfter) exec(`INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${host.id}', '${asker}');`);
+        if (loseStoreReply) {
+          // The unconfirmed insert can leave its early claim beside the actual
+          // retry. Exercise recovery before reading a single row by recipient.
+          // A second send, a stuck claim or a missing retry must all fail.
+          await control(G1, "retry", { now: new Date(Date.now() + 121_000).toISOString() });
+          assert.equal(count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${host.id}'`), 1,
+            "stale claim recovery must leave exactly one dispatch");
+          const recovered = retryRow(host.id);
+          if (recovered.status !== "queued") return [recovered.status, recovered.last_error, told(host).length];
+        }
         const row = await retryUntilDone(host.id);
         return [row.status, row.last_error, told(host).length];
       };

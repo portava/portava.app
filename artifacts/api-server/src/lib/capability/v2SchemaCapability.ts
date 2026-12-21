@@ -282,6 +282,26 @@ const buddyQuoteColumns = [
   "rent_buddy_bookings.rab_starts_at",
 ] as const;
 const dependencies: Record<string, readonly string[]> = {
+  telegraph_idempotent_send_enabled: [
+    "notification_dispatch_pending",
+    "notification_dispatch_pending.claim_id",
+    "notification_dispatch_pending.notification_id",
+    "notification_dispatch_start()",
+  ],
+  trust_engine_enabled: [
+    "forget_settled_identity_requests()",
+    "identity_copies_unconfirmed",
+    "identity_redaction_requests",
+    "identity_redaction_requests.created_at",
+    "identity_redaction_requests.nonce",
+    "identity_redaction_requests.phase",
+    "identity_redaction_requests.provider",
+    "identity_redaction_requests.provider_mode",
+    "identity_redaction_requests.reason",
+    "identity_redaction_requests.reference",
+    "identity_redaction_requests.sequence",
+    "identity_redaction_requests.user_id",
+  ],
   COMPASS_ENABLED: ["compass_commit_memory()", ...entityMentions],
   DISCOVERY_DIVERSITY_ENABLED: entityMentions,
   PORTAVA_PUBLISHER_BOOST_ENABLED: entityMentions,

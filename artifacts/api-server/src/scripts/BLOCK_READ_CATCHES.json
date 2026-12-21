@@ -6,6 +6,16 @@
   ],
   "sites": [
     {
+      "key": "lib/rentBuddyBookingChat.ts::keptOutByABlock::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readPairExclusion"
+      ],
+      "fingerprint": "abe9d2faa64cc524",
+      "closedBy": "denies",
+      "why": "The helper returns unreadable on a thrown exclusion lookup. The booking route returns degraded_unavailable before opening the existing thread."
+    },
+    {
       "key": "compass/CompassNotificationEngine.ts::evaluateNotification::catch#1",
       "kind": "catch",
       "reads": [

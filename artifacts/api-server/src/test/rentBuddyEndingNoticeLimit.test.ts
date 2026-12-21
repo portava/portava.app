@@ -4,8 +4,11 @@
  * another server never starts while this one may still be sending.
  */
 import assert from "node:assert/strict";
-import { afterEach, describe, it, mock } from "node:test";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+import { before, afterEach, describe, it, mock } from "node:test";
 import { sendDueEndingNotices } from "../lib/rentBuddyEndingNotices.js";
+
+before(async () => { await awaitLoggerTransportReady(); });
 
 const row = (id: string) => ({ id, booking_id: `booking-${id}`, ended_status: "completed", from_session: true, lease: "lease", told: false, attempts: 1 });
 /** A database in which the booking of "hangs" never answers, and the one of "gone" does not exist. */

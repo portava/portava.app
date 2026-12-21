@@ -295,6 +295,34 @@ type Known = {
  * trap, so the fixture now reads whichever entry happens to exist.
  */
 export const KNOWN: Record<string, Known> = {
+  telegraph_idempotent_send_enabled: {
+    classification: "guarded",
+    objects: [
+      "notification_dispatch_pending",
+      "notification_dispatch_pending.claim_id",
+      "notification_dispatch_pending.notification_id",
+      "notification_dispatch_start()",
+    ],
+    note: "Dispatch reads and starts require the 4362 receipt in the service client. The November capture predates the pending dispatch queue.",
+  },
+  trust_engine_enabled: {
+    classification: "guarded",
+    objects: [
+      "forget_settled_identity_requests()",
+      "identity_copies_unconfirmed",
+      "identity_redaction_requests",
+      "identity_redaction_requests.created_at",
+      "identity_redaction_requests.nonce",
+      "identity_redaction_requests.phase",
+      "identity_redaction_requests.provider",
+      "identity_redaction_requests.provider_mode",
+      "identity_redaction_requests.reason",
+      "identity_redaction_requests.reference",
+      "identity_redaction_requests.sequence",
+      "identity_redaction_requests.user_id",
+    ],
+    note: "Identity copy checks require 4402 and the redaction journal and retention operation require 4403. The service client refuses these calls without their migration receipts.",
+  },
   airport_mode_enabled: {
     classification: "guarded",
     objects: [

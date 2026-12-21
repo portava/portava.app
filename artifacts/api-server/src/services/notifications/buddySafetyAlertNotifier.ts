@@ -257,14 +257,14 @@ async function insertAlert(sc: SupabaseClient, row: Row): Promise<"stored" | "al
  * Never throws. The person's words are never written to the log.
  */
 export async function storeSafetyAlert(sc: SupabaseClient, log: Log, alert: NewSafetyAlert, waitMs = 3_000): Promise<"stored" | "already" | "kept"> {
-  const row: Row = { event_status: "open", ...alert, id: alert.id ?? randomUUID(), created_at: new Date().toISOString() }; // before the wait for a database that does not answer
+  const now = Date.now();
+  const row: Row = { event_status: "open", ...alert, id: alert.id ?? randomUUID(), created_at: new Date(now).toISOString() }; // before the wait for a database that does not answer
   const about = { eventId: row.id, bookingId: row.booking_id, eventType: row.event_type };
   try {
     const outcome = await within(waitMs, "storing the alert", insertAlert(sc, row));
     if (outcome === "stored") tellAdministratorsLater(sc, log, row.id);
     return outcome;
   } catch (err) {
-    const now = Date.now();
     const kept = unstored.size < KEEP;
     if (kept) unstored.set(row.id, { sc, row, sinceMs: now, next: 0 });
     loudly(log)({ err: withoutWords(err), ...about, waiting: unstored.size }, kept
