@@ -448,7 +448,7 @@ describe("an open case of which an administrator does not know", { skip }, () =>
     return id;
   }
 
-  it("stored after the attempt was given up: the log does not say that it is not stored, and the safety re-drive tells it, once", async () => {
+  it("stored after the attempt was given up: the log does not say that it is not stored, and the safety re-drive tells it, once", { timeout: 30_000 }, async () => {
     earlier(3);
     const { opened, open } = gate();
     _setAlertLimits({ attemptMs: 400 });

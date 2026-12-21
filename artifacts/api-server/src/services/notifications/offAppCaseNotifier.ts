@@ -130,7 +130,7 @@ export async function alertOffAppCase(sc: SupabaseClient, log: Log, hit: OffAppH
   const { buddyUserId, bookingId, offenceCount } = hit;
   let caseId: string;
   try {
-    caseId = await openCase(sc, hit);
+    caseId = await within(attemptLimit(), "opening the off-app case", openCase(sc, hit));
   } catch (err) {
     // An attempt without an answer can still be stored later, so this does not say that it was not.
     loudly(log)({ err: withoutWords(causeOf(err)), buddyUserId, bookingId, offenceCount },
