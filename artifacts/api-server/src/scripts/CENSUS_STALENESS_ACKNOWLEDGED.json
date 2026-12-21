@@ -3232,10 +3232,10 @@
         "travel-buddy-standalone/src/features/media/__tests__/perspectiveViewer.test.ts": "15bb4d7c2970c043a796a22f1ef30d7b780d1c14",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "28cd7be08ed023aa47807db584373f01382db0ba",
         "travel-buddy-standalone/src/features/media/state/compassHandoff.ts": "0c9c26bf09648cded8cf09f77fb2136fb4b9dd30",
-        "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "04214b9cdb9381227e46c62f391e38966b359407",
-        "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "f3647c4c5715e7d9df894df849905257f42fac0b",
-        "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "f22cb4baa96f13e33eb4781b2eb7efa53e866807",
-        "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "58347c84238fe6b84516315666f306c150e6e4f9",
+        "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "abaada685a2df969ffb9ddc84f79aa283420bf23",
+        "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "ef7cb730be8fe77507d4d3c582ebd432fef67ab0",
+        "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "8b34d1ef940d266dde720706247d45fec9509089",
+        "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "620485b89925b8a9506f61082d682ddbc76113dc",
         "travel-buddy-standalone/src/features/media/__tests__/worldAccessChange.component.test.tsx": "4755deee2f934a7df0bf4311453be47ab1831826",
         "travel-buddy-standalone/src/features/media/state/perspectiveViewerContext.ts": "fa79acb157e796018bf9bc6bf2fc82356e0863c5",
         "travel-buddy-standalone/src/services/media/__tests__/offlineAccessChange.component.test.tsx": "3d560d725308f7b526ec1f57cdadb3b3df952ff8",
@@ -3395,7 +3395,8 @@
       "review20261219DeletionRecovery": "Purge path classification now runs before a deletion claim and in MediaLifecycleService. It rejects malformed and foreign paths and requires ownership checks for derived keys. Storage availability and completeness still need target evidence.",
       "review20261219ClientAndEndings": "Place copies, posts, media writes and release timing tests restore historical client rights only for their policy checks. Migration 4399 limits current app access.",
       "review20261221SafetyAndDeletion": "Removal checks object metadata after deletion. Only an explicit missing object confirms absence. A failed read leaves removal unconfirmed. Media ownership and serving are unchanged.",
-      "review20261221MentionRace": "The post-create path inserts a tag after checking visibility, block status and limits. Under concurrent submissions the unique key permits only the new writer to return a notification recipient. The media census citation now follows the insert."
+      "review20261221MentionRace": "The post-create path inserts a tag after checking visibility, block status and limits. Under concurrent submissions the unique key permits only the new writer to return a notification recipient. The media census citation now follows the insert.",
+      "review20261221Historical media replay": "The four historical grant suites now replay PR 827 migration 4047 when the mixed replay supplies it. Both PostgreSQL versions restored the original client permissions after the fixture. Current access tests and production grants are unchanged."
     },
     {
       "census": "census-sensing.md",
@@ -4702,12 +4703,12 @@
         "artifacts/api-server/src/test/db/roamWithdrawalRollback.db.test.ts": "fe28f6c34b9095dfadf1b2787c250ebf8be48c47",
         "artifacts/api-server/src/test/db/clientSequencePrivileges.db.test.ts": "de9e52c8c26a417debdba740eb947d9a15bd760a",
         "artifacts/api-server/src/test/db/discoveryRlsExplicitPolicies.db.test.ts": "b7b87da10f32c1ae0cc5be56e4467b273b05d101",
-        "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "91ab7940191b974ca05c5caf394400ef82d63196",
-        "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "04214b9cdb9381227e46c62f391e38966b359407",
-        "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "f3647c4c5715e7d9df894df849905257f42fac0b",
+        "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "732e9c5173a81c0f50203f81ed4ab33720c60082",
+        "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "abaada685a2df969ffb9ddc84f79aa283420bf23",
+        "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "ef7cb730be8fe77507d4d3c582ebd432fef67ab0",
         "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "445e2be9dfcc4d36677c5bbdfbd58ed890bfd4a7",
-        "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "f22cb4baa96f13e33eb4781b2eb7efa53e866807",
-        "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "58347c84238fe6b84516315666f306c150e6e4f9",
+        "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "8b34d1ef940d266dde720706247d45fec9509089",
+        "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "620485b89925b8a9506f61082d682ddbc76113dc",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "0487f40cf8bcaaf4b8f8cef8feca555787aa2499",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "1bf47c266b506418f8740f943006af147e141b72",
@@ -4882,7 +4883,8 @@
       "review20261221CircleRetry": "The lost-reply test for a trip circle help alert now runs the retry worker beyond the early claim lease before reading a single dispatch. It still requires one notice and one delivered push. Trip membership and access decisions are unchanged.",
       "review20261221FinanceGrants": "Both Finance rollback comparisons expand default table grants using the table owner. Confirmed on PostgreSQL 16 and 17 that an extra reader still fails equality. No trip, booking or payment behavior changes.",
       "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged.",
-      "review20261221Payout replay fixtures": "Only five explicit migration-order tests reset the 4082 fixture inside disposable payout databases. The setup refuses to remove recorded dispatch times. No trip routes, payment logic or migration files changed."
+      "review20261221Payout replay fixtures": "Only five explicit migration-order tests reset the 4082 fixture inside disposable payout databases. The setup refuses to remove recorded dispatch times. No trip routes, payment logic or migration files changed.",
+      "review20261221Historical media replay": "Four historical media tests select their pre-4399 permissions by migration history. No trip data, policy, route or production grant changed."
     },
     {
       "census": "census-map.md",
