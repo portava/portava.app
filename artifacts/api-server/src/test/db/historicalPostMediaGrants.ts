@@ -1,10 +1,11 @@
+import { pr827Root } from "./replayHistory.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { clientRightsAsBefore4399 } from "./clientRights.js";
 import { exec, HAVE_DB } from "./localDb.js";
 
 // Choose expectations from the replay history, never from the grants under test.
-export const MEDIA_4047 = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+export const MEDIA_4047 = Boolean(pr827Root);
 
 /** Synthetic catalog fixture for testing the original 3363/3365 migrations.
  * Interpolate only inside a test transaction that ends in ROLLBACK. */
@@ -33,7 +34,7 @@ export const HISTORICAL_POST_MEDIA = `
  * after the suite. Current-access tests never install this fixture. */
 export function historicalMediaRights(...otherTables: string[]): void {
   if (!HAVE_DB) return;
-  const dir = process.env["CROSSWALK_PR827_MIGRATIONS"];
+  const dir = pr827Root;
   const migration = dir && readFileSync(join(dir, "4047_post_media_owner_descriptions.sql"), "utf8");
   clientRightsAsBefore4399(...otherTables, "post_media");
   if (migration) exec(migration);

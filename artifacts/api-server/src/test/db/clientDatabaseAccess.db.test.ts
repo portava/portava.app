@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * Migration 4399: the direct database access that the app's public key and a signed-in person have.
  * Everything else goes through the API. Needs a throwaway database: LOCAL_DB_URL (scripts/local-db/up.sh).
@@ -40,7 +41,7 @@ const POLICIES = `SELECT n.nspname || '.' || c.relname || '.' || p.polname AS po
   AND (n.nspname IN ('storage', 'realtime') OR (n.nspname = 'public' AND c.relname IN (${Object.keys(CLIENT_READS).map((t) => `'${t}'`).join(",")})))`;
 // The pinned PR 827 history adds two policy helpers and a restrictive bucket
 // policy. Match both directions, so removing one or widening a role also fails.
-const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+const mixedHistory = Boolean(pr827Root);
 const expectedFunctions = [...CLIENT_OWNER_RIGHTS_FUNCTIONS, ...(mixedHistory ? [
   "authenticated authz.memory_owner_can_read_tag_relation(p_relation_id bigint)",
   "authenticated authz.trail_member_source_visible(p_member_id uuid)",

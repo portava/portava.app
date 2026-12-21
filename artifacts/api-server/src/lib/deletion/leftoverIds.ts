@@ -23,6 +23,9 @@ export type Ruling = (typeof RULINGS)[number];
 export interface LeftoverId { table: string; columns: string[]; ruling: Ruling; holds: string }
 
 const LIST = `
+no person | discovery_daily_trend_counts | subject_key | 4048 aggregates place and neighborhood keys for groups of at least fifteen travelers
+clear | rent_buddy_landmark_photos | owner_id | 4045 keeps the uploader until the storage worker removes the bytes. Verify cleanup before removing the record.
+keep | creator_booking_rate_editions | approved_by published_by | 4076 records two distinct signers for financial terms. Proposed only. Confirm the audit period and restrict access before rollout.
 gone | compass_memories | user_id | what Compass learned about them (delete_compass_memories)
 gone | intel_observations | actor_id | reports about places, under a contributor number (erase_intel_contributions)
 gone | intel_confirmations | actor_id | confirmations of such reports (erase_intel_contributions)

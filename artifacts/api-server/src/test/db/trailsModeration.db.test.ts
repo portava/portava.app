@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * trailsModeration.db.test.ts — census-discovery §86 (lane W10-T), on the REAL
  * schema: 3485's flags, 3486's audited admin functions, 3487's serve count and
@@ -113,7 +114,7 @@ describe("W2 — DC-04 / DV-74: §15's moves and `11` §8's archive, audited in 
     }
     assert.equal(scalar(`SELECT lifecycle_status FROM public.trails WHERE id = '${t}';`), "archived");
     const a = audits(t);
-    if (process.env["CROSSWALK_PR827_MIGRATIONS"]) {
+    if (pr827Root) {
       assert.deepEqual(a.map(x => x.detail), ["stale", "active", "needs_update", "archived"].map(outcome => ({ outcome })));
     } else assert.deepEqual(a.map((x) => [x.detail.from, x.detail.to]), [["active", "stale"], ["stale", "active"], ["active", "needs_update"], ["needs_update", "archived"]]);
     assert.ok(a.every((x) => x.actor_user_id === admin && x.action === "trail_lifecycle" && x.reason.startsWith(TAG)));
@@ -351,7 +352,7 @@ describe("Trail audit projection through the mounted admin API", { skip: !HAVE_D
     const replay = await recordTrendIntegrityReview(sc(), "trail", t, "confirmed", {}, request);
     assert.deepEqual(replay, { ok: true, replayed: true, value: { outcome: "replayed" } });
     const path = (id: string) => `/admin/discovery/trails/${id}/audit`;
-    const mixed = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+    const mixed = Boolean(pr827Root);
     const missing = makeTrailBridge({ failTables: Object.fromEntries(
       ["read_trail_admin_audit", "trail_admin_audit_assigned"].map(fn => ["rpc/" + fn, {
         code: "PGRST202", message: "Could not find the function public." + fn + "(p_staff, p_trail) in the schema cache",

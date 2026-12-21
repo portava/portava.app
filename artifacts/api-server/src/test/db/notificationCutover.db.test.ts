@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * Mixed-version notification delivery around migration 4362, and its rollback.
  *
@@ -574,7 +575,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       await control(G1, "in-app", { user_id: who.id, event_type, category, title: "In-app", body: "Test",
         ...(event_type === "trip.memory_tagged" ? { metadata: { memoryId } } : {}) });
     }
-    if (process.env["CROSSWALK_PR827_MIGRATIONS"]) {
+    if (pr827Root) {
       const orphan = await fetch(G1.url + "/__control/in-app", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ user_id: who.id, event_type: "trip.memory_tagged", category: "trips",

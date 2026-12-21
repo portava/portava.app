@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * postconditionAmendments — the chain-end half of every declaration in
  * src/scripts/lib/postconditionAmendments.ts, on the database the whole chain
@@ -39,7 +40,7 @@ const MIG = resolve(__dir, "../../migrations");
 // The disposable crosswalk runner completes both histories before launching
 // the release tests. Only the named PR 827 successors are additional inputs.
 // The production planner checks each file digest before amending any assertion.
-const extraRoot = process.env["CROSSWALK_PR827_MIGRATIONS"];
+const extraRoot = pr827Root;
 const successors = new Set(extraRoot ? [
   "4047_post_media_owner_descriptions.sql",
   "4059_discovery_request_event_retention.sql",

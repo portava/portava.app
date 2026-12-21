@@ -55,7 +55,8 @@ fi
 pg_ctl -D "$work/base" -m fast -w stop >/dev/null
 
 # Only a completed mixed replay supplies additional SQL to the release planner.
-unset CROSSWALK_PR827_MIGRATIONS
+unset CROSSWALK_PR827_MIGRATIONS CROSSWALK_RELEASE_ONLY
+if [[ "$tree" == release && "${arm%%+*}" == release ]]; then export CROSSWALK_RELEASE_ONLY=1; fi
 if [[ "$tree" == release && "${arm%%+*}" != release ]]; then
   export CROSSWALK_PR827_MIGRATIONS="$root/pr827/artifacts/api-server/src/migrations"
 fi

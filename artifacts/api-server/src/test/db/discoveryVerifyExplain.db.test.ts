@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * discoveryVerifyExplain.db.test.ts — census-discovery §59 (verification lane
  * P12), DV-52: `05` §9 *"Graph Engine is useful when: … it remains explainable
@@ -88,7 +89,7 @@ function drsInput(itemId: string): RankingInput {
 }
 
 describe("DV-52 — the graph and Discovery's debug surfaces explain, and only to an admin (census-discovery §59)", { skip: !HAVE_DB }, () => {
-  const incident = process.env["CROSSWALK_PR827_MIGRATIONS"] ? randomUUID() : null;
+  const incident = pr827Root ? randomUUID() : null;
   let flagRowsBefore = "";
   const seeded = { nodes: [] as string[], edges: [] as string[] };
 

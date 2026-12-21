@@ -1,10 +1,11 @@
 import { freshToken, isCurrentSessionToken } from './apiToken.ts';
 
 export const DISCOVERY_TRAIL_OPEN_FLAG = 'discovery_trail_open_telemetry_enabled';
+export const DISCOVERY_TRAIL_PRIVACY_FLAG = 'discovery_trail_open_privacy_approved';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One actual screen visit, not a detail fetch or prefetch. Retries keep this ID. */
-export interface TrailOpenEmission { trail_id: string; client_event_id: string }
+export interface TrailOpenEmission { trail_id: string; client_event_id: string; consent_version: string }
 
 /** The server's disabled-by-default collection gate remains authoritative. */
 export async function sendTrailOpen(
@@ -12,7 +13,7 @@ export async function sendTrailOpen(
   opts: { ownerId: string; isAllowed: () => boolean; signal: AbortSignal },
 ): Promise<'sent' | 'skipped' | 'refused' | 'failed'> {
   const allowed = () => !opts.signal.aborted && opts.isAllowed();
-  if (!allowed() || !opts.ownerId || !UUID.test(emission.trail_id) || !UUID.test(emission.client_event_id)) return 'skipped';
+  if (!allowed() || !opts.ownerId || !UUID.test(emission.trail_id) || !UUID.test(emission.client_event_id) || !UUID.test(emission.consent_version)) return 'skipped';
   const base = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   if (!base) return 'skipped';
   let token: string | null;
