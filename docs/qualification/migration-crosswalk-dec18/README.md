@@ -441,11 +441,11 @@ F34 is about two other PR 827 switches, `creator_booking_rate_publication` and `
 | May a payout's amount change after its clock started (N21)? | No. It is cancelled and planned again as above. A new payout gets no 4082 clock, so release can still correct its amount. |
 | Can payouts start too early? | No. 4394 keeps them off until the database owner enables them, and refuses that while an old payout is unclear, unless the owner sets it aside by name. It then stays blocked. |
 
-These answers come from Finance migration 4394, which needs 4392 and 4393. I read it on December 19. It is not in the release and I have not run it. Its own tests apply 4082 before and after it, without PR 827's other 52 files. They show that PR 827's claim is refused in both orders and that release can correct the amount of a new payout.
+These answers come from Finance migration 4394, which needs 4392 and 4393. The [December 21 candidate](../dec21-integration.md) includes all three. Mixed-order verification remains open. Its own tests apply 4082 before and after it, without PR 827's other 52 files. They show that PR 827's claim is refused in both orders and that release can correct the amount of a new payout.
 
 Still to do, without a decision:
 
-1. Merge 4392 to 4394, then replay them on every mixed order. Include a payout that carries 4082's clock and is then settled. No test does that yet. From the code it should work, because settling changes none of the values that 4082 fixes.
+1. Replay 4392 to 4394 on every mixed order. Include a payout that carries 4082's clock and is then settled. No test does that yet. From the code it should work, because settling changes none of the values that 4082 fixes.
 2. Make release keep a dispute that it cannot read in full (N3). A lost dispute without a usable amount, and either appeal status, is marked as handled and not recorded. The owner already lets Finance settle unclear dispute reports by hand, so the payment should wait for Finance.
 3. Carry over PR 827's check that a dispute belongs to the payment's own account (F27). Release's `payouts.ts` already checks the Finance hold when it plans and again before it sends, so F28 closes with release's worker. Proposal E stays optional.
 4. Before release's refund worker first runs on a database that PR 827's server used, list every refund that is still `requested` without a `refund_ref`, and compare each with the provider (N2). 4392 can settle one once somebody has found it.
