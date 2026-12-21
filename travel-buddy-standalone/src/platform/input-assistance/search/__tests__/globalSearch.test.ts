@@ -370,9 +370,18 @@ test('a country suggestion with a missing or malformed code gets no code key (ne
   }
 });
 
-test('a plan without a supplied destination opens its trip plan', () => {
+test('a plan needs its parent trip route, the item ID alone cannot open the trip', () => {
+  const plan = sug({ label: 'Sky trip', entityType: 'plan', entityId: 'item-1' });
+  assert.equal(allRows(mapSuggestionsToGroups([plan], 'sky')).length, 0);
   const [row] = allRows(mapSuggestionsToGroups([
-    sug({ label: 'Sky trip', entityType: 'plan', entityId: 'trip-1' }),
+    { ...plan, destination: { route: '/trip/trip-1/plan', entityType: 'plan', entityId: 'item-1' } },
   ], 'sky'));
   assert.equal(resolveRoute(row), '/plan/trip-1');
+});
+
+test('a buddy suggestion without a handle resolves through the user profile', () => {
+  const [row] = allRows(mapSuggestionsToGroups([
+    sug({ label: 'Sky', entityType: 'buddy', entityId: 'user-1' }),
+  ], 'sky'));
+  assert.equal(resolveRoute(row), '/u/user-1');
 });

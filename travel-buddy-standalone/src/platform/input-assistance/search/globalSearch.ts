@@ -163,7 +163,7 @@ function synthRoute(entityType: EntityType | undefined, entityId: string | undef
     case 'buddy': return `/passport/${entityId}`; // resolveRoute overrides via type==='buddies'
     case 'trip': return `/trip/${entityId}`;
     case 'event': return `/event/${entityId}`;
-    case 'plan': return `/plan/${encodeURIComponent(entityId)}`;
+    case 'plan': return null; // Only the supplied trip route identifies the parent of this plan item.
     case 'hashtag': return `/hashtag/${entityId}`;
     // ── 2026-09-21 (G340) — three the authority already serves ──────────────
     // `global_search`'s `entityTypes` include `circle`, `post` and `stamp`.

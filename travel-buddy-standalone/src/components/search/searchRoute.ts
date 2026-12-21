@@ -31,9 +31,7 @@ export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
  * Normalises backend destinationRoute values to actual Expo Router paths.
  *
  * - Travelers: /passport/:handle is valid — app/passport/[username].tsx exists.
- * - Buddies: override to /(rent-a-buddy)/buddy/:id (app/(rent-a-buddy)/buddy/[id].tsx).
- *   Backend emits /passport/:handle for buddies (same searchTravelers fn), but the
- *   dedicated buddy profile is at /(rent-a-buddy)/buddy/:id.
+ * - Buddies: open the public profile, which loads the Buddy listing by user ID.
  * - Places + hidden gems: /place/:id and /hidden-gem/:id → /gems/:id.
  * - Cities + countries: /city/:slug and /country/:slug → /destination/:slug.
  * - Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app).
@@ -47,12 +45,14 @@ export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
  *   pass through verbatim.
  */
 export function resolveRoute(result: UnifiedSearchResult): string | null {
-  const { destinationRoute, type, id } = result;
+  const { destinationRoute, type } = result;
   if (!destinationRoute) return null;
 
-  // Buddies → dedicated rent-a-buddy buddy profile page
+  // searchTravelers returns a user ID. The booking screen needs a separate
+  // rent_buddy_profiles.id, resolved by the public profile for eligible users.
   if (type === 'buddies') {
-    return `/(rent-a-buddy)/buddy/${id}`;
+    const profile = destinationRoute.match(/^\/passport\/([^/?#]+)$/);
+    if (profile) return `/u/${profile[1]}`;
   }
 
   // Places and hidden gems both land on /gems/:id, UNLESS the result carries a
