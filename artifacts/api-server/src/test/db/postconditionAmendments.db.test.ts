@@ -339,7 +339,7 @@ describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_payment_ended(uuid) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_ended(uuid,uuid,integer) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer) TO service_role;", "private helper"],
-    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_returned(uuid) TO service_role;", "private helper"],
+    ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_returned(uuid,boolean) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_terms_changed(uuid) TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_end_withdrawn() TO service_role;", "private helper"],
     ["2973", "GRANT EXECUTE ON FUNCTION public.trail_fare_activity(uuid,integer,uuid) TO service_role;", "private helper"],

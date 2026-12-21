@@ -152,9 +152,11 @@ paid, or was withdrawn before it was sent is in nobody's way (K26, K28). What wa
 stays taken, and it takes a refund.
 
 **While nobody knows how another share ended, nothing more is taken for the fare, and nothing is let go.** The
-other payment was sent, its permission has ended, and it has no outcome yet. Then the rest get no hold, no capture
+other payment was sent, its permission has ended, and it has no outcome yet. Or it was taken, its payer asked for all of
+it back, and the refund is not on record yet (reviewer's point of 2026-12-19). Then the rest get no hold, no capture
 and no new permission (`share_unsettled`), their holds count as good, and an operator can't end them. If the other
-payment is taken after all, they go on. If it is cancelled, `share_ended` applies from then on (K27).
+payment stands after all, because it was captured or the processor refused the refund, they go on. If it is cancelled
+or the money went back, `share_ended` applies from then on (K27, K37). Asking for a part back stops nobody.
 
 **The review says which fares are dead, and whose doing it was.** `ended_fares` are the ones whose payment the
 reader ended, `share_ended_fares` the ones somebody else ended. With another fare left, the review can still be
@@ -484,14 +486,13 @@ payments on any other than the synthetic one.
   "pending". The payer can ask to cancel it.
 - A payment that ended by a withdrawal is not charged again: a payment belongs to one booking and
   one payer. To pay after all, the booking has to be quoted as a new one.
-- A refund of the whole share that was asked for and is not completed yet does not stop the others who share the
-  fare. It counts once it is on record.
 - After the carrier confirmed another end time to one payer and then went back, that payer's share only counts as ready
   once they look at their fares again. The others wait until then (K30).
 - The sweep asks for every payment of the last month whether its payer has to hear something, each minute in each API
   process. That is meant for the numbers of a launch. With many thousand payments a month it needs an index of its own.
 - What the carrier says is asked when somebody reviews the fares. Until then, the payment history and the
-  operators' list go by its last answer. The claim asks again by itself.
+  operators' list go by its last answer. The list says when that was (`carrier_answered_at`, to the minute, K38). If it
+  was not asked since, that is when the permission was given. The claim asks again by itself.
 - A payment whose creation the processor refuses for good, each time it is repeated, can't be cancelled
   by anybody. It stays pending and listed until the processor says something about it. See the open questions.
 - A plain hold on a trip or review that ended, which nobody withdrew, is not released by itself and nobody

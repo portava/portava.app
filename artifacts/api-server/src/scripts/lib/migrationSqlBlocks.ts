@@ -949,7 +949,7 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "4385_trail_capture_withdrawal_fence.sql": {
     lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
-    successor: "4395_trail_payment_cancellation.sql", successorHash: "4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d",
   },
 };
 
@@ -990,12 +990,12 @@ const privateHelpers = [
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
   ]],
-  ["4395_trail_payment_cancellation.sql", "4870a6572519c095a0120fe106b7ce8a4bde3daaff25f6de64b3eee0d0559381", [
+  ["4395_trail_payment_cancellation.sql", "9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d", [
     "public.trail_fare_over(uuid)",
     "public.trail_fare_payment_ended(uuid)",
     "public.trail_fare_share_ended(uuid,uuid,integer)",
     "public.trail_fare_share_unsettled(uuid,uuid,integer)",
-    "public.trail_fare_returned(uuid)",
+    "public.trail_fare_returned(uuid,boolean)",
     "public.trail_fare_terms_changed(uuid)",
     "public.trail_fare_end_withdrawn()",
     "public.trail_fare_activity(uuid,integer,uuid)",
@@ -1164,7 +1164,7 @@ END $post$;`);
       // 4395 extends two of the four definitions 4385 pinned. Require exactly
       // the extended ones, and keep the other two, every grant and the column.
       return block.text
-        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "82aded55af702cd6366ecd65165d9caf6ea8fb6072b3f9e11c44aba1366ac3a9")
+        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "0a2629ba061cb577ed8ba8b517353d7c8b82e1c0685905478cc46f19a4dee3b7")
         .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400");
     case "3979":
       if (block.firstLine === 62) return block.text

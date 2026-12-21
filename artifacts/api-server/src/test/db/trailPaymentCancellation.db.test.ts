@@ -49,7 +49,7 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
   const taken = (p: Payment) => processor.attempts(p.instruction).filter((a) => a.effect).length;
   const standing = (p: Payment) => w.standing(p.instruction);
   const cancels = (p: Payment) => w.operations.filter((o) => o.method === "cancelPaymentIntent" && o.key.endsWith(p.instruction)).map((o) => o.outcome);
-  const unreachable = (call: "cancelPaymentIntent" | "capturePaymentIntent") => processor.provider.control.script.failNextOperation(call, "provider_unreachable");
+  const unreachable = (call: "cancelPaymentIntent" | "capturePaymentIntent" | "refundPayment") => processor.provider.control.script.failNextOperation(call, "provider_unreachable");
   /** A capture claimed by a worker and not yet at the processor. */
   const claimed = async (p: Payment, by = worker) => {
     const late = w.stall("capturePaymentIntent"), slow = p.act("capture", by);
@@ -692,6 +692,35 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     });
   }
 
+  for (const then of ["goes through", "is refused by the processor"] as const) {
+    it(`K37 somebody asked for the whole of their share back, and that ${then}: until the answer is on record the other one waits, with a good hold`, async () => {
+      const a = await sharedFare(), WAITS = { hold: false, pay: false, why: "share_unsettled", tells: false };
+      assert.deepEqual([await a.his.act("place_hold", worker), await a.ana("place_hold"), await a.his.act("capture", worker), (await a.seen()).pay], [{ state: "held" }, { state: "held" }, { state: "captured" }, true]);
+      const ask = async (by: Worker, minor: number) => {
+        const credit = `k37-${randomUUID().slice(0, 8)}`; a.booking.credit(credit, "ben", minor);
+        const { token } = (await a.his.row(by)).refund_offer;
+        return () => by.call("decide", a.booking.scope("ben"), { action: "request_refund", instruction: a.his.instruction, token });
+      };
+      // A part that went back leaves her share wanted. Then the rest is asked for, and the processor does not answer.
+      assert.deepEqual([await (await ask(other, 200))(), (await a.seen()).pay], [{ state: "partially_refunded" }, true]);
+      await w.deliver(other);
+      assert.equal((await a.seen()).pay, true, "in the books as well");
+      const rest = await ask(other, 400);
+      if (then === "goes through") unreachable("refundPayment"); else processor.provider.control.script.rejectNextFareRefund();
+      assert.deepEqual(await rest(), { state: "refund_pending" });
+      assert.deepEqual([await a.seen(), await a.ana("capture"), a.ana_taken(), (await a.review()).why], [WAITS, null, 0, "share_unsettled"]);
+      assert.deepEqual([await a.ana_listed(), await a.operator(), await a.ana_standing(), (await a.his.row(other)).others_unpaid], [null, { error: "conflict" }, HELD_HALF, false], "nothing is let go for a refund that can still fail");
+      if (then === "goes through") {
+        assert.deepEqual([await rest(), (await a.seen()).why, await a.ana("capture"), await a.ana_listed()], [{ state: "refunded" }, "share_ended", null, true]);
+        await w.deliver(other);
+        assert.deepEqual([await a.seen(), await a.operator(), await a.ana_standing(), a.ana_taken()], [{ hold: false, pay: false, why: "share_ended", tells: false }, { state: "canceled" }, RELEASED, 0]);
+      } else {
+        await w.deliver(other, { duplicates: 1 });
+        assert.deepEqual([await a.seen(), await a.ana("capture"), a.ana_taken()], [{ hold: false, pay: true, why: null, tells: false }, { state: "captured" }, 1], "his share stands, so hers is charged");
+      }
+    });
+  }
+
   it("K29 the review names the fares that somebody else let go, and takes no approval when none is left", async () => {
     const asks = async (booking: Awaited<ReturnType<typeof sharedFare>>["booking"], who: "ana" | "ben") => { const r = await booking.read(who); return { approved: r.payment_approved, ended: r.payment_ended, mine: r.ended_fares, dead: r.share_ended, shared: r.share_ended_fares }; };
     const approve = async (booking: Awaited<ReturnType<typeof sharedFare>>["booking"], trip: string, who: "ana" | "ben") => { const r = await booking.read(who); const a = await other.call("http", w.id[who], "POST", `/trips/${trip}/plan/whole-trails/${booking.request}/responses`,
@@ -786,6 +815,21 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.deepEqual([(await a.review("ana")).why, (await a.review("ben")).pay, (await a.review("ana")).pay, await a.ana_listed()], ["share_waiting", true, true, null], "his end time is only known to be good once he asks, and until then his share is not ready");
     a.booking.confirm("x", { ...refs, receipt: "another" });
     assert.deepEqual([(await a.review("ben")).why, await a.ana_listed(), (await a.seen()).why], ["terms_changed", true, "terms_changed"], "a new receipt is the same for everybody");
+  });
+
+  it("K38 the operators' list says how old the carrier's last answer is, and only a new answer makes it younger", async () => {
+    const p = await held(), refs = { booking: `day-${made}-booking`, receipt: `day-${made}-receipt` }, review = () => other.call("review", p.booking.scope("ben"));
+    const age = async () => Math.round((Date.now() - Date.parse((await listedOpen(p)).carrier_answered_at)) / 3_600_000);
+    p.booking.confirm("x", { ...refs, receipt: "another" }); await review();
+    assert.equal(await age(), 0);
+    await w.all("UPDATE public.trail_fare_instructions SET carrier_said_at=carrier_said_at-interval '3 hours' WHERE id=$1", [p.instruction]);
+    assert.deepEqual([await age(), await age()], [3, 3], "reading the list asks nobody");
+    p.booking.confirm("x", { ...refs, issuer: "somebody-else" }); await review();
+    assert.equal(await age(), 3, "no answer is not a new one");
+    p.booking.confirm("x", { ...refs, receipt: "another" }); await review();
+    assert.equal(await age(), 0, "the same answer again is");
+    await w.all("UPDATE public.trail_fare_instructions SET carrier_said_at=NULL,created_at=created_at-interval '5 hours' WHERE id=$1", [p.instruction]);
+    assert.equal(await age(), 5, "not asked since: as old as the permission");
   });
 
   // ── a shared fare is charged only once everybody's share is on hold (the owner's decision of 2026-12-19) ─────────

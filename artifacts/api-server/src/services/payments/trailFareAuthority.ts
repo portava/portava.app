@@ -276,10 +276,11 @@ export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,
 }
 // `over`: the trip, the review or its terms have ended, so it cannot be taken any more. `taken`: it was, and waits for
 // somebody to settle it, because the others' shares cannot follow or because the payer's new fare waits for the refund.
+// `carrier_answered_at`: `over` goes by what the carrier last said about the terms, and this is how old that is.
 const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:name,amount,currency,linked:z.boolean(),over:z.boolean(),
   capture_started_at:z.string().nullable(),permission_ended_at:z.string().nullable(),cancel_requested_at:z.string().nullable(),
   operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
-  last_verified:z.object({at:z.string(),state:z.string()}).nullable(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
+  last_verified:z.object({at:z.string(),state:z.string()}).nullable(),carrier_answered_at:z.string(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
   share_waiting:z.boolean(),earlier_payment:earlierPayment});
 /** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
 export async function openFarePayments(after:string|null) {
