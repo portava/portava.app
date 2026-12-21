@@ -26,7 +26,7 @@ import { readFileSync, readdirSync } from "node:fs";
 // credential, no guard front door and no env at all. See the header of
 // schemaClaimResolution.ts for why it was extracted — check:guard-coverage
 // caught the earlier version of this file naming credential env vars.
-import { functionClaimKey, relationClaimKey, isMissing, type LiveSchema } from "../scripts/lib/schemaClaimResolution.js";
+import { functionClaimKey, relationClaimKey, isMissing, migrationGapAdvice, type LiveSchema } from "../scripts/lib/schemaClaimResolution.js";
 import { FOR_ALL_WITHOUT_WITH_CHECK_BASELINE } from "../scripts/rlsDispositions.js";
 import { CLIENT_GRANTS_CLOSED_BY_4399 } from "../scripts/lib/clientGrantsClosedBy4399.js";
 
@@ -611,5 +611,32 @@ describe("audit:schema ALLOWLIST — the grants 4399 took back are exactly the o
 
   it("no later file opens one of these tables again", () => {
     assert.deepEqual(files.filter((f) => f > FILE).flatMap((f) => claims(f).map((c) => `${f}: ${c}`)), []);
+  });
+});
+
+describe("migration audit guidance", () => {
+  it("counts repeated D1 claims once for advice and leaves every missing grant reportable", () => {
+    const sql = readFileSync(new URL("../migrations/4383_restore_service_grants.sql", import.meta.url), "utf8");
+    const keys = Array.from(sql.matchAll(/GRANT (SELECT|INSERT) ON TABLE public\.(\w+) TO service_role;/g),
+      ([, privilege, table]) => `grant:${table}.service_role.${privilege.toLowerCase()}`);
+    assert.equal(keys.length, 4);
+    const missing = [...keys, ...keys, keys[0]!];
+    assert.match(migrationGapAdvice(missing), /D1: 4.*Keep 4383 skipped/);
+    const live = schema([], [], { relations: new Set(keys.map(key => key.slice("grant:".length).split(".")[0]!)) });
+    for (const key of missing) {
+      assert.ok(isMissing({ kind: "grant", key, label: key }, live));
+    }
+    assert.equal(missing.length, 9);
+  });
+
+  it("does not assume a mixed history for other privileges, roles or relations", () => {
+    const advice = migrationGapAdvice([
+      "grant:recommendations.service_role.insert",
+      "grant:recommendations.authenticated.select",
+      "grant:archive.recommendations.service_role.select",
+      "column:recommendations.created_at",
+    ]);
+    assert.match(advice, /release holds/);
+    assert.doesNotMatch(advice, /4383|D1/);
   });
 });
