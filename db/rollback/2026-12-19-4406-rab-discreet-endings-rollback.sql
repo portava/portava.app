@@ -2,12 +2,14 @@
 -- Put the OLD server back first: the new one needs both tables and would send nothing about an ending.
 -- What is waiting in rab_ending_notices is lost. Nothing is sent about those endings; the bookings are right.
 -- Money that is held internally stays held: it becomes the visible review it was before 4406. From then on the
--- two people of such a booking can see a difference again. Decide the open cases first to avoid that:
+-- two people of such a booking can see a difference again, and every date of the next update that Finance set on
+-- an internal hold, an ended one too. Decide the open cases first, and clear or move those dates, to avoid that:
 --   SELECT booking_id, opened_at FROM public.rab_internal_holds WHERE released_at IS NULL;
 BEGIN;
 SET LOCAL lock_timeout='3s';
 DROP TRIGGER IF EXISTS rab_queue_ending_notice ON public.rent_buddy_bookings;
 DROP TRIGGER IF EXISTS rab_guard_internal_hold ON public.rent_buddy_booking_payments;
+DROP TRIGGER IF EXISTS rab_show_followup ON public.rab_finance_followups;
 
 UPDATE public.rab_served_segments s SET agreed_minor=NULL,reason='early_exit' FROM public.rab_internal_holds h
   WHERE h.booking_id=s.booking_id AND h.released_at IS NULL AND NOT EXISTS(SELECT FROM public.rab_segment_decisions d WHERE d.booking_id=s.booking_id);
@@ -156,6 +158,8 @@ DROP FUNCTION IF EXISTS public.rab_queue_ending_notice();
 DROP FUNCTION IF EXISTS public.rab_claim_ending_notices();
 DROP FUNCTION IF EXISTS public.rab_guard_internal_hold();
 DROP FUNCTION IF EXISTS public.rab_open_held_segment(uuid);
+DROP FUNCTION IF EXISTS public.rab_show_followup();
+DROP FUNCTION IF EXISTS public.rab_case_is_visible(uuid);
 DROP TABLE IF EXISTS public.rab_ending_notices;
 DROP TABLE IF EXISTS public.rab_internal_holds;
 COMMIT;

@@ -22,6 +22,11 @@
  * too. So each story is compared twice, at once and after the 15 minutes, with and
  * without a service plan, before and after the booked time is over. The 15 minutes
  * are read from the row the database wrote and then shortened in the database.
+ *
+ * What happens to the money later is part of a story too: a date that Finance sets
+ * while only Finance can see the case, then a cash report or a bank dispute that
+ * both people see. An administrator can be one of the two, and is then answered
+ * like the other person and not like Finance.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -33,8 +38,11 @@ import express from "express";
 import pg from "pg";
 import { specAliasRewrite } from "../../lib/specAliasRewrite.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
-import { sendDueEndingNotices } from "../../lib/rentBuddyEndingNotices.js";
+import { _setTestFetch } from "../../lib/push.js";
+import { PushRetryQueue } from "../../lib/pushRetryQueue.js";
+import { sendDueEndingNotices, tickOnce } from "../../lib/rentBuddyEndingNotices.js";
 import { runBuddyRequestSweep } from "../../lib/rentBuddyRequestSweeper.js";
+import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.js";
 import { planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.js";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, rows, scalar, seedUser } from "./localDb.js";
@@ -74,6 +82,8 @@ let writes: Array<[string, string]> = [];
 const people: Record<string, string> = {};
 /** The switches that this process reads as "on". The stored ones belong to every suite and are not touched. */
 const switchedOn = new Set(["eq.rent_buddy_enabled"]);
+/** What the routes wrote into the log as an error. */
+const logged: Array<{ fields: Row; text: string }> = [];
 /** The three people of the story that is being told. */
 let ours: string[] = [];
 const realFetch = globalThis.fetch;
@@ -122,9 +132,11 @@ before(async () => {
   reads = [...new Set(reads)];
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
+  app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error(fields: Row, text: string) { logged.push({ fields, text }); }, debug() {} }; next(); });
   app.use(specAliasRewrite);
   app.use("/api", api);
+  // Behind specAliasRewrite the payout routes cannot be reached at their own address (found here, not changed), so they get one of their own.
+  app.use("/payments", (await import("../../routes/rentABuddyPayments.js")).createRentABuddyPaymentsRouter());
   app.use((_err: any, _req: any, res: any, _next: any) => { res.status(500).json({ error: "threw" }); });
   server = createServer(app);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -178,8 +190,8 @@ async function call(who: string | null, method: string, path: string, body?: unk
   return { status: res.status, text: await res.text() };
 }
 
-/** `plan`: the booking is a date of a service plan. `over`: its three booked hours are over. */
-interface Shape { plan?: boolean; over?: boolean; more?: string }
+/** `plan`: the booking is a date of a service plan. `over`: its three booked hours are over. `later`: what happens after the first 15 minutes; `secret`: the money is held where only Finance sees it. */
+interface Shape { plan?: boolean; over?: boolean; more?: string; later?: Array<[string, (w: World, secret: boolean) => unknown]> }
 async function makeWorld({ plan, over, more }: Shape = {}): Promise<World> {
   const traveler = seedUser("exittraveler"), buddy = seedUser("exitbuddy"), stranger = seedUser("exitstranger");
   const profile = randomUUID(), booking = randomUUID(), city = `Testville${booking.slice(0, 8)}`;
@@ -206,6 +218,18 @@ async function makeWorld({ plan, over, more }: Shape = {}): Promise<World> {
   for (const who of [traveler, buddy, stranger]) await call(who, "GET", "/api/me/preferences");
   return world;
 }
+
+/** A card payment of the whole price, with the Buddy as its recipient. Answers its id. */
+function paid(w: World): string {
+  exec(`SET LOCAL session_replication_role = replica;
+    INSERT INTO public.payment_parties(kind,profile_id) SELECT 'user','${w.buddy}' WHERE NOT EXISTS(SELECT FROM public.payment_parties WHERE profile_id='${w.buddy}');
+    INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
+      commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
+    SELECT gen_random_uuid(),'${w.booking}',1,'stripe','${w.booking}','acct_${w.booking}',id,'direct','succeeded','USD',6000,6000,0,0,0,600,0,0,1000,'fixture','none','PT','PT',6000 FROM public.payment_parties WHERE profile_id='${w.buddy}'`, { single: true });
+  return rows<Row>(`SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id='${w.booking}'`)[0]!.id as string;
+}
+/** Finance, who is `w.stranger` here, says when it will look at the booking again. */
+const dated = (w: World, days: number) => exec(`SELECT public.rab_finance_followup('${w.stranger}','${w.booking}',now()+interval '${days} days')`);
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const TIME = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)?/g;
@@ -321,6 +345,13 @@ async function story(ender: Person, signals: string[], ending: "complete" | "saf
   seen["sent at once"] = { notices: noticesOf(other).join(), messages: messagesIn(w).join(), waiting: JSON.stringify(waiting(w).map((n) => [n.ended_status, n.from_session, Math.abs(n.after_s - 900) <= 5])) };
   await waited(w);
   seen["sent after 15 minutes"] = { notices: noticesOf(other).join(), messages: messagesIn(w).join(), waiting: JSON.stringify(waiting(w)) };
+  for (const [what, happens] of shape.later ?? []) {
+    await happens(w, ending !== "complete");
+    await quiet();
+    seen[`the other person, ${what}`] = await everythingReadBy(w, other, [me]);
+    const mine = await call(me, "GET", on("segment-settlement")); // the same account of the money for both
+    seen[`the person who ended it, ${what}`] = { "segment-settlement": even(w, `${mine.status} ${mine.text}`) };
+  }
   seen["the other person"] = await everythingReadBy(w, other, [me]);
   seen["a stranger"] = await everythingReadBy(w, w.stranger, both);
   seen["a signed-out visitor"] = await everythingReadBy(w, null, both);
@@ -403,6 +434,57 @@ describe("a session ended through the safety exit, and one completed normally", 
       }
     });
   }
+
+  // The low finding of the review (a bank dispute after the hold) and the medium one (a cash report during it).
+  const cash = async (w: World) => {
+    const r = await call(w.buddy, "POST", `/api/rent-a-buddy/bookings/${w.booking}/cash-reports`, { transferId: randomUUID(), revision: 1, amountMinor: 1000, currency: "USD", direction: "to_buddy" });
+    assert.equal(r.status, 200, r.text);
+  };
+  const disputed = (w: World) => exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_booking_payments SET state='disputed' WHERE booking_id='${w.booking}'`, { single: true });
+  const secretly = (w: World, secret: boolean) => { if (secret) { dated(w, 2); assert.equal(hold(w)!.released_at, null); } };
+  const hold = (w: World) => rows<Row>(`SELECT released_at, shown_update FROM public.rab_internal_holds WHERE booking_id='${w.booking}'`)[0];
+  for (const [name, first, happens] of [
+    ["a cash report while Finance holds the money", secretly, cash],
+    ["a bank dispute while Finance holds the money", secretly, disputed],
+    ["a bank dispute after Finance let the money go", (w: World, secret: boolean) => {
+      secretly(w, secret);
+      if (secret) exec(`SELECT public.rab_decide_segment('${w.stranger}','${w.booking}',6000,'in order')`);
+    }, disputed],
+  ] as const) {
+    it(`${name}: both people see only a date that was set for it`, async () => {
+      const shape: Shape = { plan: true, over: true, later: [
+        ["after Finance looked at it", (w, secret) => { paid(w); return first(w, secret); }],
+        ["after they could see a case", happens],
+        ["after Finance set a date for it", (w) => dated(w, 3)],
+        ["after Finance moved the date", (w) => dated(w, 4)],
+      ] };
+      const usual = await story("traveler", [], "complete", shape);
+      const date = (when: string) => /"nextUpdate":("<time>"|null)/.exec(usual[`the other person, ${when}`]!["/api/rent-a-buddy/bookings/<booking>/segment-settlement"]!)?.[1];
+      assert.deepEqual([date("after Finance looked at it"), date("after they could see a case"), date("after Finance set a date for it"), date("after Finance moved the date")], ["null", "null", '"<time>"', '"<time>"']);
+      assert.deepEqual(differences(usual, await story("traveler", ["safety/feel-unsafe"], "safety/end-early", shape)), []);
+    });
+  }
+
+  it("the date itself: the one set for the case, never an earlier one, also when Finance lowers the amount", async () => {
+    const date = (w: World) => rows<Row>(`SELECT round(extract(epoch FROM (public.rab_party_segment_status('${w.booking}')->>'nextUpdate')::timestamptz-now())/86400)::int AS days`)[0]!.days;
+    const exited = async () => {
+      const w = await makeWorld({ plan: true, over: true });
+      assert.equal((await call(w.traveler, "POST", `/api/rent-a-buddy/bookings/${w.booking}/safety/end-early`, {})).status, 200);
+      await quiet();
+      return w;
+    };
+    const w = await exited();
+    dated(w, 2); assert.equal(date(w), null);
+    await cash(w); assert.equal(date(w), null);
+    dated(w, 3); assert.equal(date(w), 3);
+    forget(w);
+    const lowered = await exited();
+    dated(lowered, 2);
+    exec(`SELECT public.rab_decide_segment('${lowered.stranger}','${lowered.booking}',4000,'less')`);
+    assert.equal(date(lowered), null, "set when only Finance could see the case");
+    dated(lowered, 5); assert.equal(date(lowered), 5);
+    forget(lowered);
+  });
 
   it("a night out after which both stay in touch: nobody else can tell either", async () => {
     const more = "category='nightlife', stay_connected_traveler=true, stay_connected_buddy=true";
@@ -499,7 +581,7 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     const wait = (w: World, reached: string, fromSession: boolean) => {
       const [row, ...more] = rows<Row>(`SELECT n.*, extract(epoch FROM n.available_at-b.updated_at)::float8 AS wait_s FROM public.rab_ending_notices n JOIN public.rent_buddy_bookings b ON b.id=n.booking_id WHERE b.id='${w.booking}'`);
       assert.deepEqual([more.length, row?.ended_status, row?.from_session], [0, reached, fromSession]);
-      assert.deepEqual(Object.keys(row!).sort(), ["available_at", "booking_id", "ended_status", "from_session", "id", "lease", "wait_s"], "the row has nowhere to say how it ended");
+      assert.deepEqual(Object.keys(row!).sort(), ["attempts", "available_at", "booking_id", "ended_status", "from_session", "id", "lease", "told", "wait_s"], "the row has nowhere to say how it ended");
       waits.push(row!.wait_s);
     };
     for (const [who, how] of [["traveler", "complete"], ["traveler", "safety/end-early"], ["buddy", "complete"], ["buddy", "safety/end-early"]] as const) {
@@ -547,6 +629,7 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
     assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 0, failed: 1 });
     assert.deepEqual([told(w).buddy, told(w).chat.length, waiting(w).length], [[], 2, 1], "the chat was written, the notice was not, and the row is still there");
+    assert.equal(inInbox(w), 2, "the chat is filed away when everything else is done");
     refuse = false;
     assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 0, failed: 0 }, "the row is leased for two minutes");
     exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
@@ -597,14 +680,9 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     const lastMonth = new Date(Date.now() - 32 * 86_400_000).toISOString();
     const ended = async (how: string) => {
       const w = await makeWorld({ plan: true, over: true });
-      exec(`SET LOCAL session_replication_role = replica;
-        INSERT INTO public.payment_parties(kind,profile_id) SELECT 'user','${w.buddy}' WHERE NOT EXISTS(SELECT FROM public.payment_parties WHERE profile_id='${w.buddy}');
-        INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
-          commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
-        SELECT gen_random_uuid(),'${w.booking}',1,'stripe','${w.booking}','acct_${w.booking}',id,'direct','succeeded','USD',6000,6000,0,0,0,600,0,0,1000,'fixture','none','PT','PT',6000 FROM public.payment_parties WHERE profile_id='${w.buddy}'`, { single: true });
+      const payment = paid(w);
       await press(w, "traveler", how);
       exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET completed_at='${lastMonth}',dispute_window_expires_at='${lastMonth}' WHERE id='${w.booking}'`, { single: true });
-      const payment = rows<Row>(`SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id='${w.booking}'`)[0]!.id as string;
       const plan = async () => {
         const deps = { store, now: () => new Date(), newId: randomUUID, personVerified: async () => "verified",
           provider: { id: "stripe", validateRecipient: async (ref: string) => ({ status: "ok", value: { recipientRef: ref, onboarding: "verified", payoutsEnabled: true } }) } };
@@ -640,4 +718,362 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     assert.deepEqual([theirs.dueMinor, theirs.refundDueMinor], [4000, 2000]);
     gone(lowered.w);
   });
+});
+
+describe("an administrator who is one of the two people", { skip }, () => {
+  const admins: string[] = [];
+  const administrator = (id: string) => { exec(`SET LOCAL session_replication_role = replica; UPDATE public.profiles SET role='admin' WHERE id='${id}'`, { single: true }); admins.push(id); };
+  /** The only administrators this process sees: the other suites leave theirs behind on the same database. */
+  let active: string[] = [];
+  const onlyThese = ({ method, target, params }: { method: string; target: string; params: URLSearchParams }) =>
+    method === "GET" && target === "profiles" && params.get("role") === "eq.admin"
+      ? { status: 200, body: active.map((id) => ({ id, account_status: "active", user_account_states: [] })) } : null;
+  before(() => { if (HAVE_DB) bridge.faults.push(onlyThese); });
+  after(() => {
+    if (!HAVE_DB) return;
+    bridge.faults.splice(bridge.faults.indexOf(onlyThese), 1);
+    exec(`SET LOCAL session_replication_role = replica; UPDATE public.profiles SET role='user' WHERE id IN (${admins.map((a) => `'${a}'`).join(",")})`, { single: true });
+  });
+
+  const lastMonth = new Date(Date.now() - 32 * 86_400_000).toISOString();
+  const base = "/api/rent-a-buddy/admin/segment-settlements";
+  /** A paid session of last month that the other person ended, and who the administrator is. */
+  async function session(side: Person, how: "complete" | "safety/end-early"): Promise<{ w: World; payment: string; admin: string }> {
+    const w = await makeWorld({ plan: true, over: true });
+    const payment = paid(w);
+    const ended = await call(side === "buddy" ? w.traveler : w.buddy, "POST", `/api/rent-a-buddy/bookings/${w.booking}/${how}`, {});
+    assert.equal(ended.status, 200, ended.text);
+    await quiet();
+    exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET completed_at='${lastMonth}',dispute_window_expires_at='${lastMonth}' WHERE id='${w.booking}'`, { single: true });
+    administrator(w[side]);
+    return { w, payment, admin: w[side] };
+  }
+  /** What Finance's screens say to this administrator about this booking. */
+  async function asked({ w, payment }: { w: World; payment: string }, who: string) {
+    const list = await call(who, "GET", base);
+    assert.equal(list.status, 200, list.text);
+    const plan = await call(who, "POST", "/payments/admin/rent-a-buddy/payouts/plan", { period: lastMonth.slice(0, 7) });
+    assert.equal(plan.status, 200, plan.text);
+    const steps: string[] = [];
+    for (const [method, path, sent] of [
+      ["GET", "/evidence", undefined], ["POST", "/followup", { nextUpdate: new Date(Date.now() + 86_400_000).toISOString() }],
+      ["POST", "/payout-responsibility", { paymentId: payment, payoutId: randomUUID(), revision: 1, disposition: "unresolved", reference: "seen" }],
+      ["POST", "", { dueMinor: 6000, reference: "in order" }],
+    ] as const) {
+      const r = await call(who, method, `${base}/${w.booking}${path}`, sent);
+      steps.push(even(w, `${method} ${path} ${r.status} ${r.text}`));
+    }
+    return {
+      listed: (JSON.parse(list.text) as Row[]).filter((c) => c.id === w.booking).map((c) => c.internal_hold),
+      unpaid: (JSON.parse(plan.text).ineligible as Row[]).filter((i) => i.paymentId === payment).map((i) => i.reason),
+      steps,
+    };
+  }
+  const open = (w: World) => rows(`SELECT 1 FROM public.rab_internal_holds WHERE booking_id='${w.booking}' AND released_at IS NULL`).length;
+
+  for (const side of ["buddy", "traveler"] as const) {
+    it(`as the ${side}: the hold is nowhere, and it cannot be released; a colleague sees it and decides`, async () => {
+      const usual = await session(side, "complete");
+      active = [usual.admin];
+      const ordinary = await asked(usual, usual.admin);
+      assert.deepEqual([ordinary.listed, ordinary.unpaid], [[], []]);
+      assert.deepEqual(ordinary.steps.map((s) => / 404 /.test(s)), [true, true, true, true], "also where Finance has no case: a 404 only for a case would be the sign");
+      forget(usual.w);
+
+      const exit = await session(side, "safety/end-early");
+      const colleague = seedUser("exitcolleague");
+      people[colleague] = colleague;
+      administrator(colleague);
+      active = [exit.admin, colleague];
+      assert.deepEqual(await asked(exit, exit.admin), ordinary);
+      assert.equal(open(exit.w), 1, "still held");
+      assert.deepEqual(rows(`SELECT 1 FROM public.rab_finance_followups WHERE booking_id='${exit.w.booking}'`), []);
+
+      const theirs = await asked(exit, colleague);
+      assert.deepEqual([theirs.listed, theirs.unpaid], [[true], ["segment_settlement_review"]]);
+      assert.match(theirs.steps[0]!, /^GET \/evidence 200 /);
+      assert.match(theirs.steps[1]!, /followup 200 /);
+      assert.match(theirs.steps[3]!, / 200 .*"state":"released"/);
+      assert.equal(open(exit.w), 0);
+      forget(exit.w);
+      exec(`DELETE FROM auth.users WHERE id='${colleague}'`);
+    });
+  }
+
+  it("when nobody else is an administrator, the log and the screen say the same with and without a case", async () => {
+    const said = async (how: "complete" | "safety/end-early") => {
+      const { w, admin } = await session("buddy", how);
+      active = [admin];
+      logged.length = 0;
+      await call(admin, "GET", base);
+      await quiet();
+      const readers = await call(admin, "GET", `${base}/readers`);
+      const log = logged.map((l) => [l.text, even(w, JSON.stringify(l.fields))]);
+      forget(w);
+      return { log, readers: `${readers.status} ${readers.text}` };
+    };
+    const ordinary = await said("complete");
+    assert.equal(ordinary.log.length, 1);
+    assert.match(ordinary.log[0]![0]!, /ONLY active administrator/);
+    assert.equal(ordinary.readers, '200 {"otherAdministrator":false}');
+    assert.deepEqual(await said("safety/end-early"), ordinary);
+    // With a colleague there is nothing to say.
+    const { w, admin } = await session("buddy", "safety/end-early");
+    active = [admin, randomUUID()];
+    logged.length = 0;
+    await call(admin, "GET", base);
+    await quiet();
+    assert.deepEqual([logged.length, (await call(admin, "GET", `${base}/readers`)).text], [0, '{"otherAdministrator":true}']);
+    forget(w);
+  });
+
+  it("when the administrator's own bookings cannot be read, nothing is shown, planned or decided", async () => {
+    const exit = await session("buddy", "safety/end-early");
+    active = [exit.admin];
+    const broken = ({ method, target, params }: { method: string; target: string; params: URLSearchParams }) =>
+      method === "GET" && target === "rent_buddy_bookings" && params.get("select") === "id,traveler_id,group_lead_id,buddy_id" ? { status: 500, body: { code: "57014", message: "too slow" } } : null;
+    bridge.faults.push(broken);
+    try {
+      for (const [method, path, sent] of [["GET", base], ["GET", `${base}/${exit.w.booking}/evidence`], ["POST", `${base}/${exit.w.booking}`, { dueMinor: 6000, reference: "in order" }],
+        ["POST", "/payments/admin/rent-a-buddy/payouts/plan", { period: lastMonth.slice(0, 7) }], ["POST", "/payments/admin/rent-a-buddy/payouts/execute", { payoutIds: [randomUUID()] }]] as const) {
+        const r = await call(exit.admin, method, path, sent);
+        assert.equal(r.status, 500, `${path} ${r.text}`);
+        assert.doesNotMatch(r.text, new RegExp(`internal_hold|${exit.payment}`));
+      }
+      assert.equal(open(exit.w), 1);
+    } finally { bridge.faults.splice(bridge.faults.indexOf(broken), 1); }
+    forget(exit.w);
+  });
+});
+
+describe("the protections around an ending", { skip }, () => {
+  const on = (w: World, p: string) => `/api/rent-a-buddy/bookings/${w.booking}/${p}`;
+  const press = async (w: World, who: Person, what: string, sent: unknown = {}) => {
+    const r = await call(w[who], "POST", on(w, what), sent);
+    assert.equal(r.status, 200, `${what}: ${r.text}`);
+    await quiet();
+  };
+  const due = (w: World) => exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id='${w.booking}'`);
+  const notices = (userId: string, type: string) => noticesOf(userId).filter((n) => n === type).length;
+  const DONE = "rent_buddy.booking_completed";
+  /** While this is on, nothing can be written into a chat. */
+  const chatBroken = ({ method, target }: { method: string; target: string }) => (method === "POST" && target === "messages" ? { status: 500, body: { code: "57P01", message: "no chat today" } } : null);
+  const without = async (fault: typeof chatBroken, body: () => Promise<void>) => { bridge.faults.push(fault as any); try { await body(); } finally { bridge.faults.splice(bridge.faults.indexOf(fault as any), 1); } };
+
+  it("a chat that cannot be written does not hold back the notice, and is tried again alone", async () => {
+    const w = await makeWorld();
+    await press(w, "traveler", "safety/end-early");
+    due(w);
+    await without(chatBroken, async () => assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 0, failed: 1 }));
+    assert.deepEqual([notices(w.buddy, DONE), messagesIn(w), waiting(w).map((n) => [n.told, n.attempts])], [1, [], [[true, 1]]]);
+    // The Buddy has thrown the notice away meanwhile: only a row that remembers keeps it from coming back.
+    exec(`DELETE FROM public.notifications WHERE user_id='${w.buddy}'`);
+    due(w);
+    assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 1, failed: 0 });
+    await quiet();
+    assert.deepEqual([notices(w.buddy, DONE), messagesIn(w), waiting(w)], [0, ["rent_buddy_completed", "booking_status_completed"], []]);
+    assert.equal(rows(`SELECT 1 FROM public.message_thread_members WHERE thread_id='${w.thread}' AND archived_at IS NULL`).length, 0);
+    forget(w);
+  });
+
+  it("a chat that no longer exists is no chat", async () => {
+    const w = await makeWorld();
+    await press(w, "traveler", "complete");
+    exec(`DELETE FROM public.message_threads WHERE id='${w.thread}'`);
+    assert.equal(rows(`SELECT 1 FROM public.rent_buddy_bookings WHERE id='${w.booking}' AND telegraph_thread_id='${w.thread}'`).length, 1, "the booking still names it");
+    due(w);
+    assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 1, failed: 0 });
+    assert.deepEqual([notices(w.buddy, DONE), waiting(w)], [1, []]);
+    forget(w);
+  });
+
+  it("a row that keeps failing waits longer each time, is counted on the health page, and starts afresh with a new ending", async () => {
+    const w = await makeWorld();
+    const health = async () => (JSON.parse((await call(null, "GET", "/api/healthz/schedulers")).text) as Row);
+    const job = async () => ((await health()).jobs as Row[]).find((j) => j.job === "rentBuddyEndingNotices")!;
+    await press(w, "traveler", "complete");
+    const waits: number[] = [];
+    await without(chatBroken, async () => {
+      for (let n = 0; n < 11; n++) {
+        due(w);
+        assert.equal((await sendDueEndingNotices(bridge.client)).failed, 1);
+        waits.push(Math.round(Number(scalar(`SELECT extract(epoch FROM available_at-now())/60 FROM public.rab_ending_notices WHERE booking_id='${w.booking}'`))));
+        if (n === 1) { await tickOnce(); assert.match((await job()).detail, /^0 bookings/, "two failures are passing trouble"); }
+      }
+      await tickOnce(); // nothing is due: the pass itself is fine
+    });
+    assert.deepEqual(waits, [2, 4, 8, 16, 32, 64, 128, 256, 360, 360, 360]);
+    assert.equal(notices(w.buddy, DONE), 1);
+    // The look that counts comes once a minute; the route is asked as a signed-out visitor.
+    for (let n = 0; n < 12; n++) await tickOnce();
+    const sick = await job();
+    assert.deepEqual([sick.status, sick.consecutiveFailures], ["failing", 0]);
+    assert.match(sick.detail, /^1 bookings whose follow-up after the end keeps failing/);
+    assert.doesNotMatch(JSON.stringify(sick), new RegExp(`${w.booking}|${w.traveler}|${w.buddy}|safety`));
+    // The same booking ends once more: a new row in every respect.
+    exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id='${w.booking}'`, { single: true });
+    exec(`UPDATE public.rent_buddy_bookings SET status='completed' WHERE id='${w.booking}'`);
+    assert.deepEqual(waiting(w).map((n) => [n.attempts, n.told]), [[0, false]]);
+    due(w);
+    assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 1, failed: 0 });
+    for (let n = 0; n < 12; n++) await tickOnce();
+    assert.deepEqual([(await job()).status, messagesIn(w).length], ["healthy", 2]);
+    forget(w);
+  });
+
+  it("a handoff sends nothing about an ending: the session goes on with somebody else", async () => {
+    for (const [change, expected] of [["rab_assignment_ended_at=now()", 0], ["rab_assignment_ended_at=NULL", 1]] as const) {
+      const w = await makeWorld();
+      exec(`UPDATE public.rent_buddy_bookings SET status='completed',completed_at=now(),${change} WHERE id='${w.booking}'`);
+      assert.equal(waiting(w).length, expected, change);
+      forget(w);
+    }
+  });
+
+  it("the trip entry changes 15 minutes after an ending, whichever it was, and at once after a dispute", async () => {
+    const after = async (end: (w: World) => Promise<unknown> | void) => {
+      const w = await makeWorld({ plan: true });
+      exec(`SET LOCAL session_replication_role = replica; INSERT INTO public.rab_trip_projections(request_id,offer_id,trip_id,generation,active,pending,retry_at) VALUES('${w.booking}','${w.booking}','${randomUUID()}',1,true,false,'2000-01-01')`, { single: true });
+      await end(w);
+      const [row] = rows<Row>(`SELECT p.pending, extract(epoch FROM p.retry_at-b.updated_at)::int AS wait FROM public.rab_trip_projections p JOIN public.rent_buddy_bookings b ON b.id=p.offer_id WHERE p.offer_id='${w.booking}'`);
+      exec(`DELETE FROM public.rab_trip_projections WHERE offer_id='${w.booking}'`);
+      forget(w);
+      return [row!.pending, Math.round(row!.wait / 60)];
+    };
+    for (const how of ["complete", "safety/end-early"]) assert.deepEqual(await after((w) => press(w, "traveler", how)), [true, 15], how);
+    assert.deepEqual(await after((w) => { exec(`UPDATE public.rent_buddy_bookings SET status='disputed',updated_at=now() WHERE id='${w.booking}'`); }), [true, 0]);
+  });
+
+  it("a hold with a tax or a commission credit is not let go silently, though the amount is the agreed one", async () => {
+    for (const [tax, commission, state] of [[0, 0, "released"], [100, 0, "open"], [0, 100, "open"]] as const) {
+      const w = await makeWorld({ plan: true, over: true });
+      const payment = paid(w);
+      await press(w, "traveler", "safety/end-early");
+      exec(`SET LOCAL session_replication_role = replica; INSERT INTO public.rab_segment_correction_terms(booking_id,payment_id,actor,reference,delivered_ids,tax_credit_minor,commission_credit_minor,tax_reference)
+        VALUES('${w.booking}','${payment}','${w.stranger}','credit','{}',${tax},${commission},'receipt')`, { single: true });
+      const said = rows<Row>(`SELECT public.rab_decide_segment('${w.stranger}','${w.booking}',6000,'credit') AS s`)[0]!.s as Row;
+      const [now] = rows<Row>(`SELECT b.rab_settlement_hold AS shown, EXISTS(SELECT FROM public.rab_segment_decisions d WHERE d.booking_id=b.id) AS decided FROM public.rent_buddy_bookings b WHERE b.id='${w.booking}'`);
+      assert.deepEqual([said.state === "released", now!.decided], state === "released" ? [true, false] : [false, true], `tax ${tax}, commission ${commission}: ${JSON.stringify(said)}`);
+      exec(`SET LOCAL session_replication_role = replica; DELETE FROM public.rab_segment_correction_terms WHERE booking_id='${w.booking}'`, { single: true });
+      forget(w);
+    }
+  });
+
+  it("with stamps switched on in the database, the notice about a stamp waits 15 minutes as well", async () => {
+    // Here the stored switch is used, not the one this process pretends: it is put back as it was.
+    const was = rows<Row>("SELECT enabled FROM public.feature_flags WHERE flag='stamp_system_v2_enabled'")[0];
+    exec("INSERT INTO public.feature_flags(flag,enabled) VALUES('stamp_system_v2_enabled',true) ON CONFLICT (flag) DO UPDATE SET enabled=true");
+    try {
+      const seen: unknown[] = [];
+      for (const how of ["complete", "safety/end-early"]) {
+        const w = await makeWorld({ more: "category='nightlife'" });
+        await press(w, "traveler", how);
+        const stamped = rows<{ user_id: string }>(`SELECT DISTINCT user_id::text FROM public.user_stamps WHERE source_type='rent_buddy' AND source_id='${w.booking}'`).map((r) => r.user_id);
+        assert.ok(stamped.length > 0, "the stamp itself is there at once");
+        const told = () => [w.traveler, w.buddy].map((p) => notices(p, "passport.stamp_earned"));
+        assert.deepEqual(told(), [0, 0], how);
+        await waited(w);
+        assert.deepEqual(told(), [w.traveler, w.buddy].map((p) => Number(stamped.includes(p))), how);
+        seen.push(even(w, JSON.stringify(rows(`SELECT title, body, metadata FROM public.notifications WHERE user_id IN ('${w.traveler}','${w.buddy}') AND event_type='passport.stamp_earned' ORDER BY body, title`))));
+        forget(w);
+      }
+      assert.equal(seen[0], seen[1]);
+    } finally {
+      exec(was ? `UPDATE public.feature_flags SET enabled=${was.enabled} WHERE flag='stamp_system_v2_enabled'` : "DELETE FROM public.feature_flags WHERE flag='stamp_system_v2_enabled'");
+    }
+  });
+
+  it("one push: not before the 15 minutes, not refused as too old after many hours, not again by the recovery or after a retry", async () => {
+    const pushes: Row[] = [];
+    let refuse = 0;
+    _setTestFetch((async (_url: string, init: { body: string }) => {
+      if (refuse > 0) { refuse--; return new Response("{}", { status: 503 }); }
+      const sent = JSON.parse(init.body) as Row[];
+      pushes.push(...sent);
+      return new Response(JSON.stringify({ data: sent.map(() => ({ status: "ok", id: randomUUID() })) }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch);
+    try {
+      for (const how of ["complete", "safety/end-early"]) for (const refused of [0, 1]) {
+        const w = await makeWorld(), name = `${how}, refused ${refused}`;
+        exec(`INSERT INTO public.notification_devices(user_id,push_token) VALUES('${w.buddy}','ExponentPushToken[${w.buddy}]')`);
+        const mine = () => pushes.filter((p) => p.to === `ExponentPushToken[${w.buddy}]`);
+        const recover = async () => { await recoverNotificationDispatches(bridge.client); await new PushRetryQueue(bridge.client).processQueue(); await quiet(); };
+        await press(w, "traveler", how);
+        await recover();
+        assert.deepEqual([mine().length, noticesOf(w.buddy)], [0, []], `${name}: the recovery finds nothing before the time`);
+        // The session ended nine hours ago and the server was down until now: longer than any push is kept.
+        exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET completed_at=completed_at-interval '9 hours' WHERE id='${w.booking}'`, { single: true });
+        exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '9 hours' WHERE booking_id='${w.booking}'`);
+        refuse = refused;
+        assert.deepEqual(await sendDueEndingNotices(bridge.client), { handled: 1, failed: 0 });
+        await quiet();
+        assert.equal(mine().length, refused ? 0 : 1, name);
+        exec(`UPDATE public.push_retry_queue SET next_retry_at=now()-interval '1 second' WHERE user_id='${w.buddy}'`);
+        for (let n = 0; n < 3; n++) await recover();
+        assert.equal(mine().length, 1, `${name}: ${JSON.stringify(rows(`SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${w.buddy}'`))}`);
+        assert.equal(noticesOf(w.buddy).filter((n) => n === DONE).length, 1);
+        assert.deepEqual(rows(`SELECT 1 FROM public.notification_dispatch_pending WHERE recipient_id='${w.buddy}'`), []);
+        forget(w);
+      }
+    } finally { _setTestFetch(null); }
+  });
+});
+
+describe("the chat of a service plan after it ended", { skip }, () => {
+  const on = (w: World, p: string) => `/api/rent-a-buddy/bookings/${w.booking}/${p}`;
+  const CHAT = "telegraph.message";
+  /** What one person can do with the chat, as status codes. */
+  async function can(w: World, who: string, other: string) {
+    const inbox = JSON.parse((await call(who, "GET", "/api/me/threads")).text).threads as Row[];
+    const before = noticesOf(other).filter((n) => n === CHAT).length;
+    const text = `hello ${randomUUID()}`;
+    const button = (await call(who, "POST", on(w, "thread"))).status;
+    const wrote = (await call(who, "POST", `/api/threads/${w.thread}/messages`, { body: text })).status;
+    await quiet();
+    const read = await call(who, "GET", `/api/threads/${w.thread}/messages`);
+    return {
+      inbox: inbox.some((t) => t.id === w.thread), button, wrote, read: read.status, sees: read.text.includes(text),
+      othersNotices: noticesOf(other).filter((n) => n === CHAT).length - before,
+      othersPage: (await call(other, "GET", `/api/threads/${w.thread}/messages`)).text.includes(text),
+    };
+  }
+  const IN = { inbox: true, button: 200, wrote: 201, read: 200, sees: true };
+  const OUT = { inbox: false, button: 409, wrote: 403, read: 403, sees: false, othersNotices: 0, othersPage: false };
+
+  for (const ender of ["traveler", "buddy"] as const) for (const over of [false, true]) {
+    it(`ended by the ${ender} ${over ? "after" : "before"} the booked time: the same chat after both endings`, async () => {
+      const seen: unknown[] = [];
+      for (const how of ["complete", "safety/end-early"]) {
+        const w = await makeWorld({ plan: true, over });
+        const ended = await call(w[ender], "POST", on(w, how), {});
+        assert.equal(ended.status, 200, ended.text);
+        await quiet();
+        const at: Row = {};
+        for (const when of ["at once", "after 15 minutes"]) {
+          if (when !== "at once") await waited(w);
+          exec(`DELETE FROM public.notifications WHERE user_id IN ('${w.traveler}','${w.buddy}') AND event_type='${CHAT}'`); // several messages become one notice
+          at[`${when}: buddy`] = await can(w, w.buddy, w.traveler);
+          at[`${when}: traveler`] = await can(w, w.traveler, w.buddy);
+        }
+        for (const person of ["traveler", "buddy"] as const) {
+          const left = (await call(w[person], "POST", `/api/threads/${w.thread}/leave`)).status;
+          const while_ = (await call(w[person], "GET", `/api/threads/${w.thread}/messages`)).status;
+          const back = (await call(w[person], "POST", on(w, "thread"))).status;
+          const again = (await call(w[person], "GET", `/api/threads/${w.thread}/messages`)).status;
+          at[`${person} leaves and comes back`] = [left, while_, back, again];
+        }
+        seen.push(at);
+        forget(w);
+      }
+      const [ordinary, safety] = seen as [Row, Row];
+      assert.deepEqual(safety, ordinary);
+      // And what it is: after the booked time nobody is put out. Before it the Buddy is, and the booking opens the
+      // chat for nobody any more, after every ending.
+      for (const when of ["at once", "after 15 minutes"]) {
+        assert.deepEqual(ordinary[`${when}: buddy`], over ? { ...IN, othersNotices: 1, othersPage: true } : OUT, when);
+        assert.deepEqual(ordinary[`${when}: traveler`], { ...IN, button: over ? 200 : 409, othersNotices: over ? 1 : 0, othersPage: over }, when);
+      }
+      for (const person of ["traveler", "buddy"]) assert.deepEqual(ordinary[`${person} leaves and comes back`], over ? [200, 403, 200, 200] : [200, 403, 409, 403], person);
+    });
+  }
 });

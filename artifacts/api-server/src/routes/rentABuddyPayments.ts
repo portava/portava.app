@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireIdempotencyKey, requireUser, sendError } from "../lib/http.js";
 import { createHash } from "node:crypto";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { ownBookingsOr500 } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkBookingParties } from "../lib/rentBuddyIdentityEligibility.js";
 import { readCurrentIdentityVerification } from "../services/identityVerification/currentVerification.js";
@@ -210,8 +210,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
   router.post("/admin/rent-a-buddy/payouts/plan", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    const period = typeof req.body?.period === "string" ? req.body.period : "";
-    send(res, await planMonthlyPayouts(makeDeps(admin.sc), payoutPolicyFromEnv(), period));
+    const period = typeof req.body?.period === "string" ? req.body.period : ""; const own = await ownBookingsOr500(req, res, admin.sc, admin.userId); if (!own) return;
+    send(res, await planMonthlyPayouts(makeDeps(admin.sc), payoutPolicyFromEnv(), period, own));
   }));
 
   router.post("/admin/rent-a-buddy/payouts/execute", asyncHandler(async (req, res) => {
@@ -219,7 +219,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!admin) return;
     const ids = Array.isArray(req.body?.payoutIds) ? req.body.payoutIds.filter((x: unknown) => typeof x === "string" && UUIDISH.test(x)) : [];
     if (ids.length === 0 || ids.length > 500) return sendError(res, "invalid_payload", "payoutIds must be 1..500 ids");
-    send(res, await executePlannedPayouts(makeDeps(admin.sc), ids));
+    const own = await ownBookingsOr500(req, res, admin.sc, admin.userId); if (own) send(res, await executePlannedPayouts(makeDeps(admin.sc), ids, own));
   }));
 
   router.post("/admin/rent-a-buddy/payouts/:payoutId/resolve-payout", asyncHandler(async (req, res) => {

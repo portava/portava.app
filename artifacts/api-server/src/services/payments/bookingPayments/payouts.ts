@@ -208,8 +208,8 @@ async function payoutEligibilityRefusal(
   return null;
 }
 
-/** PLAN the payouts for a period. Admin-triggered; idempotent per (recipient account, period, currency). */
-export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutPolicy, period: string): Promise<SliceOutcome> {
+/** PLAN the payouts for a period. Admin-triggered; idempotent per (recipient account, period, currency). `own`: the administrator's own bookings. They are planned like all others; why one is NOT is never said, because it can be a hold that the people of the booking must not know of (4406). */
+export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutPolicy, period: string, own: ReadonlySet<string> = new Set()): Promise<SliceOutcome> {
   const bounds = periodBounds(period);
   if (!bounds) return refusal(400, "invalid_payload", "period must be YYYY-MM.");
   const now = deps.now();
@@ -324,11 +324,11 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     }
     report.push({ ...base, result: carryReason ? "carried_forward" : "planned", reason: carryReason, payoutId: rec.id });
   }
-  return outcome(200, { period, report, ineligible });
+  const ofOwn = new Set(unpaid.value.filter((p) => own.has(p.bookingId)).map((p) => p.id)); return outcome(200, { period, report, ineligible: ineligible.filter((i) => !ofOwn.has(i.paymentId)) });
 }
 
-/** EXECUTE: request every planned (not held) payout of a period from the provider. */
-export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: readonly string[]): Promise<SliceOutcome> {
+/** EXECUTE: request every planned (not held) payout of a period from the provider. `own` as in planMonthlyPayouts: a review on the administrator's own booking reads "payments_changed". */
+export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: readonly string[], own: ReadonlySet<string> = new Set()): Promise<SliceOutcome> { const said = (id: string, refusal: string) => sayRefusal(deps, id, refusal, own);
   /** `unresolved` names what nobody knows or could book yet; it is absent when the result is the whole answer. */
   const results: Array<{ payoutId: string; result: string; unresolved?: string }> = [];
   for (const id of payoutIds) {
@@ -357,7 +357,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
-    if (typeof checked === "string") { results.push({ payoutId: id, result: checked }); continue; }
+    if (typeof checked === "string") { results.push({ payoutId: id, result: await said(id, checked) }); continue; }
     payout = checked;
     const askedAt = new Date(started).toISOString();
     const leaving = await deps.store.transitionPayout(id, ["planned"], {
@@ -372,7 +372,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     const since = await checkedPayout(deps, payout);
     if (typeof since === "string" || since.amountMinor !== payout.amountMinor) {
       const cleared = await deps.store.transitionPayout(id, ["planned"], { failureCode: null }, { failureCode: NO_ANSWER, updatedAt: askedAt });
-      results.push({ payoutId: id, result: typeof since === "string" ? since : "payments_changed", ...(!cleared.ok && open) });
+      results.push({ payoutId: id, result: typeof since === "string" ? await said(id, since) : "payments_changed", ...(!cleared.ok && open) });
       continue;
     }
     // Never send after the point at which Finance can resolve the marker.
@@ -500,6 +500,12 @@ export async function resolvePayout(deps: PaymentSliceDeps, id: string, actor: s
   }
   const unsettled = await settlePayout(deps, id);
   return unsettled ? refusal(503, unsettled.unresolved, unsettled.detail) : outcome(200, { payoutId: id, state });
+}
+
+async function sayRefusal(deps: PaymentSliceDeps, payoutId: string, refusal: string, own: ReadonlySet<string>): Promise<string> {
+  if (refusal !== "segment_settlement_review" || own.size === 0) return refusal;
+  const payments = await deps.store.listPaymentsForPayout(payoutId);
+  return payments.ok && !payments.value.some((p) => own.has(p.bookingId)) ? refusal : "payments_changed";
 }
 
 /** Is Finance still looking at this booking: in the review both people see, or in a hold that only administrators see (4406)? */

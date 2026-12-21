@@ -131,7 +131,7 @@ touch no messaging table.
 | `src/routes/highlights.ts` | 25 | message_threads, messages |
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
-| `src/routes/rentABuddy.ts` | 142 | messages |
+| `src/routes/rentABuddy.ts` | 143 | messages |
 | `src/routes/telegraphChat.ts` | 8 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphCoordination.ts` | 9 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphForward.ts` | 3 | message_thread_members, message_threads, messages |
@@ -217,7 +217,7 @@ Processing and EXIF policy: `src/lib/mediaProcessing.ts`. Access: `src/lib/media
 
 `msg_type`: `booking_card`, `card`, `circle_status_card`, `gif`, `highlight_reply`, `media`, `system`, `text`, `voice`
 
-`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`
+`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`, `rent_buddy_completed`, `rent_buddy_pending_confirmation`
 
 30 site(s) COMPUTE a message type rather than writing a literal, so no
 fixed enumeration of `subtype` is complete. They are declared in

@@ -19,10 +19,12 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
-import { after, before, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it } from "node:test";
 import express from "express";
 import pg from "pg";
 import { THREAD_ALLOWED_STATUSES } from "../../lib/rentBuddyBookingStatus.js";
+import { _resetRateLimit } from "../../lib/rateLimit.js";
+import { sendDueEndingNotices } from "../../lib/rentBuddyEndingNotices.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import { HAVE_DB, LOCAL_DB_URL, asUser, exec, psql, rows, scalar, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
@@ -110,6 +112,7 @@ async function whileBroken(create: string, drop: string, body: () => Promise<voi
 }
 
 describe("the chat of a Buddy booking", { skip }, () => {
+  beforeEach(() => _resetRateLimit()); // the two write more in these tests than anybody may in a minute
   before(async () => {
     globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
     https.request = (() => { throw new Error("no other computer"); }) as any;
@@ -501,6 +504,102 @@ describe("the chat of a Buddy booking", { skip }, () => {
     }
   });
 
+  it("the absent person's own choice for the chat counts as it does for everybody: a temporary mute, 'mentions only', and a help request", async () => {
+    const { conversationNoLongerWantsIt, LEFT_CONVERSATION, MUTED_CONVERSATION } = await import("../../lib/pushRetrySafety.js");
+    const levels = ({ method, target, params }: { method: string; target: string; params: URLSearchParams }) =>
+      method === "GET" && target === "feature_flags" && params.get("flag") === "eq.telegraph_thread_notification_policy_enabled" ? { status: 200, body: [{ flag: "telegraph_thread_notification_policy_enabled", enabled: true }] } : null;
+    bridge.faults.push(levels);
+    try {
+      const cases: Array<[string, string, number]> = [
+        ["no choice", "muted_until=NULL", 1],
+        ["muted for an hour", "muted_until=now()+interval '1 hour'", 0],
+        ["muted until a minute ago", "muted_until=now()-interval '1 minute'", 1],
+        ["mentions only", "notification_level='mentions'", 0],
+        ["important only", "notification_level='important'", 0],
+        ["muted", "notification_level='muted',muted_at=now()", 0],
+      ];
+      for (const absent of [true, false]) for (const [what, choice, expected] of cases) {
+        const id = booking("scheduled");
+        const thread = (await open(w.traveler, id)).body.threadId as string;
+        exec(`UPDATE public.message_thread_members SET ${choice} WHERE thread_id='${thread}' AND user_id='${w.buddy}'`);
+        if (absent) await leave(w.buddy, thread);
+        await say(w.traveler, thread, "hello?");
+        assert.equal(toldAbout(w.buddy, thread).length, expected, `${what}, ${absent ? "out of" : "in"} the chat`);
+        if (!absent || !expected) continue;
+        // A late push asks again: still out of the chat by his own choice, so it goes; muted since, or the booking over, so it does not.
+        const [notice] = rows<Row>(`SELECT * FROM public.notifications WHERE user_id='${w.buddy}' AND source_id='${thread}'`);
+        const late = () => conversationNoLongerWantsIt(bridge.client, notice as any, Date.now());
+        assert.equal(await late(), null);
+        exec(`UPDATE public.message_thread_members SET muted_at=now(),notification_level='muted' WHERE thread_id='${thread}' AND user_id='${w.buddy}'`);
+        assert.equal(await late(), MUTED_CONVERSATION);
+        exec(`SET LOCAL session_replication_role=replica; UPDATE public.rent_buddy_bookings SET status='completed' WHERE id='${id}';`, { single: true });
+        assert.equal(await late(), LEFT_CONVERSATION);
+      }
+      // Somebody who has asked for help there is heard through a mute, as by a member who is in the chat.
+      const id = booking("scheduled");
+      const thread = (await open(w.traveler, id)).body.threadId as string;
+      exec(`UPDATE public.message_thread_members SET muted_at=now(),notification_level='muted' WHERE thread_id='${thread}' AND user_id='${w.buddy}'`);
+      await leave(w.buddy, thread);
+      exec(`INSERT INTO public.messages(thread_id,sender_id,body,msg_type,subtype) VALUES('${thread}','${w.traveler}',${lit(JSON.stringify({ kind: "SAFETY", envelopeVersion: "1", payload: { kind: "need_help", label: "Help" } }))},'safety','need_help')`);
+      await say(w.traveler, thread, "are you there?");
+      assert.deepEqual(rows(`SELECT source_type, action_url FROM public.notifications WHERE user_id='${w.buddy}' AND source_id='${thread}'`), [{ source_type: "thread_safety", action_url: `/rent-a-buddy/bookings/${id}` }]);
+    } finally { bridge.faults.splice(bridge.faults.indexOf(levels), 1); }
+  });
+
+  it("an unreadable choice, booking or block tells nobody, and a late push waits", async () => {
+    const { conversationNoLongerWantsIt } = await import("../../lib/pushRetrySafety.js");
+    const id = booking("scheduled");
+    const thread = (await open(w.traveler, id)).body.threadId as string;
+    await leave(w.buddy, thread);
+    await say(w.traveler, thread, "first");
+    const [notice] = rows<Row>(`SELECT * FROM public.notifications WHERE user_id='${w.buddy}' AND source_id='${thread}'`);
+    exec(`DELETE FROM public.notifications WHERE user_id='${w.buddy}' AND source_id='${thread}'`);
+    for (const broken of [["message_thread_members", "left_at", "not.is.null"], ["rent_buddy_bookings", "telegraph_thread_id", `eq.${thread}`], ["blocks", "select", "blocker_id"]] as const) {
+      const fault = ({ method, target, params }: { method: string; target: string; params: URLSearchParams }) =>
+        method === "GET" && target === broken[0] && params.get(broken[1]) === broken[2] ? { status: 500, body: { code: "57014", message: "too slow" } } : null;
+      bridge.faults.push(fault);
+      try {
+        await call(w.traveler, "POST", `/threads/${thread}/messages`, { body: "hello?" });
+        await quiet();
+        assert.deepEqual(toldAbout(w.buddy, thread), [], broken[0]);
+        await assert.rejects(conversationNoLongerWantsIt(bridge.client, notice as any, Date.now()), /could not be read/, broken[0]);
+      } finally { bridge.faults.splice(bridge.faults.indexOf(fault), 1); }
+    }
+  });
+
+  it("nobody who left comes back across a block, whoever made it, and the answer is the one of a direct chat", async () => {
+    const blocked = (by: string, whom: string) => exec(`INSERT INTO public.blocks(blocker_id,blocked_id) VALUES('${by}','${whom}')`);
+    const free = () => exec(`DELETE FROM public.blocks WHERE blocker_id IN ('${w.traveler}','${w.buddy}')`);
+    for (const [gone, stays] of [[w.traveler, w.buddy], [w.buddy, w.traveler]] as const) for (const by of [stays, gone]) {
+      const id = booking("scheduled");
+      const thread = (await open(stays, id)).body.threadId as string;
+      await say(stays, thread, "before");
+      await leave(gone, thread);
+      blocked(by, by === stays ? gone : stays);
+      try {
+        const refused = await open(gone, id);
+        const direct = await call(gone, "POST", `/users/${stays}/open-thread`);
+        assert.deepEqual([refused.status, refused.body], [direct.status, direct.body], "not one word more than in a direct chat");
+        assert.equal(refused.status, 403);
+        assert.deepEqual([membersOf(thread), await readBy(gone, thread), await inbox(gone, thread)], [[stays], 403, undefined]);
+        // Who is inside stays as he is.
+        assert.deepEqual([(await open(stays, id)).status, await readBy(stays, thread)], [200, ["before"]]);
+      } finally { free(); }
+      assert.equal((await open(gone, id)).status, 200, "without the block he comes back as before");
+      whole(id);
+    }
+    // What cannot be read is not "no block".
+    const id = booking("scheduled");
+    const thread = (await open(w.traveler, id)).body.threadId as string;
+    await leave(w.buddy, thread);
+    for (const table of ["blocks", "message_thread_members"]) {
+      const fault = ({ method, target }: { method: string; target: string }) => (method === "GET" && target === table ? { status: 500, body: { code: "57014", message: "too slow" } } : null);
+      bridge.faults.push(fault);
+      try { assert.equal((await open(w.buddy, id)).status, 503, table); } finally { bridge.faults.splice(bridge.faults.indexOf(fault), 1); }
+      assert.deepEqual(membersOf(thread), [w.traveler]);
+    }
+  });
+
   it("a new chat stands at the top of the inbox, and every notice about the booking leads to it", async () => {
     const older = booking("requested"), newer = booking("requested");
     await accept(older); await quiet();
@@ -554,9 +653,12 @@ describe("the chat of a Buddy booking", { skip }, () => {
     const confirmed = await call(w.traveler, "POST", `/rent-a-buddy/bookings/${done}/traveler-confirm`, {});
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
     await quiet();
-    for (const thread of [first, second]) {
-      assert.equal(rows(`SELECT 1 FROM public.message_thread_members WHERE thread_id='${thread}' AND archived_at IS NOT NULL AND left_at IS NULL`).length, 2);
-    }
+    const filedAway = () => [first, second].map((thread) => rows(`SELECT 1 FROM public.message_thread_members WHERE thread_id='${thread}' AND archived_at IS NOT NULL AND left_at IS NULL`).length);
+    assert.deepEqual(filedAway(), [0, 0], "15 minutes after every ending (4406), and not before");
+    exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '1 second' WHERE booking_id IN ('${exit}','${done}')`);
+    assert.equal((await sendDueEndingNotices(bridge.client)).failed, 0);
+    await quiet();
+    assert.deepEqual(filedAway(), [2, 2]);
     assert.equal((await open(w.traveler, done)).body.threadId, second);
   });
 

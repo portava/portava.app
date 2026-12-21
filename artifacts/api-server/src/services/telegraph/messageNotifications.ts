@@ -71,7 +71,7 @@ import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { decideThreadNotification, type NotificationCause } from "../../domain/telegraph/policies/threadNotificationPolicy.js";
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import { projectSafetyMode, type SafetyInputRow, type SafetyModeProjection } from "./safetyMode.js";
-import { absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
+import { ABSENT_PARTNER, absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
 import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { isNeedHelpQuickState, notifySafetySignal, safetySignalOfRow, type SafetyNotifyOutcome } from "./safetyNotifications.js"; // wave 5 safety lane
 
@@ -353,18 +353,26 @@ export function notifyEnvelopeCommandWrite(
 async function tellAbsentBookingPartner(
   sc: SupabaseClient, input: MessageNotifyInput, policy: KindPolicy, opts: { deps?: MessageNotifyDeps; log?: MessageNotifyLog },
 ): Promise<MessageNotifyOutcome> {
-  const { threadId, senderId, messageId } = input;
+  const { threadId, senderId, messageId, nowMs } = input;
   const absent = await absentBookingPartner(sc, threadId, senderId);
-  const told = { status: "notified", cause: policy.cause, safety: "read" } as const;
-  if (!absent) return { ...told, notified: [], withheld: [] };
+  if (absent === "unreadable") return { status: "refused", stage: "roster" };
+  if (!absent) return { status: "notified", cause: policy.cause, safety: "read", notified: [], withheld: [] };
+  // From here as for a member who is there (steps 3 and 4 of tellMembers).
+  const raised = await senderRaisedSafetyEvent(sc, threadId, senderId, nowMs);
+  const filed: KindPolicy = raised === true ? SAFETY_MODE_POLICY : policy;
+  const told = { status: "notified", cause: filed.cause, safety: raised === null ? "unreadable" : "read" } as const;
+  const choice = await readThreadNotificationStates(sc, threadId, [absent.userId], "departed");
+  if (!choice.ok && filed.cause !== "SAFETY") return { status: "refused", stage: "thread_policy" };
+  const decision = decideThreadNotification({ cause: filed.cause, state: choice.ok ? (choice.states.get(absent.userId) ?? NO_THREAD_CHOICE) : null, nowMs });
+  if (!decision.deliver) return { ...told, notified: [], withheld: [{ userId: absent.userId, reason: decision.reason }] };
   const deps = opts.deps ?? (await defaultDeps(sc));
   const causalEventId = messageCausalEventId(messageId);
   const row = await deps.create({
-    userId: absent.userId, eventType: policy.eventType, actorId: senderId, senderId,
-    sourceType: policy.sourceType, sourceId: policy.sourceIdIs === "message" ? messageId : threadId,
+    userId: absent.userId, eventType: filed.eventType, actorId: senderId, senderId,
+    sourceType: filed.sourceType, sourceId: filed.sourceIdIs === "message" ? messageId : threadId,
     params: { actor: await actorLabel(sc, senderId), threadId },
     actionUrl: `/rent-a-buddy/bookings/${absent.bookingId}`, // the chat itself refuses them until they come back
-    metadata: { cause: policy.cause }, ...(causalEventId ? { causalEventId } : {}),
+    metadata: { cause: filed.cause, [ABSENT_PARTNER]: true }, ...(causalEventId ? { causalEventId } : {}),
   });
   if (row) await deps.route(row);
   return { ...told, notified: row ? [absent.userId] : [], withheld: row ? [] : [{ userId: absent.userId, reason: "not_created" }] };

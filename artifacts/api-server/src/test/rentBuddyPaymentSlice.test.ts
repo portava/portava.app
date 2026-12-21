@@ -366,6 +366,26 @@ describe("handoff payment and payout timing", () => {
     assert.equal(await plan(), undefined);
     assert.notEqual(w.store.payments.get(id)!.payoutId, null, "without the hold the same payment is planned");
   });
+  it("does not tell an administrator why a payment of their own booking waits, whatever the reason is", async () => {
+    const id = await paidBooking(w);
+    const done = { status: "completed", completedAt: "2026-08-20T18:00:00Z", disputeWindowExpiresAt: "2026-08-23T18:00:00Z" };
+    seedBooking(w, done);
+    w.clock.now = new Date("2026-09-03T00:00:00Z");
+    const plan = async (own: string[]) => rows((await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08", new Set(own))).body["ineligible"]).map((i) => i.reason);
+    w.store.internalHolds.add(BOOKING);
+    assert.deepEqual([await plan([BOOKING]), await plan(["another"]), await plan([])], [[], ["segment_settlement_review"], ["segment_settlement_review"]]);
+    w.store.internalHolds.clear();
+    seedBooking(w, { ...done, disputeWindowExpiresAt: "2026-09-04T00:00:00Z" });
+    assert.deepEqual([await plan([BOOKING]), await plan([])], [[], ["dispute_window_open"]], "leaving out the hold alone would be the sign");
+    seedBooking(w, done);
+    await plan([BOOKING]);
+    const payoutId = w.store.payments.get(id)!.payoutId!;
+    w.store.internalHolds.add(BOOKING);
+    const execute = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [payoutId], new Set(own))).body["results"])[0]!.result;
+    assert.deepEqual([await execute([BOOKING]), await execute(["another"])], ["payments_changed", "segment_settlement_review"]);
+    w.store.payments.set(id, { ...w.store.payments.get(id)!, payoutId: null });
+    assert.equal(await execute([BOOKING]), "payments_changed", "the word a changed payment has always had");
+  });
 });
 
 describe("checkout refusals — every one creates nothing", () => {

@@ -10,6 +10,8 @@
  * Before 4405 is applied the call answers `failed`. The caller decides what that
  * means: accept logs it and goes on, the chat route tells the person to retry.
  */
+import { isExcluded, readPairExclusion } from "./exclusionSet.js";
+
 export type BookingChatRefusal = "not_found" | "forbidden" | "assignment_ended" | "not_available" | "counterpart_missing";
 
 export type BookingChatResult =
@@ -30,4 +32,22 @@ export async function openBookingChat(serviceClient: any, bookingId: string, act
   } catch (error) {
     return { kind: "failed", error };
   }
+}
+
+/**
+ * A person who left the chat does not come back into it while one of the two has
+ * blocked the other, in either direction, as in a direct chat. Somebody who is in
+ * the chat stays in it (they can read it, and nothing can be written), so for them
+ * the answer is "no". 4405 does not ask this: it knows a removal by the booking,
+ * and a block is not one.
+ */
+export async function keptOutByABlock(serviceClient: any, threadId: string, actorId: string, otherId: string): Promise<"yes" | "no" | "unreadable"> {
+  try {
+    const { data: mine, error } = await serviceClient.from("message_thread_members").select("left_at")
+      .eq("thread_id", threadId).eq("user_id", actorId).maybeSingle();
+    if (error) return "unreadable";
+    if (!mine?.left_at) return "no";
+    const pair = await readPairExclusion(serviceClient, actorId, otherId);
+    return !pair.ok ? "unreadable" : isExcluded(pair, otherId) ? "yes" : "no";
+  } catch { return "unreadable"; }
 }
