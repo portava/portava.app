@@ -38,7 +38,7 @@ const accountMediaStep = [
   "        timeout-minutes: 5",
   "        shell: bash",
   "        env:",
-  "          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local",
+  "          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_ci_repairs",
   "          PORTAVA_TEST_POSTGRES_BIN: /usr/lib/postgresql/16/bin",
   "          PORTAVA_TEST_POSTGRES_MAJOR: '16'",
   "          TMPDIR: /tmp",
@@ -194,7 +194,7 @@ export function requireEveryShard(workflow) {
 
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "02317a25ef6e4ed6590b0804d96c8b9fef654e002774c059a6a33b2167e5a98d") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "7bb1d8db0e73d7eb7c90ed5c2636801905b7141102a5f18453c2d03fce259da4") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
 }
 

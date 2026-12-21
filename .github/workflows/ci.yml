@@ -1077,11 +1077,21 @@ jobs:
           set -euo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:race-db
 
+      - name: Prepare the empty database for the three snapshot suites
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          # The main replay intentionally retains test users. Keep their data
+          # intact and reuse a single empty database on the same pinned server.
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres --template=template0 portava_ci_repairs
+
       - name: Require native account media erasure suite
         timeout-minutes: 5
         shell: bash
         env:
-          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local
+          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_ci_repairs
           PORTAVA_TEST_POSTGRES_BIN: /usr/lib/postgresql/16/bin
           PORTAVA_TEST_POSTGRES_MAJOR: '16'
           TMPDIR: /tmp
@@ -1093,7 +1103,7 @@ jobs:
         timeout-minutes: 5
         shell: bash
         env:
-          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local
+          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_ci_repairs
           PORTAVA_TEST_POSTGRES_BIN: /usr/lib/postgresql/16/bin
           PORTAVA_TEST_POSTGRES_MAJOR: '16'
           TMPDIR: /tmp
@@ -1105,7 +1115,7 @@ jobs:
         timeout-minutes: 5
         shell: bash
         env:
-          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local
+          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_ci_repairs
           PORTAVA_TEST_POSTGRES_BIN: /usr/lib/postgresql/16/bin
           PORTAVA_TEST_POSTGRES_MAJOR: '16'
           TMPDIR: /tmp

@@ -262,6 +262,8 @@ describe("the existing required SQL job registers its actual file discovery with
     ["missing job", (s:string) => s.replace("  api-server-local-db:\n", "  unrelated-job:\n")],
     ["optional job", (s:string) => s.replace("  api-server-local-db:\n", "  api-server-local-db:\n    if: false\n")],
     ["masked failure", (s:string) => s.replace("@workspace/api-server test:db-local\n", "@workspace/api-server test:db-local || true\n")],
+    ["reusing the dirty replay", (s:string) => s.replace("localhost:5432/portava_ci_repairs", "localhost:5432/portava_local")],
+    ["missing empty fixture", (s:string) => s.replace("createdb -U postgres --template=template0 portava_ci_repairs", "true")],
     ["different database", (s:string) => s.replace("localhost:5432/portava_local", "localhost:5432/unreviewed")],
   ] as const) it(`refuses ${label}`, async () => {
     const f=await fixture();const changed=change(f.workflow);assert.notEqual(changed,f.workflow);
