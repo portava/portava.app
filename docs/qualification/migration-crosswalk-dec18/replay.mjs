@@ -159,6 +159,13 @@ function snapshot(label) {
   if (VERIFY) {
     const report = verify();
     writeFileSync(join(OUT, `verify-${label}.txt`), report);
+    // The legacy grant in 4047 reopens captions when applied after 4399.
+    // Require a specific refusal even if a different check already stopped.
+    const mediaConflict = arm === 'release-first' && label === '2-pr827';
+    if (/^STOP \| 4399 media access \|/m.test(report) !== mediaConflict ||
+        (mediaConflict && !/^RESULT \| STOP \|/m.test(report))) {
+      throw new Error(`Unexpected 4399 media verdict for ${arm} at ${label}`);
+    }
     // Every state reached here is a genuine one, so a complaint about an object is a false alarm.
     for (const l of unexpectedStops(report)) { console.error(`::error::verify-target.sql is wrong about ${arm} after ${label}: ${l}`); process.exitCode = 1; }
   }

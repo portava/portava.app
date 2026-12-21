@@ -531,6 +531,7 @@ Four things test the check itself. It must not report a new STOP after a correct
 - a receipt's checksum differs, is unproven, or names a file in neither tree
 - either history is only partly recorded, or the mix is not one of the orders tested here
 - one of the five privileges does not match what the receipts imply, or cannot be read
+- 4399 is recorded but clients can access post_media directly, the service cannot update it, or either permission check is inconclusive
 - an expected trigger is missing or disabled, or a replaced function has an unexpected body
 - a PR 827 feature flag is on while a release-only server is in use
 - a disputed payment has no evidence, or an unsent payout counts as possibly sent for one branch's server and as never sent for the other

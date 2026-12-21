@@ -678,6 +678,12 @@ granted AS (
     format('service_role %s on %s', priv, tbl),
     format('%s; %s is %s, 4383 is %s%s', CASE WHEN has IS NULL THEN 'unknown' WHEN has THEN 'granted' ELSE 'not granted' END, split_part(filename, '_', 1), revoke_state, grant_state,
       CASE WHEN has AND revoke_state = 'proven' AND tbl <> 'public.ranking_debug_samples' THEN '. Decision D1 keeps this limit: see proposal A' ELSE '' END) FROM granted
+  UNION ALL SELECT 8, 'STOP', '4399 media access', 'post_media requires service updates and no direct client access'
+    FROM receipt WHERE filename = '4399_client_database_access.sql' AND state = 'proven'
+      AND (has_table_privilege(to_regrole('service_role')::oid, to_regclass('public.post_media')::oid, 'UPDATE') IS NOT TRUE
+        OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated']) client_role
+          WHERE has_any_column_privilege(to_regrole(client_role)::oid, to_regclass('public.post_media')::oid, 'SELECT,INSERT,UPDATE,REFERENCES') IS NOT FALSE
+             OR has_table_privilege(to_regrole(client_role)::oid, to_regclass('public.post_media')::oid, 'DELETE,TRUNCATE,TRIGGER') IS NOT FALSE))
   UNION ALL SELECT 9, 'STOP', CASE WHEN x.state = 'absent' THEN 'trigger present, but the receipts say it should not be' WHEN t.oid IS NULL THEN 'trigger missing' ELSE 'trigger not enabled' END, format('%s on %s (%s)', x.trg, x.tbl, x.set_by)
     FROM trigger_state x LEFT JOIN pg_trigger t ON t.tgrelid = to_regclass(x.tbl) AND t.tgname = x.trg AND NOT t.tgisinternal
     WHERE CASE x.state WHEN 'present' THEN t.tgenabled IS DISTINCT FROM 'O' ELSE t.oid IS NOT NULL END
