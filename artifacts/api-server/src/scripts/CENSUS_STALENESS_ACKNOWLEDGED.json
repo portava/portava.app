@@ -4743,7 +4743,7 @@
         "artifacts/api-server/src/test/db/rabRefundByHand.db.test.ts": "5d1d2435ef8010227b280db05166d2aed195a4c8",
         "artifacts/api-server/src/test/db/rabRefundReconciliation.db.test.ts": "d2ce6a65b1eaeda3b09510430870d05b7652b952",
         "artifacts/api-server/src/test/db/rabReplacementFinance.db.test.ts": "82458dbda808ea05189fc39a01c22248444d3fa1",
-        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "18f67fdc4b167f429eb91fb660ac85b89d55b94d"
+        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "670fd107b793498dba11005ae0b2c7372fff47ef"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -4868,7 +4868,8 @@
       "review20261221SafetyAndDeletion": "Tests now cover restricted client edits after 4399, scoped deletion, delayed Buddy endings, alert review and the fare refund signature, carrier timestamp and pending refund barrier. They provide no evidence of deployment.",
       "review20261221CaseReview": "Database suites check report-party exclusions from counts, reads and actions, and the third off-app warning through administrator review. No trip itinerary or booking state changes.",
       "review20261221FinanceAndPulse": "Live Pulse uses the six-hour check-in window for hosted, saved and RSVP events without a recorded end. Finance fixtures explicitly enable the test payout path. The suites check cancellation timing, stale workers, competing payout plans, dispute losses and refunds after payment. These checks still require hosted SQL execution.",
-      "review20261221FinanceSuites": "Nine SQL suites exercise disputed shares, failed and manual refunds, provider evidence, replacement bookings, payout switching and rollback ordering. They use fixture bookings and do not change trip planning."
+      "review20261221FinanceSuites": "Nine SQL suites exercise disputed shares, failed and manual refunds, provider evidence, replacement bookings, payout switching and rollback ordering. They use fixture bookings and do not change trip planning.",
+      "review20261221LegacyPayoutClock": "Both payout installation orders now test an unanswered transfer. A complete negative provider report must wait through both windows, then be recorded once and retain the original 4082 time. The fixture changes no trip behavior."
     },
     {
       "census": "census-map.md",
