@@ -171,6 +171,15 @@ describe('PostcardComposer — empty-state pick flow', () => {
       expect(view.getByRole('button', {name, selected:true})).toBeTruthy();
       expect(view.getAllByRole('button', {name:/Move stamp, /, selected:true})).toHaveLength(1);
     }
+    const position = () => view.getByLabelText(/stamp position/);
+    const move = (actionName: string) => fireEvent(position(), 'accessibilityAction', { nativeEvent: { actionName } });
+    await move('left');
+    await move('up');
+    expect(position().props.accessibilityValue.text).toBe('78% from left, 78% from top');
+    await move('right');
+    for (let i = 0; i < 9; i++) await move('down');
+    expect(position().props.accessibilityValue.text).toBe('80% from left, 92% from top');
+    await fireEvent.press(button('Move stamp, Bottom right'));
     await fireEvent.press(button('Dark ink'));
     await fireEvent.press(button('Replace stamp'));
     await fireEvent.press(view.getByText('Choose city stamp'));

@@ -752,7 +752,27 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                     ) : (
                       <View style={s.stampControls}>
                         <View style={s.stampMetaRow}>
-                          <Text style={s.stampName} numberOfLines={1}>{stampOverlay.label}</Text>
+                          <Text
+                            style={s.stampName}
+                            numberOfLines={1}
+                            accessible
+                            accessibilityLabel={`${stampOverlay.label}, stamp position`}
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.x * 100)}% from left, ${Math.round(stampOverlay.y * 100)}% from top` }}
+                            accessibilityActions={[
+                              { name: 'left', label: 'Move stamp left' },
+                              { name: 'right', label: 'Move stamp right' },
+                              { name: 'up', label: 'Move stamp up' },
+                              { name: 'down', label: 'Move stamp down' },
+                            ]}
+                            onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                              const dx = actionName === 'left' ? -1 : actionName === 'right' ? 1 : 0;
+                              const dy = actionName === 'up' ? -1 : actionName === 'down' ? 1 : 0;
+                              if (dx || dy) setStampOverlay(ov => ov && ({
+                                ...ov,
+                                ...clampOverlayPosition(Number((ov.x + dx * 0.02).toFixed(6)), Number((ov.y + dy * 0.02).toFixed(6))),
+                              }));
+                            }}
+                          >{stampOverlay.label}</Text>
                           <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} hitSlop={6}>
                             <Text style={s.stampAction}>Replace</Text>
                           </Pressable>
