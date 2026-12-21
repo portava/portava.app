@@ -1467,7 +1467,6 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        // discovery_places.id belongs to the discovery detail screen.
         destinationRoute: `/gems/${v.id}`,
         metadata: {
           // The client's SavedSearchResult discriminant. Stated by the server
@@ -1488,7 +1487,7 @@ async function searchSaved(
     // A wishlist save whose served id reaches no discovery_places row is still
     // a save the person made, and dropping it would make the heading lie about
     // its own contents. It is matched against the snapshot the save recorded
-    // and placed from the snapshot's coordinates — never from anywhere else.
+    // and placed from its coordinates. Only the library key goes in the route.
     for (const s of snapshotOnly) {
       if (!matchesQuery(q, s.snap.name, s.snap.city)) continue;
       const name = s.snap.name ?? "";
@@ -1506,8 +1505,6 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        // The map projection omits private snapshot fields. Carry just the
-        // library key so the screen can re-read it for the current viewer.
         destinationRoute: `/place/${encodeURIComponent(s.servedId.replace(/^db\//, ""))}?savedPlaceId=${encodeURIComponent(s.servedId)}`,
         metadata: {
           savedKind: "place",

@@ -5089,7 +5089,7 @@
         "travel-buddy-standalone/src/components/map/MapFilterSheet.tsx": "ff5f3d230f098b02c049f042ac04367bd6d69595",
         "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "3fe74002740a11fb455ae5c52e10302be226e301",
         "travel-buddy-standalone/src/components/map/__tests__/MapCardProjectedPayload.component.test.tsx": "39b812b5babb867a8ea8ac6dfabfce22b4501e48",
-        "travel-buddy-standalone/src/features/map/search/searchAdapter.ts": "782f8859b4befa01693b97cb4a34aa3385f3b55d",
+        "travel-buddy-standalone/src/features/map/search/searchAdapter.ts": "9e7800bb9b56d5a14586aa2b0fd32ac70b2918a0",
         "travel-buddy-standalone/src/components/map/LivePulseCard.tsx": "d338402af6ff20aa936f0d86e4f15bbb08651dce",
         "travel-buddy-standalone/src/features/trips/map/tripMapModel.ts": "21876d9692400d4cfd8971c0f1c5d0321193bb20",
         "travel-buddy-standalone/src/features/map/intent/__tests__/intentModel.test.ts": "322beae6c3b2194957a3d37ba90842a62f2bc414",
@@ -5113,7 +5113,8 @@
       "review20261218Combined": "Provider IDs in saved place routes now use the same scoped preview as the library. The sheet retains the selected raw ID and the existing camera behavior. Coordinate-free and geographic taps were verified independently.",
       "review20261218PulseVisit": "bcfeb39f1 keeps M16 headline selection and M191 deep links. The screen reads the shared scoped feed and retires it on blur and Passport entry. The map card delegates dismissal to the current batch owner. Card layout, camera transforms and navigation are unchanged.",
       "review20261221TripShare": "Trip Map omits Share when there is no detail page. The projection test covers linked and unlinked pins. Crew visibility, precision, live location sharing, and trip persistence are unchanged.",
-      "review20261221MobileTests": "The tests type the overlay entry state and inspect the same omitted time and intent properties. Map transitions, inputs and precision rules are unchanged."
+      "review20261221MobileTests": "The tests type the overlay entry state and inspect the same omitted time and intent properties. Map transitions, inputs and precision rules are unchanged.",
+      "review20261221MapSearch": "Search still uses the served rows and geometry. The adapter delegates detail links to the shared search resolver. Coordinate-free saved results open a library preview or a discovery venue, with explicit tests for conflicting IDs."
     },
     {
       "census": "census-input-intelligence.md",
