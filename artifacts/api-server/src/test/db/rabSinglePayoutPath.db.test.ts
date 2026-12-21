@@ -1575,10 +1575,31 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   const worlds: World[] = [];
   const world = async () => { const w = await paidChangeWorld({ payoutsOff: true }); worlds.push(w); return w; };
   afterEach(async () => { for (const w of worlds.splice(0)) await w.close(); });
+  // Mixed-history templates already contain 4082. Only the five explicit replay tests
+  // need its predecessor. Leave the template and all other mixed-history cases intact.
+  async function prepare4082Replay(w: World) {
+    await w.db.query(`DO $fixture$
+    BEGIN
+      IF current_database() !~ '^paid_change_[0-9]+_[a-f0-9]{8}$' THEN
+        RAISE EXCEPTION '4082 replay requires a disposable paid change database';
+      END IF;
+      IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'public.rent_buddy_monthly_payouts'::regclass
+                 AND attname = 'first_dispatch_attempted_at' AND NOT attisdropped) THEN
+        IF EXISTS (SELECT FROM public.rent_buddy_monthly_payouts WHERE first_dispatch_attempted_at IS NOT NULL) THEN
+          RAISE EXCEPTION '4082 replay refuses to discard a dispatch attempt';
+        END IF;
+        DROP TRIGGER guard_payout_dispatch ON public.rent_buddy_monthly_payouts;
+        DROP FUNCTION authz.guard_rent_buddy_payout_dispatch();
+        DROP FUNCTION public.claim_rent_buddy_payout_dispatch(uuid,timestamptz);
+        ALTER TABLE public.rent_buddy_monthly_payouts DROP COLUMN first_dispatch_attempted_at;
+      END IF;
+    END $fixture$;`);
+  }
   /** One database with the release schema as it was before 4394, and what may have been on it. */
-  async function older() {
+  async function older({ replay4082 = false } = {}) {
     const w = await world();
     await w.db.query(ROLLBACK);
+    if (replay4082) await prepare4082Replay(w);
     const party = async (name: string) => {
       const id = randomUUID();
       await w.db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [id, `${name}_${id.slice(0, 8)}@local.test`]);
@@ -1675,7 +1696,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   }
 
   it("4082 first: what it claimed is marked, also for a Buddy who owes, and its server can send nothing more", async () => {
-    const o = await older();
+    const o = await older({ replay4082: true });
     await o.w.db.query(PR_827);
     const sent = await o.insert({ recipient_party_id: o.buddy, period: "2026-06" });
     await o.w.db.query("SELECT public.claim_rent_buddy_payout_dispatch($1,$2)", [sent, (await o.at(sent))["updated_at"]]);
@@ -1686,7 +1707,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   });
 
   it("4082 last: it still applies, its own backfill is marked, and its claim is refused although it grants it", async () => {
-    const o = await older();
+    const o = await older({ replay4082: true });
     await o.w.db.query(MIGRATION);
     for (const id of [o.planned, o.held, o.owing]) assert.deepEqual([(await o.at(id))["failure_code"], (await o.at(id))["clock"], recent(await o.at(id))], ["no_answer_recorded", null, true]);
     // Planned after 4394 for a Buddy who owes, and not sent: 4082 takes it for sent, and it waits for Finance.
@@ -1826,7 +1847,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   });
 
   it("payouts are not turned on while PR 827's backfill is being written: what it marks is counted", async () => {
-    const o = await older(), owner = await o.w.session(), on = await o.w.session();
+    const o = await older({ replay4082: true }), owner = await o.w.session(), on = await o.w.session();
     try {
       await o.w.db.query("DELETE FROM public.rent_buddy_monthly_payouts WHERE state IN ('planned','held')");
       await o.w.db.query(MIGRATION);
@@ -1842,7 +1863,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   });
 
   it("a claim and the migration at the same time: the claim is marked when it was first, and refused when it was not", async () => {
-    const o = await older(), api = await o.w.session(), owner = await o.w.session();
+    const o = await older({ replay4082: true }), api = await o.w.session(), owner = await o.w.session();
     try {
       await o.w.db.query(PR_827);
       const call = async (id: string) => { const at = (await o.at(id))["updated_at"]; return () => api.query("SELECT public.claim_rent_buddy_payout_dispatch($1,$2) AS r", [id, at]).then((r) => r.rows[0].r as string); };
@@ -1916,6 +1937,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   });
   it("4082 applied last grants its claim again, and the rollback takes it away", async () => {
     const w = await world(), may = () => w.one<boolean>("SELECT has_function_privilege('service_role','public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)','EXECUTE')");
+    await prepare4082Replay(w);
     await w.db.query(PR_827);
     assert.equal(await may(), true, "premise");
     await w.db.query(ROLLBACK);
