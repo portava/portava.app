@@ -21,7 +21,8 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { _clearTestClient, _setTestClient } from "../lib/http.js";
-import { isAdmin, requireAdmin } from "../lib/requireAdmin.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { RoleUnreadableError, isAdmin, requireAdmin } from "../lib/requireAdmin.js";
 import { _markPostgrestBackedForTest, _setTestServiceClient } from "../lib/supabase.js";
 
 const ADMIN = "44444444-4444-4444-8444-444444444444";
@@ -89,7 +90,7 @@ before(async () => {
   app.get("/guarded", async (req, res) => { const admin = await requireAdmin(req, res); if (admin) res.json({ ok: true }); });
   app.get("/named", async (req, res) => { const admin = await requireAdmin(req, res, { withDisplayName: true, roles: ["admin", "owner"] }); if (admin) res.json({ ok: true, name: admin.displayName }); });
   app.use("/api", api);
-  app.use((_err: any, _req: any, res: any, _next: any) => { res.status(500).json({ error: "threw" }); });
+  app.use(globalErrorHandler); // what the server answers when a handler throws
   server = createServer(app);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -102,10 +103,10 @@ beforeEach(() => {
   _setTestClient(client, true);
 });
 
-async function call(method: string, path: string) {
+async function call(method: string, path: string, sent: Row = {}) {
   const aborter = new AbortController();
   const late = setTimeout(() => aborter.abort(), 20_000);
-  const r = await fetch(origin + path, { method, signal: aborter.signal, headers: { authorization: "Bearer synthetic", "content-type": "application/json" }, ...(method === "GET" || method === "HEAD" ? {} : { body: "{}" }) });
+  const r = await fetch(origin + path, { method, signal: aborter.signal, headers: { authorization: "Bearer synthetic", "content-type": "application/json" }, ...(method === "GET" || method === "HEAD" ? {} : { body: JSON.stringify(sent) }) });
   const type = r.headers.get("content-type") ?? "";
   if (type.includes("event-stream")) { aborter.abort(); clearTimeout(late); return { status: r.status, body: {} as Row }; }
   const text = await r.text();
@@ -143,7 +144,9 @@ describe("the shared guard", () => {
       // requireUser may refuse it first, with an answer of its own; what matters is that nothing opens.
       assert.ok([status, 401, 503].includes(r.status), `${what}: ${r.status}`);
       assert.equal(r.body.ok, undefined, what);
-      assert.equal(await isAdmin(client, ADMIN), false, what);
+      // The predicate answers nothing when nothing could be read; "no administrator" is an answer.
+      if (status === 503) await assert.rejects(isAdmin(client, ADMIN), RoleUnreadableError, what);
+      else assert.equal(await isAdmin(client, ADMIN), false, what);
     }
   });
   it("somebody without the role is refused in every state with the same words as before", async () => {
@@ -176,6 +179,21 @@ describe("every administrators' route of the API", () => {
       assert.deepEqual([...new Set(touched)], ["GET posts"]);
     });
   }
+  it("says 503 and not 403 when the role cannot be read, and reads and writes nothing", async () => {
+    profileDown = true;
+    const wrong: string[] = [];
+    const queue: Array<[string, string, Row?]> = [...routes, ["POST", "/stamps/recalculate/:userId"], ["GET", "/compass/debug/recommendations"], ["GET", "/compass/value-delivered"],
+      ["POST", "/visuals/generate", { entityType: "place", entityId: randomUUID(), purpose: "place_header" }]];
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const r = await call(next[0], `/api${fill(next[1])}`, next[2]);
+        if (r.status !== 503) wrong.push(`${next[0]} ${next[1]} ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
+      }
+    }));
+    // Two routes are for the author of a post, and say so.
+    assert.deepEqual(wrong.filter((w) => !/-permission\/:postId 403 .*Only the post author/.test(w)).sort(), []);
+    assert.deepEqual([...new Set(touched)], ["GET posts"]);
+  });
   it("serves the active one (control)", async () => {
     const refused: string[] = [];
     for (const [method, path] of routes.filter(([m]) => m === "GET")) {

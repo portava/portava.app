@@ -270,7 +270,7 @@ router.get("/admin/media/reported", asyncHandler(async (req, res) => {
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids));
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids), { from: offset, limit });
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("reported posts"), { exposeDetail: true }); return; }
   const rows: any[] = data as any[];
@@ -317,7 +317,7 @@ router.get("/admin/media/wrong-place", asyncHandler(async (req, res) => {
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids));
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids), { from: offset, limit });
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("wrong-place reports"), { exposeDetail: true }); return; }
   res.json({
@@ -698,7 +698,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
    * different: there the audit genuinely precedes the destruction, so a failed
    * lookup refuses before any bytes are removed (see that branch).
    */
-  const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
+  const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
   type AuditOutcome = "recorded" | "skipped_no_owner" | "skipped_owner_lookup_failed" | "not_applicable";
   let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; // census-media §37.9
 

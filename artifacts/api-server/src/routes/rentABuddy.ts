@@ -2124,8 +2124,8 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   if (req.body?.is_test_booking) {
     // The role and the state of the account, read together by the shared
     // predicate (lib/requireAdmin.ts): a deleted, deactivated or
-    // pending-deletion administrator is refused, and so is one whose account
-    // cannot be read.
+    // pending-deletion administrator is refused, and one whose account cannot
+    // be read gets the 503 of the error handler.
     //
     const callerIsAdmin = await isAdmin(serviceClient, user.id, ["admin", "owner"]);
     if (!callerIsAdmin) {
@@ -8039,7 +8039,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
         error:      "scan_incomplete",
         message:    `Risk scan aborted: safety events for "${pt.eventType}" could not be read. No clean result is implied.`,
         eventType:  pt.eventType,
-        flagged: flagged.filter((f) => f.userId !== admin.userId),
+        flagged, // never the administrator who runs it: their status is not raised below
         skipped: skipped.filter((s) => s.userId !== admin.userId),
         scannedAt:  now.toISOString(),
       });
@@ -8119,7 +8119,7 @@ router.post("/rent-a-buddy/admin/run-risk-scan", async (req, res) => {
     }
   }
 
-  const others = (r: { userId: string }) => r.userId !== admin.userId; return res.json({ ok: true, flagged: flagged.filter(others), skipped: skipped.filter(others), scannedAt: now.toISOString() }); // never what was reported about oneself
+  return res.json({ ok: true, flagged, skipped: skipped.filter((s) => s.userId !== admin.userId), scannedAt: now.toISOString() }); // never what was reported about oneself
 });
 
 // ── Training checklist ─────────────────────────────────────────────────────────

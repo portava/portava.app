@@ -378,14 +378,14 @@ export async function resolveInteractionPermissions(
   const viewerMessagingRestricted = !restrictionState.canMessage;
   if (viewerMessagingRestricted) safetyWarnings.push("viewer_messaging_restricted");
 
-  // ── PRIORITY 3b: Admin moderation actions against target ──────────────────
-  const modRows = await optList<{ action_type: string }>(
-    sc.from("moderation_actions")
-      .select("action_type")
-      .eq("target_user_id", targetUserId)
-      .limit(1) as unknown as Promise<{ data: { action_type: string }[] | null; error: any }>,
+  // ── PRIORITY 3b: A measure in force against target — not a row of the moderation log: one is written for a DISMISSED report too, and others must not see that there was a report
+  const measures = await optList<{ state: string; expires_at?: string | null }>(
+    sc.from("user_account_states")
+      .select("state, expires_at")
+      .eq("user_id", targetUserId)
+      .in("state", ["banned", "suspended", "restricted"]) as unknown as Promise<{ data: Array<{ state: string; expires_at?: string | null }> | null; error: any }>,
   );
-  if (modRows.length > 0) safetyWarnings.push("target_under_moderation");
+  if (measures.some((m) => isRestrictionRowInForce(m.expires_at, Date.now()))) safetyWarnings.push("target_under_moderation");
 
   // ── PRIORITY 4: Age restriction (Phase 2 table) ───────────────────────────
   const privSettings = await optQuery<{

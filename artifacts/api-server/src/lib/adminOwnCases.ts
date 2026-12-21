@@ -15,37 +15,15 @@
  * left out, so the caller answers an error and never the unfiltered list.
  */
 import { activeAdministrators } from "./activeAdministrators.js";
-import { SIMPLE_OWNER_COLUMNS } from "./contentOwner.js";
+import { everyRow, inChunks, unique, chunksOf, UnreadableError } from "./boundedReads.js";
 import { sendError } from "./http.js";
+import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js";
 
 type Row = Record<string, any>;
-export class UnreadableError extends Error {
-  constructor(readonly what: string, readonly cause: unknown) { super(`${what} could not be read`); }
-}
+export { UnreadableError } from "./boundedReads.js";
 
-const PAGE = 500;
-const CHUNK = 100;
 /** More ids than this do not fit into one address. */
 const MOST = 150;
-
-/** Every row of a read that selects `id`, however many there are. */
-async function everyRow(what: string, read: () => any): Promise<Row[]> {
-  const out: Row[] = [];
-  for (let last: string | null = null; ;) {
-    const query: any = last === null ? read() : read().gt("id", last);
-    const { data, error }: { data: any; error: unknown } = await query.order("id").limit(PAGE);
-    if (error || !Array.isArray(data)) throw new UnreadableError(what, error ?? "not a row list");
-    out.push(...data);
-    if (data.length < PAGE) return out;
-    last = data.at(-1).id;
-  }
-}
-async function inChunks(what: string, ids: string[], read: (chunk: string[]) => any): Promise<Row[]> {
-  const out: Row[] = [];
-  for (let n = 0; n < ids.length; n += CHUNK) out.push(...await everyRow(what, () => read(ids.slice(n, n + CHUNK))));
-  return out;
-}
-const unique = (values: unknown[]) => [...new Set(values.filter((v): v is string => typeof v === "string" && v !== ""))];
 
 /** The bookings this person is on, as traveller, as the one who leads the group, or as the Buddy. */
 async function bookingsOf(sc: any, userId: string): Promise<{ bookings: Row[]; profiles: string[] }> {
@@ -74,22 +52,6 @@ function bookingCases(sc: any, table: string) {
   }
 }
 
-function contentOwners(sc: any, table: string, column: string) {
-  switch (table + "." + column) {
-    case "posts.author_id": return sc.from("posts").select("id, author_id");
-    case "post_media.user_id": return sc.from("post_media").select("id, user_id");
-    case "posts_comments.user_id": return sc.from("posts_comments").select("id, user_id");
-    case "messages.sender_id": return sc.from("messages").select("id, sender_id");
-    case "message_threads.created_by": return sc.from("message_threads").select("id, created_by");
-    case "trips.owner_id": return sc.from("trips").select("id, owner_id");
-    case "events.host_id": return sc.from("events").select("id, host_id");
-    case "reviews.reviewer_id": return sc.from("reviews").select("id, reviewer_id");
-    case "media_assets.owner_user_id": return sc.from("media_assets").select("id, owner_user_id");
-    case "hidden_gems.submitted_by": return sc.from("hidden_gems").select("id, submitted_by");
-    default: throw new UnreadableError(table, "unknown content ownership column");
-  }
-}
-
 /** What `leaveOutOwnCases` needs for `table`, which has a `booking_id`. */
 export async function readOwnCases(sc: any, adminId: string, table: string): Promise<OwnCases> {
   let bookings = (await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string);
@@ -115,10 +77,11 @@ export function isOwnCase(row: Row, own: OwnCases, people: readonly string[]): b
 export async function logOwnCasesNobodyReads(log: any, sc: any, own: OwnCases, table: string, reporter: string, narrow: (query: any) => any): Promise<void> {
   if (own.bookings.length === 0) return;
   try {
-    const { count, error } = await narrow(sc.from(table).select("id", { count: "exact", head: true }))
-      .in("booking_id", own.bookings).or(`${reporter}.is.null,${reporter}.neq.${own.adminId}`);
-    if (error) throw error;
-    await logIfNobodyElse(log, sc, own.adminId, table, count ?? 0);
+    const cases = await everyRow(table, () => narrow(bookingCases(sc, table)).in("booking_id", own.bookings).or(`${reporter}.is.null,${reporter}.neq.${own.adminId}`));
+    await logCasesNobodyReads(log, sc, own.adminId, table, cases.map((c) => c.id as string), async (colleague, left) => {
+      const theirs = new Set((await bookingsOf(sc, colleague)).bookings.map((b) => b.id));
+      return left.filter((id) => theirs.has(cases.find((c) => c.id === id)!.booking_id));
+    });
   } catch (err) {
     log?.error?.({ err, adminId: own.adminId, table }, "reports on an administrator's own bookings could not be counted");
   }
@@ -204,93 +167,128 @@ export type ReportTable = keyof typeof REPORTS;
 
 /** Picks the reports a route is about; several are joined. */
 type Narrow = ((query: any) => any) | Array<(query: any) => any>;
+/** `ids`: reports of which nobody can say whether they are about the reader. `tolerant`: those whose content could not be read count as such too, instead of failing the list; not for a chat. */
+interface Unknown { ids: Set<string>; tolerant?: boolean }
 
 /**
  * The ids, among the reports `narrow` selects, that this administrator may not
- * see: about them or their content, or from the other person on a booking of
- * theirs. `reports` names the content and not its owner, so the owner is looked up.
- * When the content cannot be read this throws, or, with `ownerUnknown`, names there
- * the reports whose owner is unknown: the caller must not show who reported or what.
+ * see: about them, their content or a chat they are or were in (lib/reportedPeople.ts),
+ * or from the other person on a booking of theirs. Throws when that cannot be read.
  */
-export async function reportsKeptFrom(sc: any, adminId: string, table: ReportTable, narrow: Narrow = (q) => q, ownerUnknown?: Set<string>): Promise<string[]> {
+export async function reportsKeptFrom(sc: any, adminId: string, table: ReportTable, narrow: Narrow = (q) => q, unknown: Unknown = { ids: new Set() }): Promise<string[]> {
   const { type, id, owner } = REPORTS[table];
   const read = async (extra: (q: any) => any) => (await Promise.all([narrow].flat().map((pick) => everyRow("the reports", () =>
     extra(pick(table === "reports"
       ? sc.from("reports").select("id, reporter_id, target_type, target_id")
-      : sc.from("moderation_reports").select("id, reporter_id, subject_type, subject_id, subject_user_id"))))))).flat();
+      : sc.from("moderation_reports").select("id, reporter_id, subject_type, subject_id, subject_user_id, thread_id"))))))).flat();
 
   const { bookings, profiles } = await bookingsOf(sc, adminId);
   const kept = new Set<string>();
-  const perType = new Map<string, Row[]>();
-  const owned = (q: any) => q.neq(type, "place"); // a place belongs to nobody
-  for (const r of owner ? [...await read((q) => q.eq(owner, adminId)), ...await read((q) => owned(q.is(owner, null)))] : await read(owned)) {
-    if (owner && r[owner] === adminId) kept.add(r.id);
-    else if (r[type] === "user" || r[type] === "profile") { if (r[id] === adminId) kept.add(r.id); }
-    else if (r[type] === "buddy_listing") { if (r[id] === adminId || profiles.includes(r[id])) kept.add(r.id); }
-    else if (Object.hasOwn(SIMPLE_OWNER_COLUMNS, r[type])) perType.set(r[type], [...(perType.get(r[type]) ?? []), r]);
+  const perType = new Map<string, Reported[]>();
+  for (const r of await read((q) => q.neq(type, "place"))) { // a place belongs to nobody
+    const stored = owner ? r[owner] : null;
+    if (stored === adminId) kept.add(r.id);
+    else if (!stored || !ownerSaysAll(r[type])) perType.set(r[type], [...(perType.get(r[type]) ?? []), { report: r.id, thing: String(r[id]).toLowerCase(), thread: r.thread_id }]);
   }
-  await Promise.all([...perType].map(async ([contentType, rows]) => {
-    const [contentTable, ownerColumn] = SIMPLE_OWNER_COLUMNS[contentType]!;
-    const found = await inChunks(`the reported content (${contentTable})`, unique(rows.map((r) => r[id])), (chunk) =>
-      contentOwners(sc, contentTable, ownerColumn).eq(ownerColumn, adminId).in("id", chunk)).catch((err) => {
-      if (!ownerUnknown) throw err;
-      for (const r of rows) ownerUnknown.add(r.id);
-      return [] as Row[];
-    });
-    const mine = new Set(found.filter((c) => c[ownerColumn] === adminId).map((c) => c.id));
-    for (const r of rows) if (mine.has(r[id])) kept.add(r.id);
+  await Promise.all([...perType].map(async ([kind, reported]) => {
+    try {
+      const about = await reportsAbout(sc, adminId, profiles, kind, reported);
+      for (const r of about.mine) kept.add(r);
+      for (const r of about.unknown) unknown.ids.add(r);
+    } catch (err) {
+      if (!unknown.tolerant || kind === "thread" || kind === "message") throw err; // whoever is in the chat would learn that it was reported
+      for (const r of reported) unknown.ids.add(r.report);
+    }
   }));
 
   const buddies = await inChunks("the Buddies of the administrator's bookings", unique(bookings.map((b) => b.buddy_id)).filter((p) => !profiles.includes(p)),
     (chunk) => sc.from("rent_buddy_profiles").select("id, user_id").in("id", chunk));
   const others = unique([...bookings.flatMap((b) => [b.traveler_id, b.group_lead_id]), ...buddies.map((p) => p.user_id)]).filter((p) => p !== adminId);
-  for (let n = 0; n < others.length; n += CHUNK) {
-    const chunk = others.slice(n, n + CHUNK);
+  for (const chunk of chunksOf(others)) {
     for (const r of await read((q) => q.in("reporter_id", chunk))) if (chunk.includes(r.reporter_id)) kept.add(r.id);
   }
   return [...kept];
 }
 
 /** The reports to leave out of a list, and how to look again after it was read. */
-export interface KeptReports { ids: string[]; late: (shown: string[]) => Promise<string[]>; log: any }
+export interface KeptReports { ids: string[]; unknown: Set<string>; late: (shown: string[]) => Promise<string[]>; log: any }
 /** Two clocks: the report is stamped by the database. */
 const CLOCKS_MS = 5 * 60_000;
-const notTooMany = (table: string, ids: string[]) => {
-  if (ids.length > MOST) throw new UnreadableError(table, `${ids.length} reports have to be left out: too many for one read`);
-  return ids;
-};
 
 /** For a route: what to leave out, or null after it answered that this could not be read. `list` is the name of the list in that answer. */
-export async function keptReportsOr500(req: any, res: any, sc: any, adminId: string, table: ReportTable, narrow?: Narrow, ownerUnknown?: Set<string>, list?: string): Promise<KeptReports | null> {
-  return await keptReports(req, sc, adminId, table, narrow, ownerUnknown, (err) => unreadable(req, res, adminId, table, err, list));
+export async function keptReportsOr500(req: any, res: any, sc: any, adminId: string, table: ReportTable, narrow?: Narrow, opts: { list?: string; tolerant?: boolean } = {}): Promise<KeptReports | null> {
+  return await keptReports(req, sc, adminId, table, narrow, opts.tolerant, (err) => unreadable(req, res, adminId, table, err, opts.list));
 }
 /** The same without an answer: `readWithoutKept(null, …)` is the failed read that the route then names. */
-export async function keptReports(req: any, sc: any, adminId: string, table: ReportTable, narrow: Narrow = (q) => q, ownerUnknown?: Set<string>, failed = (err: unknown) => logUnreadable(req, adminId, table, err)): Promise<KeptReports | null> {
+export async function keptReports(req: any, sc: any, adminId: string, table: ReportTable, narrow: Narrow = (q) => q, tolerant = false, failed = (err: unknown) => logUnreadable(req, adminId, table, err)): Promise<KeptReports | null> {
   const since = new Date(Date.now() - CLOCKS_MS).toISOString();
+  const unknown: Unknown = { ids: new Set(), tolerant };
   try {
-    const ids = notTooMany(table, await reportsKeptFrom(sc, adminId, table, narrow, ownerUnknown));
-    if (ids.length) void logIfNobodyElse(req.log, sc, adminId, table, ids.length);
+    const ids = await reportsKeptFrom(sc, adminId, table, narrow, unknown);
+    if (ids.length) void logReportsNobodyReads(req.log, sc, adminId, table, ids);
     const recent = [narrow].flat().map((pick) => (q: any) => pick(q).gte("created_at", since));
-    const late = (shown: string[]) => reportsKeptFrom(sc, adminId, table, shown.length ? [...recent, (q) => q.in("id", shown)] : recent, ownerUnknown);
-    return { ids, late, log: req.log };
+    const late = (shown: string[]) => reportsKeptFrom(sc, adminId, table, [...recent, ...byIds(shown)], unknown);
+    return { ids, unknown: unknown.ids, late, log: req.log };
   } catch (err) { return failed(err); }
 }
+const byIds = (ids: string[]) => chunksOf(ids).map((chunk) => (q: any) => q.in("id", chunk));
+
+/** What a row of a report says about who sent it and in which words. */
+const WHO_AND_WHAT = ["reporter_id", "reason_detail", "details", "notes", "moderation_notes", "image_url"];
+/**
+ * A report nobody can place may be about the reader. It stays in the list, so that
+ * somebody can close it, but without who sent it and what they wrote. A list that
+ * does not name the reporter is about one reporter: there the row is left out.
+ */
+function withoutUnknown(rows: any, { unknown, log }: KeptReports): any {
+  if (!Array.isArray(rows) || unknown.size === 0) return rows;
+  const ids = rows.map((r: Row) => r.id).filter((id) => unknown.has(id));
+  if (ids.length) log?.error?.({ ids: ids.slice(0, 20), reports: ids.length }, "nobody can say whom these reports are about: they were shown without who sent them and what they wrote, or left out of the reporter's record");
+  return rows.filter((r: Row) => !unknown.has(r.id) || "reporter_id" in r)
+    .map((r: Row) => unknown.has(r.id) ? { ...r, ...Object.fromEntries(WHO_AND_WHAT.filter((k) => k in r).map((k) => [k, null])), ownerUnknown: true } : r);
+}
+
+/** The page of a list, for when there is more to leave out than one address holds. */
+interface Page { from: number; limit: number }
+const PART = 500;
+/** Reads the whole list part by part and leaves out here what `leftOut` picks, until the page is full. `read` is a fresh or repeatable read in the order of the list. */
+async function readInParts(read: () => any, page: Page, leftOut: (row: Row) => boolean): Promise<{ data: Row[] | null; error: any; count: number | null }> {
+  const found: Row[] = [];
+  let count: number | null = null;
+  for (let at = 0; ; at += PART) {
+    const part = await read().range(at, at + PART - 1);
+    if (part.error || !Array.isArray(part.data)) return { data: null, error: part.error ?? { message: "not a row list" }, count: null };
+    if (at === 0) count = part.count ?? null;
+    found.push(...part.data.filter((row: Row) => !leftOut(row)));
+    const end = part.data.length < PART || (count !== null && at + PART >= count);
+    if (end || found.length >= page.from + page.limit) return { data: found.slice(page.from, page.from + page.limit), error: null, count };
+  }
+}
+
 /**
  * Reads a list without them. A report can be filed, or move into the list, between
  * the reading of what to leave out and the reading of the list. So this looks again
  * afterwards, and reads the list again without what is new. Answers as a read does;
- * what could not be checked is an error, and never the list.
+ * what could not be checked is an error, and never the list. `page` is the part of
+ * the list that `read` asks for: anybody can report an administrator often enough
+ * that the ids no longer fit into one address, and that must not close the list.
  */
-export async function readWithoutKept(kept: KeptReports | null, read: (ids: string[]) => PromiseLike<any>): Promise<{ data: any; error: any; count?: any }> {
+export async function readWithoutKept(kept: KeptReports | null, read: (ids: string[]) => any, page: Page): Promise<{ data: any; error: any; count?: any }> {
   if (!kept) return { data: null, error: { message: "which of these reports concern the administrator could not be read" }, count: null };
   try {
     let { ids } = kept;
     for (let turn = 0; turn < 4; turn++) {
-      const answer = await read(ids);
+      let answer: { data: any; error: any; count?: any };
+      if (ids.length <= MOST) answer = await read(ids);
+      else {
+        const out = new Set(ids);
+        answer = await readInParts(() => read([]), page, (row) => out.has(row.id));
+        if (typeof answer.count === "number") answer.count = Math.max(answer.count - ids.length, page.from + (answer.data?.length ?? 0));
+      }
       if (answer.error) return answer;
       const late = (await kept.late(unique((Array.isArray(answer.data) ? answer.data : []).map((r: Row) => r.id)))).filter((id) => !ids.includes(id));
-      if (late.length === 0) return answer;
-      ids = notTooMany("reports", [...ids, ...late]);
+      if (late.length === 0) return kept.unknown.size ? { ...answer, data: withoutUnknown(answer.data, kept) } : answer;
+      ids = [...ids, ...late];
     }
     throw new Error("new reports to leave out appeared each time the list was read");
   } catch (err) {
@@ -302,16 +300,28 @@ export function leaveOutIds<Q>(query: Q, ids: readonly string[]): Q {
   return ids.length ? (query as any).not("id", "in", `(${ids.join(",")})`) : query;
 }
 
-/** Something was left out of this administrator's list. If nobody else can read it, only the log can say so. Never throws. */
-export async function logIfNobodyElse(log: any, sc: any, adminId: string, table: string, leftOut: number): Promise<void> {
-  if (leftOut === 0) return;
+/**
+ * Something was left out of this administrator's list. Cases that no other active
+ * administrator can read either (there is none, or each is a person of the case: in
+ * a large group all of them can be) stay hidden, and only the log can say so.
+ * `stillHidden` answers which of `cases` are hidden from a colleague too. Never throws.
+ */
+async function logCasesNobodyReads(log: any, sc: any, adminId: string, table: string, cases: string[], stillHidden: (colleague: string, cases: string[]) => Promise<string[]>): Promise<void> {
+  if (cases.length === 0) return;
   try {
-    if ((await activeAdministrators(sc)).active.some((id) => id !== adminId)) return;
-    log?.error?.({ adminId, table, leftOut }, "reports were left out of this administrator's list, and there is NO OTHER active administrator who can read them");
+    let left = cases;
+    for (const colleague of (await activeAdministrators(sc)).active.filter((id) => id !== adminId)) {
+      if (left.length === 0) return;
+      const hidden = new Set(await stillHidden(colleague, left));
+      left = left.filter((id) => hidden.has(id));
+    }
+    if (left.length) log?.error?.({ adminId, table, leftOut: left.length, ids: left.slice(0, 20) }, "reports were left out of this administrator's list, and there is NO OTHER active administrator who can read them");
   } catch (err) {
-    log?.error?.({ err, adminId, table, leftOut }, "reports were left out of this administrator's list, and it could not be read whether another administrator exists");
+    log?.error?.({ err, adminId, table, leftOut: cases.length }, "reports were left out of this administrator's list, and it could not be read whether another administrator exists");
   }
 }
+const logReportsNobodyReads = (log: any, sc: any, adminId: string, table: ReportTable, ids: string[]) =>
+  logCasesNobodyReads(log, sc, adminId, table, ids, (colleague, left) => reportsKeptFrom(sc, colleague, table, byIds(left)));
 
 /** For a route that acts on one report: true after it answered, because for this administrator the report does not exist, or that is unknown. `missing` is the sentence the route has for a report that does not exist: another one would say that there is one. */
 export async function refusedAsOwnReport(req: any, res: any, sc: any, adminId: string, table: ReportTable, reportId: unknown, missing = "Report not found"): Promise<boolean> {
@@ -331,13 +341,22 @@ export async function refusedAsOwnReport(req: any, res: any, sc: any, adminId: s
  * alert on one of this administrator's own bookings. Null after it answered that
  * this could not be read.
  */
-export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, adminId: string, query: Q): Promise<{ query: Q } | null> {
+export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, adminId: string, query: Q, page: Page, narrow: (query: any) => any): Promise<{ query: Q } | null> {
   try {
     const { bookings } = await readOwnCases(sc, adminId, "rent_buddy_safety_events");
     const alerts = await inChunks("the alerts on the administrator's bookings", bookings, (chunk) => sc.from("rent_buddy_safety_events").select("id").in("booking_id", chunk));
     const notices = unique((await inChunks("the notices about these alerts", alerts.map((a) => a.id), (chunk) =>
       sc.from("notifications").select("id").eq("source_type", "rent_buddy_safety_event").in("source_id", chunk))).map((n) => n.id));
-    if (notices.length > MOST) throw new UnreadableError("notifications", `${notices.length} notices have to be left out: too many for one read`);
+    if (notices.length > MOST) { // every alert has one for each administrator
+      const out = new Set(notices);
+      const answer = await readInParts(() => query, page, (row) => out.has(row.notification_id));
+      for (const chunk of answer.error ? [] : chunksOf(notices)) {
+        const { count, error } = await narrow(sc.from("notification_delivery_attempts").select("id", { count: "exact", head: true })).in("notification_id", chunk);
+        if (error || typeof count !== "number") throw new UnreadableError("the number of notices", error ?? "no count");
+        answer.count = answer.count === null ? null : answer.count - count;
+      }
+      return { query: answer as Q };
+    }
     return { query: notices.length ? (query as any).or(`notification_id.is.null,notification_id.not.in.(${notices.join(",")})`) : query };
   } catch (err) { return unreadable(req, res, adminId, "notifications", err); }
 }
@@ -381,8 +400,8 @@ export async function readAccountActions(sc: any, adminId: string, userId: strin
   try {
     const cited = (table: ReportTable) => unique(data.filter((row: Row) => legacy(row) === (table === "reports")).map((row: Row) => row.metadata?.report_id));
     const kept = new Set((await Promise.all((["reports", "moderation_reports"] as const).map(async (table) => {
-      const ids = cited(table);
-      return ids.length ? await reportsKeptFrom(sc, adminId, table, (q) => q.in("id", ids)) : [];
+      const unknown = { ids: new Set<string>() };
+      return [...await reportsKeptFrom(sc, adminId, table, byIds(cited(table)), unknown), ...unknown.ids];
     }))).flat());
     return { data: data.filter((row: Row) => !kept.has(row.metadata?.report_id) || MEASURES.includes(row.action_type)).map((row: Row) => kept.has(row.metadata?.report_id) ? withoutReason(shown(row)) : shown(row)), error: null };
   } catch (err) { return { data: null, error: { message: err instanceof Error ? err.message : String(err) } }; }

@@ -60,21 +60,21 @@ async function canEditEntity(
   // Admins can always manage visuals. The role question goes through the shared
   // predicate (lib/requireAdmin) rather than a local read: `isAdmin` sends
   // nothing, so this function keeps returning a plain boolean and its callers
-  // keep owning their own 403. Fails closed on a query error, as before —
-  // supabase-js resolves `{ data: null, error }`, so the previous `prof?.role`
-  // read produced `undefined` and fell through to the ownership checks too.
-  if (await isAdmin(sc, userId)) return true;
-
+  // keep owning their own 403.
+  //
+  // It is asked last: the owner's own visual does not depend on it, and a role
+  // that cannot be read throws, which is a 503 for everybody else. Before, it
+  // read as "no administrator" and was answered with a 403.
   if (entityType === "event") {
     const { data } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle();
-    return !!data && data.host_id === userId;
+    if (data?.host_id === userId) return true;
   }
   if (entityType === "trip") {
     const { data } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle();
-    return !!data && data.owner_id === userId;
+    if (data?.owner_id === userId) return true;
   }
   // Places and other reference entities are admin-managed only.
-  return false;
+  return await isAdmin(sc, userId);
 }
 
 // ── POST /api/visuals/generate ────────────────────────────────────────────────

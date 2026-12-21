@@ -54,6 +54,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import express from "express";
 import type { Express } from "express";
 
@@ -163,6 +164,7 @@ async function serve(router: any): Promise<string> {
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = capturingLog(); next(); });
   app.use("/api", router);
+  app.use(globalErrorHandler); // as the server does: a handler that cannot read the role throws
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
@@ -495,8 +497,8 @@ describe("F: checkRentBuddyAccess admin-only mode uses the shared predicate", ()
     });
     const d = await checkRentBuddyAccess({ sc, userId: CALLER, action: "read" });
     assert.equal(d.allowed, false, "F5: an unreadable role must NOT read as 'is an admin'");
-    assert.equal(d.code, "admin_only");
-    assert.equal(d.httpStatus, 403);
+    assert.equal(d.code, "db_error", "F5: an outage is not a role denial");
+    assert.equal(d.httpStatus, 503);
   });
 });
 
@@ -610,8 +612,7 @@ describe("I: visuals.ts keeps ownership semantics with a shared admin bypass", (
 
   it("I4 fails CLOSED when the role read resolves as an error", async () => {
     install(clientFor({ role: "admin", rows: placeVisual, failOn: failRoleRead() }));
-    const r = await request(visualsBase, "DELETE", path);
-    assert.equal(r.status, 403, `I4: an unreadable role must NOT read as 'is an admin' — ${JSON.stringify(r.body)}`);
-    assert.equal(r.body?.error, "forbidden");
+    // Neither 'is an admin' nor 'is none': the same answer as the shared guard.
+    assertSharedUnavailable(await request(visualsBase, "DELETE", path), "I4");
   });
 });

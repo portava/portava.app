@@ -251,9 +251,9 @@ export async function checkRentBuddyAccess(opts: {
     }
     // Same role question, same answer, one implementation: `isAdmin` is the
     // predicate form of the shared guard — it sends nothing, so this function
-    // keeps ownership of its own AccessDecision. Fails closed on a query error
-    // exactly as the inline read did (supabase-js resolves `{data:null,error}`).
-    if (!(await isAdmin(sc, userId, ROLLOUT_ADMIN_ROLES))) {
+    // keeps ownership of its own AccessDecision. Fails closed on a query error.
+    const admitted = await isAdmin(sc, userId, ROLLOUT_ADMIN_ROLES).catch(() => null); if (admitted === null) return { allowed: false, code: "db_error", message: "Could not verify admin role", httpStatus: 503 };
+    if (!admitted) {
       return { allowed: false, code: "admin_only", message: "Rent a Buddy is currently in admin-only mode.", httpStatus: 403 };
     }
   }

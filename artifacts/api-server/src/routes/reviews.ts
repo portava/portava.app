@@ -677,11 +677,11 @@ router.delete("/reviews/:id", asyncHandler(async (req, res) => {
   // The role and the state of the account, read together by the shared
   // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
   // administrator may only hide a review of their own, and so may one whose
-  // account cannot be read. Nothing is remembered: both are read for every
-  // request.
+  // account cannot be read (for the review of somebody else that is a 503).
+  // Nothing is remembered: both are read for every request.
 
-  const callerIsAdmin = await isAdmin(auth.client, auth.user.id);
   const isAuthor = (review as any).reviewer_id === auth.user.id;
+  const callerIsAdmin = await isAdmin(auth.client, auth.user.id).catch((err) => { if (isAuthor) return false; throw err; });
 
   if (!callerIsAdmin && !isAuthor) {
     res.status(403).json({ error: "forbidden", message: "Not your review" });

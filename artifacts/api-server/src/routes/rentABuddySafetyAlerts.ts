@@ -57,6 +57,9 @@ router.get("/rent-a-buddy/admin/safety/events/count", asyncHandler(async (req, r
   } catch (err) { readFailed(req, res, err); }
 }));
 
+/** Several took it and nobody can say who did: no administrator is this holder. */
+const CONTESTED = { id: "contested", admin_id: null };
+
 /** Moves the status when it is still `from`: true, false when it is not, "unknown" when no answer says which. */
 async function moveStatus(sc: any, eventId: string, from: string, to: string): Promise<{ moved: boolean | "unknown"; now?: unknown; error?: unknown }> {
   const { data, error } = await sc.from("rent_buddy_safety_events").update({ event_status: to }).eq("id", eventId).eq("event_status", from).select("id");
@@ -95,10 +98,10 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
     if (event.event_status !== step.from) return sendError(res, "conflict", CHANGED);
     const holder = async () => {
       const steps = (await readAlertHistory(sc, [eventId])).get(eventId) ?? [];
-      return isContested(steps) ? "contested" as const : holderOf(steps);
+      return isContested(steps) ? CONTESTED : holderOf(steps);
     };
     const before = action === "resolve" ? await holder() : null;
-    if (before === "contested" || (before && before.admin_id !== adminId)) return sendError(res, "conflict", HELD);
+    if (before && before.admin_id !== adminId) return sendError(res, "conflict", HELD);
 
     // 1. Who does it.
     const logId = randomUUID();
@@ -131,7 +134,7 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
     if (action === "resolve") {
       let after: Awaited<ReturnType<typeof holder>> | "unknown" = "unknown";
       try { after = await holder(); } catch (err) { loud({ err: (err as any)?.cause ?? err }, "after closing, it could not be read who holds the alert"); }
-      if (after === "unknown" || after === "contested" || after?.id !== before?.id) {
+      if (after === "unknown" || after?.id !== before?.id) {
         let undone = await moveStatus(sc, eventId, step.to, step.from);
         if (undone.error && undone.now !== step.from) undone = await moveStatus(sc, eventId, step.to, step.from);
         if (undone.moved === true || undone.now === step.from) {

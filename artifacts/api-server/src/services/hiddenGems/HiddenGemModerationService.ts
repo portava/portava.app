@@ -110,7 +110,7 @@ export async function resolveGemReport(
     .eq("id", gemId)
     .maybeSingle();
   if (gemErr) throw gemErr;
-  if (!gem) return { ok: false, gemId, outcome, authorId: null, penalised: false };
+  if (!gem || (gem as any).submitted_by === adminId) return { ok: false, gemId, outcome, authorId: null, penalised: false }; // their own gem: the same answer
 
   const authorId = (gem as any).submitted_by ?? null;
   const now = new Date().toISOString();
@@ -142,7 +142,7 @@ export async function resolveGemReport(
 
   // 3. Charge the author — ONLY on an upheld report, and never for their own action.
   let penalised = false;
-  if (outcome === "upheld" && authorId && authorId !== adminId) {
+  if (outcome === "upheld" && authorId) {
     const t = TRUST_EVENT_TYPES.GEM_DISPUTED;
     void recordTrustEvent(db, {
       userId: authorId,
@@ -226,14 +226,14 @@ export async function getPendingQueue(
 
 /** Admin queue: reported gems. */
 export async function getReportedGems(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, report_count, status, updated_at")
     .gt("report_count", 0)
-    .neq("status", "hidden")
+    .neq("status", "hidden").or(`submitted_by.is.null,submitted_by.neq.${adminId}`) // an administrator never learns that a gem of their own was reported: it is a colleague's to review
     .order("report_count", { ascending: false })
     .limit(limit);
 
@@ -259,14 +259,14 @@ export async function getGuideApplications(
 
 /** Admin queue: active gems with high sensitivity that may need re-review. */
 export async function getSensitiveGems(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, sensitivity_level, report_count, created_at")
     .eq("status", "active")
-    .in("sensitivity_level", ["protected", "reveal_after_save", "reveal_after_acceptance"])
+    .in("sensitivity_level", ["protected", "reveal_after_save", "reveal_after_acceptance"]).or(`submitted_by.is.null,submitted_by.neq.${adminId}`) // as above
     .order("report_count", { ascending: false })
     .limit(limit);
 
@@ -286,10 +286,10 @@ export async function getSensitiveGems(
  * means. Only pending gems that clear the surfacing threshold are returned.
  */
 export async function getDuplicateCandidates(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
-  const cols = "id, name, category, city, country, latitude, longitude, sensitivity_level, status, report_count, created_at";
+  const cols = "id, name, category, city, country, latitude, longitude, sensitivity_level, status, report_count, submitted_by, created_at";
 
   const [{ data: pending, error: pErr }, { data: active, error: aErr }] = await Promise.all([
     db.from("hidden_gems").select(cols).eq("status", "pending").order("created_at", { ascending: true }),
@@ -331,7 +331,7 @@ export async function getDuplicateCandidates(
     }
     if (best) {
       out.push({
-        ...p,
+        ...p, submitted_by: undefined, report_count: p.submitted_by === adminId ? null : p.report_count,
         duplicateOf: { id: best.gem.id, name: best.gem.name, city: best.gem.city, score: Math.round(best.score * 100) / 100 },
       });
     }

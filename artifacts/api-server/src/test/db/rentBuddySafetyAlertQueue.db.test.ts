@@ -408,6 +408,7 @@ describe("an administrator who is a person of the case", { skip }, () => {
         await ok("PATCH", `/api/admin/users/${adminBuddy}/moderation-action`, { action_type: "message_limit", reason: NOTE });
         await ok("POST", `/api/admin/reports/${legacy[3]}/hide-content`, { reason: NOTE });
         exec(`INSERT INTO public.trust_restrictions(user_id,restriction_type,reason) VALUES('${adminBuddy}','hosting_restricted','${NOTE}');
+          INSERT INTO public.trust_caps(user_id,category,ceiling_score,reason_code,source_event_id) SELECT user_id,'communication',40,'${NOTE}',id FROM public.trust_events WHERE user_id='${adminBuddy}';
           INSERT INTO public.user_account_states(user_id,state,reason,set_by) VALUES('${adminBuddy}','restricted','${NOTE}','${adminA}');`);
       });
       const mine = await everything(adminBuddy, own, city);
@@ -419,7 +420,11 @@ describe("an administrator who is a person of the case", { skip }, () => {
       assert.deepEqual([summary.accountStates, summary.trustRestrictions].map((l: Row[]) => l.map((x) => [x.state ?? x.restriction_type, x.reason])), [[["restricted", null]], [["hosting_restricted", null]]]);
       assert.deepEqual(JSON.parse(mine.get(`/admin/users/${adminBuddy}/moderation-summary`)!.slice(4)).moderationActions, summary.moderationActions);
 
+      const caps = JSON.parse(mine.get(`/admin/trust/users/${adminBuddy}`)!.slice(4)).caps as Row[];
+      assert.ok(caps.some((c) => c.category === "communication") && caps.every((c) => c.reasonCode === null && c.sourceEventId === null), "a ceiling may be seen, not why");
+
       const colleague = await everything(adminA, own, city);
+      assert.ok(JSON.stringify(JSON.parse(colleague.get(`/admin/trust/users/${adminBuddy}`)!.slice(4)).caps).includes(NOTE));
       for (const path of [`/admin/users/${adminBuddy}/summary`, `/admin/users/${adminBuddy}/moderation-summary`, `/admin/users?handle=${handleOf(adminBuddy)}`, `/admin/trust/users/${adminBuddy}`, "/admin/trust/events/pending", "/admin/trust/reviews", "/admin/trust/gaming-flags", "/admin/reports?view=all", "/rent-a-buddy/admin/risk-review?status=watch"]) {
         assert.ok(said.some((w) => colleague.get(path)!.includes(w)), `a colleague reads it in ${path}`);
       }
@@ -443,6 +448,11 @@ describe("an administrator who is a person of the case", { skip }, () => {
       assert.equal((await actions(adminA)).filter(([, reason]) => reason === "kept note").length, 3, path);
       const blind = await withFault(failing("GET", "moderation_actions"), () => call(adminA, "GET", `/api/admin/users/${stranger}/${path}`));
       assert.deepEqual([blind.status, blind.body.moderationActions], [500, undefined], path);
+      // The measures were read, and the reports they cite were not: which of them to leave out is unknown.
+      const half = await withFault(failing("GET", "moderation_reports"), () => call(adminBuddy, "GET", `/api/admin/users/${stranger}/${path}`));
+      assert.equal(half.status, 500, half.text);
+      assert.match(half.body.message, /moderationActions could not be read/);
+      assert.doesNotMatch(half.text, /kept note|open note/);
     }
     exec(`DELETE FROM public.moderation_actions WHERE target_user_id='${stranger}'; DELETE FROM public.reports WHERE id IN ('${legacy}','${free}');`);
   });
@@ -496,6 +506,16 @@ describe("an administrator who is a person of the case", { skip }, () => {
     const scan = (who: string) => call(who, "POST", "/api/rent-a-buddy/admin/run-risk-scan", {});
     const blind = [await withFault(unread, () => scan(adminBuddy)), await withFault(unread, () => scan(adminA))].map((r) => r.body.skipped.map((s: Row) => s.userId));
     assert.deepEqual(blind.map((l) => [l.includes(adminBuddy), l.includes(buddy)]), [[false, true], [true, true]]);
+    // The scan breaks off after it found both and raised one: the partial answer names the Buddy, and not the one who reads it.
+    const breaks = (q: any) => (q.method === "GET" && q.target === "rent_buddy_safety_events" && q.params.get("event_type") === "eq.off_app_payment_attempt" ? { status: 500, body: { code: "57014", message: "down" } } : null);
+    for (const [who, whom] of [[adminBuddy, [buddy]], [adminA, [adminBuddy]]] as const) {
+      const partial = await withFault(breaks, () => scan(who));
+      assert.deepEqual([partial.status, partial.body.error, partial.body.flagged.map((f: Row) => f.userId)], [500, "scan_incomplete", whom], partial.text);
+      assert.ok(who === adminA || !partial.text.includes(adminBuddy));
+      const both = await withFault((q: any) => breaks(q) ?? unread(q), () => scan(who));
+      assert.deepEqual([both.status, both.body.skipped.map((s: Row) => s.userId).includes(adminBuddy)], [500, who === adminA]);
+    }
+    exec(`UPDATE public.rent_buddy_profiles SET risk_review_status='normal', risk_review_note=NULL WHERE id IN ('${profile}','${adminProfile}')`);
     errors.length = 0;
     const mine = await scan(adminBuddy);
     assert.equal(mine.status, 200, mine.text);
@@ -941,6 +961,53 @@ describe("the notice to administrators", { skip }, () => {
     _forgetAlertProgress(); // a restart
     await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
     assert.deepEqual(perAdmin(), [2, 3, 2], "a repeat adds none");
+  });
+
+  it("whether it was put back cannot be read: it is logged and tried again, and then told once more", async () => {
+    const id = store("feel_unsafe", 0);
+    await tell(id);
+    const perAdmin = () => [adminA, adminB, adminBuddy].map((who) => forUs(notices(id)).filter((n) => n.user_id === who).length);
+    assert.equal((await act(adminA, id, "take")).status, 200);
+    errors.length = 0;
+    await withFault(failing("GET", "rent_buddy_admin_actions"), async () => {
+      assert.equal((await act(adminA, id, "release")).status, 200);
+      await until(() => errors.length, (n) => n > 0);
+      assert.match(errors.join(" | "), /could not be read whether the alert was put back/);
+      const blind = await tellAdministrators(bridge.client, id, log);
+      assert.deepEqual([blind.complete, perAdmin()], [false, [1, 1, 1]], "not told, and not taken for told");
+      const fresh = store("emergency_phrase_triggered", 0, book(profile));
+      assert.equal((await tellAdministrators(bridge.client, fresh, log)).told.length >= 3, true, "a new one is told all the same");
+    });
+    await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+    assert.deepEqual(perAdmin(), [1, 2, 2], "told once the history can be read, and not to the one who put it back");
+  });
+
+  it("the list of sent notices leaves out those about their own bookings, however many there are, and counts as much", async () => {
+    const own = book(adminProfile), list = async (who: string, query = "") => {
+      const r = await call(who, "GET", `/api/admin/notification-delivery-attempts?limit=200${query}`);
+      assert.equal(r.status, 200, r.text);
+      return { total: r.body.total as number, notices: (r.body.attempts as Row[]).map((a) => a.notification_id) };
+    };
+    const before = [await list(adminBuddy), await list(adminA)].map((l) => l.total);
+    const send = (event: string, n: number) => {
+      const ids = Array.from({ length: n }, () => randomUUID());
+      exec(`INSERT INTO public.notifications(id,user_id,category,event_type,title,body,source_type,source_id) VALUES ${ids.map((id) => `('${id}','${adminA}','safety','rent_buddy.safety_alert_open','synthetic','synthetic','rent_buddy_safety_event','${event}')`).join(",")};
+        INSERT INTO public.notification_delivery_attempts(notification_id,user_id,channel,status) VALUES ${ids.map((id) => `('${id}','${adminA}','push','sent')`).join(",")};`);
+      return ids;
+    };
+    const free = send(store("feel_unsafe", 60), 3), kept = send(store("feel_unsafe", 60, own), 3);
+    const shows = async (count: number) => {
+      const mine = await list(adminBuddy, "&channel=push"), theirs = await list(adminA, "&channel=push");
+      assert.deepEqual([free.every((id) => mine.notices.includes(id)), kept.some((id) => mine.notices.includes(id)), kept.some((id) => theirs.notices.includes(id))], [true, false, true]);
+      assert.deepEqual([(await list(adminBuddy)).total - before[0]!, (await list(adminA)).total - before[1]!], [3, 3 + count]);
+    };
+    await shows(3);
+    kept.push(...send(events(own)[0]!.id, 170)); // more than one address holds
+    await shows(173);
+    for (const table of ["rent_buddy_safety_events", "notifications"]) {
+      assert.ok((await withFault(failing("GET", table), () => call(adminBuddy, "GET", "/api/admin/notification-delivery-attempts"))).status >= 500, table);
+    }
+    exec(`DELETE FROM public.notification_delivery_attempts WHERE notification_id IN ('${[...free, ...kept].join("','")}'); DELETE FROM public.notifications WHERE id IN ('${[...free, ...kept].join("','")}');`);
   });
 
   it("an administrator appointed or reactivated later is told of an alert that is still open; so is the first one after nobody was left", async () => {

@@ -1304,8 +1304,8 @@ router.delete('/postcards/:id/media/:mediaId', async (req, res) => {
   if (!isOwner) {
     // The role and the state of the account, read together by the shared
     // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
-    // administrator is nobody but the owner of their own media, and so is one
-    // whose account cannot be read.
+    // administrator is nobody but the owner of their own media. When the account
+    // cannot be read, the error handler answers 503.
     //
     if (!(await isAdmin(sc, user.id))) {
       sendError(res, 'forbidden', 'Not your media');

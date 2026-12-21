@@ -632,7 +632,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
         gemRow("pendingUnique", "Lonely Rooftop", { status: "pending", latitude: 10.0, longitude: 20.0, city: "Manila" }),
       ],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     const ids = out.map((g: any) => g.id);
     assert.ok(ids.includes("pendingDup"), "a real duplicate pending gem must be flagged");
     assert.ok(!ids.includes("pendingUnique"), "a unique pending gem must NOT be flagged");
@@ -644,7 +644,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
     const sc = makeFakeClient({
       hidden_gems: [gemRow("pendingOnly", "Sky Cafe", { status: "pending" })],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     assert.deepEqual(out, []);
   });
 });

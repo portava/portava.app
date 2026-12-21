@@ -810,7 +810,7 @@ router.get('/admin/notification-delivery-attempts', async (req, res) => {
     .range(offset, offset + limit - 1);
 
   if (status)  query = (query as any).eq('status', status);
-  if (channel) query = (query as any).eq('channel', channel); const visible = await leaveOutOwnAlertNotices(req, res, admin.sc, admin.userId, query); if (!visible) return;
+  if (channel) query = (query as any).eq('channel', channel); const visible = await leaveOutOwnAlertNotices(req, res, admin.sc, admin.userId, query, { from: offset, limit }, (q) => [['status', status], ['channel', channel]].reduce((n, [column, value]) => (value ? n.eq(column, value) : n), q)); if (!visible) return;
 
   const { data, error, count } = await (visible.query as any);
   if (error) { sendError(res, 'db_error', error.message); return; }
