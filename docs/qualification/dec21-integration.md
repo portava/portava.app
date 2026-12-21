@@ -1,6 +1,6 @@
 # December 21 release candidate
 
-[Draft PR 832](https://github.com/portava/portava.app/pull/832) includes the December 19 fixes and the latest local handoffs through `2066c30a4`. The roadmap has 233 checked and 58 open entries. These counts measure completion of checklist entries. They do not measure release readiness.
+[Draft PR 832](https://github.com/portava/portava.app/pull/832) includes the December 19 fixes and the latest local handoffs through `5b2160f61`. The roadmap has 234 checked and 57 open entries. These counts measure completion of checklist entries. They do not measure release readiness.
 
 ## What changed
 
@@ -64,7 +64,7 @@ Keep the release hold in place. Recheck the target ledger, the authorization con
 
 ## Dispute follow-up
 
-At `eec2ecc55`, the Buddy worker compares dispute account, endpoint, provider and mode with the payment and report. The adapter handles both appeal states. For a loss with unreadable money, it asks the same connected account for that dispute and checks the payment reference and outcome. If it still cannot read the loss, it requests another delivery. The payment needs a durable Finance hold if this continues. That acceptance case remains open. The combined local selection passed 1,421 tests.
+At `eec2ecc55`, the Buddy worker compares dispute account, endpoint, provider and mode with the payment and report. The adapter handles both appeal states. For a loss with unreadable money, it asks the same connected account for that dispute and checks the payment reference and outcome. If it still cannot read the loss, it requests another delivery. That revision lacked a durable hold. See the [recovered Finance work](#recovery-of-unfinished-claude-work) for the later change and outstanding database verification. The combined local selection passed 1,421 tests.
 
 ## Hosted test follow-up
 
@@ -118,3 +118,81 @@ The hosted clean release job failed on the obsolete V5 entry. Only the local rec
 The revised payout fixtures reconstruct the state before 4082 only in disposable clones and refuse to discard a recorded attempt. Four historical media suites now replay the pinned 4047 over the earlier rights. Focused PostgreSQL 16 and 17 checks confirmed both payout refusal paths, backfill, the two historical media permission sets and restoration after teardown. These checks do not establish a new mixed pass count.
 
 The [live check at 59125a5d7](https://github.com/portava/portava.app/actions/runs/50762026480) again stopped before applying any pending migration. It reported 46 missing columns across 15 tables and 356 authorization contract differences. Both require a reconciled migration plan and a fresh target check before deployment.
+
+## Recheck at 5b2160f61
+
+The fixes in [70ae14cb8](https://github.com/portava/portava.app/commit/70ae14cb8) address 19 failures in the release tests on both mixed orders. The checklist counts work items separately from test cases.
+
+- Eight access checks now verify the effective permissions in each history. The tests retain both denial checks and positive controls.
+- Four ranking checks exercise the scoped incident reader and audit log where 4054 is installed. A refused or failed scope check cannot switch to a raw read.
+- Four discovery checks verify that private activity leaves no new event in the shared stream. Two tag checks cover consent and profile visibility. One notification check creates an active invitation and verifies that an orphan cannot notify the recipient.
+
+On local PostgreSQL 17, all 105 tests across the six affected suites passed on each of the release and shared CI histories. The local replay omitted the final cron registration in 4026 and lacked the vector extension. No production migration changed. A further 120 booking and withdrawal cases passed on each history. The direct second capture remains reproducible in the database despite the API guard.
+
+## Installed build and navigation
+
+At 13:44 UTC on December 21, Xcode's `devicectl device info apps` returned Portava 1.0.1 (7) with `--require-container-access` on a paired iPhone. That confirms Xcode's profile validation at the time of inspection. It does not identify the installed revision, the profile expiration date or a successful cold launch.
+
+The navigation and Safe Return selection passed 631 tests across 47 suites. Three focused suites passed 35 tests for thread entry and stamp links. Do not add these totals together. The navigation inventory still flags 35 suspected cases, 42 runtime-only cases and 59 stale reviews. The accessibility scan flagged 13 groups for review. Device traversal remains open.
+
+## Recovery and Roam checks
+
+The local PostgreSQL 17 account suites passed 324 tests across the target checker, interruption, recovery and account authority. Safe Return passed 66 access, timer and Layover tests. These are synthetic fixtures. The process interruption tests use simulated providers and test-only release authority. A worker restart cannot establish a real provider's outcome. An initial run exhausted connections and the child workers lacked the local database connection settings. The affected suites passed in isolation with the local test connection supplied to the workers.
+
+[Two Linux replays and their comparison](https://github.com/portava/portava.app/actions/runs/50813848947) passed the regression baseline. Both retained the five previously recorded mismatches H21, T01, T02, T05 and B05. The ordinary, backup, concurrency, last-call and private calendar probes passed. These are previously used examples and synthetic controls. The independent sets remain unscored.
+
+| First difference between Linux replays | Run one | Run two |
+| --- | --- | --- |
+| H36 step 4, revoke and submit together | Two pending | No pending party |
+| B16 step 11, overlapping travelers | One party on P | Two compatible parties on O and Q |
+| B18 step 7, competing offers | Three and two held, one place left | Four and two held, no places left |
+
+T04, T05 and T06 differed only in key order. The [comparison](https://github.com/portava/portava.app/actions/runs/50813848947/job/156825106177) checks permitted outcomes for each concurrent case. It does not require identical scheduling.
+
+## Target inventory at 5b2160f61
+
+The [PostgreSQL 16 and 17 comparison](https://github.com/portava/portava.app/actions/runs/50813668116) passed on disposable databases. The [live migration job](https://github.com/portava/portava.app/actions/runs/50813680184/job/156819284553) applied no pending file. It found 53 ledger entries without a matching release file.
+
+The [per-file inventory](dec21-migration-inventory.csv) joins the 83 pending filenames to the 73 files with 408 missing claims. It lists migration names in lexical order for lookup. Use the migration planner for dependency order.
+
+| Group | Files | Missing claims | Next check |
+| --- | ---: | ---: | --- |
+| Pending with gaps | 67 | 399 | Reconcile both histories and verify postconditions on a disposable copy before target approval. |
+| Pending with no reported gap | 16 | 0 | Verify receipts, data changes and function bodies. Object presence alone cannot establish application. |
+| Outside the pending list | 6 | 9 | Five earlier files and skipped 4383 refer to the same four service grants. Preserve the D1 restrictions and verify the PR 827 postconditions. |
+
+The [API comparison](https://github.com/portava/portava.app/actions/runs/50813680184/job/156820801810) found 46 missing columns on 15 tables and 356 authorization differences. Counts overlap with the schema audit. Keep deployment on hold. The revised reporting guidance retains every missing claim and the failing exit status. It tells operators to check the ledger before acting on repeated grant claims.
+
+## Recovery of unfinished Claude work
+
+Five project conversations stopped at the weekly limit. The local commits and working files were compared with the December 21 candidate. The original checkouts were left intact.
+
+- **Capture and withdrawal**. The five edited files were already represented in the candidate. The [hosted suite](https://github.com/portava/portava.app/actions/runs/50813668208) exercised the integrated changes.
+- **Notifications and administrator decisions**. The candidate already includes the claim transition and subsequent lost-response coverage, bounded off-app case writes and the safety retry path. Retain the later fixes when reconciling old snapshots.
+- **Deletion**. The integrated interruption and recovery suites covered the local worker changes. External outcomes still require verification.
+- **Coordination**. The CI and Roam withdrawal branch tips are ancestors of the candidate. Keep one integration branch.
+- **Finance**. The separate local history after `515993801` contained additional work at `6f7bed73e`, `43f76f79c` and `72208e589`. The integration preserves the existing account and event checks and retries a missing loss amount with the same provider account. When a report can be bound to a Buddy payment but remains unreadable, the charge stays held for Finance. Missing facts stay null. A malformed charge lookup cannot silently dismiss that report. Recheck 4393 and the 4344 recovery sequence on both histories. The live inventory listed 4393 as pending. An installation with an earlier 4393 checksum requires reconciliation before rollout.
+
+## Hosted suites before Finance recovery
+
+At `5b2160f61`, the [clean release](https://github.com/portava/portava.app/actions/runs/50813667691/job/156817997902) and [shared CI history](https://github.com/portava/portava.app/actions/runs/50813667691/job/156817998368) each passed all 4,231 tests in 282 files. The [PR 827 first order](https://github.com/portava/portava.app/actions/runs/50813667691/job/156817998318) also passed all 4,231 tests. The [C through F proposal](https://github.com/portava/portava.app/actions/runs/50813667691/job/156817998404) failed 295 tests and remains excluded. The forced 4383 control failed four checks, including the release test for restricted table reads. PR 827's own tests still fail on mixed histories. Two booking cases conflict and three historical direct reads are refused under 4399.
+
+The [API run](https://github.com/portava/portava.app/actions/runs/50813680213/job/156818284822) passed 46,515 of 46,516 tests. The schema scanner could not identify four incident functions in the release SQL. At `d2010754c` it verifies the digest and function declarations in the pinned PR 827 test fixture. All 22 local production schema tests passed. The fixture adds no migration to the release.
+
+## Local verification after recovery
+
+The Finance and schema selection at `c121a3fcb` passed 695 tests. The notification worker now ends periodic reporting when its stop deadline expires. It still reports unfinished work and permits a final explicit backlog read. The new polling assertion failed before the fix. All 84 notification tests passed at `cf672264b`. Cancelling unused process test deadlines reduced this run from 118 to 29 seconds. Production type checking passed. The test diagnostics stayed at the existing baseline of 852 in 111 files.
+
+The read-only verifier now expects the recovered 4393 checksum. Only that receipt changed. All 62 local migration comparison tests passed. GitHub must still regenerate the full verifier on fresh PostgreSQL 16 and 17 replays and repeat the release suites on the recovered revision.
+
+## Work remaining at this checkpoint
+
+Each of the 57 open [roadmap](codex-completion-roadmap.md) items appears once below by its next verification step. Some require several steps. Line numbers refer to the December 21 checklist.
+
+| Next step | Count | Roadmap lines |
+| --- | ---: | --- |
+| Verify the intended target, receipts and rollback after reconciling migration histories | 30 | 48, 80, 97–99, 129, 166, 169, 195, 200, 210, 225, 246–250, 253–257, 273, 309, 312, 322, 338, 347, 355, 357 |
+| Exercise devices, cross-account behavior, delivery and native performance | 17 | 38, 43, 69, 72, 194, 201, 231, 261, 292, 313, 316, 323, 327, 358, 363, 387, 390 |
+| Resolve recovery, sharing, booking and payment decisions or external outcomes | 5 | 57, 61, 82, 136, 171 |
+| Reconcile branches and ledger history, then freeze and qualify the candidate | 3 | 40, 147, 393 |
+| Obtain independent Layover and Roam evidence | 2 | 342, 394 |

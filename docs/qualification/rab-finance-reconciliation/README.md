@@ -1,5 +1,7 @@
 # Finance reconciliation for Buddy refunds, disputes and payouts
 
+**December 21 update.** [PR 832](https://github.com/portava/portava.app/pull/832) incorporates the later dispute hold and recovery changes at `c121a3fcb`. The branch and test results below describe the earlier handoff. See the [integration record](../dec21-integration.md#recovery-of-unfinished-claude-work) for the combined behavior. After a rollback of 4344, its recovery requires the `$lost$` block of 4393 to restore the unreadable report checks. Verify this in the disposable recovery suite before rollout.
+
 This carries out the owner's decisions of 2026-12-18 on lost disputes, unconfirmed refunds and stuck payouts. It continues [the dispute and payout receipts](../rc-dispute-receipts/README.md) (roadmap 78).
 
 | | |
