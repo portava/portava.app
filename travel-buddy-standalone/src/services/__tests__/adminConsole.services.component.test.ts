@@ -232,7 +232,7 @@ describe('terminal deletion receipt reconciliation', () => {
   const { reconcileDeletionRequest } = require('../adminConsole.ts');
   it('sends only the stable receipt and reviewed generation/reason', async () => {
     respond(200,{ok:true,completed:true,alreadyCompleted:false,deletionRequestId:'receipt-id',generation:'generation-id'});
-    await expect(reconcileDeletionRequest('receipt-id','generation-id','Verify interrupted result',session())).resolves.toEqual({ok:true,data:{completed:true}});
+    await expect(reconcileDeletionRequest('receipt-id','generation-id','Verify interrupted result',session())).resolves.toEqual({ok:true,data:{completed:true,clean:false}});
     expect(calls[0].url).toBe('https://api.test/api/admin/deletion-requests/receipt-id/reconcile');
     expect(bodyOf(0)).toEqual({generation:'generation-id',reason:'Verify interrupted result'});
   });
@@ -292,7 +292,7 @@ describe('reviewed deletion receipts', () => {
   it('retains the provider response when the durable completion confirmed a lost acknowledgement', async () => {
     const actual = {...receipt,steps:steps.map(s => s.step==='auth_delete_user'?{...s,ok:false}:s)};
     respond(200,actual);
-    expect(await run()).toEqual({ok:true,data:actual});
+    expect(await run()).toEqual({ok:true,data:{...actual,clean:false}});
   });
 
   it('refuses an execution without the reviewed receipt before dispatch', async () => {
@@ -305,7 +305,16 @@ describe('reviewed deletion receipts', () => {
     const actual = { ...receipt, steps: [{step: 'delete_devices', ok: false}, ...steps],
       stepCount: steps.length + 1, warnings: ['Device cleanup unconfirmed'] };
     respond(200, actual);
-    expect(await run()).toEqual({ok:true,data:actual});
+    expect(await run()).toEqual({ok:true,data:{...actual,clean:false}});
+  });
+
+  it('says clean only for an empty list of marks', async () => {
+    for (const [marks, clean] of [[[], true], [['storage-unconfirmed'], false], [null, false], [undefined, false], ['', false], [{}, false]]) {
+      respond(200, {...receipt, marks});
+      expect((await run()).data.clean).toBe(clean);
+      respond(200, {ok:true,completed:true,alreadyCompleted:true,deletionRequestId,generation,marks});
+      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toEqual({ok:true,data:{completed:true,clean}});
+    }
   });
 
   it('requires the prepared dispatch and a later successful terminal confirmation', async () => {

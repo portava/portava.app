@@ -374,7 +374,13 @@ export interface DeletionOutcome {
   executedAt: string;
   steps: DeletionStep[];
   warnings: string[];
+  /** What the finished receipt could not vouch for. Null or missing: not known. */
+  marks?: string[] | null;
+  /** Finished, and nothing was left open. */
+  clean?: boolean;
 }
+/** Only an empty list says that nothing was left open. */
+const nothingLeftOpen = (marks: unknown): boolean => Array.isArray(marks) && marks.length === 0;
 
 const validTime = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -451,18 +457,18 @@ export async function executeDeletionRequest(userId: string, generation: string,
       || receipt.deletionRequestId !== requestId || !validTime(receipt.executedAt)
       || !Array.isArray(receipt.warnings) || !receipt.warnings.every(w => typeof w === 'string')
       || !verifiedSteps(receipt)) return unconfirmedReceipt();
-  return r;
+  return { ok: true, data: { ...receipt, clean: nothingLeftOpen(receipt.marks) } };
 }
 
 /** Verify an existing dispatch result without sending another erase. */
-export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true }>> {
-  const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted: boolean; deletionRequestId: string; generation: string }>(
+export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true; clean: boolean }>> {
+  const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted: boolean; deletionRequestId: string; generation: string; marks?: string[] | null }>(
     `/api/admin/deletion-requests/${encodeURIComponent(requestId)}/reconcile`, { generation, reason }, { session });
   if (!result.ok) return result;
   const receipt = result.data;
   if (receipt?.ok !== true || receipt.completed !== true || typeof receipt.alreadyCompleted !== 'boolean'
       || receipt.deletionRequestId !== requestId || receipt.generation !== generation) return unconfirmedReceipt();
-  return { ok: true, data: { completed: true } };
+  return { ok: true, data: { completed: true, clean: nothingLeftOpen(receipt.marks) } };
 }
 
 /** Restore the selected deletion generation; malformed success is not recovery. */

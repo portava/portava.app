@@ -12,7 +12,7 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     compass_feed_cache.cache_key compass_sense_nudges.dedupe_key compass_served_recommendations.explanation_key creator_attributions.idempotency_key
     creator_earning_entries.external_ref creator_earning_entries.idempotency_key creator_earning_entries.transaction_key
     creator_ledger_audit_events.idempotency_key devices.public_key event_menu_publications.resource_key
-    identity_verifications.provider_verification_ref input_selection_history.query_key intel_claim_reviews.policy_ref
+    identity_redaction_requests.reference identity_verifications.provider_verification_ref memory_derivative_registry.scope_key input_selection_history.query_key intel_claim_reviews.policy_ref
     intel_reward_ledger.idempotency_key layover_certified_computations.safe_envelope_ref layover_certified_computations.source_refs
     layover_checkpoints.dedup_key layover_crew_plan_branches.branch_key layover_crews.airport_ref layover_recommendation_supersessions.rec_key
     layover_recommendations.rec_key layover_route_subjects.route_ref media_caption_asr_consents.caption_revision_key
@@ -38,7 +38,7 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     layover_experience_plans.stops layover_objective_intents.intent layover_recommendation_supersessions.card layover_recommendations.plan_json
     layover_safe_return_links.certification live_place_recap_sources.provenance live_place_recap_versions.place_snapshot location_sessions.metadata
     media_assets.intelligence_eligibility media_assets.provenance media_assets.subtitle_paths memory_command_receipts.policy_intent
-    memory_domain_events.payload_json memory_events.metadata memory_events.source_ref memory_evidence.source_ref memory_projections.provenance
+    memory_derivative_registry.payload_json memory_derivative_registry.source_version_json memory_domain_events.payload_json memory_events.metadata memory_events.source_ref memory_evidence.source_ref memory_projections.provenance
     memory_snapshots.engine_versions messages.translated_body_json passport_memories.metadata passport_stamps.artwork_override
     place_governance_actions.after_state place_governance_actions.before_state place_governance_actions.intent place_governance_actions.receipt
     place_profiles.metadata plan_attendance_events.details plan_attendance_events.metadata post_destination_operations.result_json

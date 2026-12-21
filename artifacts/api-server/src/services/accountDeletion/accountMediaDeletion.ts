@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { AccountMediaClaim } from './mediaEvents.js';
-import { goesWithAsset, namesOwnFiles, unwrittenFiles } from './accountFiles.js';
+import { goesWithAsset, namesOwnFiles, unwrittenFiles, uploadParts } from './accountFiles.js'; import { removeObjects } from '../../lib/media/objectRemoval.js';
 import { validAssetId } from '../../lib/media/adaptive/types.js';
 import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { decodeTranslationArtifact } from '../../lib/media/captions/translationArtifactStore.js';
@@ -133,10 +133,8 @@ async function removeUnnamedCopies(sc: SupabaseClient, userId: string, source: S
   const { beside, guessed } = unwrittenFiles(listed, userId, source.storage_bucket);
   const { free, taken } = await otherNamesOf(sc, source, guessed, userId);
   if (taken.length > 0) throw new Error(FOREIGN_MEDIA_FILE);
-  const copies = [...beside, ...free];
-  if (copies.length === 0) return;
-  const removed = await sc.storage.from(source.storage_bucket).remove(copies);
-  if (removed.error) unavailable();
+  const { refused, inDoubt } = await removeObjects(sc, source.storage_bucket, [...new Set([...beside, ...free, ...await uploadParts(sc, source.storage_bucket, [...listed, ...beside], userId)])]);
+  if (refused || inDoubt.length > 0) unavailable();
 }
 
 /** Every object the database lists for this record (4041): its own two, what a post

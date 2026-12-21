@@ -62,7 +62,7 @@ export async function requestProviderDeletionForUser(
 ): Promise<ProviderErasureResult> {
   const { data, error } = await db
     .from("identity_verifications")
-    .select("id, provider, provider_verification_ref, provider_session_id")
+    .select("id, provider, provider_mode, provider_verification_ref, provider_session_id")
     .eq("user_id", userId);
 
   if (error) {
@@ -152,23 +152,37 @@ async function redactionTargets(
   return targets;
 }
 
-type Redactor = Pick<IdentityVerificationProvider, "requestProviderDeletion"> & { name?: string };
+export type Redactor = Pick<IdentityVerificationProvider, "requestProviderDeletion"> & { name?: string };
 /** The factory refuses an unset or unknown provider. That must fail each
  * reference by name, not lose them all: their rows are deleted either way. */
-function configuredProvider(factory: () => IdentityVerificationProvider): Redactor {
+export function configuredProvider(factory: () => IdentityVerificationProvider): Redactor {
   try { return factory(); }
   catch (err: any) {
-    return { requestProviderDeletion: async () => { throw neverSent(`no identity provider is usable (${err?.message ?? String(err)})`); } };
+    return { requestProviderDeletion: async () => { throw neverSent(`no identity provider is usable (${err?.message ?? String(err)})`, "provider_not_usable"); } };
   }
 }
-const neverSent = (why: string) => Object.assign(new Error(`not sent: ${why}`), { notSent: true });
+const neverSent = (why: string, reason: string) => Object.assign(new Error(`not sent: ${why}`), { notSent: true, reason });
+
+/** Whether the provider in use now can know this copy at all. A reference means
+ * nothing to any vendor but the one that issued it, and nothing to a live key if a
+ * test key made it. The deletion and the 90-day clean-up both ask here. */
+export type CannotAsk = "provider_not_usable" | "other_provider" | "other_mode" | "mode_unknown";
+export function cannotAsk(provider: Redactor, target: RedactionTarget): CannotAsk | null {
+  if (!provider.name) return "provider_not_usable";
+  if (target.provider && target.provider !== provider.name) return "other_provider";
+  const now = sessionProviderMode(provider.name);
+  if (!now) return "provider_not_usable";
+  return !target.mode ? "mode_unknown" : target.mode === now ? null : "other_mode";
+}
 
 async function sendRedaction(provider: Redactor, target: RedactionTarget, journal: IdentityRedactionJournal | undefined): Promise<void> {
   const send = async () => {
-    // A reference means nothing to any vendor but the one that issued it.
-    if (target.provider && provider.name && target.provider !== provider.name) {
-      throw neverSent(`issued by ${target.provider}, but ${provider.name} is configured`);
-    }
+    const why = cannotAsk(provider, target);
+    if (why === "other_provider") throw neverSent(`issued by ${target.provider}, but ${provider.name} is configured`, why);
+    if (why === "other_mode") throw neverSent(`made with a ${target.mode} key, and another kind is configured`, why);
+    // The other two are asked all the same. A refused key says so itself, before it
+    // sends. A copy from before the kind of key was recorded has nobody after this
+    // deletion to ask for it, and a wrong key can only be refused.
     await provider.requestProviderDeletion(target.reference);
   };
   return journal ? journal.once(target, send) : send();
@@ -179,26 +193,32 @@ export const unresolvedReferences = (err: unknown): string[] => (err instanceof 
 /** What one verification row names at its vendor. The reference arrives with the
  * vendor's first report; until then the session does, and every vendor here is
  * asked by the session's own id. The mock has no copy anywhere to ask about. */
-interface VerificationRow { provider?: string | null; provider_verification_ref?: string | null; provider_session_id?: string | null }
+interface VerificationRow { provider?: string | null; provider_mode?: string | null; provider_verification_ref?: string | null; provider_session_id?: string | null }
 const vendorHandles = (rows: readonly VerificationRow[]): RedactionTarget[] => rows.filter((r) => r.provider !== "mock")
-  .map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref || r.provider_session_id || "" })).filter((r) => r.reference !== "");
+  .map((r) => ({ provider: r.provider ?? "", reference: r.provider_verification_ref || r.provider_session_id || "", mode: r.provider_mode ?? null })).filter((r) => r.reference !== "");
 
 /** The identity deletion takes the rows and the journal that name a vendor's copy,
  * so this is the last moment anybody could ask. Both are read again: a
  * verification may have started since the vendor step. A copy nobody was asked
- * about, or that the vendor refused to erase, stops the deletion: the next attempt
- * asks. A request with no answer is never sent again, and the owner ruled that it
- * does not stop anything. Its reference is kept without the person. Returns how many. */
+ * about, or that the vendor refused and may still be asked for, stops the deletion:
+ * the next attempt asks. A request with no answer is never sent again, and one that
+ * was refused often enough is not either. The owner ruled that neither stops
+ * anything. Such a reference is kept without the person. Returns how many. */
 export async function settleVendorCopies(db: SupabaseClient, userId: string, journal: IdentityRedactionJournal): Promise<number> {
   const { data, error } = await db.from("identity_verifications").select("id, provider, provider_verification_ref, provider_session_id").eq("user_id", userId);
   if (error || !Array.isArray(data)) throw new Error("identity verification rows could not be read before the identity deletion");
   const standing = await journal.standing(), known = (t: RedactionTarget) => standing.some((s) => s.provider === t.provider && s.reference === t.reference);
-  if (standing.some((s) => s.state === "not_performed") || vendorHandles(data as VerificationRow[]).some((t) => !known(t))) throw new Error(`${IDENTITY_COPY_UNSETTLED}:not_erased`);
-  const silent = standing.filter((s) => s.state === "dispatched").map(({ provider, reference }) => ({ provider, reference }));
-  // Nothing beside the two: a person, a request or a time here would lead back to the account.
-  if (silent.length > 0 && (await db.from("identity_copies_unconfirmed").upsert(silent, { onConflict: "provider,reference", ignoreDuplicates: true })).error) throw new Error(`${IDENTITY_COPY_UNSETTLED}:not_kept`);
-  return silent.length;
+  if (standing.some((s) => s.state === "not_performed" && !s.ended) || vendorHandles(data as VerificationRow[]).some((t) => !known(t))) throw new Error(`${IDENTITY_COPY_UNSETTLED}:not_erased`);
+  return keepUnconfirmed(db, standing.filter((s) => s.state !== "accepted"));
 }
 
 /** True when a reference was never asked for and only its row still names it. */
 export const mustKeepReferences = (err: unknown): boolean => (err as { keepReferences?: unknown } | null)?.keepReferences === true;
+
+/** Nothing beside the two: a person, a request or a time here would lead back to the account. */
+export async function keepUnconfirmed(db: SupabaseClient, copies: ReadonlyArray<{ provider: string; reference: string }>): Promise<number> {
+  const rows = copies.map(({ provider, reference }) => ({ provider, reference }));
+  if (rows.length > 0 && (await db.from("identity_copies_unconfirmed").upsert(rows, { onConflict: "provider,reference", ignoreDuplicates: true })).error) throw new Error(`${IDENTITY_COPY_UNSETTLED}:not_kept`);
+  return rows.length;
+}
+import { sessionProviderMode } from "./currentVerification.js";

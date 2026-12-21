@@ -280,12 +280,12 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
         .maybeSingle();
 
       if (activeErr) {
-        req.log.error({ err: activeErr }, "verification: active-session lookup failed after 23505 — cannot return the existing session");
+        req.log.error({ err: activeErr }, "verification: active-session lookup failed after 23505 — cannot return the existing session"); await withdrawUnsavedSession(sc, provider, user.id, session, req.log);
         sendError(res, "db_error", "Could not read your existing verification session");
         return;
       }
 
-      if (active && (active.provider !== session.provider || active.provider_session_id !== session.providerSessionId)) return verificationInProgress(res);
+      if (active && (active.provider !== session.provider || active.provider_session_id !== session.providerSessionId)) { await withdrawUnsavedSession(sc, provider, user.id, session, req.log); return verificationInProgress(res); }
       if (active) { res.status(200).json({
           redirectUrl:       session.redirectUrl,
           providerSessionId: (active as any).provider_session_id,
@@ -295,7 +295,7 @@ router.post("/verification/session", asyncHandler(async (req, res) => {
         return;
       }
     }
-    req.log.error({ err: insertError }, "verification: insert failed");
+    req.log.error({ err: insertError }, "verification: insert failed"); await withdrawUnsavedSession(sc, provider, user.id, session, req.log);
     sendError(res, "db_error", "Could not save your verification session");
     return;
   }
@@ -646,4 +646,28 @@ async function refuseOpenVerification(sc: NonNullable<ReturnType<typeof getServi
   if (!data) return false;
   verificationInProgress(res);
   return true;
+}
+
+// ── A session that no row names (2026-12-19) ─────────────────────────────────
+import { identityRedactionJournal } from "../services/accountDeletion/identityRedactionJournal.js";
+import type { IdentityVerificationProvider } from "../services/identityVerification/types.js";
+
+/** The provider made this session, and its row could not be stored, because another
+ * start was first or because the write failed. Nobody could ever ask for it again, so
+ * it is taken back at once, by the rule every such request follows: recorded with the
+ * person, then sent. If the provider refuses or stays silent, the record names it for a
+ * later deletion of the account. The person was never sent to this session. */
+async function withdrawUnsavedSession(sc: NonNullable<ReturnType<typeof getServiceClient>>, provider: IdentityVerificationProvider, userId: string,
+  session: { provider: string; providerSessionId: string }, log: { error: (details: object, message: string) => void }): Promise<void> {
+  if (session.provider === "mock") return; // the mock has no copy anywhere
+  try {
+    // The write may have gone through and lost its reply. Then the row names it.
+    const { data, error } = await sc.from("identity_verifications").select("id").eq("provider", session.provider).eq("provider_session_id", session.providerSessionId).limit(1);
+    if (error || !Array.isArray(data)) throw new Error("whether a row names the session could not be read");
+    if (data.length > 0) return;
+    await identityRedactionJournal(sc, userId).once({ provider: session.provider, reference: session.providerSessionId, mode: sessionProviderMode(session.provider) },
+      () => provider.requestProviderDeletion(session.providerSessionId));
+  } catch (err) {
+    log.error({ err, provider: session.provider, providerSessionId: session.providerSessionId }, "verification: a session without a row could not be taken back");
+  }
 }

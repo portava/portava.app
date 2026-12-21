@@ -4,9 +4,9 @@
 -- counts and object names: no person, request, token, path or vendor reference.
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
 -- auth, EXECUTE on both account_deletion_terminal_ready functions, on
--- account_deletion_rules_ready and on media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
+-- account_deletion_rules_ready, account_deletion_checks_ready and media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
 -- any migration ledger, trip_reservations, rent_buddy_profiles, media_assets,
--- media_asset_lifecycle_events, post_media, identity_copies_unconfirmed and the tables under
+-- media_asset_lifecycle_events, post_media, identity_copies_unconfirmed, account_deletion_receipt_checks and the tables under
 -- `open_deletions_with_unread_records`.
 -- A role without one of them gets an error, never a count of nothing:
 --   psql "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -f target-check.sql
@@ -17,6 +17,8 @@
 --                      anything but empty the owner. Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
+--                      A finished one with a mark counts until somebody closes it
+--                      (GET /admin/deletion-receipts).
 --                      Includes Buddy owners whose rescue hold cannot be checked,
 --                      media records with a file that would stop the deletion of
 --                      their person, and posts with a file it would leave behind.
@@ -38,12 +40,14 @@ WITH retired AS (
     WHERE CASE WHEN to_regclass(ledger.name) IS NULL THEN false
       ELSE (xpath('/row/n/text()',query_to_xml(ledger.probe,false,true,'')))[1]::text::bigint>0 END
 ), protocol AS (
-  -- The worker's own gate (4043 and later, and the two rules of 4402). A missing
+  -- The worker's own gate (4043 and later, and the rules of 4402 and 4403). A missing
   -- function must not fail the query, and no answer is a refusal, as it is to the worker.
   SELECT COALESCE(CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END,false)
     AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_rules_ready()') IS NULL THEN false
-      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_rules_ready() AS ok',false,true,'')))[1]::text='true' END,false) AS ready,
+      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_rules_ready() AS ok',false,true,'')))[1]::text='true' END,false)
+    AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_checks_ready()') IS NULL THEN false
+      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_checks_ready() AS ok',false,true,'')))[1]::text='true' END,false) AS ready,
     EXISTS(SELECT 1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.profiles') AND confrelid=to_regclass('auth.users')
       AND confdeltype='c' AND convalidated) AS profile_follows,
     -- A trip stays without its owner (2139). Where this key still cascades, the trip
@@ -53,18 +57,22 @@ WITH retired AS (
 ), receipt AS (
   -- Columns newer than 2133 are read through jsonb, so an older target still answers.
   SELECT r.status, r.user_id, to_jsonb(r) AS j FROM public.user_deletion_requests r
+), closed AS (
+  -- Finished deletions that an administrator looked at (4403).
+  SELECT unnest(CASE WHEN to_regclass('public.account_deletion_receipt_checks') IS NULL THEN '{}'
+    ELSE xpath('//id/text()',query_to_xml('SELECT deletion_request_id AS id FROM public.account_deletion_receipt_checks',false,false,'')) END)::text AS id
 ), stamped AS (
   -- A stamp from 2026-12-18.3 on records what an attempt could not confirm. One
-  -- that names anything else vouches for nothing, as readReceiptStamp has it. From
-  -- .6 on, a copy nobody confirmed has its reference in identity_copies_unconfirmed.
+  -- that names anything else vouches for nothing, as readReceiptStamp has it.
   SELECT status, user_id, j, j->>'worker_version' AS worker, COALESCE(substring(j->>'worker_version' FROM '\+(.*)$'),'') AS caveats,
     COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed)(?:\.(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed))*)?$'))::numeric[]>=ARRAY[2026,12,18,3]::numeric[],false) AS records_caveats,
-    COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+|$)'))::numeric[]>=ARRAY[2026,12,18,6]::numeric[],false) AS keeps_references
+    EXISTS(SELECT 1 FROM closed WHERE closed.id=j->>'deletion_request_id') AS closed
   FROM receipt
 ), classed AS (
   SELECT CASE
       WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN
-        CASE WHEN caveats ~ '(storage-unconfirmed|identity-requests)' OR caveats ~ 'identity-copy' AND NOT (records_caveats AND keeps_references) THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded' END
+        CASE WHEN closed THEN NULL WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded'
+          WHEN caveats<>'' THEN 'finished_with_unknown_counts' END
       WHEN status IN ('completed','executed') THEN 'completed_without_confirmed_identity_removal'
       WHEN status='executing' AND j->>'execution_lease_expires_at' IS DISTINCT FROM 'infinity' THEN 'claimed_under_a_retired_lease'
       WHEN status='executing' AND j->>'execution_subject_id' IS NOT NULL THEN 'identity_deletion_dispatched'
@@ -80,7 +88,7 @@ WITH retired AS (
   -- Commitments the service role cannot read, held by somebody with an open deletion.
   SELECT name, (xpath('/row/n/text()',query_to_xml(format('SELECT count(DISTINCT r.user_id) AS n FROM public.user_deletion_requests r JOIN %s x ON %s
       WHERE r.status IN (''pending'',''failed'',''executing'')',rel,owned),false,true,'')))[1]::text::bigint AS n
-  FROM (VALUES ('trail_fares','public.trail_fare_instructions','x.payer=r.user_id'), ('trail_trip_funding','public.trail_party_funding','x.payer=r.user_id'),
+  FROM (VALUES ('trail_trip_funding','public.trail_party_funding','x.payer=r.user_id'),
       ('roam_outings','public.roam_occurrences','x.host_id=r.user_id'), ('roam_parties','public.roam_parties','x.booker_id=r.user_id'),
       ('roam_trip_links','public.roam_trip_links','x.booker=r.user_id'),
       ('trip_reservation_links','public.trip_reservation_links','EXISTS(SELECT 1 FROM public.trip_reservations t WHERE t.id=x.reservation AND t.user_id=r.user_id)'),

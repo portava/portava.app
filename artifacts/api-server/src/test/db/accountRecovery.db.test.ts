@@ -398,7 +398,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
         const reconcile = await http('POST', `/admin/deletion-requests/${id}/reconcile`, adminToken, command);
         assert.equal(reconcile.status, removed ? 200 : 409);
         if (removed) assert.deepEqual(reconcile.body, {
-          ok: true, completed: true, alreadyCompleted: true, deletionRequestId: id, generation: s.generation,
+          ok: true, completed: true, alreadyCompleted: true, marks: [], deletionRequestId: id, generation: s.generation,
         });
         assert.deepEqual(await read(), receipt);
         assert.equal(dispatches, 1);

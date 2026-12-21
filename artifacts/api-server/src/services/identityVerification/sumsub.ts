@@ -603,6 +603,10 @@ export async function sumsubRequestDeletion(
     null,
     env,
   );
+  // Sumsub documents no answer to this call, and none has been seen. Its `deleted`
+  // flag elsewhere only means that a profile was switched off, with its record kept.
+  // So no answer counts yet. Whoever verifies one reads it here.
+  throw erasureUnconfirmed("Sumsub");
 }
 
 // ── Error text that reaches logs (appended at the foot so every line keeps its number) ──
@@ -617,3 +621,4 @@ export function pathForLogs(pathWithQuery: string): string {
   const q = pathWithQuery.indexOf("?");
   return q === -1 ? pathWithQuery : pathWithQuery.slice(0, q);
 }
+import { erasureUnconfirmed } from "./erasureReply.js";

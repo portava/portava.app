@@ -71,6 +71,10 @@ const LEGACY_SIDE = new Set([
   // nowhere.
   "migrations/2320_memory_episode_provenance_spine.sql",
   "migrations/2333_derived_memory_and_consent_grant_boundary.sql",
+  // 4403 writes erase_memory_for_user(uuid) again, whose body DELETEs FROM
+  // public.memory_events as in 2320, so that the copies of memories go with them.
+  // It names memory_domain_events nowhere.
+  "migrations/4403_account_deletion_open_ends.sql",
   // ADDED 2026-09-21 by the Map integration owner, for M42. 2963 replaces
   // project_user_memory(uuid, boolean) to fix its PLACE lane, which had been
   // reading `saved_places` — a table with no writers, so the lane produced
@@ -235,6 +239,8 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   // why account deletion does not read it. Both logs have such a column. The list is
   // compared with the catalog; nothing in it reads or writes either table.
   "test/helpers/accountFileColumns.ts",
+  // The same for every column that can keep a person's id. It reads and writes no table.
+  "lib/deletion/leftoverIds.ts",
   // The guard registry's `responsibility` string states what this check is FOR,
   // which cannot be said without naming both logs. It is a description, not a
   // reference: nothing in that file reads or writes either table. Caught by

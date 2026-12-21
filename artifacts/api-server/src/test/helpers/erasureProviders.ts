@@ -16,11 +16,13 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type Effect = 'storage.remove' | 'auth.delete' | 'vendor.redact';
-export interface ProviderEntry { kind: Effect | 'storage.put'; target: string; applied: boolean; worker: string; refused?: 'refuse' | 'reject' }
+export interface ProviderEntry { kind: Effect | 'storage.put'; target: string; applied: boolean; worker: string; refused?: 'refuse' | 'reject' | 'deny' | 'keep' }
 /** What the provider does with the next matching request. `lost`: it acts and
  * the reply never arrives. `refuse`: it answers 503 and does nothing. `reject`:
- * it answers 429, which is proof that it did nothing. */
-export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'refuse' | 'reject' }
+ * it answers 429, which is proof that it did nothing. `deny`: the same with a 404,
+ * which nobody here can put right. `vague`: it acts, and its 200 does not say what it
+ * did. `keep`: it passes over this object and leaves it out of its 200. */
+export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'refuse' | 'reject' | 'deny' | 'vague' | 'keep' }
 
 export async function openErasureProviders(file: string, deleteIdentity: (id: string) => Promise<boolean>) {
   const entries: ProviderEntry[] = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
@@ -42,22 +44,24 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
   const unavailable: Reply = { status: 503, body: { message: 'Synthetic provider unavailable', error: 'unavailable', statusCode: '503' } };
   async function effect(kind: Effect, targets: string[], worker: string, act: (target: string) => Promise<boolean> | boolean, reply: (applied: string[]) => Reply): Promise<Reply | null> {
     const modes = targets.map(target => faultFor(kind, target)), applied: string[] = [];
-    const refused = modes.find(mode => mode === 'refuse' || mode === 'reject') as ProviderEntry['refused'];
+    const refused = modes.find(mode => mode === 'refuse' || mode === 'reject' || mode === 'deny') as ProviderEntry['refused'];
     if (refused) for (const target of targets) record({ kind, target, applied: false, worker, refused });
     if (refused === 'refuse') return unavailable;
+    if (refused === 'deny') return { status: 404, body: { error: { code: 'resource_missing' } } };
     if (refused) return { status: 429, body: { error: { code: 'rate_limit' } } };
-    for (const target of targets) {
+    for (const [index, target] of targets.entries()) {
+      if (modes[index] === 'keep') { record({ kind, target, applied: false, worker, refused: 'keep' }); continue; }
       const changed = await act(target);
       record({ kind, target, applied: changed, worker });
       if (changed) applied.push(target);
     }
-    return modes.includes('lost') ? null : reply(applied);
+    return modes.includes('lost') ? null : modes.includes('vague') ? { status: 200, body: { id: applied[0] } } : reply(applied);
   }
 
   async function handle(method: string, path: string, body: any, worker: string): Promise<Reply | null> {
     const parts = path.split('/').slice(1).map(decodeURIComponent), route = `${method} /${parts.slice(0, 4).join('/')}`;
     if (route === `GET /storage/v1/bucket/${parts[3]}`) return { status: 200, body: { id: parts[3], name: parts[3], public: false } };
-    if (route === 'POST /storage/v1/object/list') return { status: 200, body: [] };
+    if (route === 'POST /storage/v1/object/list') return { status: 200, body: [...objects].filter(target => target.startsWith(`${parts[4]}/${body.prefix}/`)).map(target => target.slice(`${parts[4]}/${body.prefix}/`.length)).filter(name => !name.includes('/')).map(name => ({ name, id: name, metadata: { size: 100 } })) };
     if (route === 'GET /storage/v1/object/info') {
       const name = parts.slice(5).join('/');
       return objects.has(`${parts[4]}/${name}`)
@@ -79,7 +83,7 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
       return refused && reply ? { status: 500, body: { code: 500, error_code: 'unexpected_failure', msg: 'Database error deleting user' } } : reply;
     }
     const redaction = /^\/vendor\/v1\/identity\/verification_sessions\/([^/]+)\/redact$/.exec(path);
-    if (method === 'POST' && redaction) return effect('vendor.redact', [redaction[1]!], worker, () => true, () => ({ status: 200, body: { id: redaction[1], status: 'redacted' } }));
+    if (method === 'POST' && redaction) return effect('vendor.redact', [redaction[1]!], worker, () => true, () => ({ status: 200, body: { id: redaction[1], redaction: { status: 'redacted' } } }));
     return { status: 501, body: { message: `The synthetic provider does not model ${method} ${path}` } };
   }
 

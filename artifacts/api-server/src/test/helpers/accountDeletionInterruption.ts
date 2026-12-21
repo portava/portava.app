@@ -42,8 +42,8 @@ export function interruptionHarness(db: PressedDb, admin: string) {
   }
   async function requested() {
     const { user, thread } = await account();
-    const { data } = await db.client.rpc('request_recoverable_account_deletion', { p_user: user });
-    assert.equal(data.ok, true);
+    const { data, error } = await db.client.rpc('request_recoverable_account_deletion', { p_user: user });
+    assert.equal(data?.ok, true, JSON.stringify(error ?? data));
     const generation = String(data.generation);
     return { user, thread, generation, opts: { actorId: admin, generation, reason: 'Synthetic interrupted deletion' } };
   }

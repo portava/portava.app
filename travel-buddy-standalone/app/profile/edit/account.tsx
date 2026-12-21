@@ -229,7 +229,7 @@ function ViewerSettings() {
           <View style={styles.dangerCard}>
             <Text style={styles.dangerTitle}>Danger Zone</Text>
             <Text style={styles.dangerDesc}>
-              Permanently delete your account and all your data. This cannot be undone.
+              Your profile will be hidden. You can recover it in Settings for 90 days, unless an admin permanently deletes it.
             </Text>
             <Pressable
               style={({ pressed }) => [styles.dangerBtn, pressed && { opacity: 0.8 }]}

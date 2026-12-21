@@ -37,7 +37,7 @@
  *   * post-baseline tables. The baseline is the 2026-08-19 snapshot; tables
  *     created after cutover (the journey_* family is live on production and
  *     absent here) are invisible to this check until someone types their names
- *     into deletionDispositions.POST_BASELINE_TABLES by hand.
+ *     into deletionDispositions.POST_BASELINE_TABLES by hand. Their COLUMNS without a foreign key are read from src/migrations/ (leftoverProblems, 2026-12-19).
  *
  *     ── MEASURED 2026-10-04, because "recapture will fix it" was wrong ───────
  *     This gate reads TWO things and neither is the migration chain: the
@@ -82,7 +82,7 @@
 import { readFileSync } from "node:fs";
 import { BASELINE_PATH } from "./parseBaselineSchema.js";
 import { classifyUserLinks, userLinkCounts } from "../lib/deletion/userLink.js";
-import type { UserLinkFact } from "../lib/deletion/types.js";
+import type { UserLinkFact } from "../lib/deletion/types.js"; import { GENERAL_NAMES, LEFTOVER_IDS, RULINGS, type LeftoverId } from "../lib/deletion/leftoverIds.js"; import { replayTables, schemaSources, unkeyedPersonColumns, type PersonColumn } from "../lib/deletion/personColumns.js";
 import {
   ERASED_BY_CASCADE,
   ANONYMISED_FK_NULLED,
@@ -275,7 +275,7 @@ export function denominatorProblems(links: Map<string, UserLinkFact>): CoverageP
   return out;
 }
 
-function main(): void {
+function main(): void { if (process.argv.includes("--leftovers")) { console.log(leftoverTable()); return; }
   const sql = readFileSync(BASELINE_PATH, "utf8");
   const links = userLinkFacts(sql);
   const counts = userLinkCounts(links);
@@ -329,13 +329,62 @@ function main(): void {
       `\n   Per-table reasons: node --import tsx/esm src/scripts/checkDeletionCoverage.ts --json\n`,
   );
 
-  const problems = [...denominatorProblems(links), ...computeProblems(tables)];
+  const { tables: replayed, columns, problems: ids } = personIdProblems(BASELINE_PATH); const problems = [...denominatorProblems(links), ...computeProblems(tables), ...ids];
+  console.log(`   ${columns.length} columns in ${replayed} tables of the dump AND the migrations can keep a person's id with no foreign key to clear it:\n   ${RULINGS.map((ruling) => `${LEFTOVER_IDS.filter((entry) => entry.ruling === ruling).flatMap((entry) => entry.columns).length} ${ruling}`).join(", ")}. The last three are proposals (--leftovers prints them).\n`);
   if (problems.length > 0) {
     console.error(`✖ check-deletion-coverage FAILED — ${problems.length} problem(s):\n`);
     for (const p of problems) console.error(`  • ${p.kind}: "${p.table}" ${p.detail}`);
     process.exit(1);
   }
-  console.log("✓ every user-linked table in the baseline has a stated deletion fate.\n");
+  console.log("✓ every user-linked table in the baseline has a stated deletion fate, and so has every column of the migrations that names a person without a key.\n");
+}
+
+/** Below these the reader of the migrations has lost its subject (measured 2026-12-19: 777 and 189). */
+export const REPLAYED_TABLE_FLOOR = 770;
+export const PERSON_COLUMN_FLOOR = 180;
+
+/** Columns of the dump and of every later migration that name a person without a key. */
+export function personColumnsOf(baseline: string, migrations = new URL("../migrations", import.meta.url).pathname): { tables: number; columns: PersonColumn[]; every: Map<string, boolean> } {
+  const tables = replayTables(schemaSources(baseline, migrations));
+  const every = new Map([...tables].flatMap(([table, { columns, keys }]) => [...columns.keys()].map((column) => [`${table}.${column}`, [...keys.values()].some((key) => key.columns.includes(column))] as const)));
+  return { tables: tables.size, columns: unkeyedPersonColumns(tables), every };
+}
+
+/** Everything that is wrong with the two lists of ids, over the dump and the migrations. */
+export function personIdProblems(baseline: string, migrations?: string): { tables: number; columns: PersonColumn[]; problems: CoverageProblem[] } {
+  const { tables, columns, every } = personColumnsOf(baseline, migrations);
+  return { tables, columns, problems: [...leftoverProblems(columns, LEFTOVER_IDS, tables), ...generalProblems(every)] };
+}
+
+/** A new column that keeps a person's id needs a ruling, and a ruling needs its column. */
+export function leftoverProblems(columns: readonly PersonColumn[], rulings: readonly LeftoverId[] = LEFTOVER_IDS, tables = REPLAYED_TABLE_FLOOR): CoverageProblem[] {
+  const found = new Set(columns.map(({ table, column }) => `${table}.${column}`)), ruled = new Map<string, number>(), problems: CoverageProblem[] = [];
+  for (const { table, columns: names, ruling, holds } of rulings) {
+    if (!RULINGS.includes(ruling) || !holds.trim() || names.length === 0) problems.push({ kind: "UNREADABLE RULING", table, detail: "leftoverIds.ts needs a known ruling, at least one column, and what it holds." });
+    for (const column of names) ruled.set(`${table}.${column}`, (ruled.get(`${table}.${column}`) ?? 0) + 1);
+  }
+  for (const key of found) if (!ruled.has(key)) problems.push({ kind: "ID WITHOUT A RULING", table: key, detail: "can hold a person's id, and no foreign key clears it when the account goes. Give it a key to profiles or auth.users " +
+    "with ON DELETE CASCADE or SET NULL, or clear it in the deletion. Either way, say in lib/deletion/leftoverIds.ts what it holds and what should happen." });
+  for (const [key, times] of ruled) {
+    if (!found.has(key)) problems.push({ kind: "STALE RULING", table: key, detail: "is in leftoverIds.ts, and the schema has no such column without a key. Remove it." });
+    if (times > 1) problems.push({ kind: "RULED TWICE", table: key, detail: "has more than one line in leftoverIds.ts." });
+  }
+  if (tables < REPLAYED_TABLE_FLOOR) problems.push({ kind: "DENOMINATOR SHRANK", table: "MIGRATIONS", detail: `${tables} tables < floor ${REPLAYED_TABLE_FLOOR}: the migrations were not read in full.` });
+  if (columns.length < PERSON_COLUMN_FLOOR) problems.push({ kind: "DENOMINATOR SHRANK", table: "PERSON COLUMNS", detail: `${columns.length} < floor ${PERSON_COLUMN_FLOOR}: columns that name a person are no longer recognised.` });
+  return problems;
+}
+
+/** The columns found by reading: still there, still without a key, and not in the other list. `every` says for each column whether it has a key. */
+export function generalProblems(every: ReadonlyMap<string, boolean>, rulings: readonly LeftoverId[] = GENERAL_NAMES): CoverageProblem[] {
+  const listed = new Set(LEFTOVER_IDS.flatMap(({ table, columns }) => columns.map((column) => `${table}.${column}`)));
+  return rulings.flatMap(({ table, columns }) => columns.map((column) => `${table}.${column}`)).filter((key) => every.get(key) !== false || listed.has(key))
+    .map((key) => ({ kind: "STALE RULING", table: key, detail: "is under GENERAL_NAMES in leftoverIds.ts, and has a key now, is gone, or is in the other list as well. Remove it." }));
+}
+
+/** The list as a table for whoever decides. */
+export function leftoverTable(rulings: readonly LeftoverId[] = [...LEFTOVER_IDS, ...GENERAL_NAMES]): string {
+  return ["| Table | Column | What it holds | Today or proposed |", "| --- | --- | --- | --- |",
+    ...rulings.map(({ table, columns, holds, ruling }) => `| \`${table}\` | ${columns.map((name) => `\`${name}\``).join(", ")} | ${holds} | ${ruling} |`)].join("\n");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

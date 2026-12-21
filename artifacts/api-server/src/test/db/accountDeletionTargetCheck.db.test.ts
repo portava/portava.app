@@ -51,7 +51,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const kept = check(`DO $$ DECLARE c record; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='public.profiles'::regclass AND confrelid='auth.users'::regclass AND contype='f'
       LOOP EXECUTE format('ALTER TABLE public.profiles DROP CONSTRAINT %I',c.conname); END LOOP; END $$;`);
     assert.deepEqual([kept.verdict, kept.profile_goes_with_its_identity], ['blocked', false]);
-    for (const world of ['DROP FUNCTION public.account_deletion_rules_ready();', 'ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER account_deletion_refuses_booking;', 'REVOKE INSERT ON public.identity_copies_unconfirmed FROM service_role;']) {
+    for (const world of ['DROP FUNCTION public.account_deletion_rules_ready();', 'ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER account_deletion_refuses_booking;', 'REVOKE INSERT ON public.identity_copies_unconfirmed FROM service_role;',
+      'DROP FUNCTION public.account_deletion_checks_ready();', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_held;', 'REVOKE INSERT ON public.identity_redaction_requests FROM service_role;']) {
       const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
     }
   });
@@ -68,6 +69,24 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     }
     assert.equal(check(`${receipt(read)}${body('../../../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql')}${gone(read)}`).worker_gate_ready, true, 'the rollback of 4397 takes its receipt along too');
   });
+  it('is blocked by the rollback of 4403, which loses no request, no file name and no check, and clear once it is back', () => {
+    const file = '4403_account_deletion_open_ends.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
+    const up = body(`../../migrations/${file}`), down = body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
+    const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${file}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
+    const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`;
+    const gone = expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${file}')`);
+    const none = expect('an empty table stays', ['identity_redaction_requests', 'account_deletion_files_unconfirmed', 'account_deletion_receipt_checks'].map(table => `to_regclass('public.${table}') IS NULL`).join(' AND '));
+    const without = check(`${receipt}${down}${gone}${none}`), back = check(`${receipt}${down}${up}`);
+    assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
+    const done = row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: "'2026-12-19.1+storage-unconfirmed'" }), one = "(SELECT deletion_request_id FROM user_deletion_requests WHERE status='completed')";
+    const filled = `${receipt}${done}${row('failed', { retry_count: '1', worker_version: "'2026-12-19.1'" })} INSERT INTO account_deletion_files_unconfirmed SELECT ${one},'post-media','SYNTHETIC/1.jpg';
+      INSERT INTO identity_redaction_requests(provider,reference,sequence,phase,user_id,nonce) SELECT 'stripe','vs_synthetic_rollback',1,'dispatched',user_id,gen_random_uuid() FROM user_deletion_requests WHERE status='failed';`;
+    const kept = expect('a file name is lost', "(SELECT count(*) FROM account_deletion_files_unconfirmed WHERE path='SYNTHETIC/1.jpg')=1"), asked = expect('a request is lost', "(SELECT count(*) FROM identity_redaction_requests WHERE reference='vs_synthetic_rollback' AND phase='dispatched')=1");
+    assert.equal(check(`${filled}${down}${kept}`).verdict, 'blocked');
+    const again = check(`${filled}${down}${up}${kept}${asked}`); assert.deepEqual([again.worker_gate_ready, again.receipts_needing_review], [true, { finished_with_unconfirmed_copies: 1 }]);
+    const closed = `INSERT INTO account_deletion_receipt_checks(deletion_request_id,reason) SELECT ${one},'SYNTHETIC'; DELETE FROM account_deletion_files_unconfirmed;`, stays = expect('a check is lost', '(SELECT count(*) FROM account_deletion_receipt_checks)=1');
+    const looked = check(`${filled}${closed}${down}${stays}${up}${stays}`); assert.deepEqual([looked.verdict, looked.receipts_needing_review], ['clear', {}]);
+  });
   it('blocks where a trip would go with its owner', () => {
     const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;
     for (const action of ['ON DELETE CASCADE', '', 'ON DELETE RESTRICT', 'ON DELETE SET NULL NOT VALID']) {
@@ -75,12 +94,17 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     }
     const found = check(key('ON DELETE SET NULL')); assert.deepEqual([found.verdict, found.trip_stays_without_its_owner], ['clear', true]);
   });
-  it('counts the copies an identity provider never confirmed, and leaves the finished receipts alone', () => {
-    const done = (worker: string) => row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}+identity-copy-unconfirmed'` });
+  it('counts the copies an identity provider never confirmed, and every finished receipt with a mark until somebody closes it', () => {
+    const done = (worker: string) => row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}'` });
     const kept = "INSERT INTO public.identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_target_check');";
-    const found = check(`${done('2026-12-18.6')} ${kept}`); assert.deepEqual([found.verdict, found.identity_copies_never_confirmed, found.receipts_needing_review], ['clear', 1, {}]);
-    assert.doesNotMatch(JSON.stringify(found), /vs_synthetic/);
-    assert.deepEqual(check(done('2026-12-18.5')).receipts_needing_review, { finished_with_unconfirmed_copies: 1 }, 'an older worker kept no reference');
+    const closed = "INSERT INTO public.account_deletion_receipt_checks(deletion_request_id,reason) SELECT deletion_request_id,'SYNTHETIC' FROM public.user_deletion_requests;";
+    for (const [worker, needs] of [['2026-12-18.6+identity-copy-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-18.5+identity-copy-unconfirmed', 'finished_with_unconfirmed_copies'],
+      ['2026-12-19.1+storage-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-19.1+earlier-counts-unknown', 'finished_with_unknown_counts'], ['2026-12-17.2', 'finished_before_outcomes_were_recorded']]) {
+      const found = check(`${done(worker!)} ${kept}`); assert.deepEqual([found.verdict, found.identity_copies_never_confirmed, found.receipts_needing_review], ['review_receipts', 1, { [needs!]: 1 }], worker);
+      assert.doesNotMatch(JSON.stringify(found), /vs_synthetic/);
+      const after = check(`${done(worker!)} ${closed}`); assert.deepEqual([after.verdict, after.receipts_needing_review], ['clear', {}], `${worker}, closed`);
+    }
+    assert.equal(check(`${done('2026-12-19.1')} ${kept}`).verdict, 'clear', 'a kept reference alone needs nobody');
   });
   it('refuses to answer a role that row-level security hides receipts from', () => {
     const asked = psql(`BEGIN; ${row('failed', { retry_count: '1' })} CREATE ROLE synthetic_auditor; GRANT USAGE ON SCHEMA public TO synthetic_auditor; GRANT SELECT ON ALL TABLES IN SCHEMA public TO synthetic_auditor;
@@ -98,7 +122,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       row('executing', claimed("'infinity'")), row('executing', claimed("now()+interval '1 hour'")), row('executing', dispatched),
     ].join('\n'));
     assert.equal(found.verdict, 'review_receipts');
-    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 4, failed_without_a_vendor_record: 1, finished_with_unconfirmed_copies: 2, finished_before_outcomes_were_recorded: 1,
+    assert.deepEqual(found.receipts_needing_review, { completed_without_confirmed_identity_removal: 1, earlier_removals_unknown: 4, failed_without_a_vendor_record: 1, finished_with_unconfirmed_copies: 2, finished_with_unknown_counts: 1, finished_before_outcomes_were_recorded: 1,
       from_before_recovery: 1, claimed_and_never_reported_back: 1, claimed_under_a_retired_lease: 1, identity_deletion_dispatched: 1 });
     assert.deepEqual([found.receipts, found.dispatched_and_held_by_a_saved_collection], [18, 0]);
     assert.deepEqual(found.worker_versions, { none: 7, '2026-12-17.2': 1, '2026-12-18.2': 3, '2026-12-18.3': 6, '2026-12-18.10': 1 });

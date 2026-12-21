@@ -1,6 +1,6 @@
 # Interrupted account deletion without a repeated erasure
 
-Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Two provisional migrations: 4397, which only grants a read, and 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner). 4402 is on a branch of its own, `claude/rc-erasure-owner-decisions`.
+Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Three provisional migrations: 4397, which only grants a read, 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner), and 4403, which carries the [repairs after the review of the release](#repairs-after-the-review-of-the-release). 4403 is on `claude/rc-erasure-repairs` and has not been reviewed yet.
 
 ## Answer
 
@@ -8,10 +8,11 @@ Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. 
 
 An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. An unconfirmed count, stored file or provider answer stays on the receipt through every later attempt. Any other failed removal is either repeated by the next attempt, finished by the removal of the sign-in identity, or stops the deletion before it. An administrator can read what is proved about one request without changing it.
 
-Two things stay **blocked**:
+One thing stays **blocked**:
 
 - Releasing a claim that never reported back. Nothing stored proves the worker that took it has stopped. The owner has to decide.
-- Finishing a deletion while the identity provider **refuses** to erase its copy, or cannot be asked. The next attempt asks again. Until one succeeds the sign-in identity stays, and so does everything that is only cleared when it goes: trips, highlights, events, location history, emergency contacts, **the e-mail address the person signs in with** and more. Of the 360 tables that the database clears with the identity through a direct link, the deletion code names 62. The other 298 wait. A provider that never **answers** no longer holds anything back.
+
+While the identity provider **refuses** to erase its copy, or cannot be asked, the deletion waits, and no longer for good. After three refusals it goes on as if the provider had stayed silent, see [below](#repairs-after-the-review-of-the-release). Until then the sign-in identity stays, and so does everything that is only cleared when it goes: trips, highlights, events, location history, emergency contacts, **the e-mail address the person signs in with** and more.
 
 ### Two decisions of the owner
 
@@ -101,6 +102,42 @@ Two reviews of `543ee45f7` had nothing against its push, and named seven points 
 | A folder with the person's id in capital letters, named only by a post or a story, stayed with a clean receipt | It counts as theirs everywhere, as it did for media records |
 | Nobody knows whether the hosted Storage also ends a name at a semicolon | Still open. See [Before release](#before-release) |
 
+### Repairs after the review of the release
+
+Two reviewers and a checker looked at release `de32f4ebf` on 19 December 2026. They found no way to lose somebody else's file and no booking that slips past a claim. They also found that deletion is **not ready to be switched on**. What needed no new decision is repaired here:
+
+| Found | Now |
+|---|---|
+| A provider that refuses keeps the person for good, after their content is gone | A refusal ends as silence does: the reference is kept without the person, the receipt is marked, the deletion finishes. This takes three refusals. Where our side can put the reason right (a wrong key, a limit, a provider that is not configured), the first and the last must also be three days apart. Until then the report says that the provider refused |
+| The 90-day clean-up of failed checks and the deletion asked the same provider without knowing of each other. The clean-up kept no record and repeated without end | Both use one rule and one record, `identity_redaction_requests`. The clean-up leaves everybody alone whose deletion was claimed, asks a refused copy once a day, and takes a day without an answer as silence. Both check whether the key is of the kind the copy was made with |
+| Any readable 200 counted as "accepted" | The answer has to name this copy and a known state. Anything else is silence. What Sumsub answers is not documented, so it never counts, and everybody whom Sumsub checked ends with a mark |
+| Copies of memories (titles, places, people) stayed after a clean receipt | They go in the same step as the memories, and the deletion stops if that fails. In copies made for other people the id is taken out. A new link to the account removes what is written later |
+| The poster, the smaller copy and the upload parts of an unfinished postcard video stayed | They go with the upload |
+| Storage answers 200 and leaves a file out. It was counted as removed | The list in the answer is compared with the request. Only what is gone is counted. The rest marks the receipt, and the next attempt tries again |
+| "Check deletion result" said "verified" for a marked receipt, and the request left the list | "Verified" only appears for a receipt without a mark. A finished deletion with a mark stays in a list of its own until an administrator closes it with a reason. The names of the files in doubt stay until then |
+| An open Trail payment did not stop a deletion | It does, before the claim and before the identity goes: sent to the provider and neither captured nor cancelled, a refund that is not confirmed, or an open dispute. The service gets one yes or no and no read of the payment tables |
+| The check that forces a ruling read only the old dump of the schema | It reads the migrations as well: 189 columns in 777 tables name a person and have no link that clears them. Each has a line in [leftoverIds.ts](../../../artifacts/api-server/src/lib/deletion/leftoverIds.ts), and a new one fails the check |
+| The database let a claim through that the service refuses: an open dispute, a reported no-show | Both are refused in the database too, at the claim and again before the identity goes |
+| Two verifications started at once left a session at the provider that nobody knew of | The one that could not be stored is taken back at once |
+
+The owner said that a deletion finishes even if the provider never confirms. That a **refusal** is covered by this is how the integration lead reads it. The numbers, three times and three days, are a choice made here.
+
+**What stays behind today.** A made-up id was put into each of those columns, and then a real local deletion was run. 21 columns are cleared, some of them with the row they belong to, and 12 hold no person. The other 156 still had the id. That is the worst case, because the rows were made without the rows they belong to, and many go together with those. Nine more places were found by reading, because their names do not say person, such as `admin_access_log.record_id`. For each one the list has a proposal: clear the row, take the name out, or keep it. **These are proposals, and no code acts on them.** Print them with `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --leftovers`. The check cannot see an id inside a `jsonb` column.
+
+Four questions are with the owner: old bookings and their estimated ledger rows, which hold both people for good today; bookings whose date has passed long ago; people with an active ban or restriction; and the rule for the ids above.
+
+**What to know when reviewing:**
+
+- The clean-up does not skip a deletion that is only waiting, because nothing was erased yet and the person can still come back.
+- In a deletion, a copy from before the kind of key was recorded is asked for all the same. The clean-up leaves it.
+- A refusal from before 4403 has no reason on record. It counts as one that our side can put right.
+- The shared record is cleared after seven days, once no verification and no deletion needs it.
+- A session that could not be stored is asked for once. If the provider refuses or stays silent, the record stays, and only a deletion of that account comes back to it.
+- A copy of a memory for somebody else that is being built at that very moment can name the person again.
+- Plans to fund a Trail together are not looked at. Only payments are.
+- Closing a receipt deletes the file names that were kept for it. It proves nothing about the files, so the receipt keeps its mark.
+- A receipt of a worker from before the marks is not in the new list. [target-check.sql](target-check.sql) counts it.
+
 ## What was wrong
 
 [before-after.test.mts](before-after.test.mts) runs the same sixteen cases on any version. The code before this work passes none, the first version (`746b29612`) passes 7, the merged one (`ad229d2e4`) passes 10, the one before the last review (`c9cc0b6b6`) passes 14, and this one passes all 16. "Before" describes the code before any of this work, at `6b60c992b`.
@@ -128,10 +165,10 @@ The Saved collection is the widest. The app creates it for anyone who saves some
 
 ## How it works now
 
-**Outside effects.** A request to the identity vendor is written to the admin audit table before it is sent and again when it is answered.
+**Outside effects.** A request to the identity vendor is written to `identity_redaction_requests` before it is sent and again when it is answered. Until 4403 that was the admin audit table, and the migration moves what is there.
 
 - Recorded and never answered: not sent again.
-- Proved never sent, or refused by the vendor: may be sent again.
+- Proved never sent, or refused by the vendor: may be sent again, until it was refused often enough (above).
 - Could not be recorded: not sent, the attempt stops, and the row that names the reference is kept.
 
 An answer that cannot be stored at once is tried again, and once more before the identity deletion and at the end of the attempt. If it never goes through, the reply says what the vendor answered, without the reference. A later attempt knows only that the vendor was asked, and treats it as no answer.
@@ -140,12 +177,12 @@ Canonical media already worked this way. The single Auth deletion is unchanged.
 
 **Before the sign-in identity goes.** Removing it also removes the last records that name a vendor's copy. So the last step before it, `confirm_identity_provider_erasure`, reads those records again and settles each copy. The named steps before that point have all run by then: posts, messages, media, the profile's own fields. Most other tables have no step. They are cleared by the cascade from the identity, so they wait with it.
 
-- Refused, or never sent: the next attempt asks again. Fix the provider or its configuration first.
+- Refused, or never sent: the next attempt asks again. Fix the provider or its configuration first. After the last refusal it counts as never answered.
 - Accepted is not the same as erased. Stripe's documentation says a redaction starts as `processing` and can take days, and Persona's says related records follow later. The receipts and the report say accepted, and nothing looks again.
 - Never answered: it is not asked again. Its reference is written to `identity_copies_unconfirmed`, and the deletion goes on. If that write fails, the identity stays, and the next attempt writes it without asking the vendor again. The table holds one row for each copy however often this runs.
 - If one copy was refused and another never answered, nothing is written yet. The attempt that gets past the refusal does it.
 
-The service role can read that table and add to it. It cannot change or delete a row, and the app roles have no access. The record that named the person beside the reference sits in the admin audit table with the person's profile as its target, so it goes with the profile. A test searches every table of the database for the reference, before and after. Before, it finds it in `identity_verifications`. Afterwards only in the new table. It also reads everything the worker logs at its most detailed level.
+The service role can read that table and add to it. It cannot change or delete a row, and the app roles have no access. The record that names the person beside the reference goes with the profile. A test searches every table of the database for the reference, before and after. Before, it finds it in `identity_verifications`. Afterwards only in the new table. It also reads everything the worker logs at its most detailed level.
 
 The same stop covers our own tables. Most failed steps cost nothing, because the cascade removes the same rows. For five it does not: the database only takes the name off a message, a hidden place or a notification, the assistant's notes have no link to the account at all, and place reports carry a token instead of a name. If one of those steps failed, `confirm_lasting_removals` stops the attempt. A test compares that list with the foreign keys in the live schema.
 
@@ -174,7 +211,7 @@ Nobody can put another person into this state with a new post: the row rules ref
 
 Until the identity goes the person can still sign in, to an account whose named content is gone. Another attempt is always safe: it repeats nothing, and it erases what they added or what a failed step left behind. So the report keeps offering one, next to the decision that is needed.
 
-The code used to say that a vendor never holds back the erasure of what is kept here. V-7 in the [trust plan](../../trust/verified-foundation-plan.md) does not say that: it only says to ask the vendor and then delete our rows. The rule was an engineering choice. The owner has now settled it: silence holds nothing back. A refusal still does, because the vendor can be asked again.
+The code used to say that a vendor never holds back the erasure of what is kept here. V-7 in the [trust plan](../../trust/verified-foundation-plan.md) does not say that: it only says to ask the vendor and then delete our rows. The rule was an engineering choice. The owner has now settled it: silence holds nothing back. A refusal does for a while, because the vendor can be asked again.
 
 **A booking that is agreed or under way.** The service looks for one with the other holds (below), three times. That alone leaves a gap, because a booking can be agreed between the last look and the claim, and the claim closes recovery for good. So 4402 puts the rule into the database, on both sides:
 
@@ -188,7 +225,7 @@ The code used to say that a vendor never holds back the erasure of what is kept 
 
 Without 4397, a person with a Buddy profile is held before the claim, because one record type cannot be read (`erasure_hold_not_permitted`). Other people are not affected. The interruption suite has that case.
 
-**Receipts.** `worker_version` now carries what the receipt cannot vouch for, such as `2026-12-18.6+storage-unconfirmed`. Every receipt owner already writes that text in the same transaction as its counts. It holds no identifier. The marks are:
+**Receipts.** `worker_version` now carries what the receipt cannot vouch for, such as `2026-12-19.1+storage-unconfirmed`. Every receipt owner already writes that text in the same transaction as its counts. It holds no identifier. The marks are:
 
 | Mark | Meaning |
 |---|---|
@@ -199,7 +236,7 @@ Without 4397, a person with a Buddy profile is held before the claim, because on
 
 Every erasing step follows one marker row in the database. Where it is missing, no attempt reached such a step, so there is nothing to be unsure of. The next attempt and the report then ignore the marks of earlier ones.
 
-**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. Three holds go further than the schema. One is a booking that is agreed or under way, and one a media record with a file that the removal would refuse (both above). The third is an unresolved Rent-a-Buddy dispute on the person's own booking, or a reported no-show that nobody has settled, which becomes a dispute when its grace period ends. The database would let it go, but the other party's case goes with it and cannot be brought back. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed.
+**Holds.** The service reads the records the database would refuse to lose before the claim, again just after it, and again before the one Auth deletion. If there are any, or one cannot be read, it stops. It decides nothing about them. Four holds go further than the schema. One is a booking that is agreed or under way, and one a media record with a file that the removal would refuse (both above). The third is an unresolved Rent-a-Buddy dispute on the person's own booking, or a reported no-show that nobody has settled, which becomes a dispute when its grace period ends. The database would let it go, but the other party's case goes with it and cannot be brought back. The fourth is an open Trail payment. It also stops, with nothing erased, if it cannot read what the last attempt left unconfirmed. Since 4403 the database refuses a claim for a booking, a dispute, a no-show or a Trail payment by itself, and the identity deletion as well.
 
 **Rows that only needed letting go.** None of these is a retention decision; the schema had already made it.
 
@@ -254,7 +291,7 @@ A worker holding an old request, or waking after another finished, changes nothi
    - A booking that is agreed, under way or waiting for confirmation. **Decided:** it stops the deletion of both people, see [above](#two-decisions-of-the-owner).
    - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go? Today it depends on chance: a cover that also has a `media_assets` row goes with that row, and the event's `cover_url` then points to nothing.
    - **An open report against the person.** The report stays and leads to nobody once the account is gone. It stops nothing today; the admin report shows it (`open_reports`). Should it hold the deletion until somebody has reviewed it?
-6. **An identity vendor that never answered.** **Decided:** the deletion finishes, and only a reference that leads to nobody is kept, see [above](#two-decisions-of-the-owner). Still open is a vendor that keeps **refusing**. That can be permanent, for instance because it no longer has the copy. Who may close it?
+6. **An identity vendor that never answered.** **Decided:** the deletion finishes, and only a reference that leads to nobody is kept, see [above](#two-decisions-of-the-owner). A vendor that keeps **refusing** now ends the same way, after three times. Is that what you meant? Is three right?
 7. **Old receipts.** May one with no confirmed result be closed by hand after checking the identity provider? And is a finished one from a worker that kept no record checked, or accepted as it is? The report holds both until you say.
 8. **Open commitments this service cannot read** (next section). What should happen to each when the person leaves?
 9. **A media record or an old post that nobody can correct** (the last column of the [table of reasons](#how-it-works-now)). Such a deletion waits for good, and the person can still be recovered. Three ways are open:
@@ -271,7 +308,7 @@ A worker holding an old request, or waking after another finished, changes nothi
 Each has the answer that was built, so that the owner can change it.
 
 - **A booking that is not agreed yet** (`pending`, `requested`) does not stop a deletion, even where the Buddy has already accepted the price and only the traveller's yes is missing. It goes with the account. It cannot be agreed once the deletion was claimed.
-- **A provider that refuses, or was never asked,** still holds the identity back. Only silence lets the deletion finish.
+- **A provider that refuses, or cannot be asked,** holds the identity back until the third time, and for at least three days where our side can put it right.
 - **How long is the anonymous reference kept, and who checks with the provider?** Nothing in the product removes a row or asks about one.
 - **Is the table anonymous enough?** Whoever reads it learns that some person was once checked by that provider, and not who. The provider itself can tell from its own reference. Three things could still connect a row with a person here, all with direct access to the database: a backup from before the deletion; PostgreSQL's internal transaction numbers, which show which rows were written at about the same time; and a table with a single row next to a single receipt with the mark. Writing the rows later and in groups would close the second and make the third harder.
 
@@ -281,10 +318,10 @@ Codex owns whether the marks should move to a column of their own. That needs a 
 
 Some private tables give the service role no read access. Two effects:
 
-- **Trail fares, shared trip funding, Roam outings, parties and trip links, and trip reservation links.** An open one disappears with the account or is left naming a person who is gone. The report lists these under `notChecked` and asks for a look before anyone executes. [target-check.sql](target-check.sql) counts them for open deletions.
+- **Shared trip funding, Roam outings, parties and trip links, and trip reservation links.** An open one disappears with the account or is left naming a person who is gone. The report lists these under `notChecked` and asks for a look before anyone executes. [target-check.sql](target-check.sql) counts them for open deletions.
 - **`rab_rescue_responses` (4306).** This one would refuse the deletion, so it cannot be skipped. Without a read, **nobody with a Buddy profile can be deleted**: every attempt stops before the claim with `erasure_hold_not_permitted`. [4397](../../../artifacts/api-server/src/migrations/4397_rescue_response_deletion_read.sql) opens the one column that is needed, to the service role alone, and refuses to apply if anything wider is open. [The rollback](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) closes it again. A test runs the rollback, sees the deletion stop, applies 4397 twice and then deletes such an account.
 
-The release candidate keeps 4397 and 4402. Target receipts and rollback rehearsal are still required.
+The release candidate keeps 4397 and 4402. 4403 waits for its review. Target receipts and rollback rehearsal are still required.
 
 ## Open defects outside the deletion
 
@@ -299,7 +336,7 @@ The third review named the first six, and the seventh is left from answering it.
 
 1. **A refused Storage call, or a list of files that cannot be read, still ends as completed.** The receipt carries a mark. Decision 4.
 2. **Files that no row names.** A cover or photo that was replaced, an upload that was never attached, an album that was never sent, a photo in a withdrawn message that only the evidence of a report still names. Listing the person's own folders before the identity goes would find them.
-3. **Content that stays while the receipt is clean.** Trip notes, event reviews, a trip with its private notes, reports the person filed with their photo, `locate_friends_positions`, `map_telemetry_events`. `check:deletion-coverage` counts 312 tables without a ruling (D6). That backlog has to be worked off first.
+3. **Content that stays while the receipt is clean.** Trip notes, event reviews, a trip with its private notes, reports the person filed with their photo, `locate_friends_positions`, `map_telemetry_events`. `check:deletion-coverage` counts 312 tables without a ruling (D6), of the 507 in the old dump. The schema has about 270 more now. That backlog has to be worked off first, and so have the ids in [leftoverIds.ts](../../../artifacts/api-server/src/lib/deletion/leftoverIds.ts).
 4. **An open report against the person does not hold the deletion.** It is in the report. Decision 5. The number counts reports about the account. An older report about one of their posts names only the post, so it is not counted.
 5. **A message written between the messages step and the removal of the identity stays.** From reading the code, `requireUser` still serves an account that is being deleted.
 6. **`media_generation_jobs` and its private bucket have no deletion step.**
@@ -327,7 +364,7 @@ The third review named the first six, and the seventh is left from answering it.
 - **An administrator's removal does not take a file under another name.** When Storage has `a b.jpg` and the record says `a%20b.jpg`, the clean-up job removes what the record names, finds the other file and marks the record `failed`. It does so on every pass, and prints `degraded`. The file stays, because it may be another photo of the same person, and a removal cannot be undone. The old version called this complete and left the file without a word. **Who can free it:** somebody with access to Storage, by looking at the file and removing it there if it is the same one. The next pass then completes. If a record or a post of somebody else has that name, the removal waits until theirs is corrected or gone (decision 9). A deletion of the whole account takes a free one by itself.
 - **A record whose files were removed, and whose own file is back.** A removal that was once confirmed is never sent a second time, so the deletion of its owner stops at that record, after the claim, on every attempt. Older than this work. **Who can free it:** somebody with access to Storage, by removing that file. The next attempt then goes on.
 - **The clean-up job for media compares with the owner of a record.** When the person who leaves is the one who sent the photo in for somebody else, it refuses, and the record stays `failed`. The deletion keeps no file that way: it cannot finish while the record is there, and its next attempt removes the file. After a worker that vanished, that attempt has to wait for decision 1. An administrator's permanent removal of such a single record is refused as well, every time the job tries it. No code here writes a record whose owner and uploader differ. The job looks at up to 200 failed and 200 waiting records in one pass, the oldest first. It does not look past them, so with 200 refused records in front, what is behind them waits until the next attempts of those deletions. The job says so (`refused`, and `pageExhausted: false`). Looking past them is left for later.
-- **A dispute opened between the last hold read and the identity deletion is lost.** `prepare_account_auth_deletion` checks the keys the database refuses, and a dispute is not one of them. The window is short, and closing it needs a check inside that function, which is a migration. A booking that is under way cannot get in there, because 4402 refuses it from the claim on.
+- **A hold that appears between the last look and the identity deletion** is refused by the database since 4403, for a booking, a dispute, a no-show and a Trail payment. The holds that follow from a foreign key were refused there before. An unreadable table or a file conflict in that moment is not.
 - **A deletion that an older worker claimed before 4402** can have a booking under way. Its next attempt stops at the first check, with recovery already closed. None should exist, because deletion is off.
 - A hold written after the second read and before the third is met only once the content is gone. Two people with captions on one moment can reach this: when the first is deleted, their caption takes the nameless place, and the second can no longer lose their name. Closing the gap needs a lock or a fence in a migration. Relaxing the unique key instead would let a moment collect nameless duplicates, so do not do that.
 - A verification started between the last vendor check and the identity deletion is not seen. The same lock would close that.
@@ -341,6 +378,8 @@ The third review named the first six, and the seventh is left from answering it.
 Not caused by this change, and not changed here.
 
 Canonical media cleanup accepts an object as gone only when Storage answers HTTP 404 with `statusCode: "NoSuchKey"` (`retainedObjectIdentity` in `MediaLifecycleService.ts`). Supabase's published source answers HTTP 400 with `statusCode: "404"` and `code: "NoSuchKey"`, and the installed client drops `code`. With that reply in the synthetic provider, the object is removed, its absence is never accepted, and the deletion stays unfinished at `erase_canonical_account_media`. It fails safely: nothing repeats and nothing is reported as done.
+
+**This matters more since 4403.** The repair for an answer that leaves a file out asks the same question about every file that was left out. A removal names copies that may never have been made, so some are left out every time. If the hosted Storage answers in the second way, each of those stays in doubt, nearly every finished deletion gets a mark, and the new list fills with files that do not exist. Nothing is lost that way, but the list would be of no use. Settle this reply before deletion is turned on.
 
 Record one real reply for a missing key from a sandbox bucket before relying on either shape. That function is shared with media retention, so it belongs with its owner.
 
@@ -358,10 +397,10 @@ Record one real reply for a missing key from a sandbox bucket before relying on 
    SELECT conname, confdeltype FROM pg_constraint
    WHERE contype = 'f' AND conrelid = 'public.trips'::regclass AND conname = 'trips_owner_id_fkey';
    ```
-2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397 and 4402 after release approval. Apply them with the migration runner, because the server looks for the receipt of 4402 and not only for its functions. The target check does not look at receipts. The worker refuses every deletion without 4402. Settle the read for the other private tables and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person stops before the identity. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397, 4402 and 4403 after release approval. Stop every older worker before 4403, and the clean-up of failed checks with it: an older one writes its requests where the new one does not look. Apply them with the migration runner, because the server looks for the receipts of 4402 and 4403 and not only for their functions. The target check does not look at receipts. The worker refuses every deletion without both, and the clean-up stops without 4403. Settle the read for the other private tables and the Storage reply above. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person waits for days before the identity goes, and the provider is never asked. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. 4402 refuses its claim while a booking is under way, but nothing stops it from losing a reference. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
-4. **Correct the Persona adapter before Persona is used.** It sends `POST /api/v1/inquiries/{id}/redact`. Persona documents only `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). A 404 to the wrong address would count as a refusal and stop every deletion of a person Persona checked. No Persona key is certified, so this is not live, and it is not changed here.
-5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal would stop that person's deletion every time), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
+4. **The Persona adapter is corrected, and not tried.** It used an address that Persona does not document. It now sends `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). What counts as an answer follows the documentation of [Stripe](https://docs.stripe.com/api/identity/verification_sessions/redact), Persona and [Sumsub](https://docs.sumsub.com/reference/deactivate-applicant-profile), read 19 December 2026. Compare each with one real answer from a sandbox before its key is certified.
+5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal costs that person's deletion three attempts), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
 6. `intel_evidence.media_asset_id` would also refuse to be emptied, because that table is append-only. No application code writes the column today.
 7. Find out whether the hosted Storage ends an address at a semicolon, as some versions of its web framework are said to do. Upload a file to a sandbox bucket with `1;a.jpg` put into the address as it is, and look at the name it got. If that is `1`, a record with such a name leaves its file behind with a clean receipt. `otherReadings` in `purgePaths.ts` and the two patterns in `target-check.sql` then need that sign as well.
 
@@ -372,7 +411,7 @@ Turn deletion off first, and open the report of every unfinished request before 
 - To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
-There are two schema changes. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records stay in the admin audit table, older code ignores them, and they go with the profile.
+There are three schema changes. [The rollback of 4403](../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql) writes the record of requests back to where the older worker reads it, so that this one does not ask twice. It keeps the list of finished deletions to check, and what was said when one was closed, for as long as they hold anything. It removes the migration's receipt. Run it before the rollback of 4402. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records go with the profile.
 
 **Run no deletion on an older worker, neither a first attempt nor a retry.** The protections stop with the code:
 
@@ -383,7 +422,7 @@ There are two schema changes. [The rollback of 4397](../../../db/rollback/2026-1
 
 ## Commands and results
 
-From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4396, and 4397 and 4402. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
+From `artifacts/api-server`, on disposable PostgreSQL 17 databases with the migrations through 4396, and 4397 and 4402. The results for the repairs are [in a table of their own](#results-for-the-repairs), with every migration of the release at `cd57ccb81` and 4403. `LOCAL_DB_URL` used the `localhost` host that CI uses. CI runs PostgreSQL 16.
 
 ```bash
 node --import tsx/esm --test src/test/db/accountDeletionInterruption.db.test.ts

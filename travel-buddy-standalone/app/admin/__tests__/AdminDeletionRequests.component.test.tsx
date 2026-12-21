@@ -37,7 +37,12 @@ jest.mock('../../../src/services/adminConsole', () => ({
   reconcileDeletionRequest: jest.fn(),
 }));
 
+jest.mock('../../../src/services/adminDeletionReceipts.ts', () => ({
+  ...jest.requireActual('../../../src/services/adminDeletionReceipts.ts'), listDeletionReceipts: jest.fn(),
+}));
+
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { listDeletionReceipts } from '../../../src/services/adminDeletionReceipts.ts';
 import {
   disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken,
   emitObservedAuthEvent, observedOwnerSession,
@@ -46,6 +51,7 @@ import * as svc from '../../../src/services/adminConsole';
 import AdminDeletionRequestsScreen from '../deletion-requests';
 
 const m = svc as jest.Mocked<typeof svc>;
+const receipts = listDeletionReceipts as jest.MockedFunction<typeof listDeletionReceipts>;
 
 const REQ = {
   id: 'u-del', user_id: 'u-del', status: 'pending',
@@ -60,6 +66,7 @@ const session = expect.objectContaining({ owner: expect.objectContaining({ownerI
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
+  receipts.mockResolvedValue({ ok: true, data: [] });
   mockContext = operator;
   setDiscoveryViewerFromSession(operator.userId);
   seedObservedOwnerSession(operator.userId, 'initial');
@@ -132,7 +139,7 @@ describe('Account deletions', () => {
         executedAt: '2026-10-02T00:00:00Z', stepCount: 2, steps: [
           { step: 'posts', ok: true, count: 3 },
           { step: 'auth_user', ok: true },
-        ], warnings: [],
+        ], warnings: [], marks: [], clean: true,
       },
     });
     await render(<AdminDeletionRequestsScreen />);
@@ -192,7 +199,7 @@ describe('Account deletions', () => {
   it('checks a stable receipt after the user FK disappeared without dispatching another erase', async () => {
     const row = { ...REQ, id: 'receipt-1', deletion_request_id: 'receipt-1', user_id: null, status: 'executing', can_reconcile: true };
     m.listDeletionRequests.mockResolvedValue({ ok: true, data: [row] });
-    m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true } });
+    m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true, clean: true } });
     await render(<AdminDeletionRequestsScreen />);
     const check = await screen.findByTestId('deletion-reconcile-receipt-1');
     await fireEvent.press(check); expect(m.reconcileDeletionRequest).not.toHaveBeenCalled();
@@ -202,6 +209,34 @@ describe('Account deletions', () => {
     expect(m.reconcileDeletionRequest).toHaveBeenCalledWith('receipt-1',REQ.recovery_generation,'Verify interrupted result', session);
     expect(m.executeDeletionRequest).not.toHaveBeenCalled(); expect(m.recoverDeletionRequest).not.toHaveBeenCalled();
     expect(screen.queryByTestId('deletion-receipt-1')).toBeNull(); expect(alertSpy).not.toHaveBeenCalled();
+  });
+  it('never calls a deletion verified while something is open, and reads the list of those again', async () => {
+    const receipt = { id: REQ.recovery_generation, generation: REQ.recovery_generation, completedAt: '2026-10-02T00:00:00Z', marks: ['storage-unconfirmed'], fileCount: 0, files: [] };
+    const row = { ...REQ, id: 'receipt-1', deletion_request_id: 'receipt-1', user_id: null, status: 'executing', can_reconcile: true };
+    for (const action of ['run', 'check'] as const) {
+      receipts.mockReset().mockResolvedValueOnce({ ok: true, data: [] }).mockResolvedValue({ ok: true, data: [receipt] });
+      m.listDeletionRequests.mockResolvedValue({ ok: true, data: [action === 'run' ? REQ : row] });
+      m.executeDeletionRequest.mockResolvedValue({ ok: true, data: { ok: true, userId: REQ.user_id, executedAt: '2026-10-02T00:00:00Z', steps: [], warnings: [], marks: ['storage-unconfirmed'], clean: false } });
+      m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true, clean: false } });
+      const view = await render(<AdminDeletionRequestsScreen />), id = action === 'run' ? 'u-del' : 'receipt-1';
+      await fireEvent.changeText(await screen.findByTestId('deletion-reason-' + id), 'Synthetic review');
+      expect(screen.queryByTestId('deletion-receipts')).toBeNull();
+      await fireEvent.press(screen.getByTestId((action === 'run' ? 'deletion-run-' : 'deletion-reconcile-') + id));
+      await screen.findByText('The account is permanently deleted, but not everything was confirmed. Look under “Finished, still to check”.');
+      await screen.findByTestId('receipt-' + receipt.id);
+      expect(screen.queryByText(/verified\.$/)).toBeNull();
+      expect(receipts).toHaveBeenCalledTimes(2);
+      await view.unmount();
+    }
+  });
+  it('shows the list of finished deletions even when nobody waits or the queue failed', async () => {
+    receipts.mockResolvedValue({ ok: true, data: [{ id: REQ.recovery_generation, generation: REQ.recovery_generation, completedAt: '2026-10-02T00:00:00Z', marks: ['storage-unconfirmed'], fileCount: 0, files: [] }] });
+    for (const queue of [{ ok: true as const, data: [] }, { ok: false as const, error: 'HTTP 503' }]) {
+      m.listDeletionRequests.mockResolvedValue(queue);
+      const view = await render(<AdminDeletionRequestsScreen />);
+      await screen.findByTestId('deletion-receipts');
+      await view.unmount();
+    }
   });
   it('retains an unsettled receipt and does not offer another deletion', async () => {
     const row = { ...REQ, id: 'receipt-2', deletion_request_id: 'receipt-2', user_id: null, status: 'executing', can_reconcile: true };

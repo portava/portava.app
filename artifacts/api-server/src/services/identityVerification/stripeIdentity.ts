@@ -324,15 +324,17 @@ export async function stripeRequestDeletion(
   redactionHandle: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  // `redact` is Stripe's GDPR erasure primitive. A 200 means it was accepted: the
-  // session's `redaction.status` is `processing` until the data is gone.
-  await stripeCall(
+  // `redact` is Stripe's GDPR erasure primitive. It answers with the session, whose
+  // `redaction.status` is `processing` until the data is gone, and then `redacted`.
+  const reply = (await stripeCall(
     `/identity/verification_sessions/${encodeURIComponent(redactionHandle)}/redact`,
     {},
     env,
-  );
+  )) as { id?: unknown; redaction?: { status?: unknown } | null } | null;
+  if (reply?.id !== redactionHandle || !["processing", "redacted"].includes(String(reply.redaction?.status))) throw erasureUnconfirmed("Stripe Identity");
 }
 
 // Sandbox-only guard (appended at the foot so every line the censuses cite keeps
 // its number). ES imports are hoisted, so this binds before any code above runs.
 import { assertProviderKeyAllowed, assertWebhookLivemodeAllowed } from "../../lib/paymentsMode.js";
+import { erasureUnconfirmed } from "./erasureReply.js";

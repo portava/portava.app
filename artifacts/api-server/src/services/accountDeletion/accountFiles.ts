@@ -6,9 +6,12 @@
  * account, fails there until it is listed here or given a reason. */
 import { ownerFromPath } from '../../lib/mediaAccess.js';
 import { posterPathFor } from '../../lib/mediaPosterPath.js';
+import { listParts, MAX_RESUMABLE_PARTS, partPathFor, partsFolderFor } from '../../lib/postcardMediaTransport.js';
 import { leavesItsFolder, otherNamesOf, otherReadings, purgePathOf, readingsBeside } from '../../lib/media/purgePaths.js';
 
 const GENERAL_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9]{10,16})\.([a-z0-9]{2,5})$/i;
+/** A slot of a postcard: person, post, media record. */
+const POSTCARD_UPLOAD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.([a-z0-9]{2,5})$/i;
 const COPY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{10,16})\.(?:thumb|feed|(mp4|mov|webm)\.poster)\.jpg$/i;
 const VIDEO = /^(mp4|mov|webm)$/i;
 /** Every ending POST /media/upload can give an original (lib/mediaProcessing). */
@@ -21,16 +24,34 @@ const ENDINGS = ['jpg', 'png', 'webp', 'heic', 'mp4', 'mov', 'webm'];
  * The client is handed only the first key, so a row that names the upload does
  * not name the rest.
  *
- * Returned only for a path in exactly that layout whose first segment is the
+ * A postcard's file is `<uid>/<post>/<media>.<ext>`, and its copies keep the whole
+ * name: `.feed.jpg`, `.thumb.jpg`, and `.poster.jpg` for a video. The row names a
+ * copy only once the postcard is complete.
+ *
+ * Returned only for a path in exactly one of these layouts whose first segment is the
  * given account. Another person's key, a client-writable `memories/` or
  * `stories/` prefix, or a copy itself gets none, so this never widens a removal
  * past one person's own uploads. Removing a copy that was never written does
  * nothing. */
 export function uploadSiblings(path: string, userId: string): string[] {
+  const slot = POSTCARD_UPLOAD.exec(typeof path === 'string' ? path : '');
+  if (slot && slot[1]!.toLowerCase() === String(userId).toLowerCase()) return [`${path}.thumb.jpg`, `${path}.feed.jpg`, ...(VIDEO.test(slot[2]!) ? [posterPathFor(path)] : [])];
   const m = GENERAL_UPLOAD.exec(typeof path === 'string' ? path : '');
   if (!m || m[1]!.toLowerCase() !== String(userId).toLowerCase()) return [];
   const base = `${m[1]}/${m[2]}`;
   return [`${base}.thumb.jpg`, `${base}.feed.jpg`, ...(VIDEO.test(m[3]!) ? [posterPathFor(path)] : [])];
+}
+
+/** The pieces of postcard files that were sent in parts and never put together. No row
+ * names one, and once the row of the file is gone the sweep cannot find them either.
+ * A folder that cannot be listed is answered with every name a piece can have. */
+export async function uploadParts(sc: any, bucket: string, paths: readonly string[], userId: string): Promise<string[]> {
+  const slots = bucket !== 'post-media' ? [] : [...new Set(paths)].filter(path => POSTCARD_UPLOAD.exec(path)?.[1]!.toLowerCase() === userId.toLowerCase()), found: string[] = [];
+  for (let at = 0; at < slots.length; at += 10) found.push(...(await Promise.all(slots.slice(at, at + 10).map(async path => {
+    const listed = await listParts(sc.storage.from(bucket), path);
+    return listed.ok ? listed.parts.map(({ name }) => `${partsFolderFor(path)}/${name}`) : Array.from({ length: MAX_RESUMABLE_PARTS }, (_, index) => partPathFor(path, index));
+  }))).flat());
+  return found;
 }
 
 /** The uploads of this person that the given paths name only by a copy. A copy does
@@ -101,9 +122,11 @@ export const looksLikeTheirs = (value: string, userId: string): boolean => {
 
 /** What to remove, and what was seen and left: rows of theirs that name a file of
  * somebody else, names that look like theirs and lead to no object, and the media
- * records of the restored files they name. */
-export type FileTargets = Array<{ bucket: string; path: string }> & { others: number; unclear: number; restored: string[] };
-export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0, restored: [] });
+ * records of the restored files they name. `recalled`: names an earlier attempt could
+ * not confirm gone. `inDoubt`: names this attempt could not confirm gone. */
+type NamedFile = { bucket: string; path: string };
+export type FileTargets = NamedFile[] & { others: number; unclear: number; restored: string[]; recalled: NamedFile[]; inDoubt: NamedFile[] };
+export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0, restored: [], recalled: [], inDoubt: [] });
 
 /** Adds what goes with the named files and stands in no row. Returns how many were
  * left, because a record or a post of somebody else has that very name. What an
@@ -115,7 +138,7 @@ export async function addUnwritten(sc: any, userId: string, targets: FileTargets
   const found = [...named].map(([bucket, paths]) => ({ bucket, ...unwrittenFiles(paths, userId, bucket) }));
   for (const { bucket, beside } of found) {
     targets.unclear += readingsBeside(named.get(bucket)!).filter(name => whoseFile(name, userId) !== 'theirs').length;
-    for (const path of beside) targets.push({ bucket, path });
+    for (const path of [...beside, ...await uploadParts(sc, bucket, named.get(bucket)!, userId)]) targets.push({ bucket, path });
   }
   for (const { bucket, guessed } of found) {
     const { free, kept, taken } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, guessed, userId);

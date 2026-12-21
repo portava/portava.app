@@ -34,7 +34,7 @@ import {
 import { logger } from "../lib/logger";
 import { clearReminderDedup } from "../server/trips/projectionWorkers/tripReminderScheduler";
 import { invalidateCompassHomeCache } from "./compassHome.js";
-import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js";
+import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js"; import { receiptMarks } from "../services/accountDeletion/openReceipts.js";
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
@@ -2582,7 +2582,7 @@ router.post('/admin/deletion-requests/:id/reconcile', async (req, res) => {
     actorId: admin.userId, generation: body.data.generation, reason: body.data.reason,
   });
   if (!result.ok) { sendError(res, 'conflict', 'Deletion remains on hold. Check the original receipt before taking further action.', { exposeDetail: true }); return; }
-  res.json({ ok: true, completed: true, alreadyCompleted: result.alreadyCompleted,
+  res.json({ ok: true, completed: true, alreadyCompleted: result.alreadyCompleted, marks: await receiptMarks(admin.sc, String(req.params.id)),
     deletionRequestId: String(req.params.id), generation: body.data.generation });
 });
 
@@ -2619,7 +2619,7 @@ router.post("/admin/deletion-requests/:id/execute", async (req, res) => {
     executedAt: outcome.executedAt,
     stepCount: outcome.steps.length,
     steps: outcome.steps.map(({ step, ok, count }) => ({ step, ok, count })),
-    warnings: outcome.warnings,
+    warnings: outcome.warnings, marks: await receiptMarks(sc, outcome.deletionRequestId),
   });
 });
 

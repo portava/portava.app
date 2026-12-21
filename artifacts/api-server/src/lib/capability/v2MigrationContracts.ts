@@ -170,6 +170,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4391_roam_withdrawal_hold.sql", "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", ["roam_my_withdrawals()"]],
   ["4395_trail_payment_cancellation.sql", "9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d", ["trail_claim_fare_capture()", "trail_claim_funded_fare()", "trail_fare_due_reads()", "trail_fare_due_releases()", "trail_fare_news_told()", "trail_fare_open_payments()", "trail_fare_operator_cancel()", "trail_fare_payer_told()", "trail_fare_pending_payers()", "trail_fare_unreleased()", "trail_fare_untold_news()"]],
   ["4402_account_deletion_owner_rules.sql", "eafb90bd9518e647edf77eb42280f67fd176246a341decaf938d6c4c815682e0", ["account_deletion_rules_ready()", "identity_copies_unconfirmed"]],
+  ["4403_account_deletion_open_ends.sql", "7932d5102dde23b63fd9c6413ca5e5ab0dc954fbe35ffff280523a5ce782ff9d", ["account_deletion_checks_ready()", "account_deletion_files_unconfirmed", "account_deletion_receipt_checks", "account_trail_payment_open()", "close_account_deletion_receipt()", "forget_settled_identity_requests()", "identity_redaction_requests", "open_account_deletion_receipts()"]],
   ["4405_rab_booking_chat.sql", "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", ["rab_open_booking_chat()"]],
   ["4406_rab_discreet_endings.sql", "061db7a49467f68718eb9219f5ed8ec6909327a73336fa627c0e45df70040c43", ["rab_claim_ending_notices()", "rab_ending_notices", "rab_internal_holds"]],
 ];

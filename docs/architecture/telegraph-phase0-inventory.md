@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-67 of 1099 migration files reference at least one messaging table.
+67 of 1100 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -187,6 +187,7 @@ hook in `src/lib/telegraphBroadcast.ts`.
 - `src/services/notifications/gemApprovalNotifier.ts`
 - `src/services/notifications/insertInAppNotice.ts`
 - `src/services/notifications/noticeAudience.ts`
+- `src/services/notifications/offAppCaseNotifier.ts`
 - `src/services/notifications/planNotifications.ts`
 - `src/services/notifications/socialActivityNotifier.ts`
 

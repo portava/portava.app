@@ -25,7 +25,7 @@ before(async () => {
     const url = new URL(String(target)); if (url.host !== 'api.stripe.com') throw new Error(`refused ${url.host}`);
     redacted.push(url.pathname.split('/').at(-2)!); if (vendor === 'lost') throw new Error('synthetic timeout');
     if (vendor === 'refused') return new Response('{"error":{"code":"rate_limit"}}', { status: 429 });
-    return new Response('{"id":"synthetic"}', { status: 200 });
+    return new Response(JSON.stringify({ id: url.pathname.split('/').at(-2), object: 'identity.verification_session', status: 'verified', redaction: { status: 'processing' } }), { status: 200 });
   }) as typeof fetch;
 });
 after(async () => { await db?.close(); });
@@ -38,7 +38,8 @@ async function verified() {
   return { ...r, reference };
 }
 /** The sign-in identity is there, and so is something that still names the vendor's copy. */
-const nameable = async (r: any) => (await db.query(`SELECT EXISTS(SELECT 1 FROM auth.users WHERE id='${r.user}') AND (EXISTS(SELECT 1 FROM moderation_actions WHERE target_user_id='${r.user}' AND metadata->>'reference'='${r.reference}')
+const nameable = async (r: any) => (await db.query(`SELECT to_regclass('public.identity_redaction_requests') IS NOT NULL AS yes`))[0].yes // From 2026-12-19.1 on.
+  && (await db.query(`SELECT EXISTS(SELECT 1 FROM auth.users WHERE id='${r.user}') AND EXISTS(SELECT 1 FROM identity_redaction_requests WHERE user_id='${r.user}' AND reference='${r.reference}') AS yes`))[0].yes || (await db.query(`SELECT EXISTS(SELECT 1 FROM auth.users WHERE id='${r.user}') AND (EXISTS(SELECT 1 FROM moderation_actions WHERE target_user_id='${r.user}' AND metadata->>'reference'='${r.reference}')
   OR EXISTS(SELECT 1 FROM identity_verifications WHERE user_id='${r.user}' AND '${r.reference}' IN (provider_session_id,provider_verification_ref))) AS yes`))[0].yes;
 /** Nothing erased, nothing claimed, and the person may still change their mind. */
 async function untouched(r: any) {
@@ -79,9 +80,10 @@ it('a verification the vendor never reported on is asked for by its session', as
 it('objects whose removal was refused are still reported after the retry', async () => {
   const r = await h.requested(); let removals = 0;
   await execute(r, call => { if (call === 'storage.remove' && ++removals === 3) throw new Error('synthetic 503'); refuse('rpc/erase_memory_for_user')(call); });
+  assert.ok(removals >= 3 && (await h.content(r.user)).bytes.length > 0, 'the objects are still there');
   const retried = await execute(r);
-  assert.equal(retried.ok, true); assert.ok((await h.content(r.user)).bytes.length > 0, 'the objects are still there');
-  assert.ok(retried.warnings.length > 0, 'the completed deletion says so');
+  assert.equal(retried.ok, true); // From 2026-12-19.1 on, the retry removes them.
+  assert.ok((await h.content(r.user)).bytes.length === 0 || retried.warnings.length > 0, 'the objects are gone, or the completed deletion says that they are not');
 });
 it('unknown earlier counts stay unknown after two more attempts', async () => {
   const r = await h.requested();

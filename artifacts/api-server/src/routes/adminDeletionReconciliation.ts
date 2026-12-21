@@ -1,6 +1,9 @@
 /** GET /admin/deletion-requests/:id/reconciliation — what the stored evidence says
  * about one deletion request. `:id` is the deletion request id, not the person's.
- * Read-only: it grants no authority, calls no provider and erases nothing. */
+ * Read-only: it grants no authority, calls no provider and erases nothing.
+ *
+ * GET  /admin/deletion-receipts            finished deletions somebody has to look at
+ * POST /admin/deletion-receipts/:id/close  somebody has looked. It erases nothing. */
 import { Router } from 'express';
 import { z } from 'zod';
 import { accessReason, logAdminAccess } from '../lib/adminAudit.js';
@@ -8,6 +11,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { sendError } from '../lib/http.js';
 import { requireAdmin } from '../lib/requireAdmin.js';
 import { readDeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
+import { closeReceipt, openReceipts } from '../services/accountDeletion/openReceipts.js';
 
 const router = Router();
 const selection = z.object({ id: z.string().uuid(), generation: z.string().uuid().optional() });
@@ -24,6 +28,26 @@ router.get('/admin/deletion-requests/:id/reconciliation', asyncHandler(async (re
   if (result.kind === 'unavailable') { sendError(res, 'degraded_unavailable', 'The deletion evidence could not be read. Nothing was changed.'); return; }
   void logAdminAccess(admin.sc, admin.userId, 'profile', selected.data.id, 'view', accessReason(req));
   res.json(result.report);
+}));
+
+router.get('/admin/deletion-receipts', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res); if (!admin) return;
+  res.setHeader('Cache-Control', 'private, no-store');
+  const receipts = await openReceipts(admin.sc, 100);
+  if (!receipts) { sendError(res, 'degraded_unavailable', 'The finished deletions could not be read. Nothing was changed.'); return; }
+  void logAdminAccess(admin.sc, admin.userId, 'profile', 'list', 'view', accessReason(req));
+  res.json({ receipts });
+}));
+
+const closing = z.object({ id: z.string().uuid(), generation: z.string().uuid(), reason: z.string().trim().min(3).max(1000) });
+router.post('/admin/deletion-receipts/:id/close', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res); if (!admin) return;
+  const body = closing.safeParse({ ...req.body, id: req.params.id });
+  if (!body.success) { sendError(res, 'invalid_payload', 'Select the finished deletion and enter what was checked.'); return; }
+  const result = await closeReceipt(admin.sc, body.data.id, { actorId: admin.userId, generation: body.data.generation, reason: body.data.reason });
+  if (result.kind === 'refused') { sendError(res, 'conflict', result.message); return; }
+  if (result.kind === 'unavailable') { sendError(res, 'degraded_unavailable', 'Closing could not be confirmed. Refresh the list before trying again.'); return; }
+  res.json({ ok: true, closed: true, alreadyClosed: result.alreadyClosed, deletionRequestId: body.data.id, generation: body.data.generation });
 }));
 
 export default router;

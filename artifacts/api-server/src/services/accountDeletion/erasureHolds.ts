@@ -47,7 +47,7 @@ export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost b
 /** Not a hold either: the database lacks what this worker needs, or did not say. */
 export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | MediaHold;
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | MediaHold;
 /** The record names a file that is not known to be theirs. A post names the same file
  * and disagrees about whose it is. Nothing says where a copy of the file is. */
 export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
@@ -90,7 +90,7 @@ export const REFUSING_REFERENCES: ReadonlyArray<{ hold: ErasureHold; owned: Owne
 /** Commitments the service role cannot read, so neither a hold nor the report can
  * speak for them. They go with the account, or stay behind naming nobody. Whoever
  * grants a read adds the check and removes the entry. */
-export const UNCHECKED_RECORDS = { trail_fares: 'trail_fare_instructions', trail_trip_funding: 'trail_party_funding', roam_outings: 'roam_occurrences',
+export const UNCHECKED_RECORDS = { trail_trip_funding: 'trail_party_funding', roam_outings: 'roam_occurrences',
   roam_parties: 'roam_parties', roam_trip_links: 'roam_trip_links', trip_reservation_links: 'trip_reservation_links' } as const satisfies Record<string, keyof typeof PRESENCE_READS>;
 export type UncheckedRecord = keyof typeof UNCHECKED_RECORDS;
 
@@ -170,6 +170,12 @@ async function disputeOpen(sc: any, userId: string): Promise<boolean> {
   return false;
 }
 
+async function trailPaymentOpen(sc: any, userId: string): Promise<boolean> {
+  const { data, error } = await sc.rpc('account_trail_payment_open', { p_user: userId });
+  if (error || typeof data !== 'boolean') throw unreadable('account_trail_payment_open', error);
+  return data;
+}
+
 /** Agreed and not finished. `confirmed` is on old rows; today it is `scheduled`.
  * The migration with the owner's rules keeps the same list for its two guards. */
 export const BOOKING_UNDERWAY = [...ACCEPTED_STATUSES, 'in_progress', 'completed_pending_traveler_confirmation'] as const;
@@ -231,7 +237,7 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   }
   for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
-  await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0);
+  await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0); await check('trail_payment', () => trailPaymentOpen(sc, userId));
   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
   return { holds: [...holds].sort(), unread: failures.length === 0 ? null : failures.every(({ sqlstate }) => sqlstate === '42501') ? ERASURE_HOLD_FORBIDDEN : ERASURE_HOLD_UNREADABLE };
@@ -277,12 +283,15 @@ export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: stri
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];
 export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.';
-const toDecide = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',').filter(hold => hold !== 'buddy_booking').join(', ').replaceAll('_', ' ');
+/** Sent to the payment provider and not settled there, or a refund or a dispute that
+ * has no result yet. No table of Trail's payments can be read here (4403). */
+export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open: it is waiting to be taken, cancelled or refunded, or it is disputed. It has to be settled with the payment provider first.';
+const toDecide = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',').filter(hold => !['buddy_booking', 'trail_payment'].includes(hold)).join(', ').replaceAll('_', ' ');
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
-  ? `${error.includes('buddy_booking') ? BOOKING_HOLDS : ''}${toDecide(error) && ` These records cannot be deleted until the owner decides what happens to them: ${toDecide(error)}.`}${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${MEDIA_REFUSALS.map(([hold, text]) => (error.includes(hold) ? ` ${text}` : '')).join('')}`.trim() : REFUSALS[error] ?? null);
+  ? `${[error.includes('buddy_booking') && BOOKING_HOLDS, error.includes('trail_payment') && PAYMENT_HOLDS].filter(Boolean).join(' ')}${toDecide(error) && ` These records cannot be deleted until the owner decides what happens to them: ${toDecide(error)}.`}${error.includes('open_dispute') ? ' A dispute stops holding the account once it is resolved. A reported no-show counts as one until it is settled. The admin tools can only resolve one on a booking marked disputed with exactly one open dispute; any other record has to be corrected first.' : ''}${MEDIA_REFUSALS.map(([hold, text]) => (error.includes(hold) ? ` ${text}` : '')).join('')}`.trim() : REFUSALS[error] ?? null);
 const vendorHolds = (error: string) => (!error.startsWith(`${IDENTITY_COPY_UNSETTLED}:`) ? 'Whether the identity provider accepted the request to erase its copy could not be read. Try again later.' : [
   error.includes('not_kept') && 'The identity provider never confirmed that its copy is gone, and its reference could not be kept for a later check. Start another reviewed attempt, which keeps it and goes on without asking again.',
-  error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured, then start another reviewed attempt, which asks again.',
+  error.includes('not_erased') && 'The identity provider was not asked to erase its copy, or refused. Check that it is available and configured with the right key, then start another reviewed attempt, which asks again. After three refusals it is not asked again, and the attempt finishes without it. If the reason is one that can be put right here, the three have to be spread over three days.',
 ].filter(Boolean).join(' '));
 
 const lastingRecords = (error: string) => (!error.startsWith(`${LASTING_RECORDS}:`) ? null

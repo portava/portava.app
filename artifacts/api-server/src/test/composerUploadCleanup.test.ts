@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { cleanupCancelledComposerUploads } from '../services/media/CancelledComposerUploadCleanup.js';
 import { eraseAccountComposerUploads } from '../services/accountDeletion/composerUploads.js';
 import { cleanComposerUpload } from '../routes/composerUploads.js';
+import { removeObjects } from '../lib/media/objectRemoval.js';
 type Row = Record<string, any>;
 function fixture(rows: Row[]) {
     const tables: Record<string, Row[]> = { composer_upload_intents: rows, posts: [] };
@@ -13,7 +14,7 @@ function fixture(rows: Row[]) {
                     if (failStorage)
                         throw new Error('Storage unavailable');
                     removals.push(paths);
-                    return { error: null };
+                    return { data: paths.map(name => ({ name })), error: null };
                 } }) },
         from(table: string) {
             const filters: Array<(row: Row) => boolean> = [];
@@ -68,4 +69,44 @@ test('account erasure retains operational records on byte failure, then deletes 
     assert.equal(await eraseAccountComposerUploads(f.client, 'owner'), 2);
     assert.deepEqual(f.tables.composer_upload_intents!.map(value => value.owner_id), ['other']);
     assert.equal(await eraseAccountComposerUploads(f.client, 'owner'), 0);
+});
+
+/** Storage that removes only `removes`, and answers a question about a file by `states`. */
+function passesOver(removes: (name: string) => boolean, states: (name: string) => object, refuse: (sent: string[]) => unknown = () => null) {
+    const asked: string[] = [], sent: string[][] = [];
+    const bucket = {
+        remove: async (paths: string[]) => { sent.push(paths); const error = refuse(paths); return error ? { data: null, error } : { data: paths.filter(removes).map(name => ({ name })), error: null }; },
+        info: async (name: string) => { asked.push(name); return states(name); },
+    };
+    return { client: { storage: { from: () => bucket } } as any, asked, sent };
+}
+const MISSING = { data: null, error: { status: 404, statusCode: 'NoSuchKey' } };
+test('only a file that Storage names, or says is missing, counts as gone', async () => {
+    const states: Record<string, object> = { there: { data: { id: 'x' }, error: null }, missing: MISSING, proxy: { data: null, error: { status: 404 } }, bucket: { data: null, error: { status: 404, statusCode: 'NoSuchBucket' } }, denied: { data: null, error: { status: 403, statusCode: 'AccessDenied' } } };
+    const storage = passesOver(name => name === 'removed', name => { if (name === 'silent') throw new Error('timeout'); return states[name]!; });
+    assert.deepEqual(await removeObjects(storage.client, 'post-media', ['removed', ...Object.keys(states), 'silent']), { removed: 1, inDoubt: ['there', 'proxy', 'bucket', 'denied', 'silent'], refused: null });
+    assert.ok(!storage.asked.includes('removed'), 'what was named needs no question');
+    for (const answer of [null, undefined, {}, [null], ['removed']]) {
+        const odd = { storage: { from: () => ({ remove: async () => ({ data: answer, error: null }), info: async () => ({ data: { id: 'x' }, error: null }) }) } } as any;
+        assert.deepEqual(await removeObjects(odd, 'post-media', ['removed']), { removed: 0, inDoubt: ['removed'], refused: null }, JSON.stringify(answer));
+    }
+});
+test('every name is tried after a refusal, and an outage is not asked about file by file', async () => {
+    const names = Array.from({ length: 250 }, (_, index) => `f${index}`), first = { message: 'first' };
+    const storage = passesOver(() => true, () => MISSING, sent => sent.includes('f0') ? first : sent.includes('f100') ? { message: 'second' } : null);
+    assert.deepEqual(await removeObjects(storage.client, 'post-media', names), { removed: 50, inDoubt: [], refused: first });
+    assert.deepEqual(storage.sent.map(list => list.length), [100, 100, 50]);
+    const down = passesOver(() => false, () => ({ data: null, error: { status: 503 } }));
+    assert.deepEqual((await removeObjects(down.client, 'post-media', names)).inDoubt, names); assert.equal(down.asked.length, 30);
+});
+test('account erasure keeps the record of an upload whose file may still be there', async () => {
+    for (const [state, erased] of [[{ data: { id: 'x' }, error: null }, false], [{ data: null, error: { status: 503 } }, false], [MISSING, true]] as const) {
+        const f = fixture([row('ready')]); f.client.storage = passesOver(() => false, () => state).client.storage;
+        const run = eraseAccountComposerUploads(f.client, 'owner');
+        if (erased) assert.equal(await run, 1); else await assert.rejects(run);
+        assert.equal(f.tables.composer_upload_intents!.length, erased ? 0 : 1);
+    }
+    const f = fixture([row('ready')]); f.client.storage = passesOver(() => true, () => MISSING, () => ({ message: 'denied' })).client.storage;
+    await assert.rejects(eraseAccountComposerUploads(f.client, 'owner')); // a refusal is no answer, even if the file is missing
+    assert.equal(f.tables.composer_upload_intents!.length, 1);
 });

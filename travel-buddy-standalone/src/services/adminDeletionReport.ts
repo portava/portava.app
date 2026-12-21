@@ -19,6 +19,7 @@ const guidance = {
   confirm_result: 'Check the deletion result separately.',
   wait_then_refresh: 'Wait and refresh the queue.',
   hold_for_decision: 'Pause for an owner decision.',
+  check_and_close: 'Check what was left open, then close the receipt.',
 };
 type Count = { meaning: string; value: number | null };
 type Report = {

@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { boundedMediaQueueOperation } from "../../lib/media/jobs/queue.js";
 import { purgeDerivedMedia, type DerivativeErasureSource } from "./DerivedMediaLifecycleService.js";
 import { withMediaCleanup } from "./MediaCleanupTransport.js";
-import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, OTHER_NAME_STORED, otherNamesOf, purgePathOf, readingsBeside } from "../../lib/media/purgePaths.js";
+import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; import { keyInAddress, OTHER_NAME_STORED, otherNamesOf, purgePathOf, readingsBeside } from "../../lib/media/purgePaths.js"; import { provesObjectMissing } from "../../lib/media/objectRemoval.js";
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
@@ -89,7 +89,7 @@ async function retainedObjectIdentity(sc: SupabaseClient, bucket: string, path: 
   const { data, error } = await sc.storage.from(bucket).info(keyInAddress(path));
   // Only the provider's object-missing code proves absence. Bucket failures,
   // authorization errors, proxy 404s and outages are not safe write preconditions.
-  if (allowAbsent && !data && error?.status === 404 && error.statusCode === "NoSuchKey") return null;
+  if (allowAbsent && !data && provesObjectMissing(error)) return null;
   if (error || !data || !validAssetId(data.id) || data.bucketId !== bucket || data.name !== path
     || typeof data.version !== "string" || !data.version.trim() || data.version.length > 200
     || typeof data.size !== "number" || !Number.isSafeInteger(data.size) || data.size < 0 || size !== undefined && data.size !== size) throw new Error("Retained object identity unavailable");

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { readDeletionReport, type ReportResult } from '../../src/services/adminDeletionReport.ts';
+import { DeletionReceipts } from '../../src/components/admin/DeletionReceipts';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import {
@@ -25,6 +26,8 @@ import {
 } from '../../src/components/admin/AdminConsoleParts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[] };
+
+const LEFT_OPEN = 'The account is permanently deleted, but not everything was confirmed. Look under “Finished, still to check”.';
 
 function day(iso: string | null): string {
   if (!iso) return 'unknown';
@@ -57,6 +60,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const [result, setResult] = useState<DeletionOutcome | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
+  const [finished, setFinished] = useState(0);
 
   React.useLayoutEffect(() => () => { active.current = false; revision.current++; }, []);
   const current = useCallback((version: number) =>
@@ -68,6 +72,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     if (!submitting.current) setBusyId(null);
     setReport(null);
     setRefreshing(refresh);
+    setFinished(old => old + 1);
     setData({ state: 'loading' });
     setReasons({});
     setActionError(null);
@@ -155,8 +160,9 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
         return;
       }
+      if (action !== 'recover') setFinished(old => old + 1);
       if ('steps' in r.data) setResult(r.data);
-      else if ('completed' in r.data) setRecoveredNotice('Permanent deletion was verified.');
+      else if ('completed' in r.data) setRecoveredNotice(r.data.clean ? 'Permanent deletion was verified.' : LEFT_OPEN);
       else setRecoveredNotice(r.data.accountStatus === 'active' ? 'Profile recovered. Existing moderation restrictions still apply.' : 'Profile recovered to its previous deactivated state.');
       setData(d => d.state === 'ready' ? { state: 'ready', rows: d.rows.filter(x => x !== row) } : d);
       setReasons(old => ({ ...old, [row.id]: '' }));
@@ -199,7 +205,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         {result && (
           <View style={a.card} testID="deletion-result">
             <Text style={a.notice} accessibilityLiveRegion="polite">
-              {result.ok ? 'Permanent deletion verified.' : 'Finished with problems. Check the steps below.'}
+              {!result.ok ? 'Finished with problems. Check the steps below.' : result.clean ? 'Permanent deletion verified.' : LEFT_OPEN}
             </Text>
             {result.steps.map((s) => (
               <Text key={s.step} style={s.ok ? a.meta : a.formError} testID={`deletion-step-${s.step}`}>
@@ -259,6 +265,8 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
             </View>
           );
         })}
+        {/* The first read of the queue makes it 1, so opening the screen asks once. */}
+        {finished > 0 && <DeletionReceipts owner={owner} version={finished} />}
       </ScrollView>
     </View>
   );

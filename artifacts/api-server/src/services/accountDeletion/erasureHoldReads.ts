@@ -93,7 +93,6 @@ export const LEDGER_READS = {
 
 /** Asks only whether the table is there: no row is read. */
 export const PRESENCE_READS = {
-  trail_fare_instructions: sc => sc.from('trail_fare_instructions').select('*').limit(0),
   trail_party_funding: sc => sc.from('trail_party_funding').select('*').limit(0),
   roam_occurrences: sc => sc.from('roam_occurrences').select('*').limit(0),
   roam_parties: sc => sc.from('roam_parties').select('*').limit(0),

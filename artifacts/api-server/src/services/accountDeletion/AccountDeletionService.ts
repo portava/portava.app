@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-18.6";
+export const DELETION_WORKER_VERSION = "2026-12-19.1";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -487,13 +487,13 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
-    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE);
+    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
   } catch { return refused(RULES_UNAVAILABLE); }
   const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });
-    if (error?.code === 'P0001' && error.message === 'buddy_booking_underway') return refused(`${ERASURE_HELD}:buddy_booking`); if (!error && data?.ok === false) return refused(String(data.error ?? 'Deletion authorization unavailable'));
+    const held = heldInDatabase(error); if (held) return refused(held); if (!error && data?.ok === false) return refused(String(data.error ?? 'Deletion authorization unavailable'));
     if (error || data?.ok !== true || typeof data.requestId !== 'string' || data.token !== token) return refused(await releaseUnstartedClaim(sc, userId, token, opts)); claim = data;
   } catch { return refused(await releaseUnstartedClaim(sc, userId, token, opts)); }
   // Never release an uncertain execution for automatic retry. A thrown operation
@@ -881,7 +881,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
+  if (receipt && inherited.includes('storage-unconfirmed')) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -889,16 +889,16 @@ async function executeAccountDeletionSteps(
     }
     for (const [bucket, paths] of byBucket) {
       const ok = await step(steps, `delete_storage:${bucket}`, async () => {
-        let refused: unknown; // Supabase caps remove() batches, so this chunks. A refused chunk must not leave the later ones untried.
-        for (let i = 0; i < paths.length; i += 100) {
-          try { must(await sc.storage.from(bucket).remove(paths.slice(i, i + 100)), "storage.remove"); } catch (error) { refused ??= error; }
-        }
-        if (refused) throw refused; return paths.length;
+        const { removed, inDoubt, refused } = await removeObjects(sc, bucket, paths); // Every name is tried, also after a refusal.
+        for (const path of inDoubt) storageTargets.inDoubt.push({ bucket, path });
+        if (refused) must({ error: refused }, "storage.remove");
+        if (inDoubt.length > 0) throw new Error(`${inDoubt.length} object(s) could not be confirmed removed`);
+        return removed;
       });
       if (!ok) warnings.push(`storage objects in ${bucket} may remain`);
     }
   }
-  if (receipt && !await recordStorageOutcome(sc, userId, receipt, steps, deletedCounts)) { warnings.push('Unconfirmed object removals could not be recorded — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (receipt && !await recordStorageOutcome(sc, userId, receipt, steps, deletedCounts, storageTargets)) { warnings.push('Unconfirmed object removals could not be recorded — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 3. Content rows ───────────────────────────────────────────────────────
   // ── Posts: tombstone or delete, per owner ruling 4 (2026-08-23) ──────────
   //
@@ -1653,11 +1653,11 @@ async function executeAccountDeletionSteps(
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     await refuseHeldAccount(sc, userId);
-    const result = must(await sc.rpc('prepare_account_auth_deletion', {
+    const result = must(heldOrReply(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
       p_policy: DELETION_POLICY_VERSION, p_worker: receipt!.p_worker,
-    }), 'prepare auth deletion');
+    })), 'prepare auth deletion');
     if (result.data !== true) throw new Error('Auth dispatch was not newly authorized; reconcile the existing receipt');
   });
   if (!prepared) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
@@ -1849,7 +1849,7 @@ async function nothingErasedYet(sc: any, userId: string): Promise<boolean> {
 async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, token: string, requestId: string): Promise<{ inherited: ReceiptCaveat[]; outcome: DeletionOutcome }> {
   const evidence = await earlierAttemptCaveats(sc, userId, requestId);
   if (evidence) {
-    const journal = identityRedactionJournal(sc, userId, { p_admin: opts.actorId!, p_request: requestId, p_generation: opts.generation! }, evidence.includes('identity-requests-unrecorded'));
+    const journal = identityRedactionJournal(sc, userId, evidence.includes('identity-requests-unrecorded'));
     const outcome = await executeAccountDeletionSteps(sc, userId, opts, token, requestId, evidence, journal);
     if (!outcome.ok) for (const { answer } of await journal.unstored()) {
       outcome.warnings.push(`The identity provider ${answer === 'accepted' ? 'accepted the erasure of a copy' : 'did not erase a copy'}, and that answer could not be stored. The next attempt reads it as no answer and keeps the provider's reference without this person`);
@@ -1862,7 +1862,8 @@ async function runClaimedAttempt(sc: any, userId: string, opts: ExecuteOptions, 
 
 /** Holds are read before the claim, just after it, and before the identity goes.
  * A record written by someone else between the last two is met by the third read,
- * after the content is gone. For a Buddy booking the database closes that gap. */
+ * after the content is gone. For a Buddy booking, a dispute and an open Trail
+ * payment the database asks once more as it records the claim and the last step. */
 async function refuseHeldAccount(sc: any, userId: string): Promise<void> {
   const held = await accountErasureHold(sc, userId);
   if (held) throw new Error(held);
@@ -1893,9 +1894,9 @@ async function releaseKeptProfileShares(sc: any, userId: string): Promise<void> 
 /** Objects that may remain are named only by rows deleted in later steps. Most of
  * those deletes write no receipt, so store the caveat first. The existing 4376
  * owner writes the stamp; repeating it erases only what arrived since. */
-async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], deletedCounts: Record<string, number>): Promise<boolean> {
+async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], deletedCounts: Record<string, number>, targets: FileTargets): Promise<boolean> {
   if (!readReceiptStamp(receipt.p_worker).caveats.includes('storage-unconfirmed')) return true;
-  return step(steps, 'record_storage_outcome', async () => { deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
+  return step(steps, 'record_storage_outcome', async () => { await keepUnconfirmedFiles(sc, receipt.p_request, targets); deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
 }
 
 /** The claim's reply was lost or malformed. If the claim committed, the request
@@ -1982,3 +1983,36 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
   if (!known) warnings.push('Whose restored files some posts name could not be read — those objects may remain in storage');
   if (kept.size > 0) warnings.push(`${kept.size} restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage`);
 }
+
+/** The same three holds, refused by the database itself (4402, 4403). */
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: 'buddy_booking', buddy_dispute_open: 'open_dispute', trail_payment_open: 'trail_payment' };
+const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? `${ERASURE_HELD}:${HELD_IN_DATABASE[error.message]}` : null;
+function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
+
+/** Files an earlier attempt could not confirm removed. Their rows are gone, so only
+ * this list still names them. They are tried again by the rule for a name that no row
+ * gives: not if a record or a post of somebody else has it now. */
+async function collectUnconfirmedFiles(sc: any, userId: string, requestId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
+  await pagedCollectStep(steps, warnings, { name: 'collect_unconfirmed_paths', subject: 'earlier unconfirmed', noun: 'paths' }, async readAll => {
+    const named = new Map<string, string[]>(); let found = 0;
+    await readAll(() => sc.from('account_deletion_files_unconfirmed').select('bucket, path').eq('deletion_request_id', requestId).order('bucket', { ascending: true }).order('path', { ascending: true }),
+      rows => { for (const { bucket, path } of rows) named.set(bucket, [...(named.get(bucket) ?? []), path]); return rows.length; });
+    for (const [bucket, paths] of named) {
+      const { free, kept } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, paths.filter(path => whoseFile(path, userId) === 'theirs'), userId);
+      for (const path of [...free, ...kept]) { targets.push({ bucket, path }); targets.recalled.push({ bucket, path }); found += 1; }
+    }
+    return found;
+  });
+}
+
+/** Keeps the name of each file in doubt, and lets go of one that is gone by now. The
+ * rows that name them are deleted next. */
+async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: FileTargets): Promise<void> {
+  const same = (a: { bucket: string; path: string }) => (b: { bucket: string; path: string }) => a.bucket === b.bucket && a.path === b.path;
+  for (let at = 0; at < inDoubt.length; at += IN_LIST_CHUNK) must(await sc.from('account_deletion_files_unconfirmed')
+    .upsert(inDoubt.slice(at, at + IN_LIST_CHUNK).map(file => ({ deletion_request_id: requestId, ...file })), { onConflict: 'deletion_request_id,bucket,path', ignoreDuplicates: true }), 'keep the names of files in doubt');
+  for (const { bucket, path } of recalled.filter(file => !inDoubt.some(same(file)))) must(await sc.from('account_deletion_files_unconfirmed')
+    .delete().eq('deletion_request_id', requestId).eq('bucket', bucket).eq('path', path), 'let go of a name that is gone');
+}
+import { removeObjects } from '../../lib/media/objectRemoval.js';
+import { otherNamesOf } from '../../lib/media/purgePaths.js';

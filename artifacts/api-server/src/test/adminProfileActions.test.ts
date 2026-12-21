@@ -482,7 +482,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.equal(status, 200);
     assert.equal(body.ok, true);
-    assert.ok(body.executedAt, "should return executedAt timestamp");
+    assert.ok(body.executedAt, "should return executedAt timestamp"); assert.ok("marks" in body, "what the finished receipt could not vouch for, or null");
     const profileUpdate = updates.find((u) => u.table === "profiles");
     assert.ok(profileUpdate, "should update profiles");
     assert.equal(profileUpdate.data.account_status, "deleted");
