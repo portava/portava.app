@@ -4751,7 +4751,7 @@
         "artifacts/api-server/src/test/db/rabRefundByHand.db.test.ts": "5d1d2435ef8010227b280db05166d2aed195a4c8",
         "artifacts/api-server/src/test/db/rabRefundReconciliation.db.test.ts": "c3c6510a923ba1805d971865eed1a67168af5fb4",
         "artifacts/api-server/src/test/db/rabReplacementFinance.db.test.ts": "82458dbda808ea05189fc39a01c22248444d3fa1",
-        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "0c2d04f504c2c402bbd46a7836b5b485701d8d18"
+        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "c54b1cf29efe73306ae773337d627b6cf3ebef2a"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -4881,7 +4881,8 @@
       "review20261221RefundRollback": "The refund suite now requires the explicit 4393 dependency refusal before undoing 4392. It retains the check for recorded decisions and restores the unused database in dependency order. Trip behavior is unchanged.",
       "review20261221CircleRetry": "The lost-reply test for a trip circle help alert now runs the retry worker beyond the early claim lease before reading a single dispatch. It still requires one notice and one delivered push. Trip membership and access decisions are unchanged.",
       "review20261221FinanceGrants": "Both Finance rollback comparisons expand default table grants using the table owner. Confirmed on PostgreSQL 16 and 17 that an extra reader still fails equality. No trip, booking or payment behavior changes.",
-      "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged."
+      "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged.",
+      "review20261221Payout replay fixtures": "Only five explicit migration-order tests reset the 4082 fixture inside disposable payout databases. The setup refuses to remove recorded dispatch times. No trip routes, payment logic or migration files changed."
     },
     {
       "census": "census-map.md",
