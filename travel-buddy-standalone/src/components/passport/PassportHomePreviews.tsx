@@ -18,7 +18,7 @@
  * page. Media uses CachedImage (never a bare <Image source={{uri}}>).
  */
 import React from 'react';
-import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, Modal, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import {
   Award,
@@ -152,23 +152,45 @@ function NextTripCard({ plan }: { plan: PlanProjection }) {
 // ── Memory thumb (§15) ────────────────────────────────────────────────────────
 
 function MemoryThumb({ memory }: { memory: PassportMemoryView }) {
+  // Passport entries and journal memories have separate IDs and access rules.
+  // Keep the detail tied to this permitted row so removing it closes the modal.
+  const [open, setOpen] = React.useState(false);
   const place = placeLabel(memory.city, memory.country);
+  const title = memory.title || place || 'Memory';
+  const subtitle = [place !== title && place, fmtMonthYear(memory.earnedAt)].filter(Boolean).join(' · ');
+  const close = () => setOpen(false);
   return (
-    <Pressable
-      style={s.memoryThumb}
-      onPress={() => router.push(`/memory/${memory.id}` as never)}
-      accessibilityRole="button"
-      accessibilityLabel={`Memory: ${memory.title ?? place ?? 'Memory'}`}
-    >
-      <View style={s.memoryImgWrap}>
-        {memory.photoUrl ? (
-          <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryImg} fallbackLabel="" />
-        ) : (
-          <View style={[s.memoryImg, s.memoryImgEmpty]}><Camera size={icon.s18} color={PP.inkMuted} /></View>
-        )}
-      </View>
-      <Text style={s.memoryTitle} numberOfLines={1}>{memory.title ?? place ?? 'Memory'}</Text>
-    </Pressable>
+    <>
+      <Pressable style={s.memoryThumb} onPress={() => setOpen(true)}
+        accessibilityRole="button" accessibilityLabel={`Memory: ${title}`}>
+        <View style={s.memoryImgWrap}>
+          {memory.photoUrl ? (
+            <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryImg} fallbackLabel="" />
+          ) : (
+            <View style={[s.memoryImg, s.memoryImgEmpty]}><Camera size={icon.s18} color={PP.inkMuted} /></View>
+          )}
+        </View>
+        <Text style={s.memoryTitle} numberOfLines={1}>{title}</Text>
+      </Pressable>
+      {open && (
+        <Modal visible transparent animationType="fade" onRequestClose={close}>
+          <View style={s.memoryBackdrop} accessibilityViewIsModal onAccessibilityEscape={close}>
+            <ScrollView style={s.memoryCard} testID="passport-memory-detail">
+              <Pressable accessibilityLabel="Close memory" accessibilityRole="button" onPress={close} style={s.memoryClose}>
+                <Text style={s.memoryCloseText}>Close</Text>
+              </Pressable>
+              {memory.photoUrl ? (
+                <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryPhoto} resizeMode="contain" fallbackLabel={title} />
+              ) : null}
+              <View style={s.memoryCaption}>
+                <Text accessibilityRole="header" style={s.memoryHeading}>{title}</Text>
+                {subtitle ? <Text style={s.memoryMeta}>{subtitle}</Text> : null}
+              </View>
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -476,6 +498,21 @@ const s = StyleSheet.create({
     backgroundColor: PP.paperDeep, alignItems: 'center', justifyContent: 'center',
   },
   memoryTitle: { fontSize: 12, fontWeight: '600', color: PP.ink },
+
+  memoryBackdrop: {
+    flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  memoryCard: {
+    width: '100%', maxWidth: 480, maxHeight: '85%', flexGrow: 0,
+    borderRadius: radius.md, overflow: 'hidden', backgroundColor: PP.paper,
+  },
+  memoryClose: { alignSelf: 'flex-end', minHeight: 48, justifyContent: 'center', paddingHorizontal: 18 },
+  memoryCloseText: { ...t.bodyStrong, color: PP.ink },
+  memoryPhoto: { width: '100%', aspectRatio: 1, backgroundColor: PP.paperDeep },
+  memoryCaption: { padding: 20, gap: 6 },
+  memoryHeading: { fontSize: 22, fontWeight: '700', color: PP.ink },
+  memoryMeta: { fontSize: 15, color: PP.inkMuted },
 
   // Viewer lists
   listCenter: { paddingVertical: space.xxl, alignItems: 'center' },

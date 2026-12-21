@@ -231,6 +231,19 @@ describe('PassportViewerMemoriesList (F3)', () => {
     { id: 'm1', title: 'Rooftop sunset', city: 'Da Nang', country: 'Vietnam', category: 'city', photoUrl: null, earnedAt: null, tripId: null },
   ];
 
+  it('shows the projected Passport memory, closes it and drops it when permission changes', async () => {
+    mockPush.mockClear();
+    const view = await render(<PassportViewerMemoriesList memories={memories} />);
+    await fireEvent.press(screen.getByText('Rooftop sunset'));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passport-memory-detail')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close memory'));
+    expect(screen.queryByTestId('passport-memory-detail')).toBeNull();
+    await fireEvent.press(screen.getByText('Rooftop sunset'));
+    await view.rerender(<PassportViewerMemoriesList memories={[]} />);
+    expect(screen.queryByTestId('passport-memory-detail')).toBeNull();
+  });
+
   it('renders permitted memories', async () => {
     await render(<PassportViewerMemoriesList memories={memories} />);
     expect(screen.getByTestId('viewer-memories-list')).toBeTruthy();
