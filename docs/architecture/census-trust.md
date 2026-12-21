@@ -4265,7 +4265,7 @@ ban take no report id).
   `travel-buddy-standalone/src/components/BuddyCard.tsx:132#<VerifiedBadge badge={buddy.identityBadge}`,
   `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:117#<VerifiedBadge badge={r.identityBadge}`,
   and as an optional prop of `UserIdentityLink`
-  (`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:134#<VerifiedBadge badge={identityBadge} />`).
+  (`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:136#<VerifiedBadge badge={identityBadge} />`).
 
 Proof: `artifacts/api-server/src/test/identityVerifiedBadges.test.ts:82#it("badges exactly the people`,
 `artifacts/api-server/src/test/identityVerifiedBadges.test.ts:177#it("a verified reviewer carries their tier`,
@@ -4613,7 +4613,7 @@ authors now wrap their existing badges in the shared identity link. Passport/own
 the shared self destination; anonymous/unavailable reviewers have no identity wrapper. Buddy has no
 handle, so the optional `onProfilePress` preserves its existing listing/callback destination rather
 than inventing a handle. It stops propagation before checking disabled/bidirectional blocks
-(`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:103#function handlePress(event?`).
+(`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:106#function handlePress(event?`).
 Badge taps still open criteria only; existing 18/13/12 sizing and unrelated camera/menu/follow/message,
 Save/Book and body-report actions are preserved. This is not a whole-card access-control correction
 or physical responder/accessibility proof. The increment report's missing-server-producer statement
