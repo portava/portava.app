@@ -29,3 +29,39 @@ Selections overlap. The API build, production type check and test baseline check
 * Verify the complete release on both PostgreSQL versions, including the Finance rollbacks and mixed migration orders. Compare refreshed evidence with the previous record and rerun the verifier.
 * Reconcile the intended target ledger, access grants, deployment order and previous payment attempts before enabling any workers. Keep payouts off pending reconciliation.
 * Require hosted Android evidence and the outstanding physical device, accessibility and independent journey results. Local component checks cannot establish those results.
+
+## Hosted database check at f607dfe6c
+
+The [migration dry run](https://github.com/portava/portava.app/actions/runs/50736560954/job/156562582675) detected the earlier PR 827 history. The release hold prevented any pending file from being applied. The [live API check](https://github.com/portava/portava.app/actions/runs/50736560954/job/156563001387) reported 46 missing columns on 15 tables and 356 authorization contract differences. The separate query scan names 13 of those same columns. A missing field can reject a complete request, even if that field would be null.
+
+The table links each missing column to its declaration. **Bold** marks a direct query dependency. This inventory excludes whole missing objects and prerequisites. Use the complete reviewed migration plan when the target is authorized.
+
+| Migration | Table | Missing fields |
+| --- | --- | --- |
+| [4319](../../artifacts/api-server/src/migrations/4319_trip_opportunity_access.sql) | `event_menu_contexts` | `share_access` |
+| [4329](../../artifacts/api-server/src/migrations/4329_trip_chat_departure.sql) | `message_thread_members` | **`trip_access_ended_at`**, **`trip_return_from_at`** |
+| [4330](../../artifacts/api-server/src/migrations/4330_roam_trip_replacement_consent.sql) | `roam_trip_links` | `retired_by_request` |
+| [4333](../../artifacts/api-server/src/migrations/4333_trail_dispatch_claim.sql) | `trail_mixed_recoveries` | `roam_dispatch_digest` |
+| [4336](../../artifacts/api-server/src/migrations/4336_event_menu_audience.sql) | `event_menu_legacy_responses` | `source_bindings` |
+| [4339](../../artifacts/api-server/src/migrations/4339_group_call_presence.sql) | `call_participants` | `join_id`, `join_id_required` |
+| [4341](../../artifacts/api-server/src/migrations/4341_event_menu_qualified_signals.sql) | `event_menu_legacy_actions` | `received_at` |
+| [4341](../../artifacts/api-server/src/migrations/4341_event_menu_qualified_signals.sql) | `event_menu_evidence_actors` | `community_id`, `assigned_at` |
+| [4341](../../artifacts/api-server/src/migrations/4341_event_menu_qualified_signals.sql) | `event_menu_source_terms` | `qualified_evidence` |
+| [4343](../../artifacts/api-server/src/migrations/4343_roam_trip_access.sql) | `roam_trip_links` | `roster_revision` |
+| [4344](../../artifacts/api-server/src/migrations/4344_rab_payment_dispute_evidence.sql) | `rent_buddy_booking_payments` | **`disputes`** |
+| [4348](../../artifacts/api-server/src/migrations/4348_trail_host_admission.sql) | `trail_mixed_recoveries` | `roam_dispatch_claim` |
+| [4385](../../artifacts/api-server/src/migrations/4385_trail_capture_withdrawal_fence.sql) | `trail_fare_instructions` | `capture_claimed_at` |
+| [4386](../../artifacts/api-server/src/migrations/4386_rab_payout_balance.sql) | `rent_buddy_monthly_payouts` | **`gross_minor`**, **`adjustment_minor`**, **`minimum_minor`**, **`resolution`** |
+| [4387](../../artifacts/api-server/src/migrations/4387_notification_cutover.sql) | `push_retry_queue` | `claim_nonce` |
+| [4388](../../artifacts/api-server/src/migrations/4388_roam_upcoming_cards.sql) | `roam_reviewed_cards` | `upcoming` |
+| [4392](../../artifacts/api-server/src/migrations/4392_rab_refund_reconciliation.sql) | `rent_buddy_payment_refunds` | **`first_sent_at`** |
+| [4393](../../artifacts/api-server/src/migrations/4393_rab_loss_share.sql) | `rent_buddy_booking_payments` | **`loss_adjustment_minor`** |
+| [4393](../../artifacts/api-server/src/migrations/4393_rab_loss_share.sql) | `rent_buddy_payment_refunds` | **`not_repeated_by`**, **`given_up_minor`**, **`paid_outside_minor`**, **`given_up_by_hand_minor`** |
+| [4394](../../artifacts/api-server/src/migrations/4394_rab_single_payout_path.sql) | `rent_buddy_monthly_payouts` | `proof_needed`, `asked_at`, `carried_payment_ids`, `refunds_counted`, `settled` |
+| [4395](../../artifacts/api-server/src/migrations/4395_trail_payment_cancellation.sql) | `trail_fare_instructions` | `cancel_requested_at`, `operator_canceled_at`, `operator_canceled_by`, `operator_case`, `release_tried_at`, `release_tries`, `payer_told_at`, `carrier_terms`, `carrier_until`, `carrier_said_at`, `activity`, `hold_read_at`, `news_told` |
+
+Keep the release hold in place. Recheck the target ledger, the authorization contract, all three failed API checks and the skipped role tests before rollout. Do not approve additional grants based on their presence in the current database.
+
+## Dispute follow-up
+
+At `eec2ecc55`, the Buddy worker compares dispute account, endpoint, provider and mode with the payment and report. The adapter handles both appeal states. For a loss with unreadable money, it asks the same connected account for that dispute and checks the payment reference and outcome. If it still cannot read the loss, it requests another delivery. The payment needs a durable Finance hold if this continues. That acceptance case remains open. The combined local selection passed 1,421 tests.
