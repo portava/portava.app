@@ -9158,8 +9158,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
   }
 
   const newStatus = decision === "accept" ? "approved" : "declined"; const layoverChange = decision === 'accept' && (booking as any).category === 'layover';
-  const now = new Date().toISOString();
-
+  const now = new Date().toISOString(), tooLate = (currentStatus?: string) => res.status(409).json({ error: "invalid_transition", message: "This booking can't be changed any more.", ...(currentStatus ? { currentStatus } : {}) });
+  if (decision === "accept" && !CHANGE_ALLOWED_STATUSES.includes((booking as any).status)) return tooLate((booking as any).status); // a date that moves after the cancellation would also change what is refunded
   // Re-check blocked dates at accept time — the buddy may have blocked the
   // range after the change request was raised.
   if (decision === "accept" && (changeReq as any).change_field === "date") {
@@ -9170,12 +9170,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     }
   }
 
-  if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else await serviceClient
-    .from("buddy_booking_change_requests")
-    .update({ status: newStatus, responded_by: auth.user.id, response_note: responseNote ?? null, responded_at: now })
-    .eq("id", changeRequestId);
-
-  // If accepted, apply the proposed change to the booking
+  // If accepted, apply the proposed change to the booking, first: it may be over by now
   if (decision === "accept" && !layoverChange) {
     const field: string = (changeReq as any).change_field;
     const proposed: Record<string, unknown> = (changeReq as any).proposed_value ?? {};
@@ -9187,8 +9182,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
     if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd;
 
-    await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId);
+    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id"); if (applied.error) return sendError(res, "db_error", applied.error.message); if (affectedRows(applied.data) === 0) return tooLate();
   }
+
+  if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else await serviceClient
+    .from("buddy_booking_change_requests")
+    .update({ status: newStatus, responded_by: auth.user.id, response_note: responseNote ?? null, responded_at: now })
+    .eq("id", changeRequestId);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: `change_request_${newStatus}`,

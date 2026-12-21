@@ -1498,7 +1498,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:
@@ -1515,7 +1515,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:

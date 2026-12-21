@@ -200,7 +200,7 @@ describe('booking page', () => {
     on('cancelBooking').mockResolvedValue(ok({ ok: true, payment }));
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Cancel booking'));
-    expect(screen.getByText(/ends this booking, not its payment\..*not refunded automatically: ask for a refund on this page after you cancel/)).toBeTruthy();
+    expect(screen.getByText(/ask the payment provider to stop any payment that is still open\. Until the provider confirms that, .*may still go through\..*taken after you cancel is returned automatically\. For money you paid before, ask for a refund on this page after you cancel\./)).toBeTruthy();
     expect(screen.queryByText(words)).toBeNull();
     on('getBooking').mockResolvedValue(booking({ viewerIsTraveler: true, status: 'cancelled_by_traveler', cancelledPayment: payment }));
     await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
@@ -271,7 +271,7 @@ describe('booking page', () => {
     await open({ viewerIsTraveler: false });
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Cancel booking'));
-    expect(screen.getByText(/ends this booking, not its payment\..*the traveler can ask for a refund in the app/)).toBeTruthy();
+    expect(screen.getByText(/may still go through\. The traveler qualifies for a full refund.*For money paid before, the traveler can ask for a refund in the app/)).toBeTruthy();
     expect(screen.queryByText(/on this page after you cancel/)).toBeNull();
   });
 

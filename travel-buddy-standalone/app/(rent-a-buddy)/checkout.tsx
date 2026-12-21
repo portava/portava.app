@@ -140,7 +140,7 @@ function PolicyAccordion() {
       </View>
       {open && (
         <Text style={pol.body}>
-          If you cancel before the service starts, any payment collected through the app qualifies for a full refund. It is not refunded automatically: ask for a refund on the booking's page. A payment that was already started may still go through after you cancel. If the service has started, you can ask there too, and our support team decides. If a direct payment is disputed, contact support.
+          If you cancel before the service starts, or your Buddy cancels, any payment collected through the app qualifies for a full refund. We also ask the payment provider to stop a payment that is still open. One that was already started may still go through, and money taken after the cancellation is returned automatically. For money you paid before, ask for a refund on the booking's page. If you cancel after the service has started, you can ask there too, and our support team decides. If a direct payment is disputed, contact support.
         </Text>
       )}
     </Pressable>

@@ -34,6 +34,7 @@ import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } fro
 import { heldMinor, lostMinor } from "../../services/payments/bookingPayments/lossShare.js";
 import { refundOwedMinor } from "../../services/payments/bookingPayments/refundAttempts.js";
 import { createHash } from "node:crypto";
+import { captureKeys } from "../../services/payments/bookingPayments/ledgerPostings.js";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
 export function partyIdFor(profileId: string): string {
@@ -318,6 +319,20 @@ export function createMemoryLedger(): MemoryLedger {
     async prepare(p) {
       if (!available) return unavailable;
       return { ok: true, posting: { planned: p, book: () => book(p), undo: () => { postings.delete(p.key); } } satisfies MemoryPrepared };
+    },
+  };
+}
+
+/** The same books, which also know when each entry was booked (`now`), so that they can say when a payment was first taken. */
+export function withCaptureTimes(ledger: MemoryLedger, now: () => Date): MemoryLedger {
+  const bookedAt = new Map<string, string>(), set = ledger.postings.set.bind(ledger.postings);
+  ledger.postings.set = (key, posting) => { bookedAt.set(key, now().toISOString()); return set(key, posting); };
+  return {
+    ...ledger,
+    async firstCapture(p) {
+      if (!(await ledger.booked!("any")).ok) return { ok: false };
+      const first = [...ledger.postings.values()].filter((x) => x.key.startsWith(captureKeys(p.id))).sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))[0];
+      return { ok: true, value: first ? { takenAt: first.occurredAt, bookedAt: bookedAt.get(first.key)! } : null };
     },
   };
 }

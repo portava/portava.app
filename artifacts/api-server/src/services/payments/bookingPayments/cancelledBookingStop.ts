@@ -11,11 +11,14 @@
  *
  * `openAttempts.ts` does the ending, as it does for a refund request and for a refund.
  */
+import { randomUUID } from "node:crypto";
+
 import { logger } from "../../../lib/logger.js";
 import type { CancelReason } from "../PaymentProvider.js";
 import { CANCELLED_STATUSES } from "./cancelledBookingPayment.js";
-import { stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingForPayment, BookingPaymentRecord, Read } from "./model.js";
+import type { PaymentSliceDeps, SliceOutcome } from "./deps.js";
+import type { FirstCapture } from "./ledgerPostings.js";
+import type { BookingForPayment, BookingPaymentRecord, Read, RefundRecord } from "./model.js";
 import { endBookingAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { requestBookingRefund, type RefundTrigger } from "./refunds.js";
 
@@ -26,38 +29,50 @@ export const cancelledInTime = (b: BookingForPayment): boolean => isCancelled(b)
 const REASON: Readonly<Record<string, CancelReason>> = { cancelled_by_traveler: "requested_by_payer", cancelled_by_buddy: "requested_by_recipient" };
 
 /**
- * On an attempt that did not end when it was asked to. The webhook that books a capture keeps it, so it tells later that
- * the money was taken although the booking was cancelled.
+ * Which of the owner's refund rules a cancelled booking falls under. The Buddy's cancellation after the start is a full
+ * refund without a person first. Null is for support: without its start nobody can say whether the booking had begun (owner,
+ * 2026-12-19), and the same goes for the time of the cancellation, unless the start is still to come.
  */
-export const STOP_ORDERED = "booking_cancelled";
-
-/** Which of the owner's refund rules a cancelled booking falls under, and whose cancellation it was. */
-function rule(b: BookingForPayment): { readonly trigger: RefundTrigger; readonly actorUserId: string } {
-  return b.status === "cancelled_by_buddy" && !cancelledInTime(b) && b.buddyUserId
-    ? { trigger: "provider_cancelled", actorUserId: b.buddyUserId }
-    : { trigger: "cancelled_before_service", actorUserId: b.travelerId };
+export function refundRule(b: BookingForPayment, now: Date): RefundTrigger | null {
+  const start = Date.parse(b.startsAt ?? ""), over = Date.parse(b.cancelledAt ?? "");
+  if (!Number.isFinite(start) || (!Number.isFinite(over) && now.getTime() >= start)) return null;
+  return b.status === "cancelled_by_buddy" && over >= start ? "provider_cancelled" : "cancelled_before_service";
 }
-/** The reason on a refund that was asked for by the rules, and not by support. */
-export const refundReason = (b: BookingForPayment): RefundTrigger => rule(b).trigger;
+const BY_THE_RULES: readonly string[] = ["cancelled_before_service", "provider_cancelled"];
+/** Is it the refund of a cancelled booking that the rules give, and not one that support decided? */
+export const isByTheRules = (r: Pick<RefundRecord, "reason">): boolean => BY_THE_RULES.includes(r.reason);
 
 /**
- * A refund that the provider gave up on would be sent again as a new one by every request. Once is for the traveller
- * to ask; whether it goes out again is for a person to say.
+ * Ask the refund process for a cancelled booking's money, by its rules, in the name of who asks: the traveller, or the
+ * system, which acts for Portava as it does for a late booking that was closed. Asking again is the same refund, whoever
+ * asks, so it keeps the name of the first.
+ *
+ *   "failed_before"  the provider gave up on it, and every request would send it again as a new one. Once is for the
+ *                    traveller to ask. The system does not ask after any refund of the payment failed: a person decides.
+ *   "for_support"    no rule can say what is due
  */
-async function failedBefore(deps: PaymentSliceDeps, b: BookingForPayment, payments: readonly BookingPaymentRecord[]): Promise<boolean> {
-  for (const p of payments.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor)) {
-    const rows = await deps.store.listRefundsForPayment(p.id);
-    if (!rows.ok) continue; // the refund process reads them again, and refuses when it cannot
-    const own = rows.value.filter((x) => x.reason === refundReason(b));
-    if (own.length > 0 && own.every((x) => x.state === "failed" || x.state === "canceled")) return true;
+export async function refundByTheRules(deps: PaymentSliceDeps, b: BookingForPayment, by: "traveller" | "system"): Promise<SliceOutcome | "failed_before" | "for_support"> {
+  for (let look = 1; ; look++) {
+    const payments = await deps.store.listPaymentsForBooking(b.bookingId);
+    if (!payments.ok) throw new Error(payments.detail);
+    let first: RefundRecord | undefined;
+    for (const p of payments.value.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor)) {
+      const rows = await deps.store.listRefundsForPayment(p.id);
+      if (!rows.ok) throw new Error(rows.detail);
+      const own = rows.value.filter(isByTheRules), over = (x: RefundRecord) => x.state === "failed" || x.state === "canceled";
+      if (by === "system" ? rows.value.some(over) : own.length > 0 && own.every(over)) return "failed_before";
+      first ??= own[0];
+    }
+    const trigger = (first?.reason as RefundTrigger | undefined) ?? refundRule(b, deps.now());
+    if (!trigger) return "for_support";
+    const role = first?.requestedByRole ?? (by === "system" ? "admin" : "traveler");
+    const asked = await requestBookingRefund(deps, {
+      bookingId: b.bookingId, trigger, actorIsAdmin: role === "admin", actorUserId: role === "buddy" && b.buddyUserId ? b.buddyUserId : b.travelerId,
+      ...(by === "system" ? { worker: true as const } : {}),
+    });
+    // Somebody else asked for it at the same moment, in another name. It is the same refund, so it is asked for in theirs.
+    if (asked.body["error"] !== "refund_terms_changed" || first || look === 2) return asked;
   }
-  return false;
-}
-
-/** Ask the refund process for a cancelled booking's money, by its rules. Asking again is the same refund. */
-export async function refundByTheRules(deps: PaymentSliceDeps, b: BookingForPayment, payments: readonly BookingPaymentRecord[]): Promise<SliceOutcome | "failed_before"> {
-  if (await failedBefore(deps, b, payments)) return "failed_before";
-  return requestBookingRefund(deps, { bookingId: b.bookingId, actorIsAdmin: false, ...rule(b) });
 }
 
 /** Every attempt ended and nothing was taken: the booking does not wait for a payment any more. */
@@ -65,41 +80,48 @@ export async function nothingIsTaken(deps: PaymentSliceDeps, bookingId: string, 
   if (payments.every((p) => p.amountCapturedMinor === 0 && !mayStillBeTaken(p))) await deps.store.setBookingPaymentStatus(bookingId, "failed", "pending");
 }
 
-/** Two clocks, and the provider's counts in seconds. */
-const CLOCKS_DIFFER_MS = 60_000;
+/** Two clocks, and the provider's counts in whole seconds. */
+const CLOCKS_DIFFER_MS = 5_000;
 /**
- * Taken although the booking was cancelled: it was asked to stop, or it is on record only since the cancellation, and the
- * provider's own time of it is not older either. A payment from before it is refunded when the traveller asks, as ever.
+ * Does this money go back without a request? Only what was taken although the booking was cancelled: by the provider's time,
+ * and recorded since. What was paid before goes back when the traveller asks, however late we heard of it. Whether it should
+ * go back by itself too when the Buddy cancels is a question for the owner (2026-12-19), and this is the one place to change.
  */
-const takenAfter = (b: Pick<BookingForPayment, "cancelledAt">, p: Pick<BookingPaymentRecord, "state" | "failureReason" | "updatedAt"> & { readonly providerAt: string | null }): boolean => {
-  if (p.state !== "succeeded") return false; // a part or all of it went back, or a dispute decides it
+const goesBackByItself = (b: Pick<BookingForPayment, "cancelledAt">, taken: FirstCapture): boolean => {
   const over = Date.parse(b.cancelledAt ?? "");
-  return p.failureReason === STOP_ORDERED || (Date.parse(p.updatedAt) >= over && Date.parse(p.providerAt ?? "") >= over - CLOCKS_DIFFER_MS);
+  return Date.parse(taken.bookedAt) >= over && Date.parse(taken.takenAt) >= over - CLOCKS_DIFFER_MS;
 };
 
-/** End what is still open for one cancelled booking. Safe to repeat and to run twice at once. Throws when it cannot be read. */
-export async function stopCancelledBooking(deps: PaymentSliceDeps, bookingId: string): Promise<void> {
+/**
+ * End what is still open for one cancelled booking, and ask for what was taken although it was cancelled. Safe to repeat and
+ * to run twice at once. Throws when something cannot be read. Returns the booking when only support can say what is due.
+ */
+export async function stopCancelledBooking(deps: PaymentSliceDeps, bookingId: string): Promise<BookingForPayment | null> {
   const read = async () => { const r = await deps.store.listPaymentsForBooking(bookingId); if (!r.ok) throw new Error(r.detail); return r.value; };
   const before = await read();
-  if (before.length === 0) return;
+  if (before.length === 0) return null;
   const found = await deps.store.loadBooking(bookingId);
   if (!found.ok) throw new Error(found.detail);
   const b = found.value;
-  if (!b || !isCancelled(b)) return;
-  const open = before.filter(mayStillBeTaken);
-  if (open.length > 0) await endBookingAttempts(deps, bookingId, REASON[b.status] ?? "service_unavailable", before);
-  const after = open.length > 0 ? await read() : before;
-  for (const p of after.filter((x) => mayStillBeTaken(x) && x.failureReason !== STOP_ORDERED)) {
-    // Somebody who wrote it meanwhile, such as a webhook with the capture, is seen below or by the next sweep.
-    await deps.store.updatePaymentIfUnchanged(p.id, p, { failureReason: STOP_ORDERED, updatedAt: stampAfter(p.updatedAt, deps.now()) });
+  if (!b || !isCancelled(b)) return null;
+  let after = before;
+  if (before.some(mayStillBeTaken)) {
+    await endBookingAttempts(deps, bookingId, REASON[b.status] ?? "service_unavailable", before);
+    after = await read();
+    await nothingIsTaken(deps, bookingId, after);
   }
-  if (open.length > 0) await nothingIsTaken(deps, bookingId, after);
-  const wasOpen = new Set(open.map((p) => p.id));
-  if (after.some((p) => takenAfter(b, { ...p, providerAt: p.lastSnapshot?.updatedAt ?? null, ...(wasOpen.has(p.id) ? { failureReason: STOP_ORDERED } : {}) }))) {
+  // A part or all of it went back, or a dispute decides it, when it is not `succeeded`.
+  for (const p of after.filter((x) => x.state === "succeeded")) {
+    // Nobody can say whether it was paid before. Support decides, unless the start is still to come: then all of it is due
+    // when the traveller asks.
+    if (!Number.isFinite(Date.parse(b.cancelledAt ?? ""))) return refundRule(b, deps.now()) ? null : b;
+    const taken = (await deps.ledger.firstCapture?.(p)) ?? { ok: false as const };
+    if (!taken.ok) throw new Error("when this payment was taken could not be read");
     // What its rules refuse, and what failed before, stays in the owner's report as cancelled_booking_paid, and the
     // traveller is offered to ask for it.
-    await refundByTheRules(deps, b, after);
+    if (taken.value && goesBackByItself(b, taken.value)) return (await refundByTheRules(deps, b, "system")) === "for_support" ? b : null;
   }
+  return null;
 }
 
 /** The bookings of a service plan. It can only be discarded where this table exists. */
@@ -118,11 +140,19 @@ export type CancelledPayments = (after: string | null) => Promise<Read<Cancelled
 
 const PAGE = 200, BOOKINGS_A_SWEEP = 50, SWEEP_FOR_MS = 120_000, TAKEN_WITHIN_MS = 30 * 24 * 3_600_000;
 
-/** Where the last sweep stopped, so that those which do not end never stand in front of the others. */
-let stoppedAt: string | null = null;
+/**
+ * Where the last sweep stopped, so that those which do not end never stand in front of the others. After a restart it starts
+ * at any place: a server that restarts often would otherwise ask for the same ones each time.
+ */
+let stoppedAt: string | null = randomUUID();
 
-/** Ask again for every cancelled booking with something left to do, and for those that were cancelled without asking. Returns how many. */
-export async function stopCancelledPayments(deps: PaymentSliceDeps, payments: CancelledPayments, until = Date.now() + SWEEP_FOR_MS): Promise<number> {
+/**
+ * Ask again for every cancelled booking with something left to do, and for those that were cancelled without asking. Returns
+ * how many. `toSupport` gets those whose money only support can decide about.
+ */
+export async function stopCancelledPayments(
+  deps: PaymentSliceDeps, payments: CancelledPayments, toSupport: (b: BookingForPayment) => Promise<void>, until = Date.now() + SWEEP_FOR_MS,
+): Promise<number> {
   const done = new Set<string>();
   let wrapped = stoppedAt === null;
   for (;;) {
@@ -132,7 +162,7 @@ export async function stopCancelledPayments(deps: PaymentSliceDeps, payments: Ca
       if (r.due && !done.has(r.bookingId)) {
         if (done.size >= BOOKINGS_A_SWEEP || Date.now() >= until) return done.size;
         done.add(r.bookingId);
-        try { await stopCancelledBooking(deps, r.bookingId); }
+        try { const b = await stopCancelledBooking(deps, r.bookingId); if (b) await toSupport(b); }
         catch (err) { logger.warn({ err, bookingId: r.bookingId }, "the payment of a cancelled booking awaits the next try"); }
       }
       stoppedAt = r.paymentId;
@@ -150,7 +180,7 @@ export function supabaseCancelledPayments(sc: any, now: () => Date = () => new D
     try {
       const since = new Date(now().getTime() - TAKEN_WITHIN_MS).toISOString();
       let q = sc.from("rent_buddy_booking_payments")
-        .select("id, booking_id, state, intent_ref, intent_state, provider_cancel_owed, failure_reason, amount_captured_minor, updated_at, provider_at:last_snapshot->>updatedAt, rent_buddy_bookings!inner(status, cancelled_at)")
+        .select("id, booking_id, state, intent_ref, intent_state, provider_cancel_owed, amount_captured_minor, updated_at, rent_buddy_bookings!inner(status, cancelled_at)")
         .in("rent_buddy_bookings.status", [...CANCELLED_STATUSES])
         .or(`and(amount_captured_minor.eq.0,or(provider_cancel_owed.is.true,and(state.neq.canceled,or(intent_state.is.null,intent_state.neq.canceled)))),and(state.eq.succeeded,updated_at.gte."${since}")`);
       if (after !== null) q = q.gt("id", after);
@@ -159,7 +189,8 @@ export function supabaseCancelledPayments(sc: any, now: () => Date = () => new D
       return { ok: true, value: { last: data.length < PAGE, rows: data.map((r: any) => ({
         paymentId: r.id, bookingId: r.booking_id,
         due: mayStillBeTaken({ state: r.state, intentRef: r.intent_ref, intentState: r.intent_state, amountCapturedMinor: Number(r.amount_captured_minor), providerCancelOwed: r.provider_cancel_owed })
-          || takenAfter({ cancelledAt: r.rent_buddy_bookings.cancelled_at }, { state: r.state, failureReason: r.failure_reason, updatedAt: r.updated_at, providerAt: r.provider_at }),
+          // Written since the cancellation, as every capture after it is, or the time of the cancellation is missing.
+          || (r.state === "succeeded" && !(Date.parse(r.updated_at) < Date.parse(r.rent_buddy_bookings.cancelled_at ?? ""))),
       })) } };
     } catch { return { ok: false, detail: "cancelled bookings' payments read threw" }; }
   };

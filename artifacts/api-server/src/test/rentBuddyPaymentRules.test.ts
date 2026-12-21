@@ -194,6 +194,16 @@ describe("refund decisions (owner 2026-10-04, 'Refunds')", () => {
     assert.equal(decideRefund({ trigger: "cancelled_before_service", role: "traveler", booking: { startsAt: null, cancelledAt: "2026-08-19T00:00:00.000Z" }, payment: paid, now: after }).ok, false, "nobody knows when it starts");
   });
 
+  it("the traveller asks for what the Buddy cancelled only when our own record says so, and both times are on it", () => {
+    const ask = (over: { status?: string; startsAt?: string | null; cancelledAt?: string | null }) => {
+      const d = decideRefund({ trigger: "provider_cancelled", role: "traveler", booking: { ...booking, status: "cancelled_by_buddy", cancelledAt: "2026-08-20T16:00:00.000Z", ...over }, payment: paid, now: after });
+      return d.ok ? [d.amount, d.reason, d.refundPlatformFee] : [d.httpStatus, d.error];
+    };
+    assert.deepEqual(ask({}), ["full", "provider_cancelled", true]);
+    for (const status of ["cancelled_by_traveler", "cancelled", "scheduled", undefined]) assert.deepEqual(ask({ status }), [403, "forbidden"], String(status));
+    for (const missing of [{ startsAt: null }, { cancelledAt: null }, { cancelledAt: "soon" }]) assert.deepEqual(ask(missing), [409, "contact_support"], JSON.stringify(missing));
+  });
+
   it("roles are enforced: a traveller cannot claim the buddy cancelled or a safety upheld", () => {
     assert.equal(decideRefund({ trigger: "provider_cancelled", role: "traveler", booking, payment: paid, now: before }).ok, false);
     assert.equal(decideRefund({ trigger: "safety_issue_upheld", role: "buddy", booking, payment: paid, now: before }).ok, false);

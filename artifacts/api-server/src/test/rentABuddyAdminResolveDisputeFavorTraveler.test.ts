@@ -438,5 +438,7 @@ describe("resolve-dispute and what is still open with the payment provider", () 
     assert.equal((await req("POST", `/api/rent-a-buddy/admin/bookings/${BOOKING_ID}/resolve-dispute`, { ...BASE_BODY, favorTraveler })).status, 200);
     for (let i = 0; i < 50 && !asked.length; i++) await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(asked, favorTraveler ? [`${BOOKING_ID} cancelled`] : []);
+    const at = state.bookingUpdates.find((u: any) => "status" in u).cancelled_at;
+    assert.ok(favorTraveler ? Math.abs(Date.now() - Date.parse(at)) < 60_000 : at === undefined, "the refund rules need the time of the cancellation");
   });
 });

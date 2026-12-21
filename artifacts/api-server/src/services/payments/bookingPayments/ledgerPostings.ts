@@ -84,12 +84,25 @@ export type LedgerRefusal = {
 };
 
 export interface PaymentLedgerPort {
+  /** When this payment was first taken, or null when no capture of it is booked. A port that cannot say leaves it out, and its callers stop. */
+  firstCapture?(payment: Pick<BookingPaymentRecord, "id" | "bookingId">): Promise<{ readonly ok: true; readonly value: FirstCapture | null } | { readonly ok: false }>;
   post(posting: LedgerPosting): Promise<LedgerPostResult>;
   /** The same posting, made ready and not booked. A port that cannot leaves it out, and a payment that owes a posting is then not written. */
   prepare?(posting: LedgerPosting): Promise<{ readonly ok: true; readonly posting: PreparedPosting } | LedgerRefusal>;
   /** Whether a transaction is booked under this key, under which provider reference, and not reversed. A port that cannot say leaves it out, and its callers stop. */
   booked?(key: string): Promise<{ readonly ok: true; readonly value: boolean; readonly externalRef?: string | null } | { readonly ok: false }>;
 }
+
+/** The entry stays as it was first booked, so no later report about the payment moves these times. */
+export interface FirstCapture {
+  /** The provider's time of the first report of it. */
+  readonly takenAt: string;
+  /** When we booked it. */
+  readonly bookedAt: string;
+}
+
+/** What the key of every capture entry of a payment begins with. */
+export const captureKeys = (paymentId: string): string => `rabpay:${paymentId}:captured:`;
 
 /**
  * The production binding on a tree without PR #598's ledger. It books nothing
@@ -169,7 +182,7 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
     const tipShare = share(next.capturedMinor, payment.components.tipMinor, total) - share(prev.capturedMinor, payment.components.tipMinor, total);
     const principal = dCap - dFee - tipShare;
     out.push({
-      key: `rabpay:${payment.id}:captured:${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
+      key: `${captureKeys(payment.id)}${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
       kind: "capture",
       ...base(payment, occurredAt),
       entries: compact([
