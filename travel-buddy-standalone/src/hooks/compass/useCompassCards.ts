@@ -2,27 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { CompassFeedItem } from '../../services/compass.ts';
 import type { useCompassFeed } from './useCompassFeed.ts';
 
-// Hydrated places and gems carry a namespace on the served ID, but the
-// underlying destination and moderation ID do not.
-export function compassDestinationId(item: Pick<CompassFeedItem, 'id' | 'type'>) {
-  if (item.type === 'hidden_gem') return item.id.replace(/^gem:/, '');
-  if (item.type === 'place') return item.id.replace(/^place:/, '');
-  return item.id;
-}
-
-type PlaceItem = Pick<CompassFeedItem, 'id' | 'type'> & { data?: Record<string, unknown> | null };
-
-export function compassPlaceId(item: PlaceItem) {
-  const raw = compassDestinationId(item);
-  const nested = item.data?.id;
-  const valid = item.type === 'place' && (nested == null || nested === raw || nested === item.id)
-    && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(raw);
-  return valid ? raw.toLowerCase() : null;
-}
-
-export function compassPlaceRoute(item: PlaceItem) {
-  return '/(tabs)/discovery?compassPlaceId=' + (compassPlaceId(item) ?? 'unavailable');
-}
+import { compassDestinationId } from '../../lib/compassDestination.ts';
+export { compassDestinationId, compassPlaceId, compassPlaceRoute } from '../../lib/compassDestination.ts';
 
 export function unambiguousCompassItems<T extends CompassFeedItem>(items: T[], accepts?: (item: T) => boolean) {
   const byId = new Map<string, T>();
