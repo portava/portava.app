@@ -339,3 +339,24 @@ describe('UserIdentityLink — surface coverage (routing contract)', () => {
     expect(router.push).not.toHaveBeenCalledWith('/u/self_handle');
   });
 });
+
+test.each([true, false])('viewer closes before permitted navigation only (blocked=%s)', async blocked => {
+  const dismiss = jest.fn();
+  if (blocked) mockBlockedIds.add('alice-id');
+  await render(
+    <UserIdentityLink userId="alice-id" handle="alice" testID="viewer" onDismissBeforeNavigate={dismiss}>
+      <Text>Alice</Text>
+    </UserIdentityLink>,
+  );
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(screen.getByTestId('viewer'));
+    expect(dismiss).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    expect(router.push).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(320);
+    expect(router.push).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    if (!blocked) expect(router.push).toHaveBeenCalledWith('/u/alice');
+  } finally {
+    jest.useRealTimers();
+  }
+});

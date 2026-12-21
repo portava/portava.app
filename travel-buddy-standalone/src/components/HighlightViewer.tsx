@@ -579,6 +579,7 @@ export function HighlightViewer({
               userId={current.author.id}
               handle={current.author.handle}
               currentUserId={currentUserId}
+              onDismissBeforeNavigate={onClose}
               testID="highlight-author-identity"
             >
               <View style={s.authorRow}>

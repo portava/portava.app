@@ -10,8 +10,10 @@ jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/obser
 jest.mock('../../services/apiToken.ts', () => ({
   ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockToken,
 }));
+const mockMessagePush = jest.fn();
+beforeEach(() => { mockMessagePush.mockClear(); });
 jest.mock('expo-router', () => ({
-  ...jest.requireActual('expo-router'), useRouter: () => ({push:jest.fn()}),
+  ...jest.requireActual('expo-router'), useRouter: () => ({push:mockMessagePush}),
   useFocusEffect:(fn:()=>void) => require('react').useEffect(fn,[fn]),
 }));
 
@@ -335,4 +337,16 @@ test('a reassigned contact requires fresh selection without automatic resubmissi
   await fireEvent.press(screen.getByText('Share Location'));
   expect(jest.mocked(Alert.alert).mock.calls.map(c=>c[0])).toEqual(['Contact changed']);
   expect(requests.filter(p=>p.endsWith('/start'))).toHaveLength(1);
+});
+
+test.each([false, true])('messaging dismisses Safe Return without stopping sharing (compact=%s)', async compact => {
+  await render(card('timer-a', compact));
+  if (compact) await press(/Open Safe Return/);
+  await screen.findByText('with Trusted friend');
+  if (!compact) await press('Emergency help');
+  await fireEvent.press(screen.getByText('Message Trusted Circle'));
+  expect(screen.queryByText('Message Trusted Circle')).toBeNull();
+  expect(mockMessagePush).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockMessagePush).toHaveBeenCalledWith('/(tabs)/messages'));
+  expect(writeIds).toEqual([]);
 });

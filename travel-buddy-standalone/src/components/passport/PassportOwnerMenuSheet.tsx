@@ -23,7 +23,7 @@ import {
   ChevronRight, X, MoreHorizontal, Edit2, Compass, PlusCircle,
   BarChart2, Archive,
 } from 'lucide-react-native';
-import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import { space, radius, avatar } from '../../theme/tokens.ts';
 
@@ -87,7 +87,7 @@ const SECTIONS: Section[] = [
         Icon: PenLine,
         iconColor: '#3B7DED',
         live: true,
-        action: (p) => { close(p); p.onEditProfile(); },
+        action: (p) => { closeThenRun(p.onClose, p.onEditProfile); },
       },
       {
         key: 'change-photo',
@@ -147,7 +147,7 @@ const SECTIONS: Section[] = [
         Icon: Eye,
         iconColor: '#27AE71',
         live: true,
-        action: (p) => { close(p); p.onViewAsPublic?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onViewAsPublic); },
       },
       {
         key: 'analytics',

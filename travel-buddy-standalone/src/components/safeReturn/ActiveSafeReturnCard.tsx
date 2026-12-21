@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert, ActivityIndicator,
 } from 'react-native';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { useRouter } from 'expo-router';
 // NOTE — deliberate exception to the app-wide Portava share icon.
 // The Share2 usages below are Safe Return *live-location* actions ("Share
@@ -257,7 +258,10 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
   }, [session.id, session.liveShareEnabled, focused]);
 
   const handleMessageCircle = useCallback(() => {
-    router.push('/(tabs)/messages' as any);
+    closeThenRun(() => {
+      setShowEmergency(false);
+      setExpanded(false);
+    }, () => router.push('/(tabs)/messages' as any));
   }, [router]);
 
   const handleCancel = useCallback(() => {

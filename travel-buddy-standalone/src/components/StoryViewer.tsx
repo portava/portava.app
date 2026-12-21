@@ -467,6 +467,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               userId={feedUser.userId}
               handle={feedUser.handle}
               currentUserId={userId}
+              onDismissBeforeNavigate={finish}
               testID="story-author-identity"
             >
               <View style={s.authorRow}>
@@ -634,6 +635,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                     userId={v.userId}
                     handle={v.handle}
                     currentUserId={userId}
+                    onDismissBeforeNavigate={finish}
                     testID={`viewer-identity-${v.userId}`}
                   >
                     <View style={s.viewerRow}>

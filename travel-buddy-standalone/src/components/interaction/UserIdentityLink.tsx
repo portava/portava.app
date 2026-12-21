@@ -35,6 +35,7 @@
  */
 import React from 'react';
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { router } from 'expo-router';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx';
@@ -44,6 +45,7 @@ export interface UserIdentityLinkProps {
   userId: string;
   /** Handle without leading @. Null/undefined → no-op unless onProfilePress is provided. */
   handle: string | null | undefined;
+  onDismissBeforeNavigate?: () => void;
   onProfilePress?: () => void;
   /** Not used for routing but kept for future a11y label. */
   displayName?: string | null | undefined;
@@ -83,6 +85,7 @@ export function stopPropagation(e: { stopPropagation?: () => void }) {
 export function UserIdentityLink({
   userId,
   handle,
+  onDismissBeforeNavigate,
   onProfilePress,
   currentUserId,
   disabled,
@@ -101,18 +104,17 @@ export function UserIdentityLink({
     userId ? (blockedIds.has(userId) || blockerIds.has(userId)) : false;
 
   function handlePress(event?: { stopPropagation?: () => void }) {
-    if (onProfilePress) event?.stopPropagation?.();
+    if (onProfilePress || onDismissBeforeNavigate) event?.stopPropagation?.();
     if (disabled || isBlocked || (!handle && !onProfilePress)) return;
     // If the block list is still loading, navigate anyway — the profile screen
     // itself enforces the block on arrival.
     try {
       if (onProfilePress) {
         onProfilePress();
-      } else if (userId && currentUserId && userId === currentUserId) {
-        // Self-tap → own Passport tab
-        router.push('/(tabs)/passport' as any);
       } else {
-        router.push(`/u/${handle}` as any);
+        const destination = userId && userId === currentUserId ? '/(tabs)/passport' : `/u/${handle}`;
+        if (onDismissBeforeNavigate) closeThenNavigate(onDismissBeforeNavigate, destination);
+        else router.push(destination as any);
       }
     } catch {
       // Navigation errors are silently ignored so a bad route never crashes the UI.
