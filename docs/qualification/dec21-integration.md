@@ -203,6 +203,21 @@ The prior mobile job at d8d557239 passed all 13,831 native component tests and 1
 
 The mobile test checker previously missed four errors in grouped Expo paths. It now recognizes all 136 original errors across 52 files. Both mobile and API test baselines reached zero, including the API's original 852 diagnostics. All four nonincremental TypeScript runs passed at 10c31b6d1. Production and test checks passed again after the link changes. All 284 mobile component tests passed with open-handle detection after the Highlights cleanup. Fresh CI is required for this revision.
 
+## Mobile and search follow-up through `1bb5b8b73`
+
+The [previous mobile job](https://github.com/portava/portava.app/actions/runs/50856715865/job/156968104153) passed. A [separate check](https://github.com/portava/portava.app/actions/runs/50856716000/job/156968015717) could not verify two dynamically constructed test paths. Both shared route files are now named explicitly. All 34 cross-tree checks and 60 sharing tests passed locally.
+
+| Change | Local evidence |
+| --- | --- |
+| Passport memory previews use the visible projection. Trip invite profiles open after dismissal. | 141 tests in 21 suites |
+| Stories, Highlights, Passport owner actions and Safe Return close before navigation. | 289 tests in 31 suites, including blocked users and ongoing location sharing |
+| Overlapping plans prefill the eligible recipient. Starting a conversation still requires confirmation. | 22 component tests and 8 recipient tests |
+| Saved venues open discovery details. Personal snapshots reload from the current library. | 41 API tests, 51 mobile logic tests and 27 component tests |
+| Native sign-in returns stay out of the navigation stack. Password recovery waits for the matching account and mounted navigator. | 9 link tests and 50 account, recovery and layout tests |
+| LiveKit speakers, Compass and stamp fallback cases now run in Jest. | 33 tests passed, both orphan checks report zero |
+
+These test groups overlap. Both packages passed source and test type checks. Physical sign-in, reset links, native modal dismissal and cross-account delivery still require device evidence. This batch changes no migrations or release holds.
+
 ## Work remaining at this checkpoint
 
 Each of the 57 open [roadmap](codex-completion-roadmap.md) items appears once below by its next verification step. Some require several steps. Line numbers refer to the December 21 checklist.
