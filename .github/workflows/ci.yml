@@ -262,6 +262,11 @@ jobs:
         shell: bash
         run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server check:doc-citations
 
+      - name: 'check:memory-citations (committed memory index and source references)'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash
+        run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server check:memory-citations
+
       # check:citation-targets — the sub-case doc-citations provably cannot
       # judge. It splits the corpus in two: an ANCHORED citation is re-read and
       # fails when the code moves; an UNANCHORED one is checked only for "is the

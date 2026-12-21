@@ -95,6 +95,7 @@
     "check:data-rights": "node --import tsx/esm src/scripts/checkDataRights.ts",
     "check:location-purposes": "node --import tsx/esm src/scripts/checkLocationPurposes.ts",
     "check:flag-polarity": "node scripts/check-flag-polarity.mjs",
+    "check:memory-citations": "node scripts/check-memory-citations.mjs",
     "check:doc-citations": "node scripts/check-doc-citations.mjs",
     "check:citation-targets": "node scripts/check-citation-targets.mjs",
     "check:citation-symbols": "node scripts/check-citation-symbols.mjs",

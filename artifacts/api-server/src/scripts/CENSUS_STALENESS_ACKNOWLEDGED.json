@@ -978,7 +978,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "30edf9bda820f281d44a5bd24bd0fbbcbc927877",
+        "artifacts/api-server/package.json": "fe5c9e6909ebec79e7bb3f521512be6bdb81f5c9",
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
         "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "a68169b182e5ed2404bfc939d68e33988e483d5e",
@@ -1073,7 +1073,8 @@
       "review20261221TagRetry": "Tag creation now distinguishes 4050 recipient refusals from infrastructure errors. A duplicate only returns a confirmed visible pending or approved tag and ID. Suggestions and the separate bulk mention path are unchanged.",
       "review20261221MentionRace": "Overlapping inline mentions previously returned a recipient from both ignored and successful writes. The insert now lets the unique index identify the single winner. Parsing, content visibility and permission filters are unchanged.",
       "review20261221ApiTypes": "DiscoveryPlace now declares the optional vote and rating fields already returned by the existing aggregate query. No query, filter, authorization or ranking logic changed.",
-      "review20261221Controls": "Discovery filters report expansion and the selected tab, mode, filter and chip states. Search continues to use the existing handlers and served data."
+      "review20261221Controls": "Discovery filters report expansion and the selected tab, mode, filter and chip states. Search continues to use the existing handlers and served data.",
+      "review20261221MemoryCheck": "The API package adds a read-only checker for the committed memory index. Discovery scripts, routes and runtime dependencies are unchanged."
     },
     {
       "census": "census-telegraph.md",
