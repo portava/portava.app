@@ -14746,7 +14746,7 @@ text below states the final head; 93.8 states what changed and why.
 - `artifacts/api-server/src/routes/telegraphMemory.ts:340#const hostCounts = Boolean(plan.creator_id) && (!hostRow || isGoing(hostRow));`:
   the people are every `going`/`maybe` invitee, plus the host when the host has NO invite row or a `going`/`maybe` one.
   A host who RSVP'd `declined` to their own plan is not counted. The app offers the creator that choice: the RSVP card is
-  gated only on `!isCancelled && isAuthed` (`travel-buddy-standalone/app/meetup/[id].tsx:762#!isCancelled && isAuthed`).
+  gated only on `!isCancelled && isAuthed` (`travel-buddy-standalone/app/meetup/[id].tsx:767#!isCancelled && isAuthed`).
   The viewer counts only when they were on the plan.
 - **No block filter** (lead ruling LR-B58-6). The count is the audience `GET /meetups/:id` already shows, unfiltered
   (§89.7: the meetup routes read no `blocks`), so the recap adds no new signal. Q-RH1 (93.4) is the owner's.

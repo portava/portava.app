@@ -289,7 +289,7 @@ list of what **Media** must not be, not a list of what the newest shell must not
 the surface a user reaches is `app/(tabs)/media.tsx:56-59` with `defaultMode = 'watch'`
 (`src/stores/mediaStore.ts:116,158`) — `WatchFeed.tsx:1-8` *"full-screen vertical video
 feed … renders a paging list"*, autoplaying on viewability (`WatchVideoCell.tsx:101#shouldPlay = isActive`
-`shouldPlay={isActive}`; `WatchFeedList.tsx:616` allows initial playback and uses the active row
+`shouldPlay={isActive}`; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and uses the active row
 after visibility changes. Observed credit requires the current visible post and session), with a Stamp / comment / save counter rail (`WatchItemOverlay.tsx:403-437`,
 `formatCompactCount` at `:134`). That is four §46.2 anti-patterns implemented and working:
 *TikTok-style endless vertical video feed*, *Heart/Like as primary hierarchy*, *Autoplay as
@@ -782,7 +782,7 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 | MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:209#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
 | MD276 | Duration metadata | **W** | `0191:23` `duration_ms` exists and is client-declared — the server never probes a video (no ffmpeg, `mediaProcessing.ts:18-19`), so duration is whatever the uploader said. `2089_media_assets_ready_requires_dimensions.sql` constrains dimensions, not duration. |
 | MD277 | Adaptive playback | **N** | At the census baseline no HLS/DASH ladder was verified. `WatchVideoCell.tsx:197#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
-| MD278 | Mute state | **C** | `WatchFeedList.tsx:535#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:202#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
+| MD278 | Mute state | **C** | `WatchFeedList.tsx:552#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:202#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
 | MD279 | Seek | **C** | `WatchFeedList.tsx:322#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:340#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:353#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
 | MD280 | Captions | **N** | No caption/subtitle/`textTrack` anywhere in the client. |
 | MD281 | Upload resume / retry | **N** | `src/services/media.ts:153` `uploadMedia` is a single `fetch` POST to `/api/media/upload` (`:199`) with no chunking, no range, no resume token and no retry loop. The postcard transport (`lib/mediaPipeline.ts:14-19`) gives progress and cancellation, not resume. |
@@ -790,7 +790,7 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 | MD283 | Moderation | **C** | `media_assets.moderation_status`, `post_media_moderation_ledger`, `routes/adminMedia.ts` — the same pipeline for video as for images. |
 | MD284 | Background upload | **N** | No background task, no `expo-task-manager` upload registration, no queue. `uploadMedia` runs in the foreground and dies with the screen. |
 | MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:121#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:222#isBuffering` distinguishes buffering from failure. |
-| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:616` allows initial playback and tracks visible rows. The compliant alternative exists and is dark. |
+| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The compliant alternative exists and is dark. |
 
 ### §38 Search
 
@@ -964,7 +964,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD399 | Media → Real-World Arrival | **N** | `mediaTelemetry.ts:78` — reserved, no emitter, and no arrival detection exists anywhere on a media path. |
 | MD400 | Media → Contribution | **N** | Reserved, no emitter. |
 | MD401 | Media → Useful Correction | **C** | `mediaTelemetry.ts:76` `media_correction`. |
-| MD402 | Do not optimise primarily for minutes watched, infinite scroll depth or forced autoplay completion | **W** | All three are optimised for on the live surface: `MediaFeedRankingService.ts:60-70` multiplies by `watchCompletionRate`, `qualifiedViewCount` and `rewatchRate`; `WatchFeed.tsx:1-8` is an infinite paging feed; `WatchFeedList.tsx:616` allows initial playback and tracks visible rows. The prohibition is not merely unenforced — the forbidden objective is wired into the ranker. |
+| MD402 | Do not optimise primarily for minutes watched, infinite scroll depth or forced autoplay completion | **W** | All three are optimised for on the live surface: `MediaFeedRankingService.ts:60-70` multiplies by `watchCompletionRate`, `qualifiedViewCount` and `rewatchRate`; `WatchFeed.tsx:1-8` is an infinite paging feed; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The prohibition is not merely unenforced — the forbidden objective is wired into the ranker. |
 
 ### §46 Visual Design Specification
 
@@ -1002,7 +1002,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD422 | No Facebook-style newsfeed cards | **C** | The newsfeed card pattern lives in the Wall, not Media; the media surfaces are feed/mosaic/mosaic. |
 | MD423 | No follower/view counts dominating Media | **C** | Follower and view counts are absent from the media overlays — `WatchItemOverlay.tsx` shows stamp/comment/save, not followers or views. |
 | MD424 | No Heart/Like as primary hierarchy | **W** | Built. `WatchItemOverlay.tsx:403-411` — the Stamp control sits in `s.heartGroup`, is the first and largest item in the action rail, and carries a compact count. It is the primary hierarchy on the default surface. |
-| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:616` allows initial playback and tracks visible rows and `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
+| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows and `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
 | MD426 | No random engagement-ranked viral feed | **C** | Ranking is not random and not virality-driven: `portavaRank.ts:182-201` weights recency, geo, taste and actionability above `socialProof 0.25`, and `LOCAL_MOMENTUM_MAX_CONTRIBUTION` is capped by ruling (`:143-150`) so momentum *"cannot lift a place over one the viewer's taste prefers by even a single interest tag."* This one the tree gets right on purpose. |
 | MD427 | No full-screen stranger video immediately on Media open | **W** | Built. Opening the Media tab with the seeded flags lands directly in `WatchFeed`, full-screen, autoplaying, with no place or context first. |
 
@@ -5688,9 +5688,9 @@ the test red, and the test reports it as "FIXED"
 (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:841#test('pinned findings are still below threshold`).
 1. **The selected Media Map bubble's count is invisible: 1.00:1.** Selecting a
    cluster turns its fill `onInk`
-   (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:150#bubbleSelected: { backgroundColor: color.onInk },`).
+   (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:151#bubbleSelected: { backgroundColor: color.onInk },`).
    The count keeps `onInk` text
-   (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:151#bubbleText: { color: color.onInk,`).
+   (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:152#bubbleText: { color: color.onInk,`).
    This is the one failure on a solid ground.
 2. **Text and state colour over photographs have no guaranteed floor.** 28 of
    36 floor pairs fail.
@@ -5730,7 +5730,7 @@ copied into a dark-ground palette.
 - **What it measures now.**
   - 3.04:1 as the dot on the selected row: the dot sits on the badge's 0.10
     wash over the row's 0.12 wash
-    (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:262#rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' },`).
+    (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:263#rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' },`).
   - 5.64:1 as text on the ground.
   - 5.47:1 on the viewer fallback.
 - **The ramp still reads as a ramp.** Its luminance, 0.264, stays below `recent`
@@ -6325,7 +6325,7 @@ hold. It also fixes the selected-bubble contrast that lane H found (§29.8).
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD300 | **W** | **C** | §24.2's RED WHEN is met on every loader it names. The standalone map's default loader now reads through the `map_thumbnails` scope (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`). The NOW lens and the Places overview Map also use that loader. The Places one-place Map (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:169#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`) and the Experiences Map (`travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:146#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`) read through the same scope. Each cluster's `cover` is drawn on its map marker (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:112#const cover = clusterCoverImage(c);`) and on its list row (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:185#<ClusterRowMark placeId={c.placeId} cover={clusterCoverImage(c)} />`), through `CachedImage`. A video is drawn only by its poster (`travel-buddy-standalone/src/features/media/state/mediaMapCover.ts:32#if (m.mediaType === 'video') return thumb;`). When the map came from the cache, the screen shows `offline.label` (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:130#testID="media-map-cached"`), whichever loader supplied it (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:83#const { loader, cachedLabel } = useCachedLabel(`). Tests: `travel-buddy-standalone/src/features/media/__tests__/MediaMapCovers.component.test.tsx:156#describe('census-media §29 (MD300)` (5 cases, over the real cache) and `travel-buddy-standalone/src/features/media/__tests__/mapCoverAndSearchNear.test.ts:39#describe('MD300 — clusterCoverImage` (3). |
+| MD300 | **W** | **C** | §24.2's RED WHEN is met on every loader it names. The standalone map's default loader now reads through the `map_thumbnails` scope (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`). The NOW lens and the Places overview Map also use that loader. The Places one-place Map (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:169#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`) and the Experiences Map (`travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:146#mediaMapOffline({ city, signal: opts.signal }).then((r) =>`) read through the same scope. Each cluster's `cover` is drawn on its map marker (`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:112#const cover = clusterCoverImage(c);`) and on its list row (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:186#<ClusterRowMark placeId={c.placeId} cover={clusterCoverImage(c)} />`), through `CachedImage`. A video is drawn only by its poster (`travel-buddy-standalone/src/features/media/state/mediaMapCover.ts:32#if (m.mediaType === 'video') return thumb;`). When the map came from the cache, the screen shows `offline.label` (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:130#testID="media-map-cached"`), whichever loader supplied it (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:83#const { loader, cachedLabel } = useCachedLabel(`). Tests: `travel-buddy-standalone/src/features/media/__tests__/MediaMapCovers.component.test.tsx:156#describe('census-media §29 (MD300)` (5 cases, over the real cache) and `travel-buddy-standalone/src/features/media/__tests__/mapCoverAndSearchNear.test.ts:39#describe('MD300 — clusterCoverImage` (3). |
 | MD288 | **W** | **C** | §24.3's RED WHEN is met: the Search screen sends `near` with a center and a bounded radius (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`). The center is the place the search was opened from, or else the viewer's point (`travel-buddy-standalone/src/features/media/state/mediaFilterStore.ts:181#export function searchNearCenter(`). The radius is 1500 m (`travel-buddy-standalone/src/features/media/state/mediaFilterStore.ts:159#export const MEDIA_SEARCH_NEAR_RADIUS_M = 1_500;`). The viewer's point is the one `/media-world` hands the World shell and its Media Map (`travel-buddy-standalone/app/media-world/index.tsx:28#const coords = locationState.ok ? locationState.coords : null;`). The Search route passes the same field from its existing `useActiveLocation` call (`travel-buddy-standalone/app/media-search/index.tsx:43#viewerPoint={viewerPointFrom(locationState)}`, built at `travel-buddy-standalone/app/media-search/index.tsx:73#function viewerPointFrom(`). The server's `center_unpositioned` renders as "We can't place that center" (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:211#results?.near?.refusal === 'center_unpositioned' ? <NearRefused`). The city chip is unchanged (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:185#onPress={() => dispatch({ type: 'set_city', city: filters.city === nearCity ? null : nearCity })}`). Tests: `travel-buddy-standalone/src/features/media/__tests__/MediaSearchNear.component.test.tsx:63#describe('census-media §29 (MD288)` (7 cases, including a CONTROL) and `travel-buddy-standalone/src/features/media/__tests__/mapCoverAndSearchNear.test.ts:59#describe('MD288 — the filter store` (5). |
 
 Both are construction verdicts. Neither is realised in production (§29.6).
@@ -6516,16 +6516,16 @@ so a deep link could open them (§19).
 
 **The defect.** Lane H measured it. A selected count bubble is filled
 `color.onInk`
-(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:150#bubbleSelected: { backgroundColor: color.onInk },`).
+(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:151#bubbleSelected: { backgroundColor: color.onInk },`).
 Its count stayed `color.onInk` too
-(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:151#bubbleText: { color: color.onInk,`),
+(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:152#bubbleText: { color: color.onInk,`),
 which measures 1.00:1. So the count vanished the moment its cluster was
 selected.
 
 **The fix.** Both cited lines are unchanged. When the bubble is selected, the
 count is drawn in `color.ink`
-(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:203#selected && tailStyles.bubbleTextSelected`,
-`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:226#bubbleTextSelected: { color: color.ink },`).
+(`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:204#selected && tailStyles.bubbleTextSelected`,
+`travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:227#bubbleTextSelected: { color: color.ink },`).
 That is the pair the Media Map's own "See these perspectives" button already
 uses, and it measures well above 4.5:1. The unselected count is unchanged. A
 cluster with a cover draws its count on its own dark badge, so this defect
@@ -7221,8 +7221,8 @@ outside those files:
    it; at `2e79803cd` these lines read `color={color.onInk}` and
    `'rgba(250,249,246,0.32)'`.
 3. **Lane I's cover-count badge is not in the test, but passes.** The badge
-   is `travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:247#backgroundColor: 'rgba(17,17,15,0.92)',`,
-   and its count is `travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:253#coverCountText: { color: color.onInk, fontSize: 11, fontWeight: '800' },`.
+   is `travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:248#backgroundColor: 'rgba(17,17,15,0.92)',`,
+   and its count is `travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:254#coverCountText: { color: color.onInk, fontSize: 11, fontWeight: '800' },`.
    It computes 14.76:1 over any photo and 17.36:1 over the map.
 4. **The shipped Media tab is outside the test's scope.** That is
    `src/components/media`: Watch's overlay with its gradient scrim, the grid
@@ -7402,10 +7402,10 @@ own formulas, and the test then measured each chosen value independently.
 | Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:608#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
 | Video cell failure overlay | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:248#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 3.34 → 4.59 |
 | Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:224#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:264#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
-| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:718#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
-| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:750#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
-| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:782#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
-| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:126#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
+| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:735#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
+| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:767#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
+| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:799#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
+| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:128#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
 | Mode selector row (Watch, Gems) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:128#backgroundColor: 'rgba(0,0,0,0.66)',` | 0.66 | inactive label 1.68 → 4.50 |
 | Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:145#backgroundColor: color.onInk,` | opaque | fill 1.18 → 6.90; label 1.70 → 17.95 |
 | Mode selector on Grid: selected is an ink pill; idle text `mute` x 0.98 | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:149#backgroundColor: color.ink,`, `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:163#color: '#696660',` | #696660 | fill 1.26 → 15.03; label 4.41 → 4.55 |
@@ -7437,9 +7437,9 @@ own formulas, and the test then measured each chosen value independently.
 | Radial menu fills, each darkened in its own hue | `travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx:39#bgColor: '#8558EC',` (and the three other fills) | x0.96, x0.84, x0.76, x0.73 | white 8 px label: 2.54 → 4.52 |
 | More-menu destructive row | `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:498#color: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
 | Route It button | `travel-buddy-standalone/src/components/media/RouteItPlaceSheet.tsx:235#backgroundColor: '#C43B23',` | #C43B23 | 3.14 → 4.99 |
-| Add-gem form: `signal` text (back, required mark, field and form errors, close) | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1048#color: '#C43B23',` (and five more lines) | #C43B23 | 3.02 → 4.80 on the error tint |
+| Add-gem form: `signal` text (back, required mark, field and form errors, close) | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1061#color: '#C43B23',` (and five more lines) | #C43B23 | 3.02 → 4.80 on the error tint |
 | Add-gem form: `faint` hints, placeholders and badge | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:577#placeholderTextColor={color.mute}` (and five more) | `mute` | 2.73 → 5.27 |
-| Add-gem form: the gem green under white text | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1091#backgroundColor: '#0C875E',`, `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1170#backgroundColor: '#0C875E',` | #10B981 x0.73 | 2.54 → 4.52 |
+| Add-gem form: the gem green under white text | `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1104#backgroundColor: '#0C875E',`, `travel-buddy-standalone/src/components/media/AddGemForm.tsx:1183#backgroundColor: '#0C875E',` | #10B981 x0.73 | 2.54 → 4.52 |
 | Tab's gem FAB | `travel-buddy-standalone/app/(tabs)/media.tsx:277#backgroundColor: '#0C875E',` | #0C875E | 2.54 → 4.52 |
 | Tab's World pill | `travel-buddy-standalone/app/(tabs)/media.tsx:289#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 3.04 → 4.62 |
 
@@ -11202,11 +11202,11 @@ is a scratch script, not committed.
    - TagPreviewSheet opens on long-pressing an interactive @mention or #hashtag
      (`travel-buddy-standalone/src/components/RichText.tsx:257#<TagPreviewSheet`).
    - ProfilePreviewCard opens on tapping an author
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1482#<ProfilePreviewCard`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1492#<ProfilePreviewCard`).
    - EngagementUserListSheet opens on tapping a like count
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:387#<EngagementUserListSheet`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:394#<EngagementUserListSheet`).
    - ReportSheet opens on long-pressing a comment and choosing Report
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1489#<ReportSheet`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1499#<ReportSheet`).
    - **Why they are in reach.** The ruling names four sheets, but its reason
      is "a surface users encounter in the Media flow", which reaches these.
    - **What their style lines show.** A read of their style lines shows the
@@ -11446,9 +11446,9 @@ showed.
 
 - **Opacity no longer dims an active control.**
   - TagPreviewSheet's report link was drawn at `opacity: 0.6`
-    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:411#opacity: 1, // was 0.6`).
+    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:418#opacity: 1, // was 0.6`).
   - MediaSourceSheet's denied rows were drawn at `opacity: 0.7`
-    (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:411#opacity: 1, // was 0.7`).
+    (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:403#opacity: 1, // was 0.7`).
   - Both are active controls: one reports a hashtag, one opens Settings. So
     WCAG 1.4.3's inactive-component exemption does not apply to them, and
     the opacity took their text to 1.8–3.0:1.
@@ -11725,7 +11725,7 @@ server reads the fourth through `isFlagEnabled`.
     `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:103#const [playbackState, setPlaybackState] = useState({`.
     The single tap that pauses today is what starts it.
   - The manager is told not to autoplay,
-    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:532#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
+    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:549#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
     and honours it:
     `travel-buddy-standalone/src/hooks/useWatchPlayback.ts:137#if (id && focusedRef.current && foregroundRef.current && eligibleRef.current && autoplayRef.current) {`.
   - Leaving the tab or the app returns a started cell to "Tap to play". With

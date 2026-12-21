@@ -6629,7 +6629,7 @@ rows stay W with the reason narrowed to the gate alone.
   therefore never withheld, and returns the reading
   (`routes/compass.ts:4828#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
-  (`travel-buddy-standalone/src/components/TripPage.tsx:861#testID="compass-brief-attention"`).
+  (`travel-buddy-standalone/src/components/TripPage.tsx:864#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
   (`test/tripCompassAttention.test.ts:102#describe("search_places under the §17.2 switch"`):
   the pharmacy offered and the bar withheld under SAFETY_EVENT, both offered

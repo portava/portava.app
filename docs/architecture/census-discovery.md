@@ -3226,7 +3226,7 @@ an EMPTY page. `app/search.tsx` closed that gap with *"No results found. /
 Nothing matched «q»."* — true of sixteen sources and unknown of the
 seventeenth. It now carries the failed source names
 (`app/search.tsx:141#const [partialSources, setPartialSources] = useState<string[] | null>(null);`)
-and says the search was incomplete (`app/search.tsx:752#Some of this search could not run.`).
+and says the search was incomplete (`app/search.tsx:754#Some of this search could not run.`).
 The Compass fallback is deliberately LEFT firing: it offers alternatives, it
 does not assert an absence, and suppressing it would delete a feature rather
 than fix a claim.
@@ -10501,7 +10501,7 @@ This section moves ONE row: `DC-15` W → C. The other three are restated at W w
 - `:176`, beside `sent`: `const dismissKeys = useRef(new Map<string, string>());`.
 - `:231` `reportDismiss`: `const key = dismissKeys.current.get(itemId) ?? newClientEventId(); dismissKeys.current.set(itemId, key);`, then pass `key` as `outcomeBody`'s sixth argument. At `:243`: `if (res.ok) { dismissKeys.current.delete(itemId); invalidateDiscoveryCaches(); }`. The person's retry after a failure then carries the SAME key, so a first attempt that landed is answered `duplicate`, which is `res.ok`, and the card goes once.
 - `travel-buddy-standalone/src/services/rankEvents.ts:43#export async function recordOutcome(`: after the line that sets `session_id`, add `body.client_event_id = newClientEventId();`.
-- The call sites these cover: `PlaceCard.tsx:80` and `:531` (tap, save, dismiss), `PlaceDetailSheet.tsx:60`, `DiscoveryEventPostsRail.tsx:61`, `LivePulseCard.tsx:230`, `PlanPickerController.tsx:133`, `SaveButton.tsx:120` and `:165`, `useEventRsvp.ts:112` and `:195`.
+- The call sites these cover: `PlaceCard.tsx:80` and `:531` (tap, save, dismiss), `PlaceDetailSheet.tsx:60`, `DiscoveryEventPostsRail.tsx:61`, `LivePulseCard.tsx:230`, `PlanPickerController.tsx:133`, `SaveButton.tsx:126#fireRankOutcome` and `:165`, `useEventRsvp.ts:112` and `:195`.
 
 **H2 — permission engine (census-trust's file; DV-76 P4).** `artifacts/api-server/src/services/interactionPermissions.ts:810-818`, replacing the `switch (whoCanTag)` body:
 ```ts
@@ -13635,7 +13635,7 @@ CONSTRUCTED 182 / 188 = **96.8 %**, unchanged. CORRECT 96 / 188 = **51.1 %**, up
 
 ### 76.3 The client's fold (§73.7 item 3)
 
-- **What the fold is used for.** `normaliseCityKey` in `travel-buddy-standalone/src/lib/cityCentroids.ts` is used only by `getCityCentroid`. That function's one caller in the app places a Passport memory on the Memories map (`travel-buddy-standalone/src/components/passport/memoryViews.ts:236#getCityCentroid(m.city)`). A memory's city is the free text the traveller types into the memory modal's "City" field (`travel-buddy-standalone/src/components/MemoriesTab.tsx:677#onChangeText={setCity} placeholder="City"`). So the fold matches user text against place names, and the result is user-visible: a pin, or the memory is listed as unplotted. The offline city index (`platform/input-assistance/data/cities.ts`) reads the name tables, not the fold.
+- **What the fold is used for.** `normaliseCityKey` in `travel-buddy-standalone/src/lib/cityCentroids.ts` is used only by `getCityCentroid`. That function's one caller in the app places a Passport memory on the Memories map (`travel-buddy-standalone/src/components/passport/memoryViews.ts:236#getCityCentroid(m.city)`). A memory's city is the free text the traveller types into the memory modal's "City" field (`travel-buddy-standalone/src/components/MemoriesTab.tsx:681#onChangeText={setCity} placeholder="City"`). So the fold matches user text against place names, and the result is user-visible: a pin, or the memory is listed as unplotted. The offline city index (`platform/input-assistance/data/cities.ts`) reads the name tables, not the fold.
 - **The fold was divergent.** It decomposed and stripped marks first, then folded six letters (Ł ł Ø ø Đ đ). A letter with a stroke, bar, hook or tail and no decomposition survived whole. So "ıstanbul", typed on a Turkish keyboard, left the memory unplotted, while the server's search key folds ı.
 - **Now it uses the server's table.** The table is copied verbatim into `travel-buddy-standalone/src/lib/latinLetterFold.ts` (`travel-buddy-standalone/src/lib/latinLetterFold.ts:21#export const LATIN_LETTER_FOLD`). The lookup still decomposes first and then applies the table (`travel-buddy-standalone/src/lib/cityCentroids.ts:619#.replace(LETTER_FOLD_RE, (c) => LATIN_LETTER_FOLD[c] ?? c)`). This matches the server's letters: the only table letter NFD decomposes is İ, to an ASCII I.
 - **The two tables cannot drift.** `artifacts/api-server/src/test/clientLetterFoldParity.test.ts:45#it("P1. the client table is the server table` asserts the same keys, values and order. P2 asserts that the lookup imports the copy and applies it after NFD. The app bundle cannot import from `artifacts/api-server`, so the arrangement is a copy plus this test.

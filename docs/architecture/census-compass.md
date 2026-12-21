@@ -3747,7 +3747,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
   (`travel-buddy-standalone/app/(tabs)/_layout.tsx:380#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
-  (`travel-buddy-standalone/app/compass-preferences.tsx:238#<SenseNudgesPanel />`): **Check now** says what was
+  (`travel-buddy-standalone/app/compass-preferences.tsx:242#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
   invisible section.
@@ -3768,7 +3768,7 @@ Start a session somewhere (§28 of census-sensing) and open another place to see
 - `travel-buddy-standalone/src/features/live/placeLive.ts:51#export async function fetchCompassDecision(` and the card in
   `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:56#export function PlaceLivePanel(`, mounted on
   `travel-buddy-standalone/app/place/[id].tsx:494#<PlaceLivePanel placeId=` and
-  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:1722#<PlaceLivePanel placeId=`.
+  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:1726#<PlaceLivePanel placeId=`.
 - A WAIT that could not read live intelligence carries the line "Compass couldn't read live intelligence
   for this place, so it says Wait rather than guess" — never a bare WAIT.
 - **Server defect fixed.** A snapshot read that ERRORED was served as `no_live_evidence` with
