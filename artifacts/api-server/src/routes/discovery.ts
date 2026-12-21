@@ -123,7 +123,7 @@ const PAGE_SIZE        = 20;
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /** Shape used internally and returned in all API responses. */
-export interface DiscoveryPlace {
+export interface DiscoveryPlace extends Partial<VoteRatingAgg> {
   id: string;
   /**
    * Bare public.places uuid when this row came from the canonical table — the id
@@ -4489,7 +4489,7 @@ function withCacheARankedAdmission<D extends { included: boolean }>(
 import { isFlagEnabled } from "../lib/featureFlags.js";
 
 // census-discovery §94 (routed hunk R-X3-2): the two per-row aggregate helpers, ONE implementation shared with generated rows (lib/discoveryCandidates/materialize.ts). At the foot so no cited line moves.
-import { haversineKm, batchFetchVoteAndRatingAggregates } from "../lib/discoveryPlaceAggregates.js";
+import { haversineKm, batchFetchVoteAndRatingAggregates, type VoteRatingAgg } from "../lib/discoveryPlaceAggregates.js";
 
 // census-discovery §94.10 (lane W11-X2, round 2; DV-83). Whether a failed
 // identity lookup is a FAILURE (the lookup did not happen: retry later) or an

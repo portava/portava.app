@@ -6,12 +6,6 @@
     "baseline never sits above reality. Do not hand-edit."
   ],
   "project": "artifacts/api-server/tsconfig.test.json",
-  "total": 22,
-  "files": {
-    "src/test/discoveryOsmEnrichment.test.ts": 10,
-    "src/test/discoveryServePointReport.test.ts": 2,
-    "src/test/stampAwardEngine.test.ts": 2,
-    "src/test/stampGenerationCycle.test.ts": 6,
-    "src/test/stampGeocodeDeletionPropagation.test.ts": 2
-  }
+  "total": 0,
+  "files": {}
 }
