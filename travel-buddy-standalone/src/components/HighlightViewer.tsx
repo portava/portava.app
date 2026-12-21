@@ -575,7 +575,7 @@ export function HighlightViewer({
         {/* Top row: author + close */}
         <View style={s.topRow}>
           {current.author && (
-            <UserIdentityLink
+            <UserIdentityLink groupIdentityText
               userId={current.author.id}
               handle={current.author.handle}
               currentUserId={currentUserId}

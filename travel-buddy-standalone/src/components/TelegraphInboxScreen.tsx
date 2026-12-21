@@ -816,7 +816,7 @@ function RequestCard({
     <View style={rc.card}>
       {/* Header: avatar + name + time — sender identity is tappable */}
       <View style={rc.headerRow}>
-        <UserIdentityLink
+        <UserIdentityLink accessibilityLabel={senderName}
           userId={sender?.id ?? ''}
           handle={sender?.handle ?? null}
           testID={`request-sender-identity-${sender?.id ?? 'unknown'}`}
@@ -828,7 +828,7 @@ function RequestCard({
             style={rc.avatarBox}
           />
         </UserIdentityLink>
-        <UserIdentityLink
+        <UserIdentityLink groupIdentityText
           userId={sender?.id ?? ''}
           handle={sender?.handle ?? null}
         >

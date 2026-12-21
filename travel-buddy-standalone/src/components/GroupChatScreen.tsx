@@ -826,7 +826,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
             >
               {!mine && (
-                <UserIdentityLink
+                <UserIdentityLink accessibilityLabel={m.senderName?.trim() || m.senderHandle || 'Message sender'}
                   userId={m.senderId}
                   handle={m.senderHandle}
                   currentUserId={userId}

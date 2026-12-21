@@ -463,7 +463,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         {/* Header */}
         <View style={s.header}>
           <View style={s.headerAuthor}>
-            <UserIdentityLink
+            <UserIdentityLink groupIdentityText
               userId={feedUser.userId}
               handle={feedUser.handle}
               currentUserId={userId}
@@ -630,7 +630,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                 <Text style={s.emptyText}>No viewers yet</Text>
               ) : (
                 viewers.map((v) => (
-                  <UserIdentityLink
+                  <UserIdentityLink groupIdentityText
                     key={v.userId}
                     userId={v.userId}
                     handle={v.handle}

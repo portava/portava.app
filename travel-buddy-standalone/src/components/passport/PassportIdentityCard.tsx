@@ -441,7 +441,7 @@ export function PassportIdentityCard({
 
               {/* Name row — verified stamp replaces CheckCircle2.
                   Mixed case per the approved identity design. */}
-              <UserIdentityLink
+              <UserIdentityLink groupIdentityText
                 userId={profile.id}
                 handle={username}
                 currentUserId={isOwner ? profile.id : undefined}

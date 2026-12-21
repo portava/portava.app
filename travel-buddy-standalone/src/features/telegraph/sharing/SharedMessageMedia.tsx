@@ -31,7 +31,7 @@ export function SharedPostMediaMessage({projection, messageId, caption, width, t
   const handle = projection.subtitle?.startsWith('@') ? projection.subtitle.slice(1) : null;
   return <View style={[s.post, {width}]} testID={testID}>
     <SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />
-    {handle ? <UserIdentityLink userId="" handle={handle} testID="shared-post-author-identity">
+    {handle ? <UserIdentityLink groupIdentityText userId="" handle={handle} testID="shared-post-author-identity">
       <Text style={[s.author, {color: palette.recvText}]} numberOfLines={1}>@{handle}</Text>
     </UserIdentityLink> : <Text style={[s.author, {color: palette.mute}]}>Traveler</Text>}
     {caption?.trim() ? <Text testID="shared-post-sender-note" style={[s.note, {color: palette.recvText}]} numberOfLines={3}>{caption.trim()}</Text> : null}

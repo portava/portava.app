@@ -360,3 +360,25 @@ test.each([true, false])('viewer closes before permitted navigation only (blocke
     jest.useRealTimers();
   }
 });
+
+describe('profile link accessibility', () => {
+  test('groups a visible identity and activates the same profile as a tap', async () => {
+    await render(<UserIdentityLink groupIdentityText userId="123" handle="alice"><Text>Alice</Text></UserIdentityLink>);
+    await fireEvent.press(screen.getByRole('link', { name: 'Alice' }));
+    expect(router.push).toHaveBeenCalledWith('/u/alice');
+  });
+
+  test('blocked identities remain readable without advertising navigation', async () => {
+    mockBlockedIds.add('123');
+    await render(<UserIdentityLink groupIdentityText userId="123" handle="alice"><Text>Alice</Text></UserIdentityLink>);
+    expect(screen.getByText('Alice')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  test('does not group independent child controls by default', async () => {
+    await render(<UserIdentityLink userId="123" handle="alice">
+      <Pressable accessibilityRole="button" onPress={jest.fn()}><Text>Follow</Text></Pressable>
+    </UserIdentityLink>);
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeTruthy();
+  });
+});

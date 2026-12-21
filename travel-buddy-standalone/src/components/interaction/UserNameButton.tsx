@@ -36,7 +36,7 @@ export function UserNameButton({ userId, handle, displayName, style, numberOfLin
   }
 
   return (
-    <UserIdentityLink userId={userId} handle={handle} currentUserId={currentUserId} disabled={disabled} style={styles.row} identityBadge={identityBadge}>
+    <UserIdentityLink groupIdentityText userId={userId} handle={handle} currentUserId={currentUserId} disabled={disabled} style={styles.row} identityBadge={identityBadge}>
       <Text style={[styles.name, style]} numberOfLines={numberOfLines}>
         {primaryIdentityText({ displayName, handle })}
       </Text>

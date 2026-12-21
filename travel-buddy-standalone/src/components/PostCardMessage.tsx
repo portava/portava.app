@@ -158,7 +158,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
           <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>POST</Text>
         </View>
         {handle ? (
-          <UserIdentityLink userId="" handle={handle} testID="post-card-author-identity">
+          <UserIdentityLink groupIdentityText userId="" handle={handle} testID="post-card-author-identity">
             <Text style={[card.authorName, mine && card.authorNameMine]} numberOfLines={1}>@{handle}</Text>
           </UserIdentityLink>
         ) : null}
@@ -199,7 +199,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
       </View>
 
       {/* Author row — tappable identity */}
-      <UserIdentityLink
+      <UserIdentityLink groupIdentityText
         userId=""
         handle={payload.authorHandle ?? null}
         testID="post-card-author-identity"

@@ -62,6 +62,8 @@ export interface UserIdentityLinkProps {
   testID?: string;
   /** Only for identity rows without any nested actions. */
   accessibilityLabel?: string;
+  /** Group a text-only identity row as one link. Leave off if children include actions. */
+  groupIdentityText?: boolean;
   /**
    * census-trust TV-2c — the server's `identityBadge` for this person (the
    * defined CURRENT identity verification, OD-TRUST-3). Drawn after the
@@ -92,6 +94,7 @@ export function UserIdentityLink({
   style,
   testID,
   accessibilityLabel,
+  groupIdentityText = false,
   identityBadge,
   children,
 }: UserIdentityLinkProps) {
@@ -128,9 +131,9 @@ export function UserIdentityLink({
       testID={testID}
       style={style}
       // Interactive descendants remain independent in all other callers.
-      accessible={!!accessibilityLabel}
+      accessible={groupIdentityText || !!accessibilityLabel}
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole={accessibilityLabel ? (disabled || isBlocked || (!handle && !onProfilePress) ? 'text' : 'link') : undefined}
+      accessibilityRole={groupIdentityText || accessibilityLabel ? (disabled || isBlocked || (!handle && !onProfilePress) ? 'text' : 'link') : undefined}
     >
       {children}
       {identityBadge != null ? <VerifiedBadge badge={identityBadge} /> : null}

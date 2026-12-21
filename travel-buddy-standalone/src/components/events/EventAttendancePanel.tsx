@@ -112,7 +112,7 @@ export function EventAttendancePanel({ event }: Props) {
           <View key={r.userId} style={s.row} testID={`attendance-row-${r.userId}`}>
             <Avatar uri={r.avatarUrl ?? ''} size={36} />
             <View style={{ flex: 1 }}>
-              <UserIdentityLink userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <UserIdentityLink groupIdentityText userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : 'Traveler')}</Text>
                 <VerifiedBadge badge={r.identityBadge} size={12} />
               </UserIdentityLink>
