@@ -538,7 +538,9 @@ describe("E. scripts/local-db/run-tests.sh runs the amendments db suite first an
     const pack = at(/node --import tsx\/esm --test .*\$FILES/);
     assert.ok(first >= 0 && pack >= 0 && first < pack, `first run at ${first}, pack at ${pack}`);
     assert.ok(at(/^\[ "\$rc_first" = "0" \] \|\| exit "\$rc_first"$/) > pack);
-    assert.ok(at(/grep -hE "\^# \$1 " "\$OUT_FIRST" "\$OUT"/) > pack, "both tallies are summed");
+    assert.ok(at(/^reports=\("\$OUT_FIRST"\)$/) > first);
+    assert.ok(at(/reports\+=\("\$OUT"\)/) < pack);
+    assert.ok(at(/' "\$\{reports\[@\]\}"/) > pack, "all tallies are summed");
   });
 });
 

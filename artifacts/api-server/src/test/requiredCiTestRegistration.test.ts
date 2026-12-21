@@ -314,18 +314,65 @@ it("rejects skipped PostgreSQL suites even when Node reports zero skipped tests"
   const dir = await mkdtemp(join(tmpdir(), "db-tap-"));
   const good = "ok 1 - real check\n# pass 1\n# fail 0\n# skipped 0\n";
   try {
-    const check = async (first: string, rest: string) => {
+    const check = async (first: string, rest: string, pressed = good) => {
+      await writeFile(join(dir, "pressed.tap"), pressed);
       await writeFile(join(dir, "first.tap"), first);
       await writeFile(join(dir, "rest.tap"), rest);
-      return spawnSync("bash", ["-c", "set -eu\nOUT_FIRST=first.tap OUT=rest.tap rc_first=0 rc=0\n" + runner.slice(start)], { cwd: dir, encoding: "utf8" });
+      return spawnSync("bash", ["-c", "set -eu\nreports=(first.tap pressed.tap rest.tap); rc_first=0 rc=0\n" + runner.slice(start)], { cwd: dir, encoding: "utf8" });
     };
     assert.equal((await check(good, good)).status, 0);
+    for (const bad of ["", good + good, good.replace("pass 1", "pass 0"), good.replace("fail 0", "fail 1")]) {
+      assert.notEqual((await check(good, good, bad)).status, 0);
+    }
     for (const result of [
+      await check(good, good, good + "ok 2 - missing # SKIP\n"),
       await check(good + "ok 2 - missing # SKIP\n", good),
       await check(good, good + "    ok 2 - missing # SKIP no database\n"),
     ]) {
       assert.equal(result.status, 1);
       assert.match(result.stderr, /skipped TAP result/);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("runs every assigned database file once, with snapshot leases before persistent fixtures", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, readdir } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = new URL("artifacts/api-server/", root);
+  const runner = await readFile(new URL("scripts/local-db/run-tests.sh", cwd), "utf8");
+  const dir = await mkdtemp(join(tmpdir(), "db-discovery-"));
+  const first = "postconditionAmendments.db.test.ts";
+  const files = (await readdir(new URL("src/test/db/", cwd))).filter(name => name.endsWith(".db.test.ts") && name !== first).sort();
+  // Exercise real discovery and pipelines without loading credentials or opening PostgreSQL.
+  const shell = `set -euo pipefail
+HERE=scripts/local-db
+node() {
+  echo "invocation $*"
+  printf '# pass 1\\n# fail 0\\n# skipped 0\\n'
+  if [[ -n "$FAIL_FILE" && "$*" == *"$FAIL_FILE"* ]]; then return 23; fi
+}
+` + runner.slice(runner.indexOf('FIRST="src/test/db/'));
+  const run = (shard: string, fail = "") => spawnSync("bash", ["-c", shell], {
+    cwd, encoding: "utf8", env: { ...process.env, LC_ALL: "C", LOCAL_DB_WORK: dir, LOCAL_DB_SHARD: shard, FAIL_FILE: fail },
+  });
+  try {
+    for (let i = 0; i < 4; i++) {
+      const result = run(`${i + 1}/4`);
+      assert.equal(result.status, 0, result.stderr);
+      const groups = result.stdout.split("\n").filter(line => line.startsWith("invocation ")).map(line =>
+        line.split(" ").filter(arg => arg.startsWith("src/test/db/")).map(arg => arg.slice("src/test/db/".length)));
+      assert.equal(groups.length, 3);
+      assert.deepEqual(groups[0], [first]);
+      assert.deepEqual(groups.slice(1).flat().sort(), files.filter((_, index) => index % 4 === i));
+      for (const file of groups[1]!) assert.match(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
+      for (const file of groups[2]!) assert.doesNotMatch(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
+    }
+    for (const file of [first, "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
+      assert.equal(run("1/1", file).status, 23, file);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
