@@ -995,7 +995,7 @@
         "travel-buddy-standalone/src/services/livePulse.ts": "393137e14de0374a4fc4faa3f38dcee14aa0d2bf",
         "travel-buddy-standalone/src/services/pendingVisibleEvidence.ts": "0cfb088e74095a4ca8ea555d7e2d610f8938a121",
         "travel-buddy-standalone/src/components/discovery/__tests__/audienceLab.cardTransport.component.test.tsx": "ede4875fa269cbf3cdb70d583e386e1cd08bb45c",
-        "artifacts/api-server/src/routes/tags.ts": "ebabe867259c9255263153a9c8aebe7e2e1d45db",
+        "artifacts/api-server/src/routes/tags.ts": "027e4ff6cdc9902ee1ac85760ce0346e305218d0",
         "artifacts/api-server/src/lib/enrichSpans.ts": "51c2f7e79a75ce762af9801d109df9ad404bc0a4",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
         "artifacts/api-server/src/test/discoveryShadow.test.ts": "9f60dd7eaed0d86aed02ce23ae368455f4ef995a",
@@ -1060,7 +1060,8 @@
       "review20261219ClientAndEndings": "Registered circle consent tests. The Discovery RLS suite restores historical grants for its policy checks and puts back the current 4399 grants after the tests.",
       "review20261219AccessFixtures": "The place boundary test expects reads through the API and checks direct anonymous reads are denied.",
       "review20261221SafetyAndDeletion": "The API test list adds Buddy ending and provider reply checks. Discovery registration is unchanged.",
-      "review20261221FinanceAndPulse": "Five Finance suites join API registration. The Discovery test selection stays intact."
+      "review20261221FinanceAndPulse": "Five Finance suites join API registration. The Discovery test selection stays intact.",
+      "review20261221TagRetry": "Tag creation now distinguishes 4050 recipient refusals from infrastructure errors. A duplicate only returns a confirmed visible pending or approved tag and ID. Suggestions and the separate bulk mention path are unchanged."
     },
     {
       "census": "census-telegraph.md",
