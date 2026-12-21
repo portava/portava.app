@@ -15,7 +15,7 @@
  * WHO THIS IS FOR, AND WHY THAT DECIDES THE DESIGN
  * ===============================================
  * The existing off-app detector acts on the SENDER: it logs an admin event and
- * can suspend a buddy profile. That is the right shape for a platform-integrity
+ * alerts an administrator, who decides. That is the right shape for a platform-integrity
  * control and the wrong shape for a traveller-safety one, because it helps
  * nobody in the conversation right now. A traveller being told "send 200 USDT
  * today or your visa appointment is cancelled" needs the warning, and needs it

@@ -2,8 +2,9 @@
  * Off-app solicitation detection — messaging route integration tests.
  *
  * Offenses are only attributed when the MESSAGE SENDER is the buddy account for
- * that booking. A traveler can write flagged phrases without triggering buddy
- * suspension (the system only polices the service provider, not the customer).
+ * that booking. A traveler can write flagged phrases without it counting against
+ * the buddy (the system only polices the service provider, not the customer).
+ * At the threshold an administrator is alerted and decides (owner, 2026-12-19).
  *
  * Run: node --import tsx/esm --test src/test/messagingOffApp.test.ts
  */
@@ -33,6 +34,7 @@ interface OffAppState {
   threadMembers:  any[];
   bookingEvents:  any[];
   messages:       any[];
+  policyFlags:    any[];
 }
 
 let state: OffAppState = {
@@ -42,6 +44,7 @@ let state: OffAppState = {
   threadMembers: [],
   bookingEvents: [],
   messages:      [],
+  policyFlags:   [],
 };
 
 function makeClient() {
@@ -85,6 +88,9 @@ function makeClient() {
           }
           if (t === "messages") {
             generated.forEach((r: any) => state.messages.push(r));
+          }
+          if (t === "rent_buddy_policy_flags") {
+            generated.forEach((r: any) => state.policyFlags.push(r));
           }
           if (this._maybeSingle) return { data: generated[0] ?? null, error: null };
           return { data: null, error: null };
@@ -195,6 +201,7 @@ function setupState() {
     bookingEvents: [],
     messages:      [],
     blocks:        [],
+    policyFlags:   [],
   };
   const client = makeClient();
   _setTestClient(client as any, true);
@@ -323,7 +330,8 @@ describe("Off-app solicitation detection — messaging route", () => {
     assert.equal(warnings.length, 0, "traveler off-app phrase must NOT create a buddy warning");
   });
 
-  it("buddy is suspended after reaching the offense threshold", async () => {
+  it("at the offense threshold a case is opened for the administrators, and the buddy is NOT suspended", async () => {
+    const was = { ...state.buddyProfiles[BUDDY_PROF] };
     state.bookings["booking-offapp-2"] = { id: "booking-offapp-2", buddy_id: BUDDY_PROF, telegraph_thread_id: null };
     state.bookings["booking-offapp-3"] = { id: "booking-offapp-3", buddy_id: BUDDY_PROF, telegraph_thread_id: null };
     state.bookingEvents = [BOOKING_ID, "booking-offapp-2"].map((bid) => ({
@@ -336,9 +344,10 @@ describe("Off-app solicitation detection — messaging route", () => {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await new Promise((res) => setTimeout(res, 120));
 
-    assert.equal(state.buddyProfiles[BUDDY_PROF]?.status, "suspended", "buddy should be suspended after 3 offenses");
-    const autoSuspend = state.bookingEvents.find((e) => e.event === "buddy_auto_suspended");
-    assert.ok(autoSuspend, "auto-suspension event should be logged");
+    assert.deepEqual(state.buddyProfiles[BUDDY_PROF], was, "an administrator decides; the server changes nothing about the buddy");
+    assert.equal(state.bookingEvents.some((e) => e.event === "buddy_auto_suspended"), false);
+    assert.deepEqual(state.policyFlags.map((f) => [f.flagged_user_id, f.booking_id, f.category, f.status]),
+      [[BUDDY_USER, BOOKING_ID, "off_app_solicitation", "open"]], "one open case after 3 offenses");
   });
 
   it("off-app pattern: 'off-app' phrase triggers warning when buddy sends", async () => {

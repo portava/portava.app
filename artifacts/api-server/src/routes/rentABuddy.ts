@@ -106,6 +106,7 @@ import {
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
 
+import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
@@ -6450,7 +6451,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/suspend", async (req, res) => 
   const { reason } = req.body ?? {};
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id, user_id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
-  await serviceClient.from("rent_buddy_profiles").update({ admin_status: "disabled", status: "suspended", updated_at: new Date().toISOString() }).eq("id", buddyId);
+  const { error: notSuspended } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "disabled", status: "suspended", updated_at: new Date().toISOString() }).eq("id", buddyId); if (notSuspended) return sendError(res, "db_error", notSuspended.message); // nobody else suspends this Buddy: a step that failed must say so
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "suspended", notes: reason ?? null });
   // Await before response so suspended buddy's cache is evicted before 200
   if ((buddy as any).user_id) await invalidateCompassCache(serviceClient, (buddy as any).user_id as string, "buddy_suspend");
@@ -6873,7 +6874,7 @@ router.get("/rent-a-buddy/admin/safety/flags", async (req, res) => {
   if (status)   query = query.eq("status", status); const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return;
 
   const { data, count, error } = await leaveOutOwnCases(query, own, FLAG_PEOPLE); if (error) return sendError(res, "db_error", error.message); void logOwnCasesNobodyReads(req.log, serviceClient, own, "rent_buddy_policy_flags", "reporter_user_id", (q) => q.eq("status", "open"));
-  return res.json({ flags: data ?? [], total: count ?? 0 });
+  return res.json({ flags: await flagsForAdministrators(serviceClient, req.log, data ?? []), total: count ?? 0 });
 });
 
 router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res) => {
@@ -6889,11 +6890,11 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
-  await serviceClient.from("rent_buddy_policy_flags").update({
+  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
     status: "dismissed",
     admin_notes: req.body?.notes ?? null,
     resolved_at: new Date().toISOString(),
-  }).eq("id", flagId);
+  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,
@@ -6927,11 +6928,11 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
   // "not_applicable"    the flag is not critical, so no hold is called for
   let riskHold: "applied" | "no_buddy_profile" | "failed" | "not_applicable" = "not_applicable";
 
-  await serviceClient.from("rent_buddy_policy_flags").update({
+  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
     status: "resolved",
     admin_notes: req.body?.notes ?? null,
     resolved_at: new Date().toISOString(),
-  }).eq("id", flagId);
+  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
 
   // Trust Score penalty emitted HERE (admin confirms), not at scan time
   if (f.flagged_user_id) {
@@ -7031,11 +7032,11 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
-  await serviceClient.from("rent_buddy_policy_flags").update({
+  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
     status: "escalated",
     admin_notes: req.body?.notes ? `[ESCALATED] ${req.body.notes}` : "[ESCALATED TO SUPPORT]",
     updated_at: new Date().toISOString(),
-  }).eq("id", flagId);
+  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,

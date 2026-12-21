@@ -11,6 +11,9 @@
  *       is in front, as far down as it was read, and a failure keeps what is there;
  *   H1  the hub card counts, and a failed count never reads as none;
  *   F1  "escalate" does not promise that anybody is told;
+ *   F2  an off-app case shows the Buddy, the bookings, the number and the words, and the administrator can suspend;
+ *   F3  what could not be read is said to be unreadable, never "none";
+ *   F4  an escalated flag has a tab and can still be decided;
  *   B1  the safety status of the administrator's own booking is not shown, and said so;
  *   R1  the private review note is shown to administrators.
  *
@@ -42,10 +45,12 @@ jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: ()
 
 const mockGet = jest.fn();
 const mockPatch = jest.fn();
+const mockPost = jest.fn();
 jest.mock('../../../src/services/adminApi.ts', () => ({
   ...jest.requireActual('../../../src/services/adminApi.ts'),
   adminGet: (path: string) => mockGet(path),
   adminPatch: (path: string, body: unknown) => mockPatch(path, body),
+  adminPost: (path: string, body: unknown) => mockPost(path, body),
 }));
 
 import AdminSafetyAlerts from '../admin/safety-alerts';
@@ -68,7 +73,7 @@ const wait = { timeout: 5000 };
 
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  [mockGet, mockPatch, mockPush].forEach((m) => m.mockReset());
+  [mockGet, mockPatch, mockPost, mockPush].forEach((m) => m.mockReset());
   mockRequireAdmin.mockClear();
   mockFocused = true;
 });
@@ -279,11 +284,64 @@ describe('review moderation', () => {
 
 describe('other administrator screens', () => {
   it('F1 says that escalating tells nobody', async () => {
-    mockGet.mockResolvedValue({ ok: true, data: { total: 1, flags: [{ id: 'f1', category: 'harassment', severity: 'high', status: 'open', created_at: '2026-12-18T10:00:00Z', source_type: 'report' }] } });
+    mockGet.mockResolvedValue({ ok: true, data: { total: 1, flags: [{ id: 'f1', category: 'harassment', severity: 'high', status: 'open', createdAt: '2026-12-18T10:00:00Z', sourceType: 'report' }] } });
     const ui = await render(<AdminFlags />);
     await fireEvent.press(await ui.findByText(/^Escalate/, {}, wait));
     await ui.findByText(/It does not send a message to anybody/, {}, wait);
     expect(ui.queryByText(/forwards/)).toBeNull();
+  });
+
+  const offApp = (over: object = {}) => ({ id: 'f2', category: 'off_app_solicitation', severity: 'high', status: 'open', createdAt: '2026-12-19T10:00:00Z', sourceType: 'message', bookingId: 'bk-aaaaaaaa', flaggedUserId: 'user-1',
+    matchedTextExcerpt: 'first words', offApp: { buddy: { id: 'profile-1', name: 'Synthetic Buddy', city: 'Testville', status: 'active', adminStatus: 'active' }, count: 23,
+      messages: [{ bookingId: 'bk-bbbbbbbb', excerpt: 'my whatsapp is 555', at: '2026-12-19T10:00:00Z' }, { bookingId: 'bk-aaaaaaaa', excerpt: 'pay me directly', at: '2026-12-18T10:00:00Z' }] }, ...over });
+  const flags = (...list: object[]) => ({ ok: true, data: { total: list.length, flags: list } });
+
+  it('F2 shows the Buddy, the bookings, the number and the words, and suspends with the step that exists', async () => {
+    mockGet.mockResolvedValue(flags(offApp()));
+    mockPost.mockResolvedValue({ ok: true, data: {} });
+    const ui = await render(<AdminFlags />);
+    await ui.findByText('Buddy: Synthetic Buddy, Testville · active', {}, wait);
+    expect(ui.getByText('23 messages with such words, the newest 2 are shown')).toBeTruthy();
+    expect(ui.getByText(/^“my whatsapp is 555” · .*2026.* · booking bk-bbbbb…$/)).toBeTruthy();
+    expect(ui.getByText(/^“pay me directly” · .* · booking bk-aaaaa…$/)).toBeTruthy();
+    await fireEvent.press(ui.getByText('Suspend Buddy'));
+    await ui.findByText(/^The Buddy profile is suspended at once/, {}, wait);
+    expect(mockPost).not.toHaveBeenCalled();
+    await fireEvent.changeText(ui.getByPlaceholderText('Admin notes (optional)'), 'three bookings');
+    mockGet.mockResolvedValue(flags(offApp({ offApp: { ...offApp().offApp, buddy: { ...offApp().offApp.buddy, status: 'suspended' } } })));
+    await fireEvent.press(ui.getAllByText('Suspend Buddy').at(-1)!);
+    await ui.findByText('Buddy: Synthetic Buddy, Testville · suspended', {}, wait);
+    expect(mockPost.mock.calls).toEqual([['/api/rent-a-buddy/admin/buddies/profile-1/suspend', { reason: 'three bookings' }]]);
+    expect(ui.queryByText('Suspend Buddy')).toBeNull();
+    await fireEvent.press(ui.getByText('Dismiss'));
+    await fireEvent.press((await ui.findAllByText('Dismiss', {}, wait)).at(-1)!);
+    await waitFor(() => expect(mockPost.mock.calls[1]).toEqual(['/api/rent-a-buddy/admin/safety/flags/f2/dismiss', { notes: null }]), wait);
+  });
+
+  it('F3 a failed read is never "No open flags", and unreadable messages are never none', async () => {
+    mockGet.mockResolvedValue({ ok: false, error: 'HTTP 500' });
+    const ui = await render(<AdminFlags />);
+    await ui.findByText('The flags could not be read. There may be some that wait for you.', {}, wait);
+    expect(ui.queryByText('No open flags.')).toBeNull();
+    mockGet.mockResolvedValue(flags(offApp({ offApp: { buddy: null, count: null, messages: null } })));
+    await fireEvent.press(ui.getByText('Try again'));
+    await ui.findByText('The messages could not be read. Pull down to try again.', {}, wait);
+    expect(ui.getByText('The Buddy profile could not be read, or it is gone.')).toBeTruthy();
+    expect(ui.queryByText(/could not be read\. There may be/)).toBeNull();
+    expect(ui.queryByText('Suspend Buddy')).toBeNull();
+    mockGet.mockResolvedValue(flags());
+    await fireEvent.press(ui.getByText('dismissed'));
+    await ui.findByText('No dismissed flags.', {}, wait);
+  });
+
+  it('F4 an escalated flag has its own tab and can still be decided', async () => {
+    mockGet.mockImplementation(async (path: string) => flags(...(path.includes('status=escalated') ? [offApp({ status: 'escalated' })] : [])));
+    const ui = await render(<AdminFlags />);
+    await ui.findByText('No open flags.', {}, wait);
+    await fireEvent.press(ui.getByText('escalated'));
+    await ui.findByText('Buddy: Synthetic Buddy, Testville · active', {}, wait);
+    for (const button of ['Suspend Buddy', 'Confirm', 'Dismiss']) expect(ui.getByText(button)).toBeTruthy();
+    expect(ui.queryByText('Escalate')).toBeNull();
   });
 
   it('B1 says that the safety status of the own booking is not shown', async () => {

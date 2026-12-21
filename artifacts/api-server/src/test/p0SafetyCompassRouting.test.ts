@@ -46,7 +46,7 @@ const P0_TYPES = TEMPLATES.filter((t) => bandFor(t.eventType) === "P0_SAFETY");
 // Ordinary circle activity: an every-day check-in, the P1 neighbour (a meetup
 // moved), and an invite. None is a safety event; none may change.
 const ORDINARY_CIRCLE = ["circle.checkin", "circle.meeting_point_updated", "trip_crew.circle_invite"];
-const SWITCHES = ["off", "on"] as const;
+const SWITCHES = ["off", "on"] as const; const OFF_APP_CASE = "rent_buddy.off_app_case_open"; // the last suite below
 
 describe("T254: every P0 safety event, through the real NotificationRouter + Compass gate", () => {
   let decisions: Decision[] = [];
@@ -211,5 +211,20 @@ describe("T254: the Compass gate's level for every push template (its own decisi
     // (it is `normal`, so filterChannels still holds it in quiet hours).
     assert.deepEqual(viaName, ["safe_return.cleared"]);
     assert.ok(level.size > 50, `${level.size} push templates reached the gate`);
+  });
+});
+
+// Owner, 2026-12-19: a Buddy who keeps writing words like "my whatsapp" is an administrator's decision. A task, not an emergency.
+describe("the administrators' off-app case, through the real NotificationRouter", () => {
+  it("is pushed by default, and held in quiet hours and with push off, safety_override or not", async () => {
+    const t = TEMPLATES.find((x) => x.eventType === OFF_APP_CASE)!;
+    assert.deepEqual([t.category, t.defaultPriority, bandFor(OFF_APP_CASE) === "P0_SAFETY"], ["rent_buddy", "important", false]);
+    const decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, [t]);
+    const pushed = (sw: string, scenario: string) => {
+      const d = decisions.filter((x) => x.key.startsWith(`${sw}|${scenario}|${t.category}|${OFF_APP_CASE}|important#`));
+      assert.equal(d.length, 1, `${sw} ${scenario}`);
+      return d[0]!.sent.length > 0;
+    };
+    for (const sw of SWITCHES) assert.deepEqual(["defaults", "quiet+override", "quiet-override", "push_off"].map((s) => pushed(sw, s)), [true, false, false, false], sw);
   });
 });

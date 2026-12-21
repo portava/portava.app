@@ -27,7 +27,7 @@ import { parseSequenceCursor } from '../services/telegraphMessageKernel.js';
  */
 
 import { Router } from 'express'; import { decoratePlatformReads, negotiateStoredMessageRows } from '../services/telegraph/platformReadDecorations.js'; import { notifyNewMessage, messageCausalEventId } from '../services/telegraph/messageNotifications.js'; // census-telegraph T256 (wave 5): the MESSAGE notification
-import { isBlockedBetween } from '../lib/blockGuard.js';
+import { isBlockedBetween } from '../lib/blockGuard.js'; import { alertOffAppCase, offAppWarningId } from '../services/notifications/offAppCaseNotifier.js';
 // Telegraph §22 — the six travel-scam families and link reputation, computed
 // for the recipient at read time. Pure; no I/O, no clock.
 import { messageSafetySignals } from '../domain/telegraph/policies/travelScamSignals.js';
@@ -152,8 +152,8 @@ const LanguageSettingsPatchSchema = z.object({
  */
 export const BUDDY_BOOKING_SCAN_CAP = 1000;
 
-/** Default number of cumulative offenses (including the current one) that suspends a buddy. */
-export const OFF_APP_SUSPENSION_THRESHOLD_DEFAULT = 3;
+/** Default number of cumulative offenses (including the current one) at which an administrator is alerted and decides. */
+export const OFF_APP_ALERT_THRESHOLD_DEFAULT = 3;
 
 /**
  * ── AN UNREADABLE AUTHORIZATION TABLE IS NOT A SETTLED REFUSAL ───────────────
@@ -198,21 +198,21 @@ function refuseUnreadableAccess(
 interface ThresholdLogger { error: (obj: unknown, msg: string) => void }
 
 /**
- * Resolve OFF_APP_SUSPENSION_THRESHOLD. A malformed value used to become NaN,
- * and `n >= NaN` is false for every n — a typo in an env var switched the
- * suspension off for good with no error anywhere. A value that cannot be read as
- * a positive integer is reported and the default is used instead.
+ * Resolve OFF_APP_ALERT_THRESHOLD (OFF_APP_SUSPENSION_THRESHOLD, its name while the third message suspended
+ * the Buddy, is still read where the new one is not set). A malformed value used to become NaN, and `n >= NaN`
+ * is false for every n — a typo in an env var switched the control off for good with no error anywhere. A value
+ * that cannot be read as a positive integer is reported and the default is used instead.
  */
-export function offAppSuspensionThreshold(log?: ThresholdLogger): number {
-  const raw = process.env['OFF_APP_SUSPENSION_THRESHOLD'];
-  if (raw === undefined || raw === '') return OFF_APP_SUSPENSION_THRESHOLD_DEFAULT;
+export function offAppAlertThreshold(log?: ThresholdLogger): number {
+  const raw = process.env['OFF_APP_ALERT_THRESHOLD'] || process.env['OFF_APP_SUSPENSION_THRESHOLD'];
+  if (raw === undefined || raw === '') return OFF_APP_ALERT_THRESHOLD_DEFAULT;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) {
     log?.error(
-      { raw, fallback: OFF_APP_SUSPENSION_THRESHOLD_DEFAULT },
-      'OFF_APP_SUSPENSION_THRESHOLD is not a positive integer — falling back to the default instead of disabling suspension',
+      { raw, fallback: OFF_APP_ALERT_THRESHOLD_DEFAULT },
+      'OFF_APP_ALERT_THRESHOLD is not a positive integer — falling back to the default instead of disabling the alert',
     );
-    return OFF_APP_SUSPENSION_THRESHOLD_DEFAULT;
+    return OFF_APP_ALERT_THRESHOLD_DEFAULT;
   }
   return parsed;
 }
@@ -2826,173 +2826,12 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     return;
   }
 
-  // Off-app solicitation detection for buddy booking threads (non-blocking fire-and-forget).
+  // Off-app solicitation detection for buddy booking threads: not awaited, and nothing in the answer
+  // below tells of it. What it looks for and what follows is written at checkForOffAppWords, below
+  // this route. The edit route calls the same function, and so does the older edit route in
+  // routes/groupChat.ts: a text that is edited in reaches the other person like one that is sent.
   // E-2: skip for E2EE threads — server cannot read ciphertext.
-  // Scans the message body for off-app payment solicitation phrases. On match:
-  //   1. Logs a buddy_booking_events row (event=off_app_solicitation_warning, admin_only).
-  //   2. Counts the buddy's CUMULATIVE offenses INCLUDING the one being handled, and at
-  //      OFF_APP_SUSPENSION_THRESHOLD (default 3) suspends the buddy profile and logs an
-  //      auto-suspension event for admin review. "Three strikes": the third flagged
-  //      message is the one that suspends. The old local was named `priorCount` while
-  //      being read AFTER the warning insert, so it never held prior offenses at all —
-  //      the name lied about a number that decides whether an account is disabled. The
-  //      three-strikes BEHAVIOUR is what the surrounding prose, the operator-facing
-  //      threshold name and the existing acceptance test all describe, so the behaviour
-  //      is kept and the name is corrected to `offenseCount`; renaming rather than
-  //      re-basing the comparison also avoids silently converting this control into
-  //      four-strikes, which would weaken an abuse guard to satisfy a variable name.
-  // Normal travel phrases do not trigger (patterns require explicit off-platform wording).
-  const OFF_APP_PATTERNS = [
-    /\boff[-\s]?app\b/i, /\bpay\s+outside\b/i, /\bcash\s+only\b.*\boutside\b/i,
-    /\bvenmo\s+me\b/i, /\bpaypal\s+me\b/i, /\bcashapp\b/i, /\bzelle\s+me\b/i,
-    /\bbank\s+transfer\s+only\b/i, /\bno\s+app\s+payment\b/i,
-    /\bpay\s+me\s+directly\b/i, /\bcontact\s+me\s+outside\b/i,
-    /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i,
-  ];
-  if (!isE2ee && body && OFF_APP_PATTERNS.some((p) => p.test(body))) {
-    void (async () => {
-      try {
-        const svcClient = getServiceClient();
-        if (!svcClient) return;
-        // Every read below is an input to a decision that can DISABLE an account.
-        // supabase-js RESOLVES on a database error, so an unchecked `.error` reads
-        // as "no booking / no profile / no offenses" and silently switches the whole
-        // control off. Each one is checked and each failure is logged with what was
-        // lost, because a control that turns itself off during a bad database minute
-        // is worse than one that is absent: nobody knows it stopped.
-        const { data: booking, error: bookingErr } = await svcClient
-          .from('rent_buddy_bookings')
-          .select('id, buddy_id')
-          .eq('telegraph_thread_id', threadId)
-          .maybeSingle();
-        if (bookingErr) {
-          req.log.error({ err: bookingErr, threadId, messageId: (msg as any).id },
-            'off-app solicitation: booking lookup FAILED — flagged message not attributed to any buddy');
-          return;
-        }
-        if (!booking) return;
-        const bookingId = (booking as any).id as string;
-        const buddyProfileId = (booking as any).buddy_id as string;
-        // Only attribute the offense when the sender IS the buddy account.
-        // A traveler can write off-app phrases without triggering buddy suspension.
-        const { data: buddySenderProfile, error: buddyProfErr } = await svcClient
-          .from('rent_buddy_profiles')
-          .select('id, user_id')
-          .eq('id', buddyProfileId)
-          .maybeSingle();
-        if (buddyProfErr) {
-          req.log.error({ err: buddyProfErr, buddyProfileId, bookingId },
-            'off-app solicitation: buddy profile lookup FAILED — offense not attributed');
-          return;
-        }
-        if (!buddySenderProfile || (buddySenderProfile as any).user_id !== user.id) return;
-        const { error: warnErr } = await svcClient.from('buddy_booking_events').insert({
-          booking_id: bookingId,
-          actor_user_id: user.id,
-          event: 'off_app_solicitation_warning',
-          metadata: { message_id: (msg as any).id, thread_id: threadId, excerpt: body.slice(0, 120), visibility: 'admin_only' },
-        });
-        if (warnErr) {
-          req.log.error({ err: warnErr, bookingId, buddyProfileId, messageId: (msg as any).id },
-            'off-app solicitation warning insert FAILED — offense unaudited');
-        }
-
-        const threshold = offAppSuspensionThreshold(req.log);
-
-        // OFFENSE COUNT — two independent counts, neither of which may silently
-        // under-report.
-        //
-        // (A) actor-scoped: every off_app_solicitation_warning this user has ever
-        //     accrued. One equality filter, no id list, so PostgREST's row cap
-        //     cannot touch it. This is the authoritative count.
-        // (B) booking-scoped: the historical shape (warnings on any booking held by
-        //     this buddy PROFILE). It needs a booking-id list, and that list was
-        //     UNBOUNDED — PostgREST applies a default row cap (Supabase ships
-        //     db-max-rows = 1000), so a busy buddy's older bookings fell off the end
-        //     and the count was computed over a truncated set: the more bookings the
-        //     buddy had, the fewer offenses were counted. The cap is now OURS and
-        //     explicit, and hitting it is reported instead of being invisible; when
-        //     it is hit, (B) is a floor and (A) carries the answer.
-        //
-        // The decision uses max(A, B): (A) also aggregates across multiple buddy
-        // profiles owned by one user, and (B) still counts any legacy warning row
-        // whose actor was cleared (actor_user_id is ON DELETE SET NULL). Taking the
-        // max can only ever count more offenses, never fewer, so neither leg can
-        // make suspension easier to escape.
-        const { count: actorOffenses, error: actorCountErr } = await svcClient
-          .from('buddy_booking_events')
-          .select('id', { count: 'exact', head: true })
-          .eq('event', 'off_app_solicitation_warning')
-          .eq('actor_user_id', user.id);
-        if (actorCountErr || actorOffenses == null) {
-          req.log.error({ err: actorCountErr, buddyProfileId, threshold },
-            'off-app solicitation: offense count read FAILED — suspension decision SKIPPED, repeat offender stays active');
-          return;
-        }
-
-        const { data: buddyBookings, error: bookingsErr } = await svcClient
-          .from('rent_buddy_bookings')
-          .select('id')
-          .eq('buddy_id', buddyProfileId)
-          .limit(BUDDY_BOOKING_SCAN_CAP);
-        if (bookingsErr) {
-          req.log.error({ err: bookingsErr, buddyProfileId },
-            'off-app solicitation: buddy booking list read FAILED — booking-scoped offense count unavailable, using actor-scoped count only');
-        }
-        const buddyBookingIds = (buddyBookings ?? []).map((r: any) => r.id as string);
-        if (buddyBookingIds.length >= BUDDY_BOOKING_SCAN_CAP) {
-          req.log.warn({ buddyProfileId, cap: BUDDY_BOOKING_SCAN_CAP },
-            'off-app solicitation: buddy booking list hit the scan cap — booking-scoped offense count is a LOWER BOUND');
-        }
-        let bookingOffenses = 0;
-        if (buddyBookingIds.length > 0) {
-          const { count: scoped, error: scopedErr } = await svcClient
-            .from('buddy_booking_events')
-            .select('id', { count: 'exact', head: true })
-            .eq('event', 'off_app_solicitation_warning')
-            .in('booking_id', buddyBookingIds);
-          if (scopedErr) {
-            req.log.error({ err: scopedErr, buddyProfileId },
-              'off-app solicitation: booking-scoped offense count FAILED — using actor-scoped count only');
-          } else {
-            bookingOffenses = scoped ?? 0;
-          }
-        }
-
-        // Cumulative offenses INCLUDING this message. The warning row was inserted
-        // above, so a successful insert is already in the count; when the insert
-        // failed the offense still happened and is added back explicitly, so a
-        // broken audit write cannot buy a repeat offender an extra strike.
-        const offenseCount = Math.max(actorOffenses, bookingOffenses) + (warnErr ? 1 : 0);
-
-        if (offenseCount >= threshold) {
-          // SAFETY enforcement: supabase-js resolves rather than throws on a DB
-          // error, so these results must be checked — a silently failed update
-          // here leaves a repeat off-app solicitor ACTIVE with no trace.
-          const { error: suspErr } = await svcClient
-            .from('rent_buddy_profiles')
-            .update({ status: 'suspended', admin_status: 'under_review', updated_at: new Date().toISOString() })
-            .eq('id', buddyProfileId);
-          if (suspErr) {
-            req.log.error({ err: suspErr, buddyProfileId, offenseCount },
-              'off-app auto-suspension UPDATE failed — repeat offender remains active');
-          }
-          const { error: evErr } = await svcClient.from('buddy_booking_events').insert({
-            booking_id: bookingId,
-            actor_user_id: user.id,
-            event: 'buddy_auto_suspended',
-            metadata: { reason: 'repeated_off_app_solicitation', offense_count: offenseCount, visibility: 'admin_only' },
-          });
-          if (evErr) {
-            req.log.error({ err: evErr, buddyProfileId },
-              'buddy_auto_suspended event insert failed — suspension unaudited');
-          }
-        }
-      } catch (err) {
-        req.log.error({ err }, 'off-app solicitation post-processing threw');
-      }
-    })();
-  }
+  checkForOffAppWords(req.log, { threadId, messageId: (msg as any).id, senderId: user.id, body: isE2ee ? null : body, edited: false });
 
   // Bump thread last_message_at.
   await sc
@@ -3157,6 +2996,167 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     // Outer safety net — translateMessageForThread already catches internally.
   });
 });
+
+const OFF_APP_PATTERNS = [
+  /\boff[-\s]?app\b/i, /\bpay\s+outside\b/i, /\bcash\s+only\b.*\boutside\b/i,
+  /\bvenmo\s+me\b/i, /\bpaypal\s+me\b/i, /\bcashapp\b/i, /\bzelle\s+me\b/i,
+  /\bbank\s+transfer\s+only\b/i, /\bno\s+app\s+payment\b/i,
+  /\bpay\s+me\s+directly\b/i, /\bcontact\s+me\s+outside\b/i,
+  /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i,
+];
+/** `body` is null for an encrypted message. `edited`: the text replaces that of a message sent before. */
+interface WrittenText { threadId: string; messageId: string; senderId: string; body: string | null; edited: boolean }
+
+/**
+ * Off-app solicitation detection for buddy booking threads, for a message that was sent or edited.
+ * Not awaited and never throws: the answer to the sender neither waits for it nor tells of it.
+ * Normal travel phrases do not trigger (the patterns require explicit off-platform wording). On match:
+ *   1. Logs a buddy_booking_events row (event=off_app_solicitation_warning, admin_only), ONE per message:
+ *      its id is made from the message's, so no edit of a message counts it a second time.
+ *   2. Counts the buddy's CUMULATIVE offenses INCLUDING the one being handled, and at
+ *      OFF_APP_ALERT_THRESHOLD (default 3) opens ONE case for the administrators and tells
+ *      them (services/notifications/offAppCaseNotifier.ts). Owner, 2026-12-19: an administrator
+ *      is alerted and decides. Nothing here changes rent_buddy_profiles; until that day the third
+ *      message suspended the buddy at once. Those who were suspended then stay so: status
+ *      'suspended' with admin_status 'under_review', and a buddy_auto_suspended booking event.
+ * Neither person in the chat learns of the warning, of the count or of the case.
+ */
+export function checkForOffAppWords(log: { error: (o: object, m: string) => void; warn: (o: object, m: string) => void }, { threadId, messageId, senderId, body, edited }: WrittenText): void {
+  if (!body || !OFF_APP_PATTERNS.some((p) => p.test(body))) return;
+  void (async () => {
+    try {
+      const svcClient = getServiceClient();
+      if (!svcClient) return;
+      // Every read below is an input to whether an administrator is ALERTED. supabase-js RESOLVES on a
+      // database error, so an unchecked `.error` reads as "no booking / no profile / no offenses" and
+      // silently switches the whole control off. Each one is checked, and each failure is logged with
+      // what was lost: nobody knows that a control stopped which turns itself off in a bad minute.
+      const { data: booking, error: bookingErr } = await svcClient
+        .from('rent_buddy_bookings')
+        .select('id, buddy_id')
+        .eq('telegraph_thread_id', threadId)
+        .maybeSingle();
+      if (bookingErr) {
+        log.error({ err: bookingErr, threadId, messageId },
+          'off-app solicitation: booking lookup FAILED — flagged message not attributed to any buddy');
+        return;
+      }
+      if (!booking) return;
+      const bookingId = (booking as any).id as string;
+      const buddyProfileId = (booking as any).buddy_id as string;
+      // Only attribute the offense when the sender IS the buddy account.
+      // A traveler can write off-app phrases without it counting against the buddy.
+      const { data: buddySenderProfile, error: buddyProfErr } = await svcClient
+        .from('rent_buddy_profiles')
+        .select('id, user_id')
+        .eq('id', buddyProfileId)
+        .maybeSingle();
+      if (buddyProfErr) {
+        log.error({ err: buddyProfErr, buddyProfileId, bookingId },
+          'off-app solicitation: buddy profile lookup FAILED — offense not attributed');
+        return;
+      }
+      if (!buddySenderProfile || (buddySenderProfile as any).user_id !== senderId) return;
+      if (edited) { // a closed chat takes no new message, so an edit there is not one either; and a warning from before 2026-12-19 has an id of its own
+        const [thread, counted] = await Promise.all([
+          svcClient.from('message_threads').select('status').eq('id', threadId).maybeSingle(),
+          svcClient.from('buddy_booking_events').select('id').eq('event', 'off_app_solicitation_warning').eq('metadata->>message_id', messageId).limit(1),
+        ]);
+        if (thread.error || counted.error) {
+          log.error({ err: thread.error ?? counted.error, bookingId, buddyProfileId, messageId },
+            'off-app solicitation: it could not be read whether the edited message counts — offense not attributed');
+          return;
+        }
+        if (!threadAcceptsWrites(thread.data) || (counted.data ?? []).length > 0) return;
+      }
+      const { error: warnErr } = await svcClient.from('buddy_booking_events').insert({
+        id: offAppWarningId(messageId), booking_id: bookingId,
+        actor_user_id: senderId,
+        event: 'off_app_solicitation_warning',
+        metadata: { message_id: messageId, thread_id: threadId, excerpt: body.slice(0, 120), visibility: 'admin_only' },
+      });
+      if (warnErr?.code === '23505') return; // counted already, and whoever counted it goes on from here
+      if (warnErr) {
+        log.error({ err: warnErr, bookingId, buddyProfileId, messageId },
+          'off-app solicitation warning insert FAILED — offense unaudited');
+      }
+
+      const threshold = offAppAlertThreshold(log);
+
+      // OFFENSE COUNT — two independent counts, neither of which may silently under-report.
+      // (A) actor-scoped: every off_app_solicitation_warning this user has ever accrued. One equality
+      //     filter, no id list, so PostgREST's row cap cannot touch it. This is the authoritative count.
+      // (B) booking-scoped: the historical shape (warnings on any booking held by this buddy PROFILE).
+      //     It needs a booking-id list, and that list was UNBOUNDED — PostgREST applies a default row
+      //     cap (Supabase ships db-max-rows = 1000), so a busy buddy's older bookings fell off the end:
+      //     the more bookings the buddy had, the fewer offenses were counted. The cap is now OURS and
+      //     explicit, and hitting it is reported; when it is hit, (B) is a floor and (A) is the answer.
+      // The decision uses max(A, B): (A) also aggregates across multiple buddy profiles owned by one
+      // user, and (B) still counts any legacy warning row whose actor was cleared (actor_user_id is ON
+      // DELETE SET NULL). The max can only count more offenses, so neither leg makes the alert easier to escape.
+      const { count: actorOffenses, error: actorCountErr } = await svcClient
+        .from('buddy_booking_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('event', 'off_app_solicitation_warning')
+        .eq('actor_user_id', senderId);
+      if (actorCountErr || actorOffenses == null) {
+        log.error({ err: actorCountErr, buddyProfileId, threshold },
+          'off-app solicitation: offense count read FAILED — no administrator is alerted by this message; the next one counts again');
+        return;
+      }
+
+      const { data: buddyBookings, error: bookingsErr } = await svcClient
+        .from('rent_buddy_bookings')
+        .select('id')
+        .eq('buddy_id', buddyProfileId)
+        .limit(BUDDY_BOOKING_SCAN_CAP);
+      if (bookingsErr) {
+        log.error({ err: bookingsErr, buddyProfileId },
+          'off-app solicitation: buddy booking list read FAILED — booking-scoped offense count unavailable, using actor-scoped count only');
+      }
+      const buddyBookingIds = (buddyBookings ?? []).map((r: any) => r.id as string);
+      if (buddyBookingIds.length >= BUDDY_BOOKING_SCAN_CAP) {
+        log.warn({ buddyProfileId, cap: BUDDY_BOOKING_SCAN_CAP },
+          'off-app solicitation: buddy booking list hit the scan cap — booking-scoped offense count is a LOWER BOUND');
+      }
+      let bookingOffenses = 0;
+      if (buddyBookingIds.length > 0) {
+        const { count: scoped, error: scopedErr } = await svcClient
+          .from('buddy_booking_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('event', 'off_app_solicitation_warning')
+          .in('booking_id', buddyBookingIds);
+        if (scopedErr) {
+          log.error({ err: scopedErr, buddyProfileId },
+            'off-app solicitation: booking-scoped offense count FAILED — using actor-scoped count only');
+        } else {
+          bookingOffenses = scoped ?? 0;
+        }
+      }
+
+      // Cumulative offenses INCLUDING this message. The warning row was inserted above, so a successful
+      // insert is already in the count; when the insert failed the offense still happened and is added
+      // back explicitly, so a broken audit write cannot buy a repeat offender an extra strike. The third
+      // flagged message is the one that alerts; re-basing the comparison would make it four strikes.
+      const offenseCount = Math.max(actorOffenses, bookingOffenses) + (warnErr ? 1 : 0);
+
+      // At the threshold, and with every such message after it: make sure that there is one open case for
+      // this buddy and that the administrators know of it. The notifier does only what is missing, so the
+      // messages after the third add to the count in the case and alert nobody again. After an administrator
+      // closed the case, the next message opens a new one and alerts with the number until then.
+      //
+      // NOT a suspension: the row in rent_buddy_profiles is an administrator's to change, with the Suspend
+      // step that exists (POST /rent-a-buddy/admin/buddies/:buddyId/suspend). And it is confidential: an
+      // administrator who is this buddy, or who is on a booking with such a message, is neither told nor
+      // shown the case (the notifier, and lib/adminOwnCases.ts for every list).
+      if (offenseCount >= threshold) {
+        await alertOffAppCase(svcClient, log, { buddyUserId: senderId, bookingId, messageId, excerpt: body.slice(0, 120), offenceCount: offenseCount });
+      }
+    } catch (err) {
+      log.error({ err }, 'off-app solicitation post-processing threw');
+    }
+  })();
+}
 
 /* ---------------------------------------------------------------------------
  * POST /api/threads/:threadId/media
@@ -3725,7 +3725,7 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
       ? { recorded: false, version: null, reason: EDIT_HISTORY_UNAVAILABLE }
       : { recorded: true, version: recordedVersion },
   });
-
+  checkForOffAppWords(req.log, { threadId, messageId, senderId: user.id, body: newBody, edited: true }); // as for a message that is sent, once per message
   // Durable invalidation when the kernel is active; direct otherwise.
   void publishMessageMutation(
     sc,

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
-import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
+import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 
@@ -78,7 +78,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         onHostAlerted?.();
         Alert.alert(
           NEED_HELP_SENT_TITLE,
-          NEED_HELP_SENT,
+          NEED_HELP_SENT_BODY,
         );
       } else {
         // Owner decision K (2026-12-18): the server's reason picks the wording (needHelpCopy.ts).

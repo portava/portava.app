@@ -8,16 +8,20 @@
  *  - "Try Again" is offered only where a second press can succeed.
  *  - "Open Safe Return" is offered on every one of these.
  *  - `delivery_uncertain` is never worded as "not sent": the host may hold the alert.
- *  - Every one carries the emergency sentence.
+ *  - Every one carries the emergency sentence, and so does the success text.
  */
 /**
  * Owner decision of 2026-12-19, the body word for word. It replaces "Alert sent to the host … has
  * been alerted": the server answers once the host's notice is stored and a push can reach them,
  * which is not the same as the host having seen it. The title is not the owner's text.
+ * The owner also wants the emergency sentence below it (same day), laid out as on a failure:
+ * the screen shows NEED_HELP_SENT_BODY.
  */
 export const NEED_HELP_SENT = 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.';
 export const NEED_HELP_SENT_TITLE = 'Alerting your host';
 export const NEED_HELP_EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
+const withEmergency = (text: string) => `${text}\n\n${NEED_HELP_EMERGENCY}`;
+export const NEED_HELP_SENT_BODY = withEmergency(NEED_HELP_SENT);
 
 export interface NeedHelpFailureCopy { title: string; body: string; retry: boolean }
 
@@ -26,7 +30,7 @@ export function needHelpFailureCopy(
   contextType: 'trip' | 'event',
 ): NeedHelpFailureCopy {
   const place = contextType === 'trip' ? 'trip' : 'event';
-  const say = (title: string, text: string, retry = false): NeedHelpFailureCopy => ({ title, body: `${text}\n\n${NEED_HELP_EMERGENCY}`, retry });
+  const say = (title: string, text: string, retry = false): NeedHelpFailureCopy => ({ title, body: withEmergency(text), retry });
   switch (failure.reason) {
     case 'no_host':
       return say('Alert not sent', `There’s no host linked to this ${place}. Open Safe Return or contact someone you trust directly.`);

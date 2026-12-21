@@ -41,8 +41,9 @@
  * (lib/safetySignalRedriveScheduler.ts) runs it; there is no job of its own.
  *
  * AN ALERT THAT COULD NOT BE STORED (`storeSafetyAlert`) is kept in memory and
- * tried again by the same loop. A restart forgets it: the person is told when
- * their report is not stored, and pressing again stores it.
+ * tried again by the same loop. Every alert carries the time it was raised, so one
+ * that is stored late, or whose first attempt arrives late, has it too. A restart forgets it: the person is told when their report is not
+ * stored, and pressing again stores it.
  *
  * The person's request never waits for a notice and never fails because of it.
  */
@@ -53,7 +54,7 @@ import { logger as rootLogger } from "../../lib/logger.js";
 import { NOBODY_KNOWN, SafetyAlertReadError, putBackBy, readAlertHistory, readBookingPeople, tierOf } from "../../lib/rentBuddySafetyAlerts.js";
 import { dispatchStoredNotice } from "./NotificationDispatch.js";
 import { NotificationRouter } from "./NotificationRouter.js";
-import { NotificationService } from "./NotificationService.js";
+import { NotificationService, type CreateNotificationInput } from "./NotificationService.js";
 
 const logger = rootLogger.child({ service: "BuddySafetyAlertNotifier" });
 type Log = { error?: (o: object, m: string) => void } | undefined;
@@ -72,13 +73,14 @@ let pageSize = 500;
 const AT_ONCE = 4;
 /** How long one attempt may take. An attempt given up goes on in the background; its notices have fixed ids, so nothing is sent twice. */
 let attemptLimitMs = 20_000;
+export const attemptLimit = (): number => attemptLimitMs;
 /** Test seam. */
 export function _setAlertLimits(limits: { attemptMs?: number; page?: number } = {}): void {
   attemptLimitMs = limits.attemptMs ?? 20_000;
   pageSize = limits.page ?? 500;
 }
 
-function digestId(text: string): string {
+export function digestId(text: string): string {
   const h = createHash("sha256").update(text).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -91,13 +93,13 @@ export function exitAlertId(bookingId: string, actorId: string): string {
   return digestId(`end_early|${bookingId}|${actorId}`);
 }
 
-const loudly = (log: Log) => (why: object, message: string) => (log?.error ? log : logger).error!(why, message);
+export const loudly = (log: Log) => (why: object, message: string) => (log?.error ? log : logger).error!(why, message);
 /** A refused row is quoted in the database's answer, so only its code goes into the log. */
-const withoutWords = (err: unknown) => ((err as any)?.code ? { code: (err as any).code } : err instanceof Error ? { message: err.message } : { code: "unknown" });
-const causeOf = (err: unknown) => (err instanceof SafetyAlertReadError ? err.cause : err);
+export const withoutWords = (err: unknown) => ((err as any)?.code ? { code: (err as any).code } : err instanceof Error ? { message: err.message } : { code: "unknown" });
+export const causeOf = (err: unknown) => (err instanceof SafetyAlertReadError ? err.cause : err);
 
 /** Rejects when `work` has not answered in time. */
-async function within<T>(ms: number, what: string, work: PromiseLike<T>): Promise<T> {
+export async function within<T>(ms: number, what: string, work: PromiseLike<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => {
@@ -105,7 +107,7 @@ async function within<T>(ms: number, what: string, work: PromiseLike<T>): Promis
     })]);
   } finally { clearTimeout(timer); }
 }
-async function rowsOf(what: string, read: PromiseLike<{ data: unknown; error: unknown }>): Promise<any[]> {
+export async function rowsOf(what: string, read: PromiseLike<{ data: unknown; error: unknown }>): Promise<any[]> {
   const { data, error } = await read;
   if (error || !Array.isArray(data)) throw new SafetyAlertReadError(what, error ?? "not a row list");
   return data;
@@ -191,27 +193,36 @@ async function tellAbout(sc: SupabaseClient, event: Row, loud: (why: object, mes
   const behind = [...new Set(reached.flatMap((id) => already.get(id) ?? []))];
   const noticeOf = new Map(reached.filter((id) => !already.has(id) && id !== putBack?.admin_id).map((id) => [alertNoticeId(eventId, id, putBack?.id), id]));
   if (noticeOf.size === 0) return { complete: history, told, behind, reached, concerned };
+  const { told: now, missing } = await storeNotices(sc, "Buddy safety alert", noticeOf, { eventType: BUDDY_SAFETY_ALERT_EVENT, sourceType: BUDDY_SAFETY_ALERT_SOURCE, sourceId: eventId }, loud);
+  told.push(...now);
+  if (missing.length > 0) loud({ missing }, "Buddy safety alert: the notice was NOT STORED for these administrators — it is tried again while the alert is open");
+  return { complete: history && missing.length === 0, told, behind, reached, concerned };
+}
+
+/**
+ * Stores one notice for each administrator (`noticeOf`: the notice's fixed id, and
+ * whose it is) and hands it on. A notice that is stored already is not made again.
+ * `missing`: read back afterwards, the administrators who still have none.
+ */
+export async function storeNotices(sc: SupabaseClient, about: string, noticeOf: Map<string, string>, notice: Omit<CreateNotificationInput, "userId" | "idempotentId">, loud: (why: object, message: string) => void): Promise<{ told: string[]; missing: string[] }> {
+  const told: string[] = [];
   const stored = async (ids: string[]) => new Set((await rowsOf("the stored notices",
     sc.from("notifications").select("id").in("id", ids))).map((n) => n.id as string));
   const before = await stored([...noticeOf.keys()]);
   const service = new NotificationService(sc);
   await Promise.all([...noticeOf].filter(([id]) => !before.has(id)).map(async ([id, userId]) => {
     try {
-      const made = await service.createDetailed({
-        idempotentId: id, userId, eventType: BUDDY_SAFETY_ALERT_EVENT, sourceType: BUDDY_SAFETY_ALERT_SOURCE, sourceId: eventId,
-      }, "send");
+      const made = await service.createDetailed({ ...notice, idempotentId: id, userId }, "send");
       if (!made.row) return; // a lost answer or a second instance may have stored it: read back below
       told.push(userId);
       if (made.dispatchQueued) await dispatchStoredNotice(sc, made.row, {});
       else await new NotificationRouter(sc).route(made.row); // an adapter without the guarded writer
     } catch (err) {
-      loud({ err, administrator: userId }, "Buddy safety alert: telling one administrator failed");
+      loud({ err, administrator: userId }, `${about}: telling one administrator failed`);
     }
   }));
   const after = await stored([...noticeOf.keys()]);
-  const missing = [...noticeOf].filter(([id]) => !after.has(id)).map(([, userId]) => userId);
-  if (missing.length > 0) loud({ missing }, "Buddy safety alert: the notice was NOT STORED for these administrators — it is tried again while the alert is open");
-  return { complete: history && missing.length === 0, told, behind, reached, concerned };
+  return { told, missing: [...noticeOf].filter(([id]) => !after.has(id)).map(([, userId]) => userId) };
 }
 
 // ── Storing an alert ─────────────────────────────────────────────────────────
@@ -233,6 +244,7 @@ async function insertAlert(sc: SupabaseClient, row: Row): Promise<"stored" | "al
     id: row.id, booking_id: row.booking_id, actor_user_id: row.actor_user_id,
     target_user_id: row.target_user_id, event_type: row.event_type,
     event_status: row.event_status, metadata: row.metadata,
+    created_at: row.created_at, // when it was raised, and not when it arrived
   });
   if (!error) return "stored";
   if ((error as any).code === "23505") return "already";
@@ -245,7 +257,7 @@ async function insertAlert(sc: SupabaseClient, row: Row): Promise<"stored" | "al
  * Never throws. The person's words are never written to the log.
  */
 export async function storeSafetyAlert(sc: SupabaseClient, log: Log, alert: NewSafetyAlert, waitMs = 3_000): Promise<"stored" | "already" | "kept"> {
-  const row: Row = { event_status: "open", ...alert, id: alert.id ?? randomUUID() };
+  const row: Row = { event_status: "open", ...alert, id: alert.id ?? randomUUID(), created_at: new Date().toISOString() }; // before the wait for a database that does not answer
   const about = { eventId: row.id, bookingId: row.booking_id, eventType: row.event_type };
   try {
     const outcome = await within(waitMs, "storing the alert", insertAlert(sc, row));
@@ -254,7 +266,7 @@ export async function storeSafetyAlert(sc: SupabaseClient, log: Log, alert: NewS
   } catch (err) {
     const now = Date.now();
     const kept = unstored.size < KEEP;
-    if (kept) unstored.set(row.id, { sc, row: { ...row, created_at: new Date(now).toISOString() }, sinceMs: now, next: 0 });
+    if (kept) unstored.set(row.id, { sc, row, sinceMs: now, next: 0 });
     loudly(log)({ err: withoutWords(err), ...about, waiting: unstored.size }, kept
       ? "Buddy safety alert: the alert was NOT STORED — it is tried again from memory until it is"
       : "Buddy safety alert: the alert was NOT STORED, and too many wait already to keep it");
@@ -301,7 +313,7 @@ function isSettled(p: Progress, open: Set<string>, active: string[] | null): boo
 /** Test seam: what a restart forgets. */
 export function _forgetAlertProgress(): void { progress.clear(); unstored.clear(); turns.clear(); }
 
-async function eachOf<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
+export async function eachOf<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item);
@@ -328,7 +340,7 @@ export function alertLeftTheOpenList(sc: SupabaseClient, log: Log, eventId: stri
 }
 
 /** How many of the repeat points this age has passed. */
-function pointsPassed(ageMs: number): number {
+export function pointsPassed(ageMs: number): number {
   const last = ALERT_REPEAT_MS.at(-1)!;
   return ageMs < last ? ALERT_REPEAT_MS.filter((ms) => ageMs >= ms).length : ALERT_REPEAT_MS.length + Math.floor((ageMs - last) / THEN_EVERY_MS);
 }

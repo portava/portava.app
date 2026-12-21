@@ -57,7 +57,7 @@ describe('CheckInActions — need help', () => {
     expect(circle.postNeedHelp).toHaveBeenCalledWith('trip', 'trip-1');
     expect(onHostAlerted).toHaveBeenCalledTimes(1);
     const [title, body] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
-    expect([title, body]).toEqual(['Alerting your host', 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.']); // owner, 2026-12-19
+    expect([title, body]).toEqual(['Alerting your host', 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.\n\nIf you’re in immediate danger, contact local emergency services.']); // both sentences: owner, 2026-12-19
     expect(`${title} ${body}`).not.toMatch(/has been alerted|alert sent/i);
     expect(body).not.toMatch(/circle has been notified/i);
   });

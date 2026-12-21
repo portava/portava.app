@@ -631,7 +631,7 @@ Recorded because both read as current otherwise.
 - **`docs/rent-buddy-audit.md:401-405`** (hard-coded 15 % platform fee) was filed against Task
   #1701/#1703 and was open at the earnings summary alongside *two* other independent fee
   computations (§1.3.3). **CLOSED, verified 2026-09-22** — see §1.3.3 and `08` §2.3.
-- **`docs/rent-buddy-product.md:203-207`** maps migration `0048` to *"Marketplace: platform fee,
+- **`docs/rent-buddy-product.md:211-215`** maps migration `0048` to *"Marketplace: platform fee,
   payment modes"*. In the archived root tree, `migrations/0048_booking_stay_connected.sql` is a
   two-column ALTER about connection opt-ins; the marketplace file is
   `artifacts/api-server/migrations/0048_rent_buddy_marketplace.sql` in the **frozen legacy** tree.

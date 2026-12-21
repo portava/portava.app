@@ -384,7 +384,7 @@ same for a trip and for an event:
 
 | Answer | Title | Text |
 |---|---|---|
-| 200, `acknowledged: true` | Alerting your host | "We're alerting your host. If you don't hear from them soon, contact them directly or open Safe Return." (owner, 2026-12-19, word for word; the title is not the owner's text and awaits confirmation) |
+| 200, `acknowledged: true` | Alerting your host | "We're alerting your host. If you don't hear from them soon, contact them directly or open Safe Return.", and below it, as on a failure, "If you're in immediate danger, contact local emergency services." (owner, 2026-12-19, both word for word; the title is not the owner's text and awaits confirmation) |
 | 200, `acknowledged: false` | Alert not sent | "The host could not be alerted. Check your connection and try again, or open Safe Return." |
 | 429 | Alert not sent | "You have sent several alerts in a short time…" |
 | 403 | Alert not sent | "You are not a member of this circle…" |

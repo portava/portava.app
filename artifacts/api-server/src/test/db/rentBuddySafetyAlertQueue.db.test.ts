@@ -21,6 +21,7 @@ import { specAliasRewrite } from "../../lib/specAliasRewrite.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import { _forgetAlertProgress, _setAlertLimits, alertNoticeId, repeatUntoldAlerts, storeSafetyAlert, tellAdministrators } from "../../services/notifications/buddySafetyAlertNotifier.js";
+import { alertOffAppCase } from "../../services/notifications/offAppCaseNotifier.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
@@ -199,6 +200,10 @@ const hanging = (hangs: (table: string, asked: unknown[]) => boolean) => {
   });
   return new Proxy(bridge.client, { get: (client: any, key) => key !== "from" ? client[key] : (table: string) => watched(client.from(table), table, []) });
 };
+/** The same client, but what is inserted into this table reaches the database only after a while. */
+const slowInsert = (slow: string, ms: number) => new Proxy(bridge.client, { get: (client: any, key) => key !== "from" ? client[key] : (table: string) => table !== slow ? client.from(table) : {
+  insert: (row: Row) => ({ then: (ok: any, no: any) => new Promise((done) => setTimeout(done, ms)).then(() => client.from(table).insert(row)).then(ok, no) }),
+} });
 async function through<T>(client: unknown, run: () => Promise<T>): Promise<T> {
   _setTestServiceClient(client as any);
   try { return await run(); } finally { _setTestServiceClient(bridge.client); }
@@ -324,6 +329,7 @@ describe("an administrator who is a person of the case", { skip }, () => {
     for (const p of [`/admin/users?handle=${handleOf(adminBuddy)}`, "/rent-a-buddy/admin/support/reports?status=resolved", "/rent-a-buddy/admin/safety/flags?status=confirmed", "/admin/trust/reviews?status=resolved"]) paths.add(p);
     for (const status of ["watch", "under_review"]) paths.add(`/rent-a-buddy/admin/risk-review?status=${status}`);
     paths.add("/admin/events?reported=true");
+    for (const status of ["dismissed", "escalated"]) paths.add(`/rent-a-buddy/admin/safety/flags?status=${status}`);
     const seen = new Map<string, string>();
     const queue = [...paths].filter((p) => !/stream|health|metrics$|access-log|audit|jobs/.test(p) || p.includes("rollout/cities"));
     await Promise.all(Array.from({ length: 4 }, async () => {
@@ -371,6 +377,45 @@ describe("an administrator who is a person of the case", { skip }, () => {
     for (const route of routes) assert.ok(read.includes(route), `a colleague reads it in ${route}; changed: ${read}`);
     const mine = (await call(adminBuddy, "GET", "/api/rent-a-buddy/admin/bookings")).body.bookings as Row[];
     assert.deepEqual(mine.filter((b) => [own, booking].includes(b.id)).map((b) => [b.id === own, b.safetyStatus, b.safetyStatusHidden]).sort(), [[false, "normal", undefined], [true, null, true]]);
+  });
+
+  it("an off-app case: an administrator who is the Buddy, or who travels with that Buddy, reads nothing of it, whatever a colleague decides", async () => {
+    const own = book(adminProfile), alsoTheirs = book(adminProfile), city = randomUUID(), caseOf = () => rows<Row>(`SELECT * FROM public.rent_buddy_policy_flags WHERE flagged_user_id='${adminBuddy}' AND category='off_app_solicitation'`);
+    const wrote = (at: string, n: number) => exec(`INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,metadata) SELECT '${at}','${adminBuddy}','off_app_solicitation_warning','{"excerpt":"write to my whatsapp","visibility":"admin_only"}' FROM generate_series(1,${n});`);
+    // `stranger` is an administrator here, and the traveller of the second booking.
+    exec(`SET LOCAL session_replication_role = replica; UPDATE public.profiles SET role='admin' WHERE id='${stranger}'; UPDATE public.rent_buddy_bookings SET traveler_id='${stranger}' WHERE id='${alsoTheirs}';
+      INSERT INTO public.rent_buddy_city_rollouts(id,city,status) VALUES('${city}','Testville','disabled');`, { single: true });
+    try {
+      const views = async () => [await everything(adminBuddy, own, city), await everything(stranger, own, city), await everything(adminA, own, city)] as const;
+      // The compass dashboard counts every notice of the platform, without a person, a booking or a word.
+      const theirs = (a: Map<string, string>, b: Map<string, string>) => changed(a, b).filter((k) => k !== "/admin/compass/dashboard");
+      const before = await views();
+      wrote(own, 2); wrote(alsoTheirs, 1);
+      const hit = { buddyUserId: adminBuddy, bookingId: own, messageId: randomUUID(), excerpt: "write to my whatsapp", offenceCount: 3 };
+      await alertOffAppCase(bridge.client, log, hit);
+      const [opened] = caseOf();
+      const told = rows<Row>(`SELECT user_id FROM public.notifications WHERE source_type='rent_buddy_policy_flag' AND source_id='${opened!.id}' ORDER BY 1`).map((n) => n.user_id);
+      assert.deepEqual([told.includes(adminA), told.includes(adminB), told.includes(adminBuddy), told.includes(stranger), errors.filter((m) => /off-app/.test(m))], [true, true, false, false, []]);
+      const opens = await views();
+      assert.deepEqual([theirs(before[0], opens[0]), theirs(before[1], opens[1])], [[], []], "open");
+      const seen = changed(before[2], opens[2]);
+      for (const path of ["/rent-a-buddy/admin/safety/flags", "/rent-a-buddy/admin/marketplace/analytics", "/admin/notification-delivery-attempts", `/admin/rent-buddy/rollout/cities/${city}/metrics`]) assert.ok(seen.includes(path), `a colleague reads it in ${path}; changed: ${seen}`);
+      for (const [action, status] of [["escalate", "escalated"], ["dismiss", "dismissed"]]) {
+        for (const who of [adminBuddy, stranger]) assert.equal((await call(who, "POST", `/api/rent-a-buddy/admin/safety/flags/${opened!.id}/${action}`)).status, 404);
+        assert.equal((await call(adminA, "POST", `/api/rent-a-buddy/admin/safety/flags/${opened!.id}/${action}`, { notes: "synthetic" })).status, 200);
+        const decided = await views();
+        assert.deepEqual([theirs(before[0], decided[0]), theirs(before[1], decided[1])], [[], []], status);
+        assert.ok(changed(opens[2], decided[2]).includes(`/rent-a-buddy/admin/safety/flags?status=${status}`));
+      }
+      // Who the administrator is cannot be compared with the bookings: the list fails, and does not show the case.
+      const unread = await withFault((q: any) => (q.method === "GET" && q.target === "buddy_booking_events" && /actor_user_id/.test(q.params.get("select") ?? "") ? { status: 500, body: { code: "57014", message: "canceling statement" } } : null),
+        () => call(stranger, "GET", "/api/rent-a-buddy/admin/safety/flags?status=dismissed"));
+      assert.equal(unread.status, 500);
+    } finally {
+      exec(`DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_policy_flag'); DELETE FROM public.notifications WHERE source_type='rent_buddy_policy_flag';
+        DELETE FROM public.rent_buddy_policy_flags WHERE flagged_user_id='${adminBuddy}'; DELETE FROM public.rent_buddy_city_rollouts WHERE id='${city}';
+        SET LOCAL session_replication_role = replica; UPDATE public.profiles SET role='user' WHERE id='${stranger}'; UPDATE public.rent_buddy_bookings SET traveler_id='${traveler}' WHERE id='${alsoTheirs}';`, { single: true });
+    }
   });
 
   it("nothing they can read says that a colleague handled a report about them, who it was, or what was noted", async () => {
@@ -1038,6 +1083,48 @@ describe("the notice to administrators", { skip }, () => {
     } finally { set(`UPDATE public.profiles SET role='user' WHERE id='${stranger}'; UPDATE public.profiles SET account_status='active' WHERE id IN ('${adminA}','${adminB}','${adminBuddy}')`); }
     await pass(4 * 901_000);
     assert.equal(who().filter((w) => w !== stranger).length, 3);
+  });
+
+  it("an alert that is stored late carries the time it was raised, not the time of storing", async () => {
+    const pressedFrom = Date.now();
+    const outcome = await withFault(failing("POST", "rent_buddy_safety_events"), () =>
+      storeSafetyAlert(bridge.client, log, { booking_id: booking, actor_user_id: traveler, target_user_id: buddy, event_type: "feel_unsafe", metadata: {} }));
+    const pressedUntil = Date.now();
+    assert.deepEqual([outcome, events().length], ["kept", 0]);
+    await new Promise((r) => setTimeout(r, 1_500));
+    const storedFrom = Date.now();
+    await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+    assert.equal(events().length, 1);
+    const raised = new Date(events()[0]!.created_at).getTime();
+    assert.ok(raised >= pressedFrom && raised <= pressedUntil, `raised ${raised - pressedFrom} ms after the press, stored ${storedFrom - pressedFrom} ms after it`);
+  });
+
+  for (const [name, waitMs, outcome] of [["after the wait for it has ended", 300, "kept"], ["while it is still waited for", 10_000, "stored"]] as const) {
+    it(`a first attempt that is only slow and arrives ${name} also carries the time it was raised`, async () => {
+      const pressedFrom = Date.now();
+      const stored = storeSafetyAlert(slowInsert("rent_buddy_safety_events", 1_500), log, { booking_id: booking, actor_user_id: traveler, target_user_id: buddy, event_type: "feel_unsafe", metadata: {} }, waitMs);
+      const pressedUntil = Date.now();
+      assert.equal(await stored, outcome);
+      const [alert] = await until(() => events(), (e) => e.length > 0);
+      const raised = new Date(alert!.created_at).getTime();
+      assert.ok(Date.now() - pressedFrom >= 1_500, "it arrived late");
+      assert.ok(raised >= pressedFrom && raised <= pressedUntil, `raised ${raised - pressedFrom} ms after the press`);
+      // Tried again from memory, it is the same alert with the same time.
+      await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+      assert.deepEqual(events().map((e) => [e.id, e.created_at]), [[alert!.id, alert!.created_at]]);
+    });
+  }
+
+  it("an alert that is refused only after a long wait is stored later with the time before that wait", async () => {
+    const pressedFrom = Date.now();
+    const stored = withFault(failing("POST", "rent_buddy_safety_events"), () =>
+      storeSafetyAlert(slowInsert("rent_buddy_safety_events", 1_200), log, { booking_id: booking, actor_user_id: traveler, event_type: "feel_unsafe", metadata: {} }, 10_000));
+    const pressedUntil = Date.now();
+    assert.deepEqual([await stored, events().length], ["kept", 0]);
+    assert.ok(Date.now() - pressedFrom >= 1_200, "it was waited for");
+    await repeatUntoldAlerts(bridge.client, Date.now() + 11_000, log);
+    const raised = new Date(events()[0]!.created_at).getTime();
+    assert.ok(raised >= pressedFrom && raised <= pressedUntil, `raised ${raised - pressedFrom} ms after the press`);
   });
 
   it("a kept alert whose booking is gone is given up, loudly and once", async () => {

@@ -113,6 +113,14 @@ All booking notes and traveler messages are scanned against `POLICY_RULES` which
 ### Off-app solicitation detection
 Patterns like `off-app`, `pay outside`, `venmo me`, `PayPal me` are matched by the `off_app_payment` rule. Matches create a `rent_buddy_policy_flags` row for admin review. Severe matches (high/critical) block the booking immediately.
 
+In the chat of a booking the same kind of words ("pay me directly", "my whatsapp", …) are watched when the **Buddy** writes them. The message is sent as it is, and a warning that only administrators can read is recorded. With the third such message (`OFF_APP_ALERT_THRESHOLD`, default 3; all bookings of the Buddy count together) the administrators are alerted and one of them decides (owner, 2026-12-19). The server suspends nobody:
+- one open case for the Buddy in the safety queue (`rent_buddy_policy_flags`, category `off_app_solicitation`), and one notice for each active administrator. It is a normal notice: quiet hours and a switched-off push hold;
+- the case shows the Buddy, the bookings, the number and the last 20 messages. Later messages are counted in it and alert nobody again;
+- an administrator dismisses, confirms or escalates the case, and can suspend the Buddy. After a case was closed, the Buddy's next such message opens a new one and alerts again;
+- the Buddy and the traveller are told nothing. An administrator who is that Buddy, or who is on a booking with such a message, is not told and does not see the case.
+
+Until that day the server suspended the Buddy with the third message. Those Buddies were left as they are. To find them: Buddy Profiles, filter "suspended", "Admin: under_review" (a suspension by an administrator says "Admin: disabled"), or the booking events `buddy_auto_suspended`. "Reactivate" is in the profile's detail sheet.
+
 ### Nightlife safety
 Nightlife bookings require:
 1. Buddy category approval (`category_approvals.nightlife = true`)

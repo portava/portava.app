@@ -15,7 +15,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds } from "../lib/adminOwnCases.js";
+import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
@@ -859,7 +859,7 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   const [reviewsRes, flagsRes, disputesRes, checkinsRes] = cityBookingIds.length > 0
     ? await Promise.all([
         admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_policy_flags").select("id, status").in("booking_id", othersHere),
+        withoutOwnOffAppCases(req, admin.sc, admin.userId, admin.sc.from("rent_buddy_policy_flags").select("id, status, category").in("booking_id", othersHere)),
         admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", othersHere),
         onlyByItsPeople(admin.sc.from("rent_buddy_safety_checkins").select(CHECKIN_WITH_PARTIES).in("booking_id", othersHere)),
       ])
@@ -893,7 +893,7 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     cancelRateUnder20:     realBookings.length > 0
       ? (cancelledReal.length / realBookings.length) < 0.20
       : true,
-    noOpenCriticalFlags:   ownHere.length === 0 && !flagsRes.error && (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
+    noOpenCriticalFlags:   ownHere.length === 0 && !flagsRes.error && !(flagsRes as any).leftOut && (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
     noOpenDisputes:        ownHere.length === 0 && !disputesRes.error && (disputesRes.data ?? []).filter((f: any) => f.status === "open").length === 0 && openSafetyReports === 0, // also support reports and safety events; null (unreadable) is not 0, and reports left out because the administrator is on the booking are not "none"
     repeatRateAbove10:     repeatRate >= 0.1,
   };

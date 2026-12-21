@@ -1368,3 +1368,7 @@ TEMPLATES.push(buddyAbortTemplate); TEMPLATE_MAP.set(buddyAbortTemplate.eventTyp
 // Owner, 2026-12-18 (safety reports are confidential): tells an administrator that an alert waits, and nothing about it. Appended to preserve all existing template indexes.
 const buddySafetyAlertTemplate = tpl({ eventType: 'rent_buddy.safety_alert_open', category: 'admin', defaultPriority: 'urgent', defaultChannels: ['in_app', 'push'], title: () => 'Safety alert', body: () => 'A Buddy safety alert is open.', actionUrl: () => '/(rent-a-buddy)/admin/safety-alerts' });
 TEMPLATES.push(buddySafetyAlertTemplate); TEMPLATE_MAP.set(buddySafetyAlertTemplate.eventType, buddySafetyAlertTemplate);
+
+// Owner, 2026-12-19: a Buddy who keeps writing words like "my whatsapp" is an administrator's decision. Not an emergency: category `rent_buddy` and not `admin`, `important` and not `urgent`, so quiet hours and a switched-off push hold. Names nobody. Appended to preserve all existing template indexes.
+const offAppCaseTemplate = tpl({ eventType: 'rent_buddy.off_app_case_open', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'A Buddy to review', body: ({ count }) => `${count ?? 'Several'} messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags.`, actionUrl: () => '/(rent-a-buddy)/admin/flags' });
+TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventType, offAppCaseTemplate);

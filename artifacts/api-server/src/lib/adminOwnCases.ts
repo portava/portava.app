@@ -16,6 +16,7 @@
  */
 import { activeAdministrators } from "./activeAdministrators.js";
 import { everyRow, inChunks, unique, chunksOf, UnreadableError } from "./boundedReads.js";
+import { OFF_APP_CASE, OFF_APP_WARNING } from "./rentBuddyOffAppCases.js";
 import { sendError } from "./http.js";
 import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js";
 
@@ -39,7 +40,8 @@ async function bookingsOf(sc: any, userId: string): Promise<{ bookings: Row[]; p
   return { profiles, bookings: [...new Map(theirs.map((b) => [b.id, b])).values()] };
 }
 
-export interface OwnCases { adminId: string; bookings: string[] }
+/** `rows`: ids of cases that are theirs although their booking is not the one the row names. */
+export interface OwnCases { adminId: string; bookings: string[]; rows: string[] }
 
 // Keep each projection visible to the production schema scanner.
 function bookingCases(sc: any, table: string) {
@@ -52,14 +54,45 @@ function bookingCases(sc: any, table: string) {
   }
 }
 
+/**
+ * The off-app cases (lib/rentBuddyOffAppCases.ts) with a message from one of these
+ * bookings. A case names the booking it was opened on, and counts and quotes the
+ * Buddy's messages on every other booking too.
+ */
+async function offAppCasesWith(sc: any, bookings: string[]): Promise<string[]> {
+  const buddies = unique((await inChunks("the off-app messages on the administrator's bookings", bookings, (chunk) =>
+    sc.from("buddy_booking_events").select("id, actor_user_id").eq("event", OFF_APP_WARNING).in("booking_id", chunk))).map((w) => w.actor_user_id));
+  return (await inChunks("the off-app cases", buddies, (chunk) =>
+    sc.from("rent_buddy_policy_flags").select("id").eq("category", OFF_APP_CASE).in("flagged_user_id", chunk))).map((f) => f.id as string);
+}
+
+/**
+ * For a number of flags: the rows of `flags` (with `id` and `category`) without the
+ * off-app cases that are this administrator's. When that cannot be read, without
+ * any off-app case: each may be theirs. `leftOut`: there is one that is not among
+ * the rows, in whatever state, so "none is open" is not this administrator's to be
+ * told. It is for a check that must not pass then, and not for the answer itself.
+ */
+export async function withoutOwnOffAppCases(req: any, sc: any, adminId: string, flags: PromiseLike<any>): Promise<any> {
+  const read = await flags;
+  if (read.error || !(read.data ?? []).some((f: any) => f.category === OFF_APP_CASE)) return read;
+  let own: string[] | null = null;
+  try { own = await offAppCasesWith(sc, (await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string)); } catch (err) {
+    req.log?.error?.({ err, adminId }, "administrator's own off-app cases could not be read: no off-app case is counted");
+  }
+  const data = read.data.filter((f: any) => f.category !== OFF_APP_CASE || (own !== null && !own.includes(f.id)));
+  return { ...read, data, leftOut: data.length < read.data.length };
+}
+
 /** What `leaveOutOwnCases` needs for `table`, which has a `booking_id`. */
 export async function readOwnCases(sc: any, adminId: string, table: string): Promise<OwnCases> {
   let bookings = (await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string);
-  if (bookings.length > MOST) {
+  const rows = table === "rent_buddy_policy_flags" ? await offAppCasesWith(sc, bookings) : [];
+  if (bookings.length + rows.length > MOST) {
     bookings = unique((await inChunks(table, bookings, (chunk) => bookingCases(sc, table).in("booking_id", chunk))).map((r) => r.booking_id));
-    if (bookings.length > MOST) throw new UnreadableError(table, `${bookings.length} of the administrator's own bookings have rows here: too many to leave out`);
+    if (bookings.length + rows.length > MOST) throw new UnreadableError(table, `${bookings.length + rows.length} of the administrator's own bookings have rows here: too many to leave out`);
   }
-  return { adminId, bookings };
+  return { adminId, bookings, rows };
 }
 
 /** Adds to a read: not on a booking of this administrator, and not with them in one of the `people` columns. */
@@ -67,10 +100,10 @@ export function leaveOutOwnCases<Q>(query: Q, own: OwnCases, people: readonly st
   let q = query as any;
   for (const column of people) q = q.or(`${column}.is.null,${column}.neq.${own.adminId}`); // NULL <> x is not true
   if (own.bookings.length) q = q.or(`booking_id.is.null,booking_id.not.in.(${own.bookings.join(",")})`);
-  return q;
+  return leaveOutIds(q, own.rows);
 }
 export function isOwnCase(row: Row, own: OwnCases, people: readonly string[]): boolean {
-  return own.bookings.includes(row.booking_id) || people.some((column) => row[column] === own.adminId);
+  return own.bookings.includes(row.booking_id) || own.rows.includes(row.id) || people.some((column) => row[column] === own.adminId);
 }
 
 /** For a list that left out the administrator's own cases: not awaited, never throws. `narrow` picks the rows the list is about. */
@@ -338,15 +371,21 @@ export async function refusedAsOwnReport(req: any, res: any, sc: any, adminId: s
 
 /**
  * For the list of sent notices: leaves out those that told colleagues about an
- * alert on one of this administrator's own bookings. Null after it answered that
- * this could not be read.
+ * alert on one of this administrator's own bookings, or about an off-app case that
+ * is theirs. Null after it answered that this could not be read.
  */
 export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, adminId: string, query: Q, page: Page, narrow: (query: any) => any): Promise<{ query: Q } | null> {
   try {
     const { bookings } = await readOwnCases(sc, adminId, "rent_buddy_safety_events");
     const alerts = await inChunks("the alerts on the administrator's bookings", bookings, (chunk) => sc.from("rent_buddy_safety_events").select("id").in("booking_id", chunk));
-    const notices = unique((await inChunks("the notices about these alerts", alerts.map((a) => a.id), (chunk) =>
-      sc.from("notifications").select("id").eq("source_type", "rent_buddy_safety_event").in("source_id", chunk))).map((n) => n.id));
+    const flags = await readOwnCases(sc, adminId, "rent_buddy_policy_flags");
+    const cases = [...flags.rows, ...(await Promise.all([
+      everyRow("the off-app cases about the administrator", () => sc.from("rent_buddy_policy_flags").select("id").eq("category", OFF_APP_CASE).eq("flagged_user_id", adminId)),
+      inChunks("the off-app cases on the administrator's bookings", flags.bookings, (chunk) => sc.from("rent_buddy_policy_flags").select("id").eq("category", OFF_APP_CASE).in("booking_id", chunk)),
+    ])).flat().map((f) => f.id)];
+    const noticesAbout = async (source: string, ids: string[]) => (await inChunks("the notices about these cases", unique(ids), (chunk) =>
+      sc.from("notifications").select("id").eq("source_type", source).in("source_id", chunk))).map((n) => n.id);
+    const notices = unique([...await noticesAbout("rent_buddy_safety_event", alerts.map((a) => a.id)), ...await noticesAbout("rent_buddy_policy_flag", cases)]);
     if (notices.length > MOST) { // every alert has one for each administrator
       const out = new Set(notices);
       const answer = await readInParts(() => query, page, (row) => out.has(row.notification_id));

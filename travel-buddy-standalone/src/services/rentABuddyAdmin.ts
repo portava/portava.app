@@ -97,7 +97,7 @@ export interface AdminPolicyFlag {
   category: string;
   severity: 'critical' | 'high' | 'medium' | 'low';
   matchedTextExcerpt: string | null;
-  status: 'open' | 'resolved' | 'dismissed';
+  status: 'open' | 'reviewing' | 'escalated' | 'resolved' | 'dismissed'; offApp?: OffAppDetails;
   adminNotes: string | null;
   resolvedAt: string | null;
   createdAt: string;
@@ -195,8 +195,8 @@ export async function listAdminFlags(
   const res = await adminGet<{ flags: AdminPolicyFlag[]; total: number }>(
     `/api/rent-a-buddy/admin/safety/flags?status=${status}&page=${page}`,
   );
-  if (!res.ok && res.error === 'forbidden') throw new Error('forbidden');
-  return res.ok && res.data ? res.data : { flags: [], total: 0 };
+  if (!res.ok || !Array.isArray(res.data?.flags)) throw new Error(!res.ok && res.error === 'forbidden' ? 'forbidden' : 'unreadable'); // never an empty queue
+  return res.data;
 }
 
 export async function confirmFlag(
@@ -488,4 +488,16 @@ export async function countSafetyAlerts(): Promise<AdminApiResult<SafetyAlertCou
 export function actOnSafetyAlert(id: string, action: 'take' | 'release' | 'resolve' | 'reopen', note?: string) {
   return adminPatch<{ ok: true; event_status: SafetyAlertStatus }>(
     `/api/rent-a-buddy/admin/safety/events/${id}`, { action, ...(note ? { note } : {}) });
+}
+
+/** With a flag of category `off_app_solicitation`: the Buddy and their messages. Null is "could not be read", never none. */
+export interface OffAppDetails {
+  buddy: { id: string; name: string | null; city: string | null; status: string; adminStatus: string } | null;
+  count: number | null;
+  messages: Array<{ bookingId: string; excerpt: string | null; at: string }> | null;
+}
+
+export async function suspendBuddy(buddyId: string, reason?: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/suspend`, { reason: reason ?? null });
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }

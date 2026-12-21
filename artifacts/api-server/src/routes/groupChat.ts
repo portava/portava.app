@@ -16,7 +16,7 @@
 
 import { Router } from 'express';
 import { decoratePlatformReads } from '../services/telegraph/platformReadDecorations.js';
-import { getServiceClient } from '../lib/supabase.js';
+import { getServiceClient } from '../lib/supabase.js'; import { checkForOffAppWords } from './messaging.js';
 import { requireUser, sendError, isAcceptedTripMember, requireTripMember } from '../lib/http';
 import { isUuid } from '../lib/followDecisions'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import { syncTripChatMembers, syncCircleChatMembers } from '../lib/chatSync';
@@ -536,7 +536,7 @@ router.patch('/messages/:messageId', asyncHandler(async (req, res) => {
     deleted: false,
     editedAt: now,
   });
-
+  checkForOffAppWords(req.log, { threadId: m.thread_id, messageId, senderId: user.id, body: newBody, edited: true }); // the same check as on the edit route in routes/messaging.ts
   void publishMessageMutation(sc, m.thread_id, { type:'message.updated', payload:{messageId,editedAt:now} });
 
   await markTranslationsPending(sc, messageId);
