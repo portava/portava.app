@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
@@ -21,7 +22,10 @@ export default function Communities() {
   return userId && isEnabled("roam_v2_for_you_enabled") ? (
     <Directory key={userId} />
   ) : (
-    <Text>Community follows are unavailable.</Text>
+    <View style={{ padding: 18 }}>
+      <Stack.Screen options={mediaReturnHeader("Community follows")} />
+      <Text>Community follows are unavailable.</Text>
+    </View>
   );
 }
 
@@ -112,7 +116,7 @@ function Directory() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
       <Stack.Screen
-        options={{ title: selected ? selected.name : "Community follows" }}
+        options={mediaReturnHeader(selected ? selected.name : "Community follows")}
       />
       {selected && (
         <Button

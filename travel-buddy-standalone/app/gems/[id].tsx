@@ -260,7 +260,9 @@ function GemDetailForViewer() {
   const [sharing,         setSharing]         = useState(false);
   const [builderVisible,  setBuilderVisible]  = useState(false);
   const [pickerVisible,   setPickerVisible]   = useState(false); const [planPickerVisible, setPlanPickerVisible] = useState(false); // TM-social PLAT-F37: the trip PLAN (POST /hidden-gems/:id/plan); pickerVisible is the trip WISHLIST
-  const [canonicalPlace,  setCanonicalPlace]  = useState<CanonicalPlace | null>(null);
+  const [destination, setDestination] = useState<{ gemId: string; place: CanonicalPlace } | null>(null);
+  const canonicalPlace = destination && destination.gemId === gem?.id && destination.place.id === gem.canonicalPlaceId
+    ? destination.place : null;
 
   // §16.3 — after a structured contribution the backend re-derives the gem's
   // (still community-derived, not flipped) state + confidence. Hold an optional
@@ -281,16 +283,15 @@ function GemDetailForViewer() {
   // gem carries a canonicalPlaceId.  Failures are silent — falls back to
   // user-entered description/category only.
   useEffect(() => {
-    if (!gem?.canonicalPlaceId) {
-      setCanonicalPlace(null);
-      return;
-    }
+    setDestination(null);
+    if (!gem?.canonicalPlaceId) return;
+    const { id: gemId, canonicalPlaceId } = gem;
     let cancelled = false;
-    getCanonicalPlace(gem.canonicalPlaceId).then((place) => {
-      if (!cancelled) setCanonicalPlace(place);
-    });
+    void getCanonicalPlace(canonicalPlaceId).then(place => {
+      if (!cancelled && place?.id === canonicalPlaceId) setDestination({ gemId, place });
+    }).catch(() => { /* Keep the gem description when place details are unavailable. */ });
     return () => { cancelled = true; };
-  }, [gem?.canonicalPlaceId]);
+  }, [gem?.id, gem?.canonicalPlaceId]);
 
   const gemPickerPayload: AddToTripPayload | null = gem ? {
     id:       gem.id,
@@ -585,15 +586,18 @@ function GemDetailForViewer() {
           <WorthItVoteRow entityId={gem.id} entityType="gem" />
         </View>
 
-        {/* Reviews */}
-        <View style={[styles.section, { backgroundColor: '#fff', borderRadius: 16, marginHorizontal: 16, marginBottom: 20, padding: 16 }]}>
-          <ReviewsSection
-            entityType="place"
-            entityId={gem.id}
-            entityName={gem.name}
-            canReview={isAuthed}
-          />
-        </View>
+        {/* Reviews belong to the linked place. Gem voting is independent. */}
+        {canonicalPlace ? (
+          <View style={[styles.section, { backgroundColor: '#fff', borderRadius: 16, marginHorizontal: 16, marginBottom: 20, padding: 16 }]}>
+            <ReviewsSection
+              entityType="place"
+              key={canonicalPlace.id}
+              entityId={canonicalPlace.id}
+              entityName={canonicalPlace.name}
+              canReview={isAuthed}
+            />
+          </View>
+        ) : null}
 
         {/* Action bar */}
         <View style={styles.actionBar}>

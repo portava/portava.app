@@ -1,3 +1,4 @@
+import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
 import { Stack } from 'expo-router';
 import { color } from '../../src/theme/tokens';
 
@@ -8,6 +9,8 @@ export default function PlaceLayout() {
         headerStyle: { backgroundColor: color.paperRaised },
         headerTintColor: color.ink,
         headerShadowVisible: false,
+        headerBackVisible: false,
+        headerLeft: () => <RouteBackButton fallback="/(tabs)/discovery" />,
       }}
     />
   );

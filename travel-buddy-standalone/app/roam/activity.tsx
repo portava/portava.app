@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
@@ -27,7 +28,10 @@ export default function Activity() {
   return userId && isEnabled("roam_activity_enabled") ? (
     <Inbox key={userId} />
   ) : (
-    <Text>Roam activity is unavailable.</Text>
+    <View style={{ padding: 18 }}>
+      <Stack.Screen options={mediaReturnHeader("Roam activity")} />
+      <Text>Roam activity is unavailable.</Text>
+    </View>
   );
 }
 
@@ -97,7 +101,7 @@ function Inbox() {
   );
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
-      <Stack.Screen options={{ title: "Roam activity" }} />
+      <Stack.Screen options={mediaReturnHeader("Roam activity")} />
       <Pressable accessibilityRole="button" onPress={() => router.push("/roam/calendar" as never)}>
         <Text>Open Roam calendar</Text>
       </Pressable>

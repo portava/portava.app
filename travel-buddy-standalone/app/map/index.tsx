@@ -375,9 +375,11 @@ function savePayloadForObject(obj: MapObject): AddToTripPayload {
  * are byte-identical rather than two builders drifting apart.
  */
 async function shareMapObject(obj: MapObject): Promise<void> {
+  const path = obj.interaction?.detailRoute;
+  if (!path) return;
   try {
     await Share.share({
-      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(obj.interaction?.detailRoute ?? '')}`,
+      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(path)}`,
     });
   } catch {
     // Cancelled, or sharing unavailable — silent, exactly as the action row.

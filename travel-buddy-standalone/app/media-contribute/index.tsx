@@ -7,10 +7,11 @@
  * never projects.
  */
 import React, { useCallback } from 'react';
+import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { StatusBar } from 'expo-status-bar';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { color } from '../../src/theme/tokens.ts';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
@@ -45,9 +46,10 @@ export default function MediaContributeRoute() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar style="light" />
+      <RouteBackButton dark fallback="/(tabs)/media" />
       <View style={styles.body}>
         {typeof placeId === 'string' && placeId ? (
-          <MediaContributionScreen placeId={placeId} deviceGps={deviceGps} pickMedia={pick} onDone={() => router.back()} />
+          <MediaContributionScreen placeId={placeId} deviceGps={deviceGps} pickMedia={pick} onDone={() => returnToPreviousScreen('/(tabs)/media')} />
         ) : (
           <LensStateView status="error" title="No place to add to" message="Open a place first, then add your view of it." />
         )}

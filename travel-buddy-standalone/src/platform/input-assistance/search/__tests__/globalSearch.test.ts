@@ -369,3 +369,10 @@ test('a country suggestion with a missing or malformed code gets no code key (ne
     assert.equal(resolveRoute(c), '/destination/singapore?kind=country&country=Singapore');
   }
 });
+
+test('a plan without a supplied destination opens its trip plan', () => {
+  const [row] = allRows(mapSuggestionsToGroups([
+    sug({ label: 'Sky trip', entityType: 'plan', entityId: 'trip-1' }),
+  ], 'sky'));
+  assert.equal(resolveRoute(row), '/plan/trip-1');
+});
