@@ -77,3 +77,13 @@ The [Android emulator](https://github.com/portava/portava.app/actions/runs/50735
 The [API run](https://github.com/portava/portava.app/actions/runs/50736556039/job/156562337390) passed 46,496 of 46,502 tests. Follow-up changes register the existing service-client checks for migrations 4362, 4402 and 4403 under the messaging and trust flags, document the fail-closed Buddy chat lookup, require the full deletion verdict, model the safety claim renewal, and correct the clock and timer setup. Local reruns passed the affected tests, including the 95 capability and flag checks. The static security runner does not certify the live authorization contract.
 
 Two concurrent database runs disagreed about the long-path purge case. The fixture now uses an asset-specific thumbnail key, preserving the multi-byte length check. The Circle lost-reply case now advances the retry worker beyond the initial claim's lease and requires a single dispatch row before checking the push. Both changes need hosted confirmation.
+
+## Verification at 02ba40a95
+
+[GitHub CI](https://github.com/portava/portava.app/actions/runs/50744031660) passed mobile and 46,507 of 46,508 API tests. The single API failure and the static failure both identified moved documentation references. After updating them, all 59 local citation tests passed. The [capture and withdrawal rehearsal](https://github.com/portava/portava.app/actions/runs/50744031527) passed again.
+
+Database groups 2 and 3 passed on both the branch and PR runs, including the long-path purge and Circle retry. Group 1 passed 1,041 database tests before the separate erasure suite failed during setup. The three suites that require empty fixtures now share an empty database in the job's verified PostgreSQL container. They passed 15, 25 and 17 tests in sequence locally. The setup and registration tests passed 280 cases.
+
+Group 4 had previously stopped immediately before the deliberately delayed off-app case insert. A focused reproduction timed out after four seconds before the fix. The case writer now respects the existing alert deadline and leaves late writes for recovery. The focused test and 133 adjacent checks passed locally. A separate 30-second test deadline prevents this scenario from consuming another entire CI job.
+
+[Android](https://github.com/portava/portava.app/actions/runs/50744031612) confirmed a disconnect after 6,078,464 bytes of 10,542,000. The storage listing did not prove absence. The follow-up verifier lists the dedicated test bucket without a search filter and requires all three confirmed uploads before it accepts absence.
