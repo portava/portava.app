@@ -268,7 +268,7 @@ before(async () => {
   base = `http://127.0.0.1:${addr.port}`;
 });
 
-after(() => new Promise<void>((r) => server.close(r)));
+after(() => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())));
 
 // Always clean up the test fetch slot after each test that sets it
 afterEach(() => _setTestFetch(null));
@@ -993,7 +993,7 @@ describe("POST /api/me/devices — independent installations", () => {
     cleanupBase = `http://127.0.0.1:${addr.port}`;
   });
 
-  after(() => new Promise<void>((r) => cleanupSrv.close(r)));
+  after(() => new Promise<void>((resolve, reject) => cleanupSrv.close(err => err ? reject(err) : resolve())));
 
   function reqTo(
     method: string,

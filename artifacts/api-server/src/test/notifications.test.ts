@@ -286,7 +286,7 @@ before(async () => {
   base = `http://127.0.0.1:${addr.port}`;
 });
 
-after(() => new Promise<void>((r) => server.close(r)));
+after(() => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Privacy Guard: GPS coordinate stripping
@@ -451,7 +451,7 @@ describe("NotificationPreferenceService — quiet hours", () => {
       quietStart: "00:00", // start at midnight
       quietEnd:   "00:00", // start == end: the whole day (the end bound is exclusive, so "23:59" left the last minute of every day un-quiet)
       messagePreviews: true,
-      locationPreviews: false,
+      locationPreviews: false, timezone: null,
     };
     const channels = svc.filterChannels(['in_app', 'push'], prefs, undefined, 'normal');
     assert.ok(channels.includes('in_app'),  'in_app should pass');
@@ -471,7 +471,7 @@ describe("NotificationPreferenceService — quiet hours", () => {
       quietStart: "00:00",
       quietEnd:   "00:00",
       messagePreviews: true,
-      locationPreviews: false,
+      locationPreviews: false, timezone: null,
     };
     const channels = svc.filterChannels(['in_app', 'push'], prefs, undefined, 'urgent');
     assert.ok(channels.includes('push'), 'urgent push should bypass quiet hours via safety override');
@@ -495,7 +495,7 @@ describe("NotificationPreferenceService — safety override", () => {
       quietStart: "22:00",
       quietEnd:   "08:00",
       messagePreviews: true,
-      locationPreviews: false,
+      locationPreviews: false, timezone: null,
     };
     const channels = svc.filterChannels(['in_app', 'push'], prefs, undefined, 'urgent');
     assert.ok(channels.includes('push'), 'safety override should allow urgent push');
@@ -514,7 +514,7 @@ describe("NotificationPreferenceService — safety override", () => {
       quietStart: "22:00",
       quietEnd:   "08:00",
       messagePreviews: true,
-      locationPreviews: false,
+      locationPreviews: false, timezone: null,
     };
     const channels = svc.filterChannels(['in_app', 'push'], prefs, undefined, 'normal');
     assert.ok(!channels.includes('push'), 'push should be blocked when off and not urgent');
@@ -530,7 +530,7 @@ describe("NotificationPreferenceService — category preferences", () => {
     const prefs = {
       userId: USER_ID, pushEnabled: true, emailEnabled: false, inAppEnabled: true,
       digestsEnabled: false, safetyOverride: true, quietHoursEnabled: false,
-      quietStart: "22:00", quietEnd: "08:00", messagePreviews: true, locationPreviews: false,
+      quietStart: "22:00", quietEnd: "08:00", messagePreviews: true, locationPreviews: false, timezone: null,
     };
     const catPref = { category: 'pulse' as const, inAppEnabled: true, pushEnabled: false, emailEnabled: false, digestEnabled: false };
     const channels = svc.filterChannels(['in_app', 'push'], prefs, catPref, 'normal');

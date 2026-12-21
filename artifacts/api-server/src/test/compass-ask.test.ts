@@ -16,6 +16,7 @@
 
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { createServer, type Server } from "node:http";
 import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
@@ -207,7 +208,7 @@ async function ask(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   });
-  return { status: r.status, body: await r.json() };
+  return { status: r.status, body: jsonObject(await r.json()) };
 }
 
 // ── A. Conversation persistence round-trip ────────────────────────────────────
@@ -215,7 +216,7 @@ async function ask(
 describe("A. Conversation persistence", () => {
   it("returns a conversationId when none is supplied", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeOpenAIMock({
       message:      "Barcelona has great tapas bars in El Born.",
       payload:      null,
@@ -241,14 +242,14 @@ describe("A. Conversation persistence", () => {
         { id: MSG_ID_2, conversation_id: CONV_ID, role: "assistant", content: "Try A Brasileira in Chiado.",    created_at: new Date(Date.now() - 1000).toISOString() },
       ],
     });
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
-    let capturedMessages: any[] | null = null;
+    const capture: { messages?: { role: string; content: unknown }[] } = {};
     _setTestOpenAI({
       chat: {
         completions: {
           create: async (opts: any) => {
-            capturedMessages = opts.messages;
+            capture.messages = opts.messages;
             return {
               choices: [{
                 message: {
@@ -267,11 +268,11 @@ describe("A. Conversation persistence", () => {
     assert.equal(body.conversationId, CONV_ID, "should return same conversationId");
 
     // Verify prior exchange was passed to the model
-    assert.ok(Array.isArray(capturedMessages), "messages should be captured");
-    const roles = capturedMessages!.map((m: any) => m.role);
+    assert.ok(Array.isArray(capture.messages), "messages should be captured");
+    const roles = capture.messages.map((m) => m.role);
     assert.ok(roles.includes("system"), "should include system prompt");
     // Prior user and assistant messages should be in the array
-    const contents = capturedMessages!.map((m: any) => m.content).join(" ");
+    const contents = capture.messages.map((m) => m.content).join(" ");
     assert.ok(contents.includes("Best cafés in Lisbon"), "prior user message should be in history");
     assert.ok(contents.includes("A Brasileira"), "prior assistant message should be in history");
   });
@@ -361,14 +362,14 @@ describe("B. Multi-turn continuity", () => {
         { id: MSG_ID_2, conversation_id: CONV_ID, role: "assistant", content: priorAssistantContent,       created_at: new Date(Date.now() - 2000).toISOString() },
       ],
     });
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
-    let capturedMessages: any[] | null = null;
+    const capture: { messages?: { role: string; content: unknown }[] } = {};
     _setTestOpenAI({
       chat: {
         completions: {
           create: async (opts: any) => {
-            capturedMessages = opts.messages;
+            capture.messages = opts.messages;
             return {
               choices: [{
                 message: {
@@ -384,8 +385,8 @@ describe("B. Multi-turn continuity", () => {
 
     await ask({ prompt: "Which one is closer to the centre?", conversationId: CONV_ID });
 
-    assert.ok(capturedMessages !== null, "should have called the model");
-    const allContent = capturedMessages!.map((m: any) => m.content).join("\n");
+    assert.ok(Array.isArray(capture.messages), "should have called the model");
+    const allContent = capture.messages.map((m) => m.content).join("\n");
     // The prior assistant message (containing "Café Central") must be in context
     assert.ok(
       allContent.includes("Café Central") || allContent.includes("Central"),
@@ -445,7 +446,7 @@ describe("C. Classifier JSON contract", () => {
 describe("D. Action intent — Phase 4 tool loop, propose-never-execute", () => {
   it("routes action prompts through the tool loop; add_to_trip never writes and unauthorized trips yield no proposal", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     // Classifier says "action"; main LLM requests the add_to_trip tool, then
     // answers honestly after seeing the tool's authorization error.
@@ -511,7 +512,7 @@ describe("E. Honest fallback copy", () => {
 
   it("returns 'temporarily unavailable' message when OpenAI fails — not canned recommendations", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeOpenAIErrorMock() as any);
 
     const { status, body } = await ask({ prompt: "What should I do in Tokyo?" });
@@ -534,7 +535,7 @@ describe("E. Honest fallback copy", () => {
 describe("F. Feature-flag fallback", () => {
   it("returns honest unavailable message when COMPASS_ENABLED=false — no fake picks", async () => {
     const client = makeClient({ compassEnabled: false });
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     // OpenAI should not be called at all
     let aiCalled = false;
     _setTestOpenAI({
@@ -566,7 +567,7 @@ describe("F. Feature-flag fallback", () => {
 describe("G. Low classifier confidence passthrough", () => {
   it("request succeeds and reaches the main LLM when classifier returns low confidence", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainLlmCalled = false;
     _setTestOpenAI({
@@ -646,7 +647,7 @@ function assistantInserts(client: any): any[] {
 describe("I. Summarise re-prompt empty content fallback", () => {
   it("returns the found-results fallback sentence when both forced-final and summarise re-prompt return empty content", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     // All main LLM calls (the tool-calling loop rounds AND the summarise
     // re-prompt) return null content so finalRaw stays "".
@@ -692,7 +693,7 @@ describe("I. Summarise re-prompt empty content fallback", () => {
 describe("H. SSE client disconnect mid-answer", () => {
   it("aborts the upstream model stream and persists no assistant message", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     const state: StreamMockState = { chunksYielded: 0, totalChunks: 200, finished: false };
     _setTestOpenAI(makeStreamingOpenAIMock(state) as any);
 
@@ -730,7 +731,7 @@ describe("H. SSE client disconnect mid-answer", () => {
 
   it("still persists the assistant message when the stream completes normally", async () => {
     const client = makeClient();
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     const state: StreamMockState = { chunksYielded: 0, totalChunks: 3, finished: false };
     _setTestOpenAI(makeStreamingOpenAIMock(state) as any);
 

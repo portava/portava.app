@@ -584,7 +584,7 @@ describe("G. /compass/ask tool loop", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeToolLoopOpenAI());
 
     const { status, body } = await post("/api/compass/ask", { prompt: "coffee in Cebu?" });
@@ -608,7 +608,7 @@ describe("G. /compass/ask tool loop", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeToolLoopOpenAI((opts, mainCalls) => {
       if (mainCalls === 2) {
         // Final answer declares one real and one invented place id.
@@ -655,7 +655,7 @@ describe("G. /compass/ask tool loop", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -689,7 +689,7 @@ describe("G. /compass/ask tool loop", () => {
 
     const { status, body } = await post("/api/compass/ask", { prompt: "coffee in Cebu?" });
     assert.equal(status, 200);
-    assert.ok(body.message && body.message.length > 0, "reply must be non-empty after summarise re-prompt");
+    assert.ok(typeof body.message === "string" && body.message.length > 0, "reply must be non-empty after summarise re-prompt");
     assert.ok(String(body.message).includes("Lantaw"), "summarise reply must reference tool results");
     assert.equal(mainCalls, 3, "three model calls: tool round, silent forced-final, summarise re-prompt");
   });
@@ -727,7 +727,7 @@ describe("G. /compass/ask tool loop", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -771,7 +771,7 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const finalJson = JSON.stringify({ message: "Try Lantaw Cafe in Busay.", payload: null, quickActions: [] });
     // Split the final content into several token-sized deltas.
@@ -844,7 +844,7 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -891,7 +891,7 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
       discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -951,7 +951,7 @@ describe("H. Proposal confirmation flow", () => {
     const pid = "12345678-1234-1234-1234-123456789abc";
     const db = seededDb(pid);
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const first = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(first.status, 201);
@@ -970,7 +970,7 @@ describe("H. Proposal confirmation flow", () => {
     const pid = "22345678-1234-1234-1234-123456789abc";
     const db = seededDb(pid);
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/decline`, { conversationId: CONV_ID });
     assert.equal(r.status, 200);
@@ -986,7 +986,7 @@ describe("H. Proposal confirmation flow", () => {
     const db = seededDb(pid);
     db.compass_conversations[0].user_id = BOB_ID; // conversation not owned by caller
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 404);
@@ -999,7 +999,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(); // 25h old
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 410, "expired confirm must return 410 Gone");
@@ -1013,7 +1013,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(); // a week old
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/decline`, { conversationId: CONV_ID });
     assert.equal(r.status, 410);
@@ -1026,7 +1026,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString(); // 23h old — within TTL
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 201);
@@ -1039,7 +1039,7 @@ describe("H. Proposal confirmation flow", () => {
     db.trip_members = []; // membership revoked since proposal was made
     db.trips[0].owner_id = "someone-else";
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 403);
