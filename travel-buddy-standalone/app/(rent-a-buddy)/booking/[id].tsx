@@ -300,7 +300,7 @@ function CancelModal({ visible, payer, onClose, onConfirm }: { visible: boolean;
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Cancel booking?</Text>
-          <Text style={modal.sub}>We also ask the payment provider to stop any payment that is still open. Until the provider confirms that, a payment that was already started may still go through. {payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. Money taken after you cancel is returned automatically. For money paid before, the traveler can ask for a refund in the app.'}</Text>
+          <Text style={modal.sub}>We also ask the payment provider to stop any payment that is still open. Until the provider confirms that, a payment that was already started may still go through. {payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
           <TextInput
             style={modal.input}
             value={reason}
@@ -544,7 +544,7 @@ function BookingForViewer() {
   const isActive = booking.status === 'in_progress';
   const isCompleted = booking.status === 'completed';
   const isCancellable = cancellable(booking);
-  const cancelledPayment = buddyCancelledPaymentText(booking.cancelledPayment);
+  const cancelledPayment = buddyCancelledPaymentText(booking.cancelledPayment, booking.moneyBack);
   const cashBalance = booking.cashBalanceUsd ?? 0;
   const cashReminder = !booking.settlementHold && cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
     && !booking.cashBalanceConfirmedByBuddy && !booking.cashBalanceConfirmedByTraveler;

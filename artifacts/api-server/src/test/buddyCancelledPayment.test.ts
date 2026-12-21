@@ -1,7 +1,8 @@
 /**
  * Cancelling a Buddy booking never tells the payer that its payment is cancelled while the processor
  * can still take it, and every cancelled booking says what its payment can still do, with or without
- * a Trail (owner decisions, 2026-12-18).
+ * a Trail (owner decisions, 2026-12-18). When the Buddy cancelled, it also says whether the money goes back by itself or
+ * support looks at it first (owner, 2026-12-19).
  *
  * The routes run over HTTP, the payments come through the production store's own reads, and the late
  * capture arrives while the cancellation is under way. The database and the people are made up.
@@ -290,6 +291,72 @@ describe("cancelling a Buddy booking", () => {
       _setTestStopDeps(() => ({ store: { listPaymentsForBooking: async () => ({ ok: false, detail: "down" }) } }) as any);
       assert.deepEqual(await cancel(), { status: 200, body: { ok: true, payment: "pending" } });
       assert.equal(booking().status, "cancelled_by_traveler");
+    });
+  });
+
+  describe("the Buddy cancelled and money is still here: the payer reads what becomes of it", () => {
+    const page = async (who = PAYER) => { const { cancelledPayment, moneyBack } = (await ask(who)).body.booking; return [cancelledPayment, moneyBack]; };
+    const won = { d1: { accepted: { state: "won", amountMinor: 10000, currency: "USD", updatedAt: "2099-07-02T00:00:00Z" }, reconcile: null } };
+    const report = (over: Row = {}): Row => ({ id: "rep-1", booking_id: BOOKING, reporter_id: PAYER, category: "refund_request", details: "x", status: "open", admin_notes: "Needs a decision: y.", created_at: "2099-07-01T00:00:00Z", updated_at: "2099-07-01T00:00:00Z", ...over });
+    beforeEach(() => {
+      Object.assign(booking(), { status: "cancelled_by_buddy", cancelled_at: new Date().toISOString() });
+      rows["rent_buddy_booking_payments"] = [attempt(CAPTURED)];
+    });
+
+    it("it goes back by itself, also while another payment is open, and the Buddy reads nothing about it", async () => {
+      assert.deepEqual(await page(), ["captured", "by_itself"]);
+      assert.deepEqual(await page(BUDDY), [undefined, undefined]);
+      rows["rent_buddy_booking_payments"]!.push(attempt({ id: "pay-2", attempt_no: 2, intent_ref: "pi_2" }));
+      assert.deepEqual(await page(), ["captured_and_pending", "by_itself"]);
+    });
+
+    it("support looks first: a dispute that was won, a refund that failed, a missing time, and whatever support has", async () => {
+      rows["rent_buddy_booking_payments"] = [attempt({ ...CAPTURED, disputes: won })];
+      assert.deepEqual(await page(), ["captured", "support"]);
+      rows["rent_buddy_booking_payments"] = [attempt(CAPTURED)];
+      const refund = (state: string) => ({ id: "ref-1", booking_payment_id: "pay-1", provider: "fake", idempotency_key: "k", refund_ref: "re_1", state, reason: "support_decision", amount_minor: 100, currency: "USD", refund_platform_fee: true,
+        requested_by_role: "admin", requested_by_party_id: null, last_snapshot: null, created_at: "2099-07-01T00:00:00Z", updated_at: "2099-07-01T00:00:00Z" });
+      for (const [state, want] of [["failed", "support"], ["canceled", "support"], ["pending", "by_itself"], ["refused", "by_itself"]]) {
+        rows["rent_buddy_payment_refunds"] = [refund(state!)];
+        assert.deepEqual(await page(), ["captured", want], state);
+      }
+      rows["rent_buddy_payment_refunds"] = [];
+      for (const time of ["cancelled_at", "start_time"]) {
+        const was = booking()[time]; booking()[time] = null;
+        assert.deepEqual(await page(), ["captured", "support"], time);
+        booking()[time] = was;
+      }
+      rows["rent_buddy_support_reports"] = [report()];
+      assert.deepEqual(await page(), ["captured", "support"], "refused for another reason");
+      rows["rent_buddy_support_reports"] = [report({ status: "closed", updated_at: "2199-01-01T00:00:00Z" })];
+      assert.deepEqual(await page(), ["captured", undefined], "support has closed it, and the money is still here");
+      rows["rent_buddy_support_reports"] = [report({ status: "closed", updated_at: "2001-01-01T00:00:00Z" })];
+      assert.deepEqual(await page(), ["captured", "by_itself"], "closed before the Buddy cancelled, so about something else");
+    });
+
+    it("is asked only when there is such money: nobody else's cancellation, no other payment, and no booking that stands", async () => {
+      onRead = (table) => assert.ok(!["rent_buddy_support_reports", "rent_buddy_payment_refunds"].includes(table), table);
+      for (const status of ["cancelled", "cancelled_by_traveler", "scheduled"]) {
+        booking().status = status;
+        assert.deepEqual(await page(), [status === "scheduled" ? undefined : "captured", undefined], status);
+      }
+      booking().status = "cancelled_by_buddy";
+      for (const [want, over] of [["pending", {}], ["ended", ENDED], ["returned", { ...CAPTURED, state: "refunded", amount_refunded_minor: 10000 }]] as const) {
+        rows["rent_buddy_booking_payments"] = [attempt(over)];
+        assert.deepEqual(await page(), [want, undefined]);
+      }
+    });
+
+    it("cannot be read, or not in time: the page still says that the money was taken, and promises nothing", { timeout: 20_000 }, async () => {
+      for (const table of ["rent_buddy_support_reports", "rent_buddy_payment_refunds"]) {
+        broken = { [table]: { code: "57014", message: "canceling statement due to statement timeout" } };
+        assert.deepEqual(await page(), ["captured", undefined], table);
+        broken = {}; silent = table;
+        const began = Date.now();
+        assert.deepEqual(await page(), ["captured", undefined], table);
+        assert.ok(Date.now() - began < 4000, "and it is not waited for");
+        silent = null;
+      }
     });
   });
 

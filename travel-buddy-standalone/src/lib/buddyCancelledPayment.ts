@@ -24,9 +24,18 @@ const TEXT: Record<BuddyCancelledPayment, string> = {
   returned_and_pending: 'A payment for this booking was taken and the money was returned. Another payment for it is still pending and may still go through.',
   unknown: 'We could not check the payment for this booking. One that was already started may still go through.',
 };
+/** Said after it when the Buddy cancelled and the server says what becomes of the money that was taken. */
+export type BuddyMoneyBack = 'by_itself' | 'support';
+const BACK: Record<BuddyMoneyBack, string> = {
+  by_itself: 'Your Buddy cancelled, so the money that was taken is being returned to you. You do not need to ask for it.',
+  support: 'Your Buddy cancelled. Our support team checks this payment before any money is returned. You do not need to ask for it.',
+};
 /** Nothing for a word this version does not know, and nothing when the server says nothing. */
-export const buddyCancelledPaymentText = (value: unknown): string | undefined =>
-  typeof value === 'string' && Object.hasOwn(TEXT, value) ? TEXT[value as BuddyCancelledPayment] : undefined;
+export const buddyCancelledPaymentText = (value: unknown, moneyBack?: unknown): string | undefined => {
+  if (typeof value !== 'string' || !Object.hasOwn(TEXT, value)) return undefined;
+  const text = TEXT[value as BuddyCancelledPayment];
+  return (value === 'captured' || value === 'captured_and_pending') && typeof moneyBack === 'string' && Object.hasOwn(BACK, moneyBack) ? `${text} ${BACK[moneyBack as BuddyMoneyBack]}` : text;
+};
 
 /** The provider confirmed it, or there is nothing: no money is held and none can be taken any more. */
 export const buddyPaymentSettled = (value: unknown): boolean => value === 'none' || value === 'ended' || value === 'returned';

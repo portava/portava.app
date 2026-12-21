@@ -271,8 +271,23 @@ describe('booking page', () => {
     await open({ viewerIsTraveler: false });
     await render(<BookingDetail />);
     await fireEvent.press(await screen.findByText('Cancel booking'));
-    expect(screen.getByText(/may still go through\. The traveler qualifies for a full refund.*For money paid before, the traveler can ask for a refund in the app/)).toBeTruthy();
+    expect(screen.getByText(/may still go through\. The traveler qualifies for a full refund.* It is returned without a request, whenever it was paid\. If a refund of it failed or the payment was disputed, our support team checks it first\.$/)).toBeTruthy();
     expect(screen.queryByText(/on this page after you cancel/)).toBeNull();
+  });
+
+  it('the Buddy cancelled: the traveler reads that the money is being returned without a request, or that support checks first', async () => {
+    for (const [moneyBack, words, not] of [
+      ['by_itself', /was taken and has not been fully refunded\. Your Buddy cancelled, so the money that was taken is being returned to you\. You do not need to ask for it\.$/, /support team/],
+      ['support', /was taken and has not been fully refunded\. Your Buddy cancelled\. Our support team checks this payment before any money is returned\. You do not need to ask for it\.$/, /being returned/],
+      [undefined, /was taken and has not been fully refunded\.$/, /Your Buddy cancelled/], ['constructor', /was taken and has not been fully refunded\.$/, /Your Buddy cancelled/],
+    ] as const) {
+      await open({ viewerIsTraveler: true, status: 'cancelled_by_buddy', cancelledPayment: 'captured', moneyBack });
+      const view = await render(<BookingDetail />);
+      await settle();
+      expect(screen.getByText(words).props.accessibilityRole).toBe('alert');
+      expect(screen.queryByText(not)).toBeNull();
+      await view.unmount();
+    }
   });
 
   it('cancelling again after a lost reply shows the booking as it is', async () => {

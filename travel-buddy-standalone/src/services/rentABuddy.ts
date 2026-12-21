@@ -7,7 +7,7 @@
  */
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
-import type { BuddyCancelledPayment } from '../lib/buddyCancelledPayment.ts';
+import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
 // so they are unit-testable without pulling in react-native, and re-exported
@@ -137,6 +137,8 @@ export interface BuddyBooking {
   settlementHold?: boolean;
   /** For the payer of every cancelled booking. */
   cancelledPayment?: BuddyCancelledPayment;
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
   cashBalanceConfirmedByTraveler?: boolean;
@@ -2317,6 +2319,8 @@ export type RefundReason = 'cancelled' | 'no_show' | 'not_as_agreed' | 'wrong_ch
 /** What the server knows about a booking's payment and about the traveller's last refund request on it. */
 export interface RefundRequestView {
   payment: BuddyCancelledPayment;
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
   bookingCancelled: boolean;
   /** `waiting` for the payment provider, with `support`, or `finished`. */
   request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;

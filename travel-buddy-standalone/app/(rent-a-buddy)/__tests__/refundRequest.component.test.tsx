@@ -55,6 +55,19 @@ describe('what it says about the payment', () => {
   });
 
   it.each([
+    ['captured', 'by_itself', /has not been fully refunded\. Your Buddy cancelled, so the money that was taken is being returned to you\. You do not need to ask for it\.$/],
+    ['captured_and_pending', 'by_itself', /may also go through\. Your Buddy cancelled, so the money that was taken is being returned to you/],
+    ['captured', 'support', /Your Buddy cancelled\. Our support team checks this payment before any money is returned\. You do not need to ask for it\.$/],
+    ['captured', 'a word of a later version', /has not been fully refunded\.$/],
+    ['returned', 'by_itself', /was taken and the money was returned\.$/],
+    ['pending', 'by_itself', /It was not cancelled or refunded\.$/],
+  ])('the Buddy cancelled, the payment is %s and the money goes back %s', async (payment, moneyBack, words) => {
+    await open(view({ payment, moneyBack }));
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText(CLAIMS) === null).toBe(payment !== 'returned');
+  });
+
+  it.each([
     ['waiting', /waiting for the payment provider to confirm/], ['support', /support team has your request and will decide/], ['something new', /support team has your request/],
   ])('a request that is %s cannot be sent twice, and can be checked again', async (progress, words) => {
     await open(view({ request: request(progress), mayAsk: false }));
