@@ -1980,7 +1980,7 @@
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "6eecf2c3c66cdf15de1be38bef1e5861b599d220",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "537f2c09cc8fcd2398e3272759c2fd16b1e6fd18",
-        "travel-buddy-standalone/src/components/GroupChatScreen.tsx": "20e0c705cd82f061d23fb6f88a2179cc1d4e7e1e",
+        "travel-buddy-standalone/src/components/GroupChatScreen.tsx": "5297812e9a41995f469c6de86b2b3446c657070a",
         "travel-buddy-standalone/src/features/telegraph/__tests__/ConversationContext.component.test.tsx": "7f597e5f1c8a44b57dc25475a5a5d7e9a61dd7f9",
         "travel-buddy-standalone/src/features/telegraph/__tests__/legacyCardLive.component.test.tsx": "261f387d67d9e654ef06034cc06123062bafeffb",
         "travel-buddy-standalone/src/features/telegraph/drawer/ContentDrawerSheet.tsx": "b096d407646cc693517d48a9bd18f4fcc1ee494a",
@@ -2048,7 +2048,8 @@
       "review20261221CaseDeadline": "The off-app policy case insert now shares the existing alert deadline. An unconfirmed write leaves administrator notification to recovery, using the same stable case ID. No message text is logged.",
       "review20261221ApiTypes": "The messaging test fixture declares block rows and forwards errors when starting the test server. Both account directions remain covered. The availability tests validate the response shape before reading quick status and member data. Visibility checks are unchanged.",
       "review20261221Controls": "Route planning controls identify stop order, generation and route style. Meetup choices, suggestion filters and the chat header expose state without changing thread access or send behavior.",
-      "review20261221Nested": "Rich text exposes the role of mentions and hashtags without changing their navigation guards or message handling."
+      "review20261221Nested": "Rich text exposes the role of mentions and hashtags without changing their navigation guards or message handling.",
+      "review20261221Avatar": "Group Chat now labels the sender avatar with the existing sender name or handle. The link destination, message data and permissions are unchanged."
     },
     {
       "census": "census-compass.md",

@@ -218,11 +218,13 @@ The [previous mobile job](https://github.com/portava/portava.app/actions/runs/50
 
 These test groups overlap. Both packages passed source and test type checks. Physical sign-in, reset links, native modal dismissal and cross-account delivery still require device evidence. This batch changes no migrations or release holds.
 
-## Accessibility and navigation through `a2d0fe786`
+## Accessibility and navigation through `153e6f04f`
 
 The mobile changes cover modal dismissal before navigation, separate actions on cards, loading and selection announcements, transport rules, media reordering and playback controls. The related Jest run at `baa571c46` passed 4,801 tests in 581 suites. Subsequent overlapping runs passed 322 tests in 45 suites and 264 tests in 21 suites. Both mobile TypeScript checks reported zero diagnostics. The two failing transport contrast assertions shared a stale source fragment. All 13 contrast tests passed after updating the fragment to match the labeled Save button.
 
-The offline scan classified 3,807 controls. The [review queue](dec21-accessibility-review.csv) contains 31 potential findings, 16 unresolved controls and 69 device checks. Confirm focus order, names, gesture alternatives and state announcements on both mobile platforms. The scan separately classified 1,048 minor items. Four original finding groups were marked fixed and 13 changed enough to require fresh review. This scan cannot establish native accessibility sign-off.
+Six photo and postcard suites passed 55 tests covering zoom, directional movement, stamp bounds and existing publishing flows. Text identity rows now expose profile links, avatar-only links have names and rows with independent controls retain separate focus. One Jest worker crashed during the related test run. The affected Discovery suite passed in isolation. The full rerun with a 512 MB worker idle limit passed all 1,282 tests across 164 suites.
+
+The offline scan classified 3,807 controls. The [review queue](dec21-accessibility-review.csv) contains 29 potential findings, 16 unresolved controls and 69 device checks. Confirm focus order, names, gesture alternatives and state announcements on both mobile platforms. The scan separately classified 1,048 minor items. Four original finding groups were marked fixed and 13 changed enough to require fresh review. This scan cannot establish native accessibility sign-off.
 
 ## Work remaining at this checkpoint
 
