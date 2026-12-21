@@ -1,9 +1,23 @@
 table,PR 827 changes (kind: files),release changes (kind: files)
-public.blocks,trigger: 4056; trigger-enabled: 4056,trigger: 4202 4212 4352 4355; trigger-enabled: 4202 4212 4352 4355
-public.notifications,trigger: 4067 4071; trigger-enabled: 4067 4071; policy: 4071,trigger: 4387; trigger-enabled: 4387
-public.payment_transactions,trigger: 4074; trigger-enabled: 4074,trigger: 4344; trigger-enabled: 4344
-public.profiles,trigger: 4056 4058 4067 4071 4085 4087 4089; trigger-enabled: 4056 4058 4067 4071 4085 4087 4089,trigger: 4205; trigger-enabled: 4205
-public.rank_events,trigger: 4055; trigger-enabled: 4055,column: 4297; column-order: 4297; trigger: 4355; trigger-enabled: 4355
-public.rent_buddy_booking_payments,trigger: 4072 4076 4079; trigger-enabled: 4072 4076 4079,trigger: 4204 4207 4209 4211 4232 4287 4317 4344; trigger-enabled: 4204 4207 4209 4211 4232 4287 4317 4344; column: 4344; column-order: 4344; constraint: 4344
-public.rent_buddy_bookings,trigger: 4072 4074 4076 4079; trigger-enabled: 4072 4074 4076 4079; column: 4074 4076 4079; column-order: 4074 4076 4079; constraint: 4074,column: 4200 4202 4207 4209 4214 4222 4224 4271 4315 4317; column-order: 4200 4202 4207 4209 4214 4222 4224 4271 4315 4317; constraint: 4200 4202 4207; trigger: 4200 4202 4203 4204 4207 4208 4209 4212 4214 4218 4219 4222 4224 4287 4306 4314 4315 4316 4317 4374; trigger-enabled: 4200 4202 4203 4204 4207 4208 4209 4212 4214 4218 4219 4222 4224 4287 4306 4314 4315 4316 4317 4374
-public.rent_buddy_monthly_payouts,trigger: 4079 4082; trigger-enabled: 4079 4082; column: 4082; column-order: 4082,column: 4386; column-order: 4386; trigger: 4386; trigger-enabled: 4386
+public.appeals,constraint: 4073,grant-relation: 4399
+public.blocks,trigger: 4056; trigger-enabled: 4056,trigger: 4202 4212 4352 4355 4391; trigger-enabled: 4202 4212 4352 4355 4391; grant-relation: 4399
+public.buddy_booking_events,grant-relation: 4072; trigger: 4072 4079; trigger-enabled: 4072 4079,grant-relation: 4399
+public.content_trails,policy: 4052,grant-relation: 4399
+public.feature_flags,policy: 4054; constraint: 4055; trigger: 4075 4083; trigger-enabled: 4075 4083,grant-relation: 4399
+public.memory_relations,column: 4070; column-order: 4070; policy: 4070 4078; trigger: 4070; trigger-enabled: 4070,grant-relation: 4399
+public.notifications,trigger: 4067 4071; trigger-enabled: 4067 4071; policy: 4071,trigger: 4387; trigger-enabled: 4387; grant-relation: 4399
+public.payment_transactions,trigger: 4074; trigger-enabled: 4074,trigger: 4344 4393; trigger-enabled: 4344 4393
+public.post_media,column: 4047 4092; column-order: 4047 4092; constraint: 4047; grant-column: 4047,grant-column: 4399
+public.profile_privacy_settings,trigger: 4067 4071; trigger-enabled: 4067 4071,grant-relation: 4399
+public.profiles,trigger: 4056 4058 4067 4071 4085 4087 4089; trigger-enabled: 4056 4058 4067 4071 4085 4087 4089,trigger: 4205; trigger-enabled: 4205; grant-column: 4399; policy: 4399; grant-relation: 4399
+public.rank_events,trigger: 4055; trigger-enabled: 4055,column: 4297; column-order: 4297; trigger: 4355; trigger-enabled: 4355; grant-relation: 4399
+public.ranking_debug_samples,column: 4054; column-order: 4054; constraint: 4054; grant-relation: 4054,grant-relation: 4399
+public.rent_buddy_booking_payments,trigger: 4072 4076 4079; trigger-enabled: 4072 4076 4079,trigger: 4204 4207 4209 4211 4232 4287 4317 4344 4394 4406; trigger-enabled: 4204 4207 4209 4211 4232 4287 4317 4344 4394 4406; column: 4344 4393; column-order: 4344 4393; constraint: 4344 4393
+public.rent_buddy_bookings,trigger: 4072 4074 4076 4079; trigger-enabled: 4072 4074 4076 4079; column: 4074 4076 4079; column-order: 4074 4076 4079; constraint: 4074,column: 4200 4202 4207 4209 4214 4222 4224 4271 4315 4317; column-order: 4200 4202 4207 4209 4214 4222 4224 4271 4315 4317; constraint: 4200 4202 4207; trigger: 4200 4202 4203 4204 4207 4208 4209 4212 4214 4218 4219 4222 4224 4287 4306 4314 4315 4316 4317 4374 4402 4406; trigger-enabled: 4200 4202 4203 4204 4207 4208 4209 4212 4214 4218 4219 4222 4224 4287 4306 4314 4315 4316 4317 4374 4402 4406; grant-relation: 4399
+public.rent_buddy_monthly_payouts,trigger: 4079 4082; trigger-enabled: 4079 4082; column: 4082; column-order: 4082,column: 4386 4394; column-order: 4386 4394; trigger: 4386 4394; trigger-enabled: 4386 4394; constraint: 4394
+public.tags,policy: 4050; trigger: 4050 4056 4058 4071; trigger-enabled: 4050 4056 4058 4071; column: 4058; column-order: 4058; constraint: 4058,grant-relation: 4399
+public.trip_join_requests,column: 4046; column-order: 4046; constraint: 4046; policy: 4046; trigger: 4046; trigger-enabled: 4046,grant-relation: 4399
+public.trips,trigger: 4046; trigger-enabled: 4046,policy: 4396 4399; grant-column: 4399; grant-relation: 4399
+public.user_privacy_settings,trigger: 4067 4071; trigger-enabled: 4067 4071,grant-relation: 4399
+public.wishlist_places,trigger: 4086; trigger-enabled: 4086,grant-relation: 4399
+storage.objects,policy: 4045,policy: 4399

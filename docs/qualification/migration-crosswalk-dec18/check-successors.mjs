@@ -22,21 +22,35 @@ const plan = (ledger, sqlOf = trees.read) => planPostconditionAmendments({
 });
 const current = plan(applied);
 assert.deepEqual(current.refused, []);
-assert.equal(current.reasserted.length, 7);
+assert.equal(current.reasserted.length, 8);
 const original = plan(new Set());
 assert.equal(original.reasserted.length, 0);
-for (const successor of ['4047', '4054', '4057', '4059', '4072', '4079']) {
-  const file = trees.own827.find(f => f.startsWith(successor + '_'));
+for (const successor of ['4047', '4054', '4057', '4059', '4072', '4079', '4394', '4399']) {
+  const file = trees.merged.find(f => f.startsWith(successor + '_'));
   assert.ok(file && applied.has(file));
   const changed = plan(applied, f => trees.read(f) + (f === file ? '\n-- changed' : ''));
-  const dependent = ['4047', '4059', '4079'].includes(successor) ? 2 : 1;
-  assert.equal(changed.reasserted.length, 7 - dependent, file);
+  const dependent = ['4059', '4079'].includes(successor) ? 2 : 1;
+  assert.equal(changed.reasserted.length, 8 - dependent, file);
   const missing = plan(new Set([...applied].filter(f => f !== file)));
-  assert.equal(missing.reasserted.length, successor === '4079' ? 7 : 7 - dependent);
+  // The booking and payout sequences have independent owners. Removing
+  // either receipt still leaves the other sequence protected.
+  const without = ['4072', '4079', '4394'].includes(successor) ? 8 : successor === '4399' ? 6 : 8 - dependent;
+  assert.equal(missing.reasserted.length, without, file);
+  if (successor === '4394') assert.ok(missing.blocks.every(b => !b.text.includes('rab_payout_switch_id_seq')));
+  if (successor === '4072') assert.ok(missing.blocks.every(b => !b.text.includes('discovery_booking_referral_taps_id_seq')));
   if (successor === '4079') assert.ok(missing.blocks.every(b => !b.text.includes('rent_buddy_commission_proofs_seq_seq')));
 }
-const replacements = current.blocks.filter(b => !trees.read(b.file).includes(b.text));
-assert.equal(replacements.length, 7);
+const descriptions = trees.own827.find(f => f.startsWith('4047_'));
+const mediaPlan = (sqlOf = trees.read) => planPostconditionAmendments({
+  files: [descriptions], applied, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
+});
+assert.equal(mediaPlan().reasserted.length, 1);
+assert.equal(mediaPlan(f => trees.read(f) + (f === descriptions ? '\n-- drift' : '')).reasserted.length, 0);
+const media = mediaPlan().blocks.find(b => b.text.includes('unexpected media access'));
+assert.ok(media);
+const replacements = current.blocks.filter(b => b.file.endsWith(' (re-assertion)') || !trees.read(b.file).includes(b.text));
+assert.equal(replacements.length, 8);
+replacements.push(media);
 const checks = replacements.map(b => b.text).join('\n');
 const verify = () => { const r = run(checks); assert.equal(r.status, 0, r.stderr); };
 verify();
@@ -44,8 +58,10 @@ verify();
 // a regression. For example, 2973 also checks access to the 4054 purge.
 for (const [prefix, change, message] of [
   ['3363', "GRANT SELECT(caption) ON public.post_media TO anon;", 'withheld column'],
-  ['3363', "REVOKE SELECT(alt_text) ON public.post_media FROM authenticated;", 'lost a column'],
-  ['3365', "REVOKE UPDATE(caption) ON public.post_media FROM authenticated;", 'media description writes missing'],
+  ['3363', "GRANT SELECT(alt_text) ON public.post_media TO authenticated;", 'withheld column'],
+  ['4047', "GRANT SELECT(alt_text) ON public.post_media TO authenticated;", 'unexpected media access'],
+  ['4047', "REVOKE UPDATE ON public.post_media FROM service_role;", 'unexpected media access'],
+  ['3365', "GRANT UPDATE(caption) ON public.post_media TO authenticated;", 'server-owned post_media'],
   ['3365', "GRANT INSERT(width) ON public.post_media TO authenticated;", 'server-owned post_media'],
   ['3365', "GRANT UPDATE(storage_path) ON public.post_media TO authenticated;", 'server-owned post_media'],
   ['3376', "REVOKE SELECT ON public.recommendations_visible FROM service_role;", 'read recommendations_visible'],
@@ -60,6 +76,7 @@ for (const [prefix, change, message] of [
   ['3922', "REVOKE EXECUTE ON FUNCTION public.purge_ranking_incident_samples() FROM service_role;", 'service-only purge'],
   ['3503', "GRANT SELECT ON SEQUENCE public.discovery_booking_referral_taps_id_seq TO service_role;", 'private booking sequence'],
   ['3503', "GRANT USAGE ON SEQUENCE public.rent_buddy_commission_proofs_seq_seq TO service_role;", 'private booking sequence'],
+  ['3503', "GRANT USAGE ON SEQUENCE public.rab_payout_switch_id_seq TO service_role;", 'private booking sequence'],
   ['3503', "GRANT UPDATE ON SEQUENCE public.discovery_booking_referral_taps_id_seq TO authenticated;", 'sequence(s) in public'],
 ]) {
   const check = replacements.find(b => b.file.startsWith(prefix + '_')).text;
@@ -69,7 +86,7 @@ for (const [prefix, change, message] of [
   assert.equal(run(check).status, 0, prefix);
 }
 verify();
-console.log('Mixed history: 18 drift controls rejected and all restored assertions passed.');
+console.log('Mixed history: 21 drift controls rejected and all restored assertions passed.');
 
 // 4390 changes two of 4350's three delivery functions and introduces one.
 // Test the final bodies and the execute boundary independently of other checks.

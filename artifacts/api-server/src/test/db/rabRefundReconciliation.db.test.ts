@@ -597,7 +597,7 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       const used = await shape(c);
       // The history is set aside on a copy of nobody else's: this suite's own database, its last case.
       await c.query("ALTER TABLE public.rab_refund_reconciliations DISABLE TRIGGER rrr_append_only; DELETE FROM public.rab_refund_reconciliations; ALTER TABLE public.rab_refund_reconciliations ENABLE TRIGGER rrr_append_only");
-      await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /depend/, "4393 goes first");
+      await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /ROLLBACK REFUSED .*4393 depends/, "4393 goes first");
       await c.query("ROLLBACK");
       await c.query(LATER[0]!);
       const before_ = await shape(c);

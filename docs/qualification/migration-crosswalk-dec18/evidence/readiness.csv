@@ -1,4 +1,6 @@
 probe,release,pr827,pr827-first,shared-ci,release-first,merged
+account_deletion_checks_ready(),t,(absent),t,t,t,t
+account_deletion_rules_ready(),t,(absent),t,t,t,t
 public.account_deletion_terminal_ready(),t,(absent),t,t,t,t
 public.account_deletion_terminal_ready(1),f,(absent),f,f,f,f
 public.account_deletion_terminal_ready(2),f,(absent),f,f,f,f

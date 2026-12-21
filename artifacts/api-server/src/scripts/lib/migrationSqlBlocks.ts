@@ -891,6 +891,10 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
     lines: [249], hash: "8e0023d8c4da16e4970d9160ed1ae52f95a851c7c0333bbb9a85b68aab68e6c8",
     successor: "3826_trip_kernel_flight_segments.sql", successorHash: "4aabf3ef4838f2a91c7c9c11d50a94df8b25e93562f2d928401aa61962e6f8f4",
   },
+  "4047_post_media_owner_descriptions.sql": {
+    lines: [23], hash: "81acf3f0401c3fc4038fa369ee88ae8aaeb9659638c9e1bee8edfb8f2c8e89cd",
+    successor: "4399_client_database_access.sql", successorHash: "608366dea1730fff4b578614948397bbe375c2168ada3b506efbe091278ee3c7",
+  },
   "3363_place_copies_client_column_grants.sql": {
     lines: [179], hash: "8189a754d60ff8d0ae833726344d572c3531c75c5ff6152a2a22128e4a7cedd9",
     successor: "4047_post_media_owner_descriptions.sql", successorHash: "81acf3f0401c3fc4038fa369ee88ae8aaeb9659638c9e1bee8edfb8f2c8e89cd",
@@ -1011,10 +1015,14 @@ const privateHelpers = [
 function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlock,
   applied: ReadonlySet<string>, sqlOf: (name: string) => string | null): string | undefined {
   const entry = historicalChecks[file];
-  if (!entry || !entry.lines.includes(block.firstLine) || !applied.has(entry.successor)) return;
-  const successor = sqlOf(entry.successor);
+  if (!entry || !entry.lines.includes(block.firstLine)) return;
+  const payout = "4394_rab_single_payout_path.sql";
+  const payoutHash = "b49f34d0335f5d54541639be512a76e8646d30aebae1f53bc2e52e8046a96c75";
+  const payoutOnly = entry.successor.startsWith("4072_") && !applied.has(entry.successor) && applied.has(payout);
+  if (!payoutOnly && !applied.has(entry.successor)) return;
+  const successor = sqlOf(payoutOnly ? payout : entry.successor);
   const digest = (source: string) => createHash("sha256").update(source).digest("hex");
-  if (!successor || digest(sql) !== entry.hash || digest(successor) !== entry.successorHash) return;
+  if (!successor || digest(sql) !== entry.hash || digest(successor) !== (payoutOnly ? payoutHash : entry.successorHash)) return;
   const invalidHelper = (signature: string, hash: string) => `NOT EXISTS (
     SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${signature}')
       AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='${hash}'
@@ -1092,7 +1100,22 @@ function historicalOwnerCheck(file: string, sql: string, block: PostconditionBlo
       // The protected-zone version applies only while zones are active.
       return block.text.replace("c_feature    CONSTANT text := ''discovery-row-activity-v2''",
         "c_feature    CONSTANT text := CASE WHEN EXISTS (SELECT 1 FROM public.protected_zones z WHERE z.active) THEN ''discovery-row-activity-v2+protected-contributions-v1'' ELSE ''discovery-row-activity-v2'' END");
+    case "4399":
+      // Descriptions are edited through the API after 4399. The service
+      // must retain access and neither client role may edit media directly.
+      return block.text.replace(/IF NOT \(has_column_privilege\('authenticated'[\s\S]*?END IF;/, `IF NOT has_table_privilege('service_role','public.post_media','UPDATE')
+      OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated']) r
+                 WHERE has_any_column_privilege(r, 'public.post_media','SELECT,INSERT,UPDATE,REFERENCES')) THEN
+    RAISE EXCEPTION '4399: unexpected media access after 4047';
+  END IF;`);
     case "4047":
+      // 4399 withdraws client access even to the two description columns.
+      // A target that installed 4047 last must fail until reconciled.
+      if (block.firstLine === 195 && applied.has("4399_client_database_access.sql")) {
+        if (digest(sqlOf("4399_client_database_access.sql") ?? "") !== "608366dea1730fff4b578614948397bbe375c2168ada3b506efbe091278ee3c7") return;
+        return block.text.replace("  -- anon: no write of any kind.", `  ins_ok := ARRAY[]::text[];
+  upd_ok := ARRAY[]::text[];`);
+      }
       if (block.firstLine === 179) {
         // Only authenticated readers gain the two description fields.
         const description = "(t = 'post_media' AND r = 'authenticated' AND a.attname IN ('caption','alt_text'))";
@@ -1137,7 +1160,11 @@ END $post$;`);
     case "4072": {
       // These identity sequences are reserved to their database owners.
       // Keep the original client and default ACL checks for every sequence.
-      const restricted = ["public.discovery_booking_referral_taps_id_seq"];
+      const restricted: string[] = payoutOnly ? [] : ["public.discovery_booking_referral_taps_id_seq"];
+      if (applied.has(payout)) {
+        if (digest(sqlOf(payout) ?? "") !== payoutHash) return;
+        restricted.push("public.rab_payout_switch_id_seq");
+      }
       const commission = "4079_verified_booking_commission.sql";
       if (applied.has(commission)) {
         if (digest(sqlOf(commission) ?? "") !== "6692d5044d282140d98683833d200f298e35fd38c35a78aa6ed3a47d972897ad") return;

@@ -2,3 +2,6 @@ order A,order B,kind,object,grants in A,grants in B
 pr827-first,shared-ci,column-order,public.rent_buddy_bookings,,
 pr827-first,release-first,column-order,public.rent_buddy_bookings,,
 pr827-first,release-first,column-order,public.rent_buddy_monthly_payouts,,
+pr827-first,release-first,grant-column,public.post_media.alt_text TO authenticated,(none),"SELECT,UPDATE"
+pr827-first,release-first,grant-column,public.post_media.caption TO authenticated,(none),"SELECT,UPDATE"
+pr827-first,release-first,grant-function,"public.claim_rent_buddy_payout_dispatch(p_payout uuid, p_expected_updated_at timestamp with time zone) TO service_role",(none),EXECUTE

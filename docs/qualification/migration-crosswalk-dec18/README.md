@@ -369,7 +369,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | D4 | May trip crew see a route inside a Trail? | PR 827's SQL and owner decision 9 say no. Release's server says yes. |
 | D5 | Which store holds the approved tour route? | `rent_buddy_package_itineraries` (PR 827) or `included_stops` (release studio) |
 | D6 | May one host have tour bookings that overlap, or several on one day with no start time? Does referral credit need a recorded view? Does a two-person event chat count as having messaged someone? | Each side answers differently. Release refuses overlapping active bookings. |
-| D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Since `304fb8b72` release's checks 3363 and 3365 accept both wherever 4047 is recorded, so no check will remind anyone that this is open. If the reading may stay, nothing more is needed. If not, a later migration must take it back, and the replacement for 3363 in `migrationSqlBlocks.ts` must go in the same change (N19). |
+| D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Migration 4399 closes direct access. A target that applied 4047 later must reconcile these grants before rollout (N19). |
 
 The owner decided D1, D2 and D3. I have not chosen any of the others.
 
@@ -466,7 +466,7 @@ The merged server has to go live together with the release files. Four of them (
 
 Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same names and bytes. Their recorded checksums already match that commit. Do not delete, edit or re-mark the 53 receipts, and do not relax the check.
 
-The current release planner checks the exact successor SQL and its receipt before changing a historical assertion. Migration 4047 limits authenticated media updates to captions and alt text. Migration 4059 moves reads to the bounded view. The checks for 4054 and 4057 require the old switches to be absent. The booking sequences introduced by 4072 and 4079 must remain private, as must the three internal functions in 4059 and 4079. The [drift tests](check-successors.mjs) run against a disposable mixed database. They do not change production grants.
+The current release planner checks the exact successor SQL and its receipt before changing a historical assertion. Migration 4047 limits authenticated media updates to captions and alt text. Once 4399 is recorded, the API handles edits and the checks reject direct client access. Migration 4059 moves reads to the bounded view. The checks for 4054 and 4057 require the old switches to be absent. The sequences introduced by 4072, 4079 and 4394 must remain private, as must the three internal functions in 4059 and 4079. The [drift tests](check-successors.mjs) run against a disposable mixed database. They do not change production grants.
 
 | History with synthetic rows | Whole-history failures with the release list |
 | --- | --- |
@@ -672,7 +672,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `planner-command.mjs`, `compare-command.mjs` | Run the planner's own program on a merged tree, and compare the result with the `merged` order |
 | `local-database.mjs` | The only way a script here may open a database |
 | `recheck-postconditions.mjs` | Run every migration's own final check again at the end, with each branch's list of replaced checks |
-| `check-successors.mjs` | Check on a mixed database that the replaced final checks still reject 18 wrong grants and switches |
+| `check-successors.mjs` | Check on a mixed database that the replaced final checks still reject 21 wrong grants and switches |
 | `check-service-boundary.mjs`, `service-boundary.sql` | Decision D1: list the database code that runs with the server's own privileges on the limited tables, run what the server does with them, and scan the server source |
 | `compare-booking-dates.mjs` | Run PR 827's two booking suites with the bookings two days apart, to isolate D6 |
 | `event-roundtrip.mjs` | Roll back or pause eleven event, Memory, postcard and group call migrations on a clone, then bring them back |

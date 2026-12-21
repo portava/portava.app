@@ -7,6 +7,9 @@ LOCK TABLE public.rab_refund_reconciliations,public.rent_buddy_payment_refunds I
 DO $rollback$
 BEGIN
  IF EXISTS(SELECT FROM public.rab_refund_reconciliations) THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4392): a Finance decision is on record.'; END IF;
+ IF to_regclass('public.rab_finance_decisions') IS NOT NULL THEN
+  RAISE EXCEPTION 'ROLLBACK REFUSED (4392): 4393 depends on the Finance journal. Roll it back first.';
+ END IF;
  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
   DELETE FROM public.schema_migration_ledger WHERE filename='4392_rab_refund_reconciliation.sql';
  END IF;

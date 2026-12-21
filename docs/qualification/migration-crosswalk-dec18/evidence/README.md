@@ -1,5 +1,16 @@
 # Evidence provenance
 
+## December 21 combined replay through 4406
+
+[Run 50736556022](https://github.com/portava/portava.app/actions/runs/50736556022) at `f607dfe6c` applied 201 release files and 53 PR 827 files on PostgreSQL 16 and 17. The mixed histories, including the planner command, reached 254. The control that also applies 4383 reached 255. The trial commission flag stayed off. The payout probes passed with 4394 on all mixed orders.
+
+The comparison tables and target verifier now include Finance, withdrawal, client permissions, account deletion and delayed notice migrations. The generated target SQL agreed byte for byte on both servers. The version-specific release inventory and indirect table records preserve the two extra relation grants removed on PostgreSQL 16. The updated records describe the tested databases. They do not authorize a deployment.
+
+* Order still matters. Applying 4047 after 4399 restores direct access to two media description columns. Applying 4082 after 4394 restores the older function grant, although the release trigger still blocks its dispatch. Use the approved release order and recheck the actual target.
+* The earlier verifier did not recognize the latest receipts and functions. Do not copy those failures into the expected verifier output. Regenerate that evidence after the corrected verifier runs.
+* The older full-ledger assertions also need another run with the updated media and private sequence checks. Keep those results separate from the successful application of all files.
+* Of the rollback scripts, 78 ran and four stopped. The 4394 guard found a potentially sent payout. Its dependencies prevented reversing 4393, 4392 and 4386. The rehearsal retained 46 receipts and left 1,867 catalog differences on PostgreSQL 16 and 1,865 on 17. The backup restore matched 25,507 and 25,505 catalog facts respectively, 36 populated tables and 1,072 receipts on each version. Repeat after the 4392 dependency guard changes.
+
 The latest local replay follows [decision D1](#decision-d1-through-4390). It used PostgreSQL 17.11 with a scheduler stand-in, the release migrations through 4390 at `4981b4ecf` with 4383 left out, PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. Before that decision the same orders ran on PostgreSQL 16.15 with pg_cron, through 4390 and with 4383 included. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. [GitHub Actions passed that earlier set](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17. The set recorded here has not run there yet.
 
 | File | What it holds | Also confirmed on |
