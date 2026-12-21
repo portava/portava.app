@@ -6,7 +6,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 ## Result
 
-This section describes the December 18 baseline through 4390. Read [the December 21 results](../dec21-integration.md#mixed-database-results) before using the test counts or planning a release.
+This section describes the December 18 baseline through 4390. Read [the December 21 results](https://github.com/portava/portava.app/blob/664f674672230734b342578289f86f6c717124ab/docs/qualification/dec21-integration.md#mixed-database-results) before using the test counts or planning a release.
 
 - **The two histories apply together.** With 4383 left out, all six orders apply through 4390 on local PostgreSQL 17.11. Before that decision, [GitHub Actions passed the same replay](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17, through 4390. One of its orders already left 4383 out. A seventh order runs 4383 anyway, as a control.
 - **The one schema conflict is settled.** Release 4383 gave the server role back four privileges that PR 827 removes on purpose, wherever it ran after PR 827's files. It is now left out of every order. The four stay removed, and the final checks of 4059 and 4075 pass on every mixed order. Neither check was changed.
@@ -187,7 +187,7 @@ Four more files failed in my first local run on `shared-ci`, and none of it came
 
 The last three rows belong to the release branch, and I changed none of them. Commit `711abd811` on `claude/rc-ci-green` corrects C4 and the `bookingOwnerBuddy` message. I have read that change and not run it, and it is not in this base yet. The `tripInviteResponse` failure is still open.
 
-The table above records an older run. In the [December 21 replay](https://github.com/portava/portava.app/actions/runs/50756111988), V5 ran as a passing test in every release order. Both postMediaModerationDesign3909 cases passed in every mixed release order. Their 13 obsolete entries have been removed. The newer clean release ran all 282 files. See [the current results](../dec21-integration.md#mixed-database-results) for the remaining failures.
+The table above records an older run. In the [December 21 replay](https://github.com/portava/portava.app/actions/runs/50756111988), V5 ran as a passing test in every release order. Both postMediaModerationDesign3909 cases passed in every mixed release order. Their 13 obsolete entries have been removed. The newer clean release ran all 282 files. See [the current results](https://github.com/portava/portava.app/blob/664f674672230734b342578289f86f6c717124ab/docs/qualification/dec21-integration.md#mixed-database-results) for the remaining failures.
 
 ### How each order is replayed
 
