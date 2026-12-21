@@ -881,6 +881,16 @@ export function provenance(): Provenance {
   for (const fn of ["trail_admin_audit_assigned", "read_trail_admin_audit"]) {
     if (trailFunctions.has(fn)) note(out.functions, fn, audit);
   }
+  const incident = "src/test/db/proposals/pr827_4054_discovery_ranking_debug_incidents.sql";
+  const incidentSql = fs.readFileSync(path.join(API_ROOT, incident), "utf8");
+  if (createHash("sha256").update(incidentSql).digest("hex") !== "57b502eb3af141bc6630418fd33666eafa1299bbd2b79b41708315880e187c6f") {
+    throw new Error("Ranking incident rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const incidentFunctions = declarationsIn(incidentSql).functions;
+  for (const fn of ["current_ranking_debug_scope", "capture_ranking_debug_sample", "read_ranking_debug_samples", "purge_ranking_incident_samples"]) {
+    if (!incidentFunctions.has(fn)) throw new Error("Missing incident declaration: " + fn);
+    note(out.functions, fn, incident);
+  }
   provCache = out;
   return out;
 }
