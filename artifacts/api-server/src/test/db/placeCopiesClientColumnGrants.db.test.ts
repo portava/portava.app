@@ -41,7 +41,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, exec, psql, rows, scalar, seedUser, deleteUser, cleanupSyntheticMedia } from "./localDb.js";
 
-import { MEDIA_4047, INSERT_OK, UPDATE_OK, HISTORICAL_POST_MEDIA } from "./historicalPostMediaGrants.js";
+import { historicalMediaRights, MEDIA_4047, INSERT_OK, UPDATE_OK, HISTORICAL_POST_MEDIA } from "./historicalPostMediaGrants.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3363_place_copies_client_column_grants.sql");
@@ -399,5 +399,4 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
 });
 
 // 4399 closed these to clients; the row policies and older files proved above are still there.
-import { clientRightsAsBefore4399 } from "./clientRights.js";
-clientRightsAsBefore4399("pulse_geo_tags", "passport_postcards", "post_media", "posts");
+historicalMediaRights("pulse_geo_tags", "passport_postcards", "posts");

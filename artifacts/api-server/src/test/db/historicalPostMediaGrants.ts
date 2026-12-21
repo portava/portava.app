@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+import { exec, HAVE_DB } from "./localDb.js";
+
 // Choose expectations from the replay history, never from the grants under test.
 export const MEDIA_4047 = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
 
@@ -22,3 +27,14 @@ export const HISTORICAL_POST_MEDIA = `
   ALTER TABLE public.post_media DROP COLUMN deleted_at, DROP COLUMN recovery_snapshot;
   GRANT INSERT (${INSERT_OK.join(",")}), UPDATE (${UPDATE_OK.join(",")}) ON public.post_media TO authenticated;
 `;
+
+/** Only the historical media suites need 4047 over the release-only snapshot.
+ * Replay its actual checks and grants. The shared helper restores today's rights
+ * after the suite. Current-access tests never install this fixture. */
+export function historicalMediaRights(...otherTables: string[]): void {
+  if (!HAVE_DB) return;
+  const dir = process.env["CROSSWALK_PR827_MIGRATIONS"];
+  const migration = dir && readFileSync(join(dir, "4047_post_media_owner_descriptions.sql"), "utf8");
+  clientRightsAsBefore4399(...otherTables, "post_media");
+  if (migration) exec(migration);
+}

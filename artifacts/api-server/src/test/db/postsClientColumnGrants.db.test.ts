@@ -47,7 +47,7 @@
  * G1-5 re-applies 3801 after 3362 to reach today's catalog. 3801's own suite is
  * postsReleaseTimingColumns.db.test.ts.
  */
-import { MEDIA_4047 } from "./historicalPostMediaGrants.js";
+import { historicalMediaRights, MEDIA_4047 } from "./historicalPostMediaGrants.js";
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -408,5 +408,4 @@ describe("census-media §44 — 3362: the columns of posts a client role may rea
 });
 
 // 4399 closed these to clients; the row policies and older files proved above are still there.
-import { clientRightsAsBefore4399 } from "./clientRights.js";
-clientRightsAsBefore4399("posts", "post_media");
+historicalMediaRights("posts");

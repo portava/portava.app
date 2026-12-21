@@ -37,7 +37,7 @@
  *   R6  the precondition refuses states nobody wrote down (a client grant by a
  *       non-owner grantor included), and a second apply.
  */
-import { MEDIA_4047 } from "./historicalPostMediaGrants.js";
+import { historicalMediaRights, MEDIA_4047 } from "./historicalPostMediaGrants.js";
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -355,5 +355,4 @@ describe("census-media §50.16 — 3801: no client role reads when a post was re
 });
 
 // 4399 closed these to clients; the row policies and older files proved above are still there.
-import { clientRightsAsBefore4399 } from "./clientRights.js";
-clientRightsAsBefore4399("posts", "post_media");
+historicalMediaRights("posts");

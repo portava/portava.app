@@ -46,7 +46,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, exec, psql, scalar, seedUser, deleteUser, cleanupSyntheticMedia } from "./localDb.js";
 
-import { MEDIA_4047, HISTORICAL_POST_MEDIA, INSERT_OK, UPDATE_OK } from "./historicalPostMediaGrants.js";
+import { historicalMediaRights, MEDIA_4047, HISTORICAL_POST_MEDIA, INSERT_OK, UPDATE_OK } from "./historicalPostMediaGrants.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3365_post_media_write_boundary.sql");
@@ -247,5 +247,4 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
 });
 
 // 4399 closed these to clients; the row policies and older files proved above are still there.
-import { clientRightsAsBefore4399 } from "./clientRights.js";
-clientRightsAsBefore4399("posts", "post_media");
+historicalMediaRights("posts");
