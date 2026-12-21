@@ -364,13 +364,8 @@ async function processMentions(
       .eq('tagged_user_id', profile.id)
       .maybeSingle();
 
-    // The upsert below is ignoreDuplicates, so a failed read cannot write a
-    // second tags row — but it CAN push the profile onto `taggedIds`, and
-    // taggedIds is what the caller dispatches mention notifications from. So an
-    // unreadable tags table re-notifies everyone mentioned in a post every time
-    // that post is re-processed (an edit, a retry), which is exactly the
-    // "at-most-once notification guaranteed" promise on the line below. Skip
-    // this profile — the same `continue` the upsert failure below takes.
+    // An unsuccessful lookup cannot establish a new mention. The unique
+    // index still decides which concurrent writer may return a recipient.
     if (dedupErr) {
       logger?.warn({ err: dedupErr, handle: profile.handle }, 'tag dedup lookup failed — skipping mention');
       continue;
@@ -390,13 +385,13 @@ async function processMentions(
 
     const { error: insErr } = await db
       .from('tags')
-      .upsert(
-        { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status },
-        { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true },
-      );
+      .insert({ source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status });
 
+    // Two callers may both observe an empty lookup. An ignored upsert
+    // reports success to both. A plain insert lets tags_dedup_idx report
+    // the losing write, so only the writer that created the row notifies.
     if (insErr) {
-      logger?.warn({ err: insErr, handle: profile.handle }, 'tags upsert failed');
+      if (insErr.code !== '23505') logger?.warn({ code: insErr.code }, 'tags insert failed');
       continue;
     }
 
