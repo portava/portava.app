@@ -413,7 +413,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", rentABuddySpecRouter);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve()); });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
 });

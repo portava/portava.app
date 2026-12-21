@@ -20,7 +20,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http, { createServer } from 'node:http';
 import express from 'express';
-import { _setTestClient, _setTestServiceClient } from '../lib/http.js';
+import { _setTestClient } from '../lib/http.js';
 import hashtagsRouter from '../routes/hashtags.js';
 
 // ─── Fake Supabase builder ────────────────────────────────────────────────────
@@ -229,7 +229,6 @@ describe('GET /hashtags/suggestions', () => {
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -285,7 +284,6 @@ describe('GET /hashtags/trending', () => {
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -323,7 +321,6 @@ describe('GET /hashtags/:slug', () => {
     store = makeStore();
     const c = makeClient(store, options);
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -430,7 +427,6 @@ describe('POST /hashtags/:slug/follow', () => {
     store = makeStore();
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -461,7 +457,6 @@ describe('DELETE /hashtags/:slug/follow', () => {
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -489,7 +484,6 @@ describe('GET /me/hashtag-follows', () => {
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -519,7 +513,6 @@ describe('GET /hashtags/:slug/feed', () => {
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -567,7 +560,6 @@ describe('POST /admin/hashtags/:slug/block', () => {
     store = { ...makeStore(), profiles: [{ id: adminId, handle: 'admin', role: 'admin' }] };
     const c = makeClient(store, { userId: adminId });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -578,12 +570,10 @@ describe('POST /admin/hashtags/:slug/block', () => {
     const ns = { ...makeStore(), profiles: [{ id: adminId, handle: 'admin', role: 'user' }] };
     const nc = makeClient(ns, { userId: adminId });
     _setTestClient(nc, true);
-    _setTestServiceClient(nc);
     const { status } = await request(server, 'POST', '/api/admin/hashtags/travel/block', { token: 'tok' });
     assert.equal(status, 403);
     const ac = makeClient(store, { userId: adminId });
     _setTestClient(ac, true);
-    _setTestServiceClient(ac);
   });
 
   it('blocks a hashtag as admin', async () => {
@@ -606,7 +596,6 @@ describe('POST /admin/hashtags/:slug/unblock', () => {
     travelRow.is_blocked = true;
     const c = makeClient(store, { userId: adminId });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -631,7 +620,6 @@ describe('POST /admin/hashtags/:slug/hide-trending', () => {
     store = { ...makeStore(), profiles: [{ id: adminId, handle: 'admin3', role: 'admin' }] };
     const c = makeClient(store, { userId: adminId });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -681,7 +669,6 @@ describe('POST /admin/hashtags/merge', () => {
     };
     const c = makeClient(store, { userId: adminId });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -721,7 +708,6 @@ describe('GET /admin/hashtags', () => {
     const store = { ...makeStore(), profiles: [{ id: adminId, handle: 'admin5', role: 'admin' }] };
     const c = makeClient(store, { userId: adminId });
     _setTestClient(c, true);
-    _setTestServiceClient(c);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });

@@ -200,8 +200,8 @@ after(async () => {
   await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
 });
 
-async function call(method: string, path: string, fake: ReturnType<typeof makeFakeClient>, body: any = {}) {
-  _setTestClient(fake.client as any, true);
+async function call(method: string, path: string, fake: ReturnType<typeof makeFakeClient> | ReturnType<typeof makeMatchFakeClient>, body: any = {}) {
+  _setTestClient(fake.client, true);
   return fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },

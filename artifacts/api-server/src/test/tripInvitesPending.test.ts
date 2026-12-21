@@ -12,6 +12,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripInvitesPending.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { mock } from "node:test";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -216,7 +217,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { connection: "close" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "GET", headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

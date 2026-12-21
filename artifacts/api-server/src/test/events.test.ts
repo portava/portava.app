@@ -14,6 +14,7 @@
  * - Host approval flow for join requests
  * - Event listing and GET detail
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -1182,7 +1183,7 @@ describe("Events — GET /api/events list coverage", () => {
     const { port, close } = await startServer();
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/events`);
-      const body = await res.json().catch(() => null);
+      const body = jsonObject(await res.json());
       assert.equal(res.status, 401);
       assert.equal(body?.error, "unauthenticated");
     } finally { await close(); }
@@ -1211,7 +1212,7 @@ describe("Events — GET /api/events list coverage", () => {
       const res = await fetch(`http://127.0.0.1:${port}/api/events`, {
         headers: { Authorization: `Bearer ${BAD_TOKEN}` },
       });
-      const body = await res.json().catch(() => null);
+      const body = jsonObject(await res.json());
       assert.equal(res.status, 401);
       assert.equal(body?.error, "unauthenticated");
       assert.ok(seenTokens.includes(BAD_TOKEN), "bad token should have been forwarded to auth.getUser");

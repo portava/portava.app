@@ -270,7 +270,6 @@ describe('GET /tags/suggestions', () => {
     };
     const client = makeClient(store, { userId });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -322,7 +321,6 @@ describe('GET /me/tag-permission', () => {
       { userId: uid },
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -347,7 +345,6 @@ describe('PATCH /me/tag-permission', () => {
     store = { profiles: [{ id: uid, handle: 'testuser2', tag_permission: 'anyone', role: 'user' }] };
     const client = makeClient(store, { userId: uid });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -395,7 +392,6 @@ describe('DELETE /admin/tags/:id', () => {
     };
     const client = makeClient(store, { userId: adminId });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -406,12 +402,10 @@ describe('DELETE /admin/tags/:id', () => {
     const ns = { profiles: [{ id: adminId, handle: 'admin1', tag_permission: 'anyone', role: 'user' }], tags: [] };
     const nc = makeClient(ns, { userId: adminId });
     _setTestClient(nc, true);
-    _setTestServiceClient(nc);
     const { status } = await request(server, 'DELETE', '/api/admin/tags/aa000001-0001-0000-0000-000000000001', { token: 'tok' });
     assert.equal(status, 403);
     const ac = makeClient(store, { userId: adminId });
     _setTestClient(ac, true);
-    _setTestServiceClient(ac);
   });
 
   it('deletes a tag row as admin', async () => {
@@ -852,7 +846,6 @@ describe('POST /api/tags — disable_tagging is an emergency stop', () => {
       return b;
     };
     _setTestClient(sc, true);
-    _setTestServiceClient(sc);
     const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
     await new Promise<void>((r) => server.once('listening', r));
     try {

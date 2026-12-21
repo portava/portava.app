@@ -72,8 +72,8 @@ before(async () => {
   const { default: requestsRouter } = await import("../routes/requests.js");
   app.use(requestsRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   baseUrl = `http://127.0.0.1:${addr.port}`;

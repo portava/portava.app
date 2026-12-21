@@ -368,8 +368,8 @@ before(async () => {
   });
   app.use(express.json());
   app.use("/api", mediaFeedRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;
@@ -392,7 +392,6 @@ describe("Gems feed — feature flag gate", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 404);
@@ -410,7 +409,6 @@ describe("Gems feed — feature flag gate", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -434,7 +432,6 @@ describe("Gems feed — eligibility filter", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -457,7 +454,6 @@ describe("Gems feed — eligibility filter", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -475,7 +471,6 @@ describe("Gems feed — eligibility filter", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -493,7 +488,6 @@ describe("Gems feed — eligibility filter", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -511,7 +505,6 @@ describe("Gems feed — eligibility filter", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=all");
     assert.equal(r.status, 200);
@@ -531,7 +524,6 @@ describe("Gems feed — Near Me mode", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=near_me");
     assert.equal(r.status, 400);
@@ -549,7 +541,6 @@ describe("Gems feed — Near Me mode", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=near_me", {
       extraHeaders: { "x-user-lat": "35.6", "x-user-lng": "139.7" },
@@ -577,7 +568,6 @@ describe("Gems feed — My Trip access control", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get(`/api/media/gems-feed?areaMode=my_trip&tripId=${TRIP_ID}`);
     assert.equal(r.status, 200);
@@ -597,7 +587,6 @@ describe("Gems feed — My Trip access control", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get(`/api/media/gems-feed?areaMode=my_trip&tripId=${TRIP_ID}`);
     assert.equal(r.status, 200, "trip owner must be allowed even without a trip_members row");
@@ -614,7 +603,6 @@ describe("Gems feed — My Trip access control", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get(`/api/media/gems-feed?areaMode=my_trip&tripId=${TRIP_ID}`);
     assert.equal(r.status, 403, "non-member non-owner must receive 403");
@@ -626,7 +614,6 @@ describe("Gems feed — My Trip access control", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await get("/api/media/gems-feed?areaMode=my_trip");
     assert.equal(r.status, 400);
@@ -653,7 +640,6 @@ describe("Gems feed — DB-level keyset cursor pagination", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const p1 = await get("/api/media/gems-feed?areaMode=all&limit=2");
     assert.equal(p1.status, 200);
@@ -699,7 +685,6 @@ describe("Gems feed — DB-level keyset cursor pagination", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     // Walk through all pages collecting IDs
     const seen = new Set<string>();
@@ -745,7 +730,6 @@ describe("Gems feed — wrong-place report", () => {
       USER_ID,
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
 
     const r = await post(`/api/media/${GEM_UUID}/report`, {
       reason: "media_does_not_match_place",

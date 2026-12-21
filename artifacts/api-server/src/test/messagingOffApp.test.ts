@@ -28,6 +28,7 @@ let server: http.Server;
 let base: string;
 
 interface OffAppState {
+  blocks: { blocker_id: string; blocked_id: string }[];
   profiles:       Record<string, any>;
   buddyProfiles:  Record<string, any>;
   bookings:       Record<string, any>;
@@ -38,6 +39,7 @@ interface OffAppState {
 }
 
 let state: OffAppState = {
+  blocks: [],
   profiles:      {},
   buddyProfiles: {},
   bookings:      {},
@@ -126,7 +128,7 @@ function makeClient() {
         if (t === "blocks") {
           // The block guard's .or() is a no-op in this fake, so it returns every
           // seeded block; that is enough for a 1:1 thread with a single block row.
-          return { data: (state.blocks ?? []), error: null };
+          return { data: state.blocks, error: null };
         }
 
         if (t === "rent_buddy_bookings") {
@@ -261,8 +263,8 @@ before(async () => {
   app.use(express.json());
   app.use("/api", messagingRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -279,7 +281,7 @@ beforeEach(() => setupState());
 describe("Off-app solicitation detection — messaging route", () => {
   it("BLOCKS a send through a pre-existing 1:1 thread when the members have a block", async () => {
     // Blocking never closed existing threads, so a blocked user could keep DMing.
-    (state as any).blocks.push({ blocker_id: TRAVELER_ID, blocked_id: BUDDY_USER });
+    state.blocks.push({ blocker_id: TRAVELER_ID, blocked_id: BUDDY_USER });
     const r = await sendMessageWith(BUDDY_TOKEN, "hello there");
     assert.equal(r.status, 403, JSON.stringify(r.body));
     assert.equal(state.messages.length, 0, "no message written when blocked");
@@ -288,7 +290,7 @@ describe("Off-app solicitation detection — messaging route", () => {
   it("BLOCKS a MEDIA send through a pre-existing 1:1 thread when blocked (MSG-1)", async () => {
     // The media handler had no block guard, so a blocked user could keep sending
     // photos/videos even though the text handler rejects them.
-    (state as any).blocks.push({ blocker_id: TRAVELER_ID, blocked_id: BUDDY_USER });
+    state.blocks.push({ blocker_id: TRAVELER_ID, blocked_id: BUDDY_USER });
     const r = await sendMediaWith(BUDDY_TOKEN, BUDDY_USER);
     assert.equal(r.status, 403, JSON.stringify(r.body));
     assert.equal(state.messages.length, 0, "no media message written when blocked");

@@ -23,6 +23,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripInviteRespond.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -196,7 +197,7 @@ async function post(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json", connection: "close" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── POST /api/trips/:tripId/accept-invite ─────────────────────────────────────

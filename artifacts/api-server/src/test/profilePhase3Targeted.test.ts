@@ -546,7 +546,7 @@ describe("Profile Phase 3 — targeted QA", () => {
   });
 
   describe("GET /users/:userId — location opt-out (LOC-1)", () => {
-    const cityProfile = (id) => ({
+    const cityProfile = (id: string) => ({
       id, handle: "h_" + id.slice(0, 4), name: "Nomad", is_private: false,
       passport_visibility: "public", current_city: "Da Nang", home_country: "Vietnam",
       home_city: "Hanoi", created_at: "2026-01-01T00:00:00Z",
@@ -558,7 +558,7 @@ describe("Profile Phase 3 — targeted QA", () => {
         profiles: [cityProfile(OPTED_OUT_ID)],
         profile_privacy_settings: [{ user_id: OPTED_OUT_ID, show_current_city: false, show_home_country: false }],
       });
-      _setTestClient(client, true); _setTestServiceClient(client);
+      _setTestClient(client, true);
       const { status, body } = await req("GET", "/users/" + OPTED_OUT_ID);
       assert.equal(status, 200, JSON.stringify(body));
       assert.equal(body.currentCity, null, "current city must be hidden after opt-out");
@@ -571,7 +571,7 @@ describe("Profile Phase 3 — targeted QA", () => {
         profiles: [cityProfile(NORMAL_ID)],
         profile_privacy_settings: [{ user_id: NORMAL_ID, show_current_city: true, show_home_country: true }],
       });
-      _setTestClient(client, true); _setTestServiceClient(client);
+      _setTestClient(client, true);
       const { body } = await req("GET", "/users/" + NORMAL_ID);
       assert.equal(body.currentCity, "Da Nang");
       assert.equal(body.homeCountry, "Vietnam");
@@ -583,7 +583,7 @@ describe("Profile Phase 3 — targeted QA", () => {
         profiles: [cityProfile(OPTED_OUT_ID)],
         profile_privacy_settings: [{ user_id: OPTED_OUT_ID, show_current_city: false, show_home_country: false }],
       });
-      _setTestClient(client, true); _setTestServiceClient(client);
+      _setTestClient(client, true);
       const { body } = await req("GET", "/users/" + OPTED_OUT_ID);
       assert.equal(body.currentCity, "Da Nang", "owner sees own current city");
       assert.equal(body.homeCountry, "Vietnam", "owner sees own home country");
