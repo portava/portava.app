@@ -15,6 +15,10 @@ on:
       # reads. The comparison also reads the server code for indirect-tables.csv. That is left out on
       # purpose, or every server push would start a replay.
       - 'scripts/src/apply-migrations.ts'
+      # The planner's guard on its target. The planner's own command starts with it.
+      - '.github/scripts/assert-nonprod-supabase.sh'
+      - 'artifacts/api-server/src/lib/ciSupabaseGuard.mjs'
+      - 'artifacts/api-server/src/lib/supabaseTargetPolicy.mjs'
       - 'artifacts/api-server/baseline/**'
       - 'artifacts/api-server/scripts/local-db/**'
       - 'artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts'

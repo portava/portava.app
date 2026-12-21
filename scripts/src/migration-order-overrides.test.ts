@@ -17,7 +17,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,12 +27,14 @@ import {
   ORDER_OVERRIDES_FILE,
   LEDGER_TABLE,
   applyOrderOverrides,
+  buildApplyStatement,
   buildSkipRecordStatement,
   checksumOf,
   classifyMigration,
   compareMigrationFilenames,
   describeOrderOverrides,
   formatDryRun,
+  guardAgainstSecondPlanner,
   isProofOfApply,
   isSkipOverride,
   listMigrationFiles,
@@ -42,7 +44,9 @@ import {
   PR827_MARKS,
   PR827_OBJECTS_SQL,
   SHARED_PREFIXES_FILE,
+  FLAG_TABLE_SQL,
   TRIAL_FEE_RULE,
+  TRIAL_FEE_RULE_SQL,
   assertUnambiguousOrder,
   parseSharedPrefixes,
   readSharedPrefixes,
@@ -745,23 +749,16 @@ describe("the release hold on databases with PR 827's history", () => {
     assert.equal(releaseHold(["4390_roam_last_call.sql"], files.map((f) => row(f))), null, "release's own 4075 and 4076 are not PR 827's");
   });
 
-  // The whole program, with its connection replaced. The replacement answers the two reads and
-  // reports every statement, and the project and token do not exist. No ledger means no such table.
-  // `feeRule` is what the database says about the trial fee rule: no flag table, off, on, on only after
-  // the last pending file, or no readable answer.
-  type FeeRule = "no table" | "off" | "on" | "on afterwards" | "no answer";
-  const runWith = (feeRule: FeeRule, ledger: LedgerRow[] | null, present: string[], ...args: string[]) => {
-    const stub = `let reads = 0;
-    globalThis.fetch = async (url, init) => {
+  // The whole program on the real tree, with its connection replaced. The replacement answers the reads
+  // and reports every statement, and the project and token do not exist. No ledger means no such table.
+  const run = (ledger: LedgerRow[] | null, present: string[], ...args: string[]) => {
+    const stub = `globalThis.fetch = async (url, init) => {
       const sql = JSON.parse(init.body).query;
       console.log('SENT ' + sql.slice(0, 60).replace(/\\s+/g, ' '));
       if (sql.startsWith('select filename, checksum, applied_by from')) return ${ledger === null}
         ? new Response('ERROR: 42P01: relation "public.schema_migration_ledger" does not exist', { status: 400 })
         : new Response(${JSON.stringify(JSON.stringify(ledger))}, { status: 200 });
-      if (sql.startsWith("select to_regclass('public.feature_flags')")) return new Response(${JSON.stringify(
-        feeRule === "no answer" ? "[]" : JSON.stringify([{ present: feeRule !== "no table" }]))}, { status: 200 });
-      if (sql.startsWith('select flag from public.feature_flags')) return new Response(
-        ${feeRule === "on"} || (${feeRule === "on afterwards"} && ++reads > 1) ? '[{"flag":"${TRIAL_FEE_RULE}"}]' : '[]', { status: 200 });
+      if (sql === ${JSON.stringify(FLAG_TABLE_SQL)}) return new Response('[{"present":true}]', { status: 200 });
       return new Response(sql.startsWith('select m.filename from') ? ${JSON.stringify(JSON.stringify(present.map((filename) => ({ filename }))))} : '[]', { status: 200 });
     };`;
     // A file, not a data: URL. Linux refuses to start a program with one argument over 128 KiB, and a full ledger is longer.
@@ -779,7 +776,6 @@ describe("the release hold on databases with PR 827's history", () => {
     assert.ifError(r.error);
     return { status: r.status, text: r.stdout + r.stderr, sent: r.stdout.split("\n").filter((l) => l.startsWith("SENT ")) };
   };
-  const run = (ledger: LedgerRow[] | null, present: string[], ...args: string[]) => runWith("off", ledger, present, ...args);
   // Shared CI's shape: everything through 4043 applied, PR 827's files recorded, the release files pending.
   const applied = files.filter((f) => f < "4044").map((f) => row(f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), "utf8")), "ci"));
   const shared = [...applied, ...marks.map((f) => row(f, "0".repeat(64), "manual"))];
@@ -830,30 +826,185 @@ describe("the release hold on databases with PR 827's history", () => {
     assert.ok(real.sent.some((l) => l.startsWith("SENT INSERT INTO public.schema_migration_ledger")), "the receipt for 4383");
     assert.ok(real.sent.length > 100, "the connection is the one the planner writes through, so only reads above means no write");
   });
+});
 
-  // Owner decision D3 of 2026-12-19: PR 827's trial fee rule stays off. Not part of the hold, so this
-  // has to survive the commit that lifts it.
-  it("stops before any write where the trial fee rule is on, or where it cannot be read", () => {
-    for (const ledger of [applied, null]) {
-      for (const [feeRule, status, reason] of [["on", 1, /the switch rab_verified_booking_commission is on here\. Nothing was applied\./], ["no answer", 2, /could not read whether rab_verified_booking_commission is on/]] as const) {
-        const r = runWith(feeRule, ledger, []);
-        assert.equal(r.status, status, r.text.slice(-2000));
-        assert.match(r.text, reason);
-        assert.ok(r.sent.every((l) => l.startsWith("SENT select ")), r.sent.join("\n"));
-      }
-    }
-    const dry = runWith("on", applied, [], "--dry-run");
-    assert.equal(dry.status, 1, dry.text.slice(-2000));
-    assert.match(dry.text, /Would apply \d+ migration\(s\), IN THIS ORDER:[\s\S]*the switch rab_verified_booking_commission is on here/);
+// ── The programs on a small tree ─────────────────────────────────────────────
+// What follows is not part of the release hold and stays when it is lifted.
+
+const CHECK = "artifacts/api-server/src/scripts/checkMigrationPrefixes.ts";
+const PLANNER = "scripts/src/apply-migrations.ts";
+const SHARED_LIST = JSON.parse(readFileSync(join(MIGRATIONS_DIR, SHARED_PREFIXES_FILE), "utf8"));
+
+/** A copy of both programs beside migrations of the test's own: names only, or each with its SQL. */
+const smallTree = (files: readonly string[] | Record<string, string>, use: (root: string) => void, list: unknown = SHARED_LIST, overrides: OrderOverride[] = []) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "planner-tree-"))); // the planner compares its own path
+  try {
+    const migrations = join(root, "artifacts/api-server/src/migrations");
+    for (const d of ["artifacts/api-server/src/scripts", "artifacts/api-server/src/lib", "artifacts/api-server/src/migrations", "scripts/src", ".github/scripts"]) mkdirSync(join(root, d), { recursive: true });
+    for (const f of [CHECK, "artifacts/api-server/src/scripts/migrationPrefixRules.ts", "artifacts/api-server/src/lib/ciSupabaseGuard.mjs", "artifacts/api-server/src/lib/supabaseTargetPolicy.mjs", ".github/scripts/assert-nonprod-supabase.sh", PLANNER]) copyFileSync(join(ROOT, f), join(root, f));
+    writeFileSync(join(root, "package.json"), '{"type":"module"}');
+    for (const [f, sql] of Array.isArray(files) ? files.map((f) => [f, "select 1;\n"]) : Object.entries(files)) writeFileSync(join(migrations, f), sql);
+    writeFileSync(join(migrations, ORDER_OVERRIDES_FILE), JSON.stringify({ overrides }));
+    writeFileSync(join(migrations, SHARED_PREFIXES_FILE), JSON.stringify(list));
+    use(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const start = (root: string, file: string, args: string[], before: string[]) => {
+  const r = spawnSync(process.execPath, ["--import", "tsx/esm", ...before.flatMap((b) => ["--import", b]), join(root, file), ...args], {
+    cwd: resolve(HERE, ".."), encoding: "utf8",
+    env: {
+      PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co", SUPABASE_PROJECT_TOKEN: "not-a-token",
+      CI_SUPABASE_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa", KNOWN_PROD_PROJECT_REF: "bbbbbbbbbbbbbbbbbbbb",
+    },
+  });
+  assert.ifError(r.error);
+  return { status: r.status, text: r.stdout + r.stderr, sent: r.stdout.split("\n").filter((l) => l.startsWith("SENT ")).map((l) => l.slice(5)) };
+};
+
+type FeeRule = "no table" | "off" | "on" | "no answer";
+interface Database {
+  /** Files with a receipt of a real apply, or null where the ledger does not exist. */
+  recorded: string[] | null;
+  feeRule?: FeeRule;
+  /** What the switch says from the moment this file was applied. */
+  then?: { file: string; feeRule: FeeRule };
+  /** This file's SQL fails. */
+  fails?: string;
+  /** Files that get 2254's backfill receipt together with the first file applied. */
+  backfilled?: string[];
+}
+/** The planner against a database that remembers its receipts. The switch is asked with the planner's exact query. */
+const planner = (root: string, db: Database, ...args: string[]) => {
+  const checksums = Object.fromEntries((db.recorded ?? []).map((f) => {
+    const path = join(root, "artifacts/api-server/src/migrations", f);
+    return [f, existsSync(path) ? checksumOf(readFileSync(path, "utf8")) : "0".repeat(64)];
+  }));
+  const connection = join(root, "connection.mjs");
+  writeFileSync(connection, `const db = ${JSON.stringify({ feeRule: "off", backfilled: [], ...db })};
+    const answer = (rows) => new Response(JSON.stringify(rows), { status: 200 });
+    let ledger = db.recorded && Object.entries(${JSON.stringify(checksums)}).map(([filename, checksum]) => ({ filename, checksum, applied_by: 'ci' }));
+    globalThis.fetch = async (url, init) => {
+      const sql = JSON.parse(init.body).query;
+      console.log('SENT ' + sql.slice(0, 60).replace(/\\s+/g, ' '));
+      if (sql.startsWith('select filename, checksum, applied_by from')) return ledger ? answer(ledger)
+        : new Response('ERROR: 42P01: relation "public.schema_migration_ledger" does not exist', { status: 400 });
+      if (sql === ${JSON.stringify(FLAG_TABLE_SQL)}) return answer(db.feeRule === 'no answer' ? [] : [{ present: db.feeRule !== 'no table' }]);
+      if (sql === ${JSON.stringify(TRIAL_FEE_RULE_SQL)}) return answer(db.feeRule === 'on' ? [{ flag: ${JSON.stringify(TRIAL_FEE_RULE)} }] : []);
+      const [, filename, checksum] = /INSERT INTO public\\.schema_migration_ledger[^]*?VALUES \\('([^']+)', '([0-9a-f]{64})'/.exec(sql) ?? [];
+      if (!filename) return answer([]);
+      if (filename === db.fails) return new Response('ERROR: 22012: division by zero', { status: 400 });
+      ledger = [...(ledger ?? db.backfilled.map((f) => ({ filename: f, checksum: 'backfill', applied_by: 'backfill' }))), { filename, checksum, applied_by: 'ci' }];
+      if (filename === db.then?.file) db.feeRule = db.then.feeRule;
+      return answer([]);
+    };`);
+  return start(root, PLANNER, args, [pathToFileURL(connection).href]);
+};
+const onlyReads = (r: { sent: string[] }) => {
+  assert.ok(r.sent.length > 0, "premise: it asked the database");
+  assert.deepEqual(r.sent.filter((l) => !l.startsWith("select ")), [], "nothing but reads");
+};
+const LEDGER_FILE = "2254_ledger.sql";
+const LEDGER_SQL = "CREATE TABLE IF NOT EXISTS public.schema_migration_ledger (filename text);\n";
+
+// Owner decision D3 of 2026-12-19: PR 827's trial fee rule stays off in this release.
+describe("the trial fee rule stays off", () => {
+  const ONE = "4390_one.sql", TWO = "4391_two.sql", THREE = "4392_three.sql";
+  const files = { [LEDGER_FILE]: LEDGER_SQL, [ONE]: "select 1;\n", [TWO]: "select 2;\n" };
+  const isOn = "the switch rab_verified_booking_commission is on here\\.";
+
+  it("asks this question, word for word", () => {
+    // Off only where the row says false. No row is off too, because then nothing reads the rule. The
+    // replay order planner-command runs it on PostgreSQL with true, with NULL, with false and without a row.
+    assert.equal(TRIAL_FEE_RULE_SQL, "select flag from public.feature_flags where flag = 'rab_verified_booking_commission' and enabled is distinct from false");
+    assert.equal(FLAG_TABLE_SQL, "select to_regclass('public.feature_flags') is not null as present");
   });
 
-  it("fails a run whose own files turned the trial fee rule on", () => {
-    const r = runWith("on afterwards", applied, []);
-    assert.equal(r.status, 1, r.text.slice(-2000));
-    assert.match(r.text, /is on here\. All \d+ pending file\(s\) had been applied and recorded\./);
-    assert.doesNotMatch(r.text, /apply-migrations PASSED/);
-    // The same run with the rule off passes, and a database without the flag table has no rule to be on.
-    for (const feeRule of ["off", "no table"] as const) assert.equal(runWith(feeRule, applied, []).status, 0, feeRule);
+  it("stops a run before any write where the rule is on, or where it cannot be read", () => {
+    smallTree(files, (root) => {
+      for (const recorded of [[LEDGER_FILE], null, Object.keys(files)]) {
+        for (const [feeRule, status, reason] of [["on", 1, new RegExp(`${isOn} Nothing was applied\\.`)], ["no answer", 2, /could not read whether rab_verified_booking_commission is on: the database gave no answer\. Nothing was applied\./]] as const) {
+          const r = planner(root, { recorded, feeRule });
+          assert.equal(r.status, status, r.text);
+          assert.match(r.text, reason);
+          onlyReads(r);
+        }
+      }
+      const dry = planner(root, { recorded: [LEDGER_FILE], feeRule: "on" }, "--dry-run");
+      assert.equal(dry.status, 1, dry.text);
+      assert.match(dry.text, new RegExp(`Would apply 2 migration\\(s\\), IN THIS ORDER:[\\s\\S]*${isOn}`));
+    });
+  });
+
+  it("lets a run through where the rule is off, or where there is no flag table", () => {
+    smallTree(files, (root) => {
+      for (const feeRule of ["off", "no table"] as const) {
+        const r = planner(root, { recorded: null, feeRule });
+        assert.equal(r.status, 0, r.text);
+        assert.match(r.text, /apply-migrations PASSED \S+ 2 migration/);
+      }
+    });
+  });
+
+  it("fails a run whose own files turned it on, and says what was applied", () => {
+    smallTree(files, (root) => {
+      const last = planner(root, { recorded: [LEDGER_FILE], then: { file: TWO, feeRule: "on" } });
+      assert.equal(last.status, 1, last.text);
+      assert.match(last.text, new RegExp(`${isOn} All 2 pending file\\(s\\) had been applied and recorded\\.`));
+      assert.doesNotMatch(last.text, /apply-migrations PASSED/);
+      // Between the ledger's own file and the rest, one file has been applied.
+      const boot = planner(root, { recorded: null, then: { file: LEDGER_FILE, feeRule: "on" } });
+      assert.equal(boot.status, 1, boot.text);
+      assert.match(boot.text, new RegExp(`${isOn} Only ${LEDGER_FILE}, which creates the ledger, was applied\\.`));
+      assert.doesNotMatch(boot.text, /Nothing was applied/);
+    });
+  });
+
+  it("is also reported by a run that stops half-way, after the error that stopped it", () => {
+    const stops = [
+      [{ ...files, [THREE]: "select 3;\n" }, { fails: TWO }, /STOPPED at 4391_two\.sql \(failed\)\. .*division by zero/],
+      [{ ...files, [TWO]: "CREATE INDEX CONCURRENTLY x ON y (z);\nselect 2;\n" }, {}, /STOPPED at 4391_two\.sql \(refused\)/],
+    ] as const;
+    for (const [tree, db, stopped] of stops) {
+      smallTree(tree, (root) => {
+        for (const [feeRule, also] of [["on", new RegExp(`also, ${isOn} The run had already stopped`)], ["no answer", /also, could not read whether rab_verified_booking_commission is on/]] as const) {
+          const r = planner(root, { recorded: [LEDGER_FILE], then: { file: ONE, feeRule }, ...db });
+          assert.equal(r.status, 1, r.text);
+          assert.match(r.text, stopped);
+          assert.match(r.text, also);
+          assert.ok(r.text.search(stopped) < r.text.search(also), "the first error comes first");
+        }
+        const off = planner(root, { recorded: [LEDGER_FILE], ...db });
+        assert.equal(off.status, 1, off.text);
+        assert.doesNotMatch(off.text, /also, /);
+      });
+    }
+  });
+});
+
+describe("a second planner on the same database", () => {
+  it("is kept off by the first thing in every file's transaction", () => {
+    const plain = buildApplyStatement({ filename: "4390_it's.sql", body: "select 1;", checksum: "0".repeat(64), appliedBy: "ci", notes: "n" });
+    const guarded = guardAgainstSecondPlanner("4390_it's.sql", plain);
+    assert.match(guarded, /^BEGIN;\nDO \$one_planner\$\n/);
+    assert.match(guarded, /IF NOT pg_try_advisory_xact_lock\(hashtextextended\('public\.schema_migration_ledger', 0\)\) THEN\n\s+RAISE EXCEPTION 'another apply-migrations run/);
+    assert.match(guarded, /filename = '4390_it''s\.sql' AND applied_by IN \('ci', 'manual'\) AND checksum ~ '\^\[0-9a-f\]\{64\}\$'/);
+    assert.equal(guarded.replace(/DO \$one_planner\$[^]*?\$one_planner\$;\n/, ""), plain, "and nothing else is different");
+    assert.throws(() => guardAgainstSecondPlanner("4390_x.sql", "select 1;"), /does not start its own transaction/);
+  });
+
+  it("is asked about by the program for every file, the ledger's own included", () => {
+    smallTree({ [LEDGER_FILE]: LEDGER_SQL, "4390_one.sql": "select 1;\n", "4391_two.sql": "BEGIN;\nselect 2;\nCOMMIT;\nDO $$ BEGIN ASSERT true; END $$;\n" }, (root) => {
+      const r = planner(root, { recorded: null });
+      assert.equal(r.status, 0, r.text);
+      const writes = r.sent.filter((l) => !l.startsWith("select "));
+      const check = writes.pop(); // 4391's own final check, which applies nothing
+      assert.match(check ?? "", /^ ?DO \$\$ BEGIN ASSERT/);
+      assert.equal(writes.length, 3, writes.join("\n"));
+      for (const l of writes) assert.match(l, /^BEGIN; DO \$one_planner\$ BEGIN IF NOT pg_try_advisory/);
+    });
   });
 });
 
@@ -890,6 +1041,23 @@ describe("the two pairs of files that share a number", () => {
         assert.match(problems[0], new RegExp(`belongs to ${pair.join(" and ")} only .*${third} has it too`));
       }
     }
+  });
+
+  it("are refused beside a third file whatever follows its number, and no file without a number is applied", () => {
+    for (const pair of PAIRS) {
+      const n = pair[0].slice(0, 4);
+      for (const third of [`${n}-third.sql`, `${n}third.sql`, `${n}.sql`, `${n} third.sql`]) {
+        for (const [pending, known] of [[pair, [...pair, third]], [[pair[1]], [...pair, third]]]) assert.match(check(pending, known)[0], new RegExp(`and ${third.replace(".", "\\.")} has it too`));
+        const pending = check([...pair, third]);
+        assert.equal(pending.length, 2, pending.join("\n"));
+        assert.match(pending[0], /starts with its number and an underscore/);
+      }
+    }
+    // Not only with these two numbers. The last one has full-width digits.
+    for (const name of ["4390-next.sql", "4390.sql", "next.sql", " 4390_next.sql", "_4390_next.sql", "\uFF14\uFF13\uFF19\uFF10_next.sql"]) {
+      assert.match(check([name]).join("\n"), /starts with its number and an underscore/, name);
+    }
+    assert.deepEqual(check(listMigrationFiles().filter((f) => f >= "2254")), [], "every real name passes");
   });
 
   it("are refused when one of the four has another name", () => {
@@ -941,69 +1109,74 @@ describe("the two pairs of files that share a number", () => {
   });
 
   // Both programs, from a copy of the tree. Neither may hold names of its own.
-  const CHECK = "artifacts/api-server/src/scripts/checkMigrationPrefixes.ts";
-  const PLANNER = "scripts/src/apply-migrations.ts";
-  const tree = (files: string[], list: unknown, use: (root: string) => void) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "shared-prefixes-tree-"))); // the planner compares its own path
-    try {
-      const migrations = join(root, "artifacts/api-server/src/migrations");
-      for (const d of ["artifacts/api-server/src/scripts", "artifacts/api-server/src/lib", "artifacts/api-server/src/migrations", "scripts/src", ".github/scripts"]) mkdirSync(join(root, d), { recursive: true });
-      for (const f of [CHECK, "artifacts/api-server/src/scripts/migrationPrefixRules.ts", "artifacts/api-server/src/lib/ciSupabaseGuard.mjs", "artifacts/api-server/src/lib/supabaseTargetPolicy.mjs", ".github/scripts/assert-nonprod-supabase.sh", PLANNER]) copyFileSync(join(ROOT, f), join(root, f));
-      writeFileSync(join(root, "package.json"), '{"type":"module"}');
-      for (const f of files) writeFileSync(join(migrations, f), "select 1;\n");
-      writeFileSync(join(migrations, ORDER_OVERRIDES_FILE), '{"overrides":[]}');
-      writeFileSync(join(migrations, SHARED_PREFIXES_FILE), JSON.stringify(list));
-      use(root);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  };
-  // The planner's dry run against an empty ledger. A refusal comes before anything else it could stop on.
-  const programs = (root: string) => {
-    const connection = join(root, "connection.mjs");
-    writeFileSync(connection, "globalThis.fetch = async (url, init) => new Response(JSON.parse(init.body).query.includes('to_regclass(') ? '[{\"present\":false}]' : '[]', { status: 200 });");
-    const start = (file: string, args: string[], before: string[]) => {
-      const r = spawnSync(process.execPath, ["--import", "tsx/esm", ...before.flatMap((b) => ["--import", b]), join(root, file), ...args], {
-        cwd: resolve(HERE, ".."), encoding: "utf8",
-        env: {
-          PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co", SUPABASE_PROJECT_TOKEN: "not-a-token",
-          CI_SUPABASE_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa", KNOWN_PROD_PROJECT_REF: "bbbbbbbbbbbbbbbbbbbb",
-        },
-      });
-      assert.ifError(r.error);
-      return r.stdout + r.stderr;
-    };
-    return { check: start(CHECK, [], []), planner: start(PLANNER, ["--dry-run"], [pathToFileURL(connection).href]) };
-  };
-
   it("are read by the prefix check and the planner from one file", () => {
-    const list = JSON.parse(readFileSync(join(MIGRATIONS_DIR, SHARED_PREFIXES_FILE), "utf8"));
     const noOrder = /the pending set has no defined order/;
     const passed = /check:migration-prefixes PASSED/;
-    tree(PAIRS.flat(), list, (root) => {
+    // The planner's dry run against an empty ledger. A refusal comes before anything else it could stop on.
+    const programs = (root: string) => ({ check: start(root, CHECK, [], []).text, planner: planner(root, { recorded: [] }, "--dry-run").text });
+    smallTree(PAIRS.flat(), (root) => {
       const both = programs(root);
       assert.match(both.check, passed, both.check);
       assert.doesNotMatch(both.planner, noOrder);
       assert.match(both.planner, /Would apply 4 migration\(s\), IN THIS ORDER:/, both.planner);
     });
     // The same files, and only the list is different: both programs change their answer.
-    tree(PAIRS.flat(), { ...list, shared: list.shared.filter((s: { files: string[] }) => !s.files[0].startsWith("4076")) }, (root) => {
+    smallTree(PAIRS.flat(), (root) => {
       const both = programs(root);
       assert.doesNotMatch(both.check, passed);
       assert.match(both.check, /4076/);
       assert.match(both.planner, noOrder);
       assert.match(both.planner, /prefix 4076/);
       assert.doesNotMatch(both.planner, /prefix 4075/);
-    });
-    tree([...PAIRS.flat(), "4075_third.sql"], list, (root) => {
-      const both = programs(root);
-      assert.doesNotMatch(both.check, passed);
-      assert.match(both.check, /4075_third\.sql/);
-      assert.match(both.planner, /4075_third\.sql has it too/);
-    });
+    }, { ...SHARED_LIST, shared: SHARED_LIST.shared.filter((s: { files: string[] }) => !s.files[0].startsWith("4076")) });
+    for (const third of ["4075_third.sql", "4075-third.sql"]) {
+      smallTree([...PAIRS.flat(), third], (root) => {
+        const both = programs(root);
+        assert.doesNotMatch(both.check, passed);
+        assert.ok(both.check.includes(third), both.check);
+        assert.ok(both.planner.includes(`${third} has it too`), both.planner);
+      });
+    }
     for (const file of [CHECK, PLANNER]) {
       const lists = readFileSync(join(ROOT, file), "utf8").match(/4075_distribution_stats_classify_enum|4076_place_contributor_stamp_tiers/g);
       assert.equal(lists, null, `${file} names a release file of a pair itself`);
     }
+  });
+
+  // The program has to pass on the names in the ledger and on disk, not only the pending ones.
+  it("are refused by the program beside a third file that is not pending, before any write", () => {
+    const [first, second] = PAIRS[0];
+    const cases: Array<[string, string[], string[], OrderOverride[]]> = [
+      ["only in the ledger", [first, second], ["4075_gone.sql"], []],
+      ["on disk and already recorded", [first, second, "4075_gone.sql"], ["4075_gone.sql"], []],
+      ["beside one half that is recorded too", [first, second], [first, "4075_gone.sql"], []],
+      // Without a receipt and not pending either: an override leaves it out.
+      ["only on disk", [first, second, "4075_gone.sql"], [], [sk("4075_gone.sql", [second])]],
+    ];
+    for (const [where, files, recorded, overrides] of cases) {
+      smallTree(files, (root) => {
+        const r = planner(root, { recorded });
+        assert.equal(r.status, 1, `${where}\n${r.text}`);
+        assert.match(r.text, /4075_gone\.sql has it too/, where);
+        onlyReads(r);
+      }, SHARED_LIST, overrides);
+    }
+  });
+
+  it("are refused by the program before it writes a missing ledger, and documented numbers are not", () => {
+    const files = { [LEDGER_FILE]: LEDGER_SQL, [PAIRS[0][1]]: "select 1;\n" };
+    smallTree({ ...files, "4075_third.sql": "select 1;\n" }, (root) => {
+      const r = planner(root, { recorded: null });
+      assert.equal(r.status, 1, r.text);
+      assert.match(r.text, /4075_third\.sql has it too/);
+      onlyReads(r);
+    });
+    // 2254 gives the files of 2059 and 2089 their receipts, so a fresh database must not stop on them.
+    const documented = shared.filter((s) => !s.apply_together).flatMap((s) => s.files);
+    smallTree({ ...files, ...Object.fromEntries(documented.map((f) => [f, "select 1;\n"])) }, (root) => {
+      const r = planner(root, { recorded: null, backfilled: documented });
+      assert.equal(r.status, 0, r.text);
+      assert.match(r.text, /apply-migrations PASSED \S+ 1 migration/);
+    });
   });
 });

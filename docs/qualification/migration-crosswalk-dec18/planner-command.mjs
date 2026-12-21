@@ -9,11 +9,15 @@
 //  2. The release hold. A merged tree is held everywhere, so the committed program is first shown to
 //     refuse. The apply then uses a temporary copy without the hold's two calls, as the commit that
 //     lifts it will leave them. The committed program is not changed and has no switch for this.
-import { spawnSync } from 'node:child_process';
+//     The copy's first line loads the connection from point 1, so the copy can reach 127.0.0.1 only,
+//     whoever starts it and with whatever settings. Its folder is removed at the end, after an error
+//     and when this program is interrupted.
+import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildApplyStatement, guardAgainstSecondPlanner, LEDGER_TABLE } from '../../../scripts/src/apply-migrations.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PLANNER = 'scripts/src/apply-migrations.ts';
@@ -52,37 +56,60 @@ globalThis.fetch = async (url, init) => {
 };
 `;
 
-/** A tree with both histories in a temporary folder. `lifted` leaves out the release hold's calls. */
+/**
+ * A tree with both histories in a temporary folder. `lift` leaves out the release hold's calls.
+ * Nothing here blocks while the planner runs, or a signal would wait until it had finished.
+ */
 export function mergedTree(trees) {
-  const root = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-merged-'))); // the program compares its own path
-  for (const f of ['.github/scripts/assert-nonprod-supabase.sh', 'artifacts/api-server/src/lib/ciSupabaseGuard.mjs', 'artifacts/api-server/src/lib/supabaseTargetPolicy.mjs', `${MIGRATIONS}/ORDER_OVERRIDES.json`, `${MIGRATIONS}/SHARED_PREFIXES.json`, PLANNER]) {
-    mkdirSync(dirname(join(root, f)), { recursive: true });
-    copyFileSync(join(ROOT, f), join(root, f));
-  }
-  writeFileSync(join(root, 'package.json'), '{"type":"module"}');
-  writeFileSync(join(root, 'connection.mjs'), CONNECTION);
-  for (const f of trees.merged) writeFileSync(join(root, MIGRATIONS, f), trees.read(f));
   const planner = readFileSync(join(ROOT, PLANNER), 'utf8');
   const calls = planner.match(HOLD) ?? [];
   // Two calls while the hold is there, none once it is lifted. Anything else needs a person to look.
   if (calls.length !== 2 && (calls.length || /RELEASE HOLD/.test(planner))) throw new Error(`expected the two calls of the release hold in ${PLANNER}, found ${calls.length}`);
+
+  let root = null, child = null;
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const remove = () => {
+    for (const signal of signals) process.off(signal, interrupted);
+    if (root) rmSync(root, { recursive: true, force: true });
+  };
+  function interrupted(signal) {
+    child?.kill('SIGKILL');
+    remove();
+    process.kill(process.pid, signal); // the handler is gone, so this ends the program as usual
+  }
+  for (const signal of signals) process.on(signal, interrupted);
+  try {
+    root = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-merged-'))); // the program compares its own path
+    for (const f of ['.github/scripts/assert-nonprod-supabase.sh', 'artifacts/api-server/src/lib/ciSupabaseGuard.mjs', 'artifacts/api-server/src/lib/supabaseTargetPolicy.mjs', `${MIGRATIONS}/ORDER_OVERRIDES.json`, `${MIGRATIONS}/SHARED_PREFIXES.json`, PLANNER]) {
+      mkdirSync(dirname(join(root, f)), { recursive: true });
+      copyFileSync(join(ROOT, f), join(root, f));
+    }
+    writeFileSync(join(root, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(root, 'connection.mjs'), CONNECTION);
+    for (const f of trees.merged) writeFileSync(join(root, MIGRATIONS, f), trees.read(f));
+  } catch (e) { remove(); throw e; }
+
   return {
+    root,
     held: calls.length === 2,
-    lift: () => writeFileSync(join(root, PLANNER), planner.replace(HOLD, '')),
+    lift: () => writeFileSync(join(root, PLANNER), `import '../../connection.mjs';\n${planner.replace(HOLD, '')}`),
     add: (name, sql) => { writeFileSync(join(root, MIGRATIONS, name), sql); return () => rmSync(join(root, MIGRATIONS, name)); },
-    remove: () => rmSync(root, { recursive: true, force: true }),
-    run: (target, ...args) => {
-      const r = spawnSync(process.execPath, ['--import', pathToFileURL(join(root, 'connection.mjs')).href, join(root, PLANNER), ...args], {
-        cwd: root, encoding: 'utf8', maxBuffer: 1 << 28,
+    remove,
+    run: (target, ...args) => new Promise((done, fail) => {
+      child = spawn(process.execPath, ['--import', pathToFileURL(join(root, 'connection.mjs')).href, join(root, PLANNER), ...args], {
+        cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ACTIONS: 'true', // as in CI, so that receipts say 'ci'
           SUPABASE_URL: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co', SUPABASE_PROJECT_TOKEN: 'not-a-token', CI_SUPABASE_PROJECT_REF: 'aaaaaaaaaaaaaaaaaaaa', KNOWN_PROD_PROJECT_REF: 'bbbbbbbbbbbbbbbbbbbb',
           CROSSWALK_PORT: target.port, CROSSWALK_USER: target.user, CROSSWALK_DATABASE: target.database,
         },
       });
-      if (r.error) throw r.error;
-      return { status: r.status, text: r.stdout + r.stderr };
-    },
+      const out = [], err = [];
+      child.stdout.on('data', (chunk) => out.push(chunk));
+      child.stderr.on('data', (chunk) => err.push(chunk));
+      child.on('error', fail);
+      child.on('close', (status) => { child = null; done({ status, text: Buffer.concat(out).toString('utf8') + Buffer.concat(err).toString('utf8') }); });
+    }),
   };
 }
 
@@ -90,13 +117,13 @@ export function mergedTree(trees) {
  * The whole rehearsal. `facts` are the few things it needs from the database, so that this file
  * never opens one itself. Returns the steps, each with what it showed. Throws on the first surprise.
  */
-export function rehearse({ trees, target, pending, receipts, setFeeRule, clearFeeRule }) {
+export async function rehearse({ trees, target, pending, receipts, setFeeRule, clearFeeRule, sql, whileOpen }) {
   const tree = mergedTree(trees);
   const steps = [];
   const listed = (text) => [...(/IN THIS ORDER:\n([\s\S]*?)\n\s*\n/.exec(text)?.[1] ?? '').matchAll(/(\d{4}_\S+?\.sql)/g)].map((m) => m[1]);
-  const step = (name, args, status, pattern, unchanged) => {
+  const step = async (name, args, status, pattern, unchanged) => {
     const before = receipts();
-    const r = tree.run(target, ...args);
+    const r = await tree.run(target, ...args);
     if (r.status !== status || !pattern.test(r.text)) throw new Error(`${name}: exit ${r.status}, expected ${status} and ${pattern}\n${r.text.slice(-3000)}`);
     if (unchanged && receipts() !== before) throw new Error(`${name}: it changed the ledger`);
     steps.push({ name, exit: r.status });
@@ -104,19 +131,31 @@ export function rehearse({ trees, target, pending, receipts, setFeeRule, clearFe
   };
   try {
     if (tree.held) {
-      const text = step('the committed command, dry run: lists every file, then the release hold stops it', ['--dry-run'], 1, /RELEASE HOLD/, true);
+      const text = await step('the committed command, dry run: lists every file, then the release hold stops it', ['--dry-run'], 1, /RELEASE HOLD/, true);
       if (JSON.stringify([...new Set(listed(text))]) !== JSON.stringify(pending)) throw new Error(`the dry run lists another order:\n${listed(text).join('\n')}`);
-      step('the committed command: the release hold stops it before its first write', [], 1, /RELEASE HOLD/, true);
+      await step('the committed command: the release hold stops it before its first write', [], 1, /RELEASE HOLD/, true);
       tree.lift();
     }
     const undo = tree.add('4075_third.sql', 'select 1;\n');
-    try { step('a third file numbered 4075: refused', [], 1, /prefix 4075 belongs to [\s\S]*4075_third\.sql has it too/, true); } finally { undo(); }
-    setFeeRule();
-    try { step('the trial fee rule on: refused', [], 1, /the switch rab_verified_booking_commission is on here\. Nothing was applied\./, true); } finally { clearFeeRule(); }
-    const applied = step(`without the hold: applies all ${pending.length} files, both pairs in one batch`, [], 0, new RegExp(`apply-migrations PASSED \\S+ ${pending.length} migration`), false);
+    try { await step('a third file numbered 4075: refused', [], 1, /prefix 4075 belongs to [\s\S]*4075_third\.sql has it too/, true); } finally { undo(); }
+    // The real query on the real table: on, and neither on nor off. The runs below have no row, then one that is off.
+    for (const value of ['true', 'NULL']) {
+      setFeeRule(value);
+      try { await step(`the trial fee rule ${value === 'true' ? 'on' : 'without a value'}: refused`, [], 1, /the switch rab_verified_booking_commission is on here\. Nothing was applied\./, true); } finally { clearFeeRule(); }
+    }
+    // A second session holds the lock, as another planner does while it applies a file. The receipts of the
+    // skipped files are written before that, so the ledger may grow, but no pending file may be in it.
+    await whileOpen(`SELECT pg_advisory_xact_lock(hashtextextended('${LEDGER_TABLE}', 0));`, () => step('another planner at work: stopped at the first file', [], 1, new RegExp(`STOPPED at ${pending[0]} \\(failed\\)[\\s\\S]*another apply-migrations run is applying a file`), false));
+    if (JSON.parse(receipts()).some((r) => pending.includes(r.filename))) throw new Error('a pending file was recorded although another planner held the lock');
+    const applied = await step(`without the hold: applies all ${pending.length} files, both pairs in one batch`, [], 0, new RegExp(`apply-migrations PASSED \\S+ ${pending.length} migration`), false);
     const order = [...applied.matchAll(/→ (\S+\.sql): applied \+ recorded/g)].map((m) => m[1]);
     if (JSON.stringify(order) !== JSON.stringify(pending)) throw new Error(`it applied another order:\n${order.join('\n')}`);
-    step('the same command again: nothing left to apply', [], 0, /NOTHING TO DO/, true);
+    await step('the same command again: nothing left to apply', [], 0, /NOTHING TO DO/, true);
+    // What a planner with an older plan would send now. The file's own SQL must not run.
+    const late = sql(guardAgainstSecondPlanner(pending[0], buildApplyStatement({ filename: pending[0], body: 'create table public.crosswalk_applied_twice ();', checksum: '0'.repeat(64), appliedBy: 'ci', notes: 'second planner' })));
+    if (late.ok || !/another run applied this file after this run had made its plan/.test(late.text)) throw new Error(`a second planner could apply ${pending[0]} again:\n${late.text}`);
+    if (sql("select to_regclass('public.crosswalk_applied_twice') is null").text.trim() !== 't') throw new Error('the second planner left a table behind');
+    steps.push({ name: 'a planner with an older plan: the file is not applied twice', exit: 1 });
     return { steps, order };
   } finally {
     tree.remove();
