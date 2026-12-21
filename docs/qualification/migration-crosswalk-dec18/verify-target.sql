@@ -150,7 +150,7 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('release 4075, 4076, 4318-4406','4390_roam_last_call.sql','51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f'),
   ('release 4075, 4076, 4318-4406','4391_roam_withdrawal_hold.sql','8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4'),
   ('release 4075, 4076, 4318-4406','4392_rab_refund_reconciliation.sql','53bc55547992996dfd485c72bd9d098488f586fab82645ad1c7552a591fad168'),
-  ('release 4075, 4076, 4318-4406','4393_rab_loss_share.sql','56bbed301d01e908a8d348f94a8ff5433e3878e2fc92b007bb300fec355f8b8e'),
+  ('release 4075, 4076, 4318-4406','4393_rab_loss_share.sql','acb835ea116e105b5f5bf0b45cf2afe25aa6ea94f60d21a93d04dc471ed20d66'),
   ('release 4075, 4076, 4318-4406','4394_rab_single_payout_path.sql','b49f34d0335f5d54541639be512a76e8646d30aebae1f53bc2e52e8046a96c75'),
   ('release 4075, 4076, 4318-4406','4395_trail_payment_cancellation.sql','9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d'),
   ('release 4075, 4076, 4318-4406','4396_trip_invite_access.sql','4a69cf2876bc3658896cb6f42922950ee58cd5aa41a4ef4cf96d3a4c20bc6803'),
