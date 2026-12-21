@@ -146,7 +146,7 @@ sweep does it for what came after.
 is on hold, nor a second charge for the same activity. New processes refuse every charge without 4395. A process from
 between 4385 and 4395 does not, so start none.
 
-It restores 4385's two definitions and their grants exactly, and keeps twelve columns that say who
+It restores 4385's two definitions and their grants exactly, and keeps thirteen columns that say who
 asked to cancel what, which payer was told what, what each payment is for and what the carrier last confirmed. Hold migration apply runs for as long as it has to last: the planner offers
 4395 again.
 

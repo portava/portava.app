@@ -702,10 +702,10 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
         return () => by.call("decide", a.booking.scope("ben"), { action: "request_refund", instruction: a.his.instruction, token });
       };
       // A part that went back leaves her share wanted. Then the rest is asked for, and the processor does not answer.
-      assert.deepEqual([await (await ask(other, 200))(), (await a.seen()).pay], [{ state: "partially_refunded" }, true]);
+      assert.deepEqual([await (await ask(other, 300))(), (await a.seen()).pay], [{ state: "partially_refunded" }, true]);
       await w.deliver(other);
       assert.equal((await a.seen()).pay, true, "in the books as well");
-      const rest = await ask(other, 400);
+      const rest = await ask(other, 300);
       if (then === "goes through") unreachable("refundPayment"); else processor.provider.control.script.rejectNextFareRefund();
       assert.deepEqual(await rest(), { state: "refund_pending" });
       assert.deepEqual([await a.seen(), await a.ana("capture"), a.ana_taken(), (await a.review()).why], [WAITS, null, 0, "share_unsettled"]);

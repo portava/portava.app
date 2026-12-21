@@ -83,7 +83,7 @@ payer approved with what the review says now, as the claim does (F31):
 | absent, `can_capture: true` | What was approved still stands | |
 | `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back. Also: the carrier confirms another price, settlement, booking reference, receipt or end time than the ones permitted. That is asked when the fares are reviewed, and kept until the next time (K23, K30) | Yes, unless the carrier goes back to them |
 | `share_ended` | Several people share the fare, and somebody else's payment for it has ended, was refunded in full or was lost in a dispute, so it cannot be booked any more (K26, K28) | Yes |
-| `share_unsettled` | Several people share the fare, and somebody else's payment for it was sent, its permission has ended, and nobody knows yet whether it is taken (K27) | No. If it is taken, this one can go on. If not, it becomes `share_ended` |
+| `share_unsettled` | Several people share the fare, and somebody else's payment for it was sent, its permission has ended, and nobody knows yet whether it is taken (K27). Or it was taken, all of it was asked back, and nobody knows yet whether it goes (K37) | No. If that payment stands, this one can go on. If not, it becomes `share_ended` |
 | `earlier_pending` | The payer has an earlier payment for the same activity, and nobody knows yet whether it is taken (K12, K35) | No |
 | `earlier_taken` | That earlier payment was taken, and was not refunded in full (K12, K36) | No, until the whole amount went back |
 | `share_waiting` | Several people share the fare, and somebody's share is neither on hold nor paid (K31, K32) | No |
@@ -383,8 +383,10 @@ the processor's file, not from what a worker says.
 | A fare that two people share, one payment ended | K26: the other is not held or charged, reads why, and can let the hold go. An operator sees it and can end it |
 | The same, while nobody knows how the one payment ends | K27: no hold, capture or permission for the other, and nobody can end that good hold. It goes on if the one is taken, and is over if not |
 | The same, after the one payment was taken and came back | K28: refunded in full, lost in a dispute, or partly both. A partial refund, an open dispute and one that was won change nothing |
+| The same, after the payer asked for all of it back | K37: a part back changes nothing. While the answer is missing, no capture for the other, whose hold stays good and cannot be ended. It is over once the refund is on record, and goes on if the processor refuses it |
 | The review when somebody else let a fare go | K29: the fares are named, an approval is taken while another fare is left, and refused with its own reason when none is |
 | The carrier confirms other terms, releases the booking, or does not answer | K30: no button that the claim would refuse, for each of the six. An operator can end the hold, and no longer once the carrier is back at the old terms. One payer's own end time says nothing about another payer's hold |
+| How old the carrier's last answer is | K38: on the operators' list. Reading the list or an answer that did not come changes nothing, the same answer again makes it new |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -436,7 +438,7 @@ TRIPS_RACE_DATABASE_URL=postgresql://postgres@127.0.0.1:54329/postgres bash arti
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference. `roundtrip-4395.sh` does the same
-for 4395, which leaves twelve columns.
+for 4395, which leaves thirteen columns.
 
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
