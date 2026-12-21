@@ -85,11 +85,22 @@ const harness = {
     for (let i = 0; i < 100 && !received.has(name); i++) await sleep(100);
     return { bytes: received.get(name) ?? 0 };
   },
-  async aborted({ name }) {
+  async aborted({ name, run }) {
     // A throttled 4 MiB body can take 25 s to drain before Node observes EOF.
     // A timeout is inconclusive. Only an interrupted incoming request counts.
-    for (let i = 0; i < 350 && !incomplete.has(name) && !complete.has(name); i++) await sleep(100);
-    const state = { aborted: incomplete.has(name), complete: complete.has(name), bytes: received.get(name) ?? 0 };
+    for (let i = 0; i < 450 && !incomplete.has(name) && !complete.has(name); i++) await sleep(100);
+    // A failed lookup cannot prove absence. Require a successful, untruncated
+    // listing that includes the verified part from the same run as a control.
+    const list = await storage(`/object/list/${BUCKET}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prefix: '', search: String(run), limit: 100 }),
+    });
+    const rows = await list.json();
+    const absent = Array.isArray(rows) && rows.length < 100
+      && rows.every((row) => typeof row?.name === 'string')
+      && rows.some((row) => row.name === `parts-${run}-0`)
+      && !rows.some((row) => row.name === name);
+    const state = { absent, aborted: incomplete.has(name), complete: complete.has(name), bytes: received.get(name) ?? 0 };
     log(`cancel observation ${name}: ${JSON.stringify(state)}`);
     return state;
   },

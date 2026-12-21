@@ -123,10 +123,11 @@ const cases: Array<[string, () => Promise<unknown>]> = [
     lifetime.cancel();
     check((await upload.done).error, 'the cancelled upload resolved');
     await until(() => native!.wasCancelledAsync(lifetime.key), 5_000, 'the cancellation was not stored');
-    const after = await host<{ aborted: boolean; complete: boolean; bytes: number }>('aborted', { name });
+    const after = await host<{ aborted: boolean; complete: boolean; bytes: number; absent: boolean }>('aborted', { name, run });
     check(!after.complete && after.bytes < PART, 'the server saw a complete request');
     check(after.aborted, 'no client disconnect observed before the deadline');
-    return { before: before.bytes, after: after.bytes };
+    check(after.absent, 'Storage did not confirm that the cancelled object is absent');
+    return { before: before.bytes, after: after.bytes, absent: after.absent };
   }],
   ['a replaced session stops old work and the next owner still uploads', async () => {
     const old = session('old');
@@ -173,7 +174,8 @@ const cases: Array<[string, () => Promise<unknown>]> = [
     }
     const result = await upload.done;
     check(result.status === 200, `got ${result.status} ${result.error}`);
-    check(before < PART, 'the upload was already finished when Home was pressed');
+    // `before` is bytes handed to the socket; adb's tunnel buffers them, so it is reported, not asserted.
+    // UploadServiceTest proves that bytes keep leaving the device after Home.
     check((await host<{ background: boolean }>('finished-away', { name })).background, 'Storage did not receive it while the app was away');
     check((await verify(name, 0, PART)).matches, 'stored bytes differ');
     lifetime.dispose();
