@@ -3,6 +3,7 @@
  * A recovery marker survives crashes; a later run refuses to overwrite it. */
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +14,28 @@ import type { ReplayReport } from './pressedLayoverDb.js';
 const run = promisify(execFile);
 const digest = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+// Autovacuum can lock posts while DROP EXTENSION postgis locks its dependencies.
+// Only replay the transactional reset after a confirmed rollback. A commit
+// error has an uncertain outcome and must leave recovery to the lease holder.
+export async function resetFixtureTransaction(
+  db: { query(sql: string): Promise<unknown> },
+  reset: () => Promise<void>,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    await db.query('BEGIN');
+    try {
+      await reset();
+    } catch (error) {
+      await db.query('ROLLBACK');
+      if (attempt >= 3 || (error as { code?: string } | null)?.code !== '40P01') throw error;
+      await delay(100 * attempt);
+      continue;
+    }
+    await db.query('COMMIT');
+    return;
+  }
+}
+
 export function reusableDatabaseName(url: URL): string {
   const name = decodeURIComponent(url.pathname.slice(1));
   if (!['portava_local', 'portava_ci_repairs'].includes(name)) throw new Error('Pressed replay requires the designated reusable test database');
@@ -140,14 +163,12 @@ export async function openSnapshotLease(db: Client, url: URL, recoveryChecksum?:
     if (keepCron && (await db.query("SELECT current_setting('cron.launch_active_jobs') AS cron_launch_active_jobs")).rows[0].cron_launch_active_jobs !== 'off') {
       throw new Error('Pressed reset requires disabled cron jobs');
     }
-    await db.query('BEGIN');
-    try {
+    await resetFixtureTransaction(db, async () => {
       for (const row of publications) await db.query(`DROP PUBLICATION ${quote(row.pubname)}`);
       if (keepCron) await db.query('TRUNCATE cron.job, cron.job_run_details RESTART IDENTITY');
       for (const row of extensions) if (row.extname !== 'pg_cron') await db.query(`DROP EXTENSION IF EXISTS ${quote(row.extname)} CASCADE`);
       for (const row of schemas) if (!keepCron || row.nspname !== 'cron') await db.query(`DROP SCHEMA IF EXISTS ${quote(row.nspname)} CASCADE`);
-      await db.query('COMMIT');
-    } catch (error) { await db.query('ROLLBACK'); throw error; }
+    });
   };
   const restore = async (path: string, checksum: string) => {
     if (digest(path) !== checksum) throw new Error('Pressed snapshot checksum mismatch; reset refused');
