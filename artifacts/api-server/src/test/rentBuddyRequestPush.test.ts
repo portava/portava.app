@@ -287,7 +287,7 @@ describe("notifyEligibleBuddies", () => {
       const rows = svc.__inserted["push_retry_queue"] ?? [];
       assert.equal(rows.length, 2, "one retry-queue row per buddy");
 
-      const byUser = new Map(rows.map((r: any) => [r.user_id, r]));
+      const byUser = new Map<string, { tokens: string[] }>(rows.map((r: { user_id: string; tokens: string[] }) => [r.user_id, r] as const));
       assert.deepEqual(byUser.get(BUDDY1_ID)?.tokens, [TOKEN1]);
       assert.deepEqual(byUser.get(BUDDY2_ID)?.tokens, [TOKEN2]);
       for (const row of rows) {

@@ -143,6 +143,7 @@ test("place prompt is labeled a representation, not documentary", () => {
       priceLevel: "premium",
     }),
   );
+  assert.ok(p, "a representative prompt should be available");
   assert.match(p, /representation/i);
   assert.match(p, /not a documentary image/i);
   assert.match(p, /Cebu City/);

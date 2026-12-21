@@ -91,6 +91,7 @@ function makeFakeClient(opts: {
   accountStates?: Record<string, unknown>[];
   verifications?: Record<string, unknown>[];
   failRpc?: string;
+  failInsertsOn?: string | null;
 }) {
   const {
     role = "admin",
