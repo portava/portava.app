@@ -194,7 +194,7 @@ async function createAndRoute(
       eventType,
       params,
       sourceType: "safe_return_session",
-      sourceId:   sessionId,
+      sourceId:   sessionId, claimPush: true, // routed just below: the push claim is stored before the notice
     });
     if (!notification) {
       logger.error({ userId, eventType, sessionId }, "SafeReturn: notification NOT created — this recipient was not alerted");

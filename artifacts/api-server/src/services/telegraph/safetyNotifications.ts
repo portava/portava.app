@@ -665,6 +665,7 @@ function dedupeCandidate(eventType: string, refusal: NotificationCreateRefusal |
 
 /** `create`, saying why nothing was written when the deps can (NotificationService.createDetailed); a bare null otherwise. */
 async function createSafetyRow(deps: SafetyNotifyDeps, input: CreateNotificationInput): Promise<{ row: NotificationRow | null; refusal: NotificationCreateRefusal | null }> {
+  input = { ...input, claimPush: true }; // every row stored here is routed at once: its push claim is stored before the notice
   if (typeof deps.createDetailed === "function") return deps.createDetailed(input);
   return { row: await deps.create(input), refusal: null };
 }

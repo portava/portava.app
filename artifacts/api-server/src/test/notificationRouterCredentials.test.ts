@@ -113,6 +113,7 @@ interface FakeDbOpts {
   throwOnTokenRead?: boolean;
   /** The started claim of a first dispatch cannot be stored. */
   startedClaimError?: boolean;
+  upgradeResult?: "lost" | "unknown";
   /** When set, rent_buddy_profiles UPDATE returns this error instead of succeeding. */
   rentBuddyUpdateError?: Error | null;
 }
@@ -131,6 +132,8 @@ interface FakeDb {
   endedClaims: number[];
   /** Started claims turned into the queued retry by an update (also listed in retryQueueInserts). */
   turnedClaims: any[];
+  /** Early claims turned into the started claim proper (the write that says the provider is about to be asked). */
+  upgradedClaims: any[];
   /** Rows inserted into notification_delivery_attempts. */
   deliveryAttempts: any[];
   /** Raw Supabase-like client. */
@@ -156,6 +159,7 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
   const startedClaims: any[] = [];
   const endedClaims: number[] = [];
   const turnedClaims: any[] = [];
+  const upgradedClaims: any[] = [];
   const deliveryAttempts: any[] = [];
 
   /** Return a promise-like chain that resolves when awaited. */
@@ -296,6 +300,15 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
           if (table === "push_retry_queue") {
             // enqueue with a started claim: the claim becomes the queued retry, in one write.
             if (_vals?.status === "queued") { retryQueueInserts.push(_vals); turnedClaims.push(_vals); }
+            // The early claim becomes the started claim just before the provider is asked.
+            if (_vals?.status === undefined && _vals?.payload?.asked === true) {
+              upgradedClaims.push(_vals);
+              if (opts.upgradeResult) {
+                const result = opts.upgradeResult === "lost" ? { data: [], error: null } : { data: null, error: new Error("unconfirmed update") };
+                const query = { eq: () => query, select: async () => result };
+                return query;
+              }
+            }
             const done: any = { eq: () => done, select: () => Promise.resolve({ data: [{ id: "claim-1" }], error: null }) };
             return done;
           }
@@ -324,7 +337,7 @@ function makeFakeDb(opts: FakeDbOpts = {}): FakeDb {
     },
   };
 
-  return { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, startedClaims, endedClaims, turnedClaims, deliveryAttempts, client };
+  return { deletedDeviceTokens, profilesNulled, rentBuddyTokensNulled, retryQueueInserts, startedClaims, endedClaims, turnedClaims, upgradedClaims, deliveryAttempts, client };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -1633,7 +1646,8 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
   it("a safety push stores its started claim before the provider is asked, and removes it once the outcome is recorded", async () => {
     // Review of fce629af8: a server that died during the first dispatch left no trace of a directly routed safety push.
     const claimsAtRequest: number[] = [];
-    const watch = (db: ReturnType<typeof makeFakeDb>, reply: any) => { _setTestFetch((async (...a: any[]) => { claimsAtRequest.push(db.startedClaims.length); return reply(...a); }) as any); };
+    const upgradesAtRequest: number[] = [];
+    const watch = (db: ReturnType<typeof makeFakeDb>, reply: any) => { _setTestFetch((async (...a: any[]) => { claimsAtRequest.push(db.startedClaims.length); upgradesAtRequest.push(db.upgradedClaims.length); return reply(...a); }) as any); };
     const routed = async (notice: Partial<NotificationRow>, reply: any, dbOpts: FakeDbOpts = {}) => {
       const db = makeFakeDb({ onlyPushSwitchOn: true, ...dbOpts });
       watch(db, reply);
@@ -1646,7 +1660,12 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     assert.deepEqual([claimsAtRequest, sent.startedClaims.length, sent.endedClaims.length, sent.retryQueueInserts.length], [[1], 1, 1, 0]);
     const claim = sent.startedClaims[0];
     assert.deepEqual([claim.status, typeof claim.claim_nonce, claim.attempt_count, claim.notification_id, claim.delivery_attempt_id], ["processing", "string", 1, NOTIF_ID, null]);
-    assert.deepEqual([claim.payload.firstDispatch, claim.payload.asked, claim.payload.retryClass, claim.payload.eventKind], [true, true, "safety", "safe_return.missed"]);
+    // Review of 2026-12-19: the claim is stored as the first step of routing, before anything is read (`early`, provider not asked),
+    // and one write turns it into the started claim (`asked`) before the request goes out.
+    assert.deepEqual([claim.payload.firstDispatch, claim.payload.early, claim.payload.asked, claim.payload.retryClass, claim.payload.eventKind], [true, true, undefined, "safety", "safe_return.missed"]);
+    assert.deepEqual([upgradesAtRequest, sent.upgradedClaims.length], [[1], 1]);
+    const upgraded = sent.upgradedClaims[0];
+    assert.deepEqual([upgraded.payload.firstDispatch, upgraded.payload.early, upgraded.payload.asked, upgraded.payload.retryClass, upgraded.tokens.length > 0], [true, undefined, true, "safety", true]);
     assert.equal(typeof claim.payload.eventAt === "string" ? Date.parse(claim.payload.eventAt) : NaN, Date.parse(String((BASE_NOTIF as { createdAt?: string }).createdAt)), "the claim carries the notice's own time");
     assert.deepEqual(sent.deliveryAttempts.filter((a) => a.channel === "push").map((a) => a.status), ["sent"]);
     // Refused for good, and a wait that is too long: the outcome is recorded, so the claim is removed.
@@ -1658,6 +1677,15 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     const retried = await routed(SAFE, refused(503));
     assert.deepEqual([retried.startedClaims.length, retried.endedClaims.length, retried.retryQueueInserts.length, retried.turnedClaims.length], [1, 0, 1, 1]);
     assert.deepEqual([retried.retryQueueInserts[0].status, retried.retryQueueInserts[0].delivery_attempt_id, retried.retryQueueInserts[0].payload.firstDispatch], ["queued", "attempt-1", undefined]);
+    for (const upgradeResult of ["lost", "unknown"] as const) {
+      claimsAtRequest.length = 0;
+      const waiting = await routed(SAFE, okFetch, { upgradeResult });
+      assert.equal(waiting.upgradedClaims.length, 1);
+      assert.deepEqual(claimsAtRequest, [], "do not send without confirmed ownership");
+      assert.deepEqual(waiting.endedClaims, [], "leave the claim for the recovery worker");
+      assert.deepEqual(waiting.retryQueueInserts, [], "do not start a competing retry");
+      assert.equal(waiting.deliveryAttempts.filter(a => a.channel === "push").length, 0);
+    }
     // The claim cannot be stored: the alert is sent all the same, and a 503 is queued as it was before.
     claimsAtRequest.length = 0;
     const unstored = await routed(SAFE, okFetch, { startedClaimError: true });

@@ -6,6 +6,7 @@ import { noticeAudienceAllowed } from "./noticeAudience.js";
 import { NotificationRouter } from "./NotificationRouter.js";
 import { rowToDto, type CreateNotificationInput, type NotificationRow } from "./NotificationService.js";
 import { RealtimeActivityService } from "./RealtimeActivityService.js";
+import type { StartedDispatch } from "../../lib/pushRetryQueue.js";
 
 const logger = rootLogger.child({ service: "NotificationDispatch" });
 type Context = Pick<CreateNotificationInput, "senderId" | "tripId" | "isLiveShare">;
@@ -19,7 +20,7 @@ async function stillAllowed(db: SupabaseClient, notice: NotificationRow, context
 /** Internal /send only. Both immediate and recovered sends use the original
  * router and the same durable claim. A retry of a lost claim response is safe
  * only inside this invocation, before any delivery side effect. */
-export async function dispatchStoredNotice(db: SupabaseClient, notice: NotificationRow, context: Context, stopping: () => boolean = () => false): Promise<void> {
+export async function dispatchStoredNotice(db: SupabaseClient, notice: NotificationRow, context: Context, stopping: () => boolean = () => false, claimIn?: StartedDispatch): Promise<void> {
   const claim = randomUUID();
   let started = false;
   try {
@@ -53,7 +54,7 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       try { new RealtimeActivityService(db).emitCreated(notice); }
       catch { logger.warn("Activity stream emission failed"); }
       return true;
-    });
+    }, claimIn);
     if (!started) return;
     // Channel-specific outcomes and transient push retries belong to the router.
     // A crash after claim leaves an uncertain row for reconciliation, never replay.
@@ -62,6 +63,28 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
     if (error) throw new Error("Unconfirmed dispatch cleanup");
   } catch {
     logger.warn({ started }, "Notification handoff unconfirmed");
+  }
+}
+
+/**
+ * The dispatch of a safety notice whose process ended under an early claim, carried out by the
+ * retry worker that took the claim (PushRetryQueue.resumeEarlyClaim; the worker has already ruled
+ * out a recorded outcome and another live claim). A handoff nobody started goes through its own
+ * claim, as in the recovery pass, so the two cannot both send. With no handoff, or one the dead
+ * dispatch had started, the other channels may be done: only the push is carried out, and a
+ * started handoff is removed afterwards. Throws when the handoff cannot be read: nothing is sent
+ * blind, and the worker puts the claim back.
+ */
+export async function carryOutDispatch(db: SupabaseClient, notice: NotificationRow, claim: StartedDispatch, stopping: () => boolean = () => false): Promise<void> {
+  const handoff = await db.from("notification_dispatch_pending").select("notification_id, sender_id, trip_id, is_live_share, started_at").eq("notification_id", notice.id).limit(1);
+  if (handoff.error || !Array.isArray(handoff.data)) throw new Error("Cannot read the handoff of an early claim");
+  const handed = handoff.data[0] as { sender_id?: string | null; trip_id?: string | null; is_live_share?: boolean; started_at?: string | null } | undefined;
+  const context = { senderId: handed?.sender_id ?? undefined, tripId: handed?.trip_id ?? undefined, isLiveShare: handed?.is_live_share ?? undefined };
+  if (handed && !handed.started_at) { await dispatchStoredNotice(db, notice, context, stopping, claim); return; }
+  await new NotificationRouter(db).resumePush(notice, claim, handed ? context : null);
+  if (handed) {
+    const { error } = await db.from("notification_dispatch_pending").delete().eq("notification_id", notice.id).not("started_at", "is", null);
+    if (error) logger.warn("A resumed dispatch could not remove its started handoff; it stays for reconciliation");
   }
 }
 

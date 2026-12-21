@@ -190,7 +190,7 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: { id: `${table}-new`, ...row }, error: null, count: null };
       }
       if (pendingUpdate) {
-        return { data: claimTurned ? [{ id: "push_retry_queue-new" }] : getFiltered(), error: null, count: null };
+        return { data: claimTurned || (table === "push_retry_queue" && pendingUpdate?.payload?.asked === true) ? [{ id: "push_retry_queue-new" }] : getFiltered(), error: null, count: null }; // the early claim a dispatch holds exists: its upgrade answers with it
       }
       if (pendingDelete) {
         if (table === "push_retry_queue") (deleted["push_retry_queue:started"] ??= []).push({});

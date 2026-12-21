@@ -638,7 +638,7 @@ Recorded because both read as current otherwise.
   Two trees share migration numbers. Read `docs/migrations.md:12-22` before citing a number, and
   cite the baseline dump for what is actually live.
 - **`migrations/2074_rent_buddy_kyc_gate_flag.sql:32-33`** says payments are *"two 501 responses"*;
-  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2541#return res.status(503)`, `:2551#return res.status(503)`).
+  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2541#return res.status(503)`, `routes/rentABuddy.ts:2551#return res.status(503)`).
 - **`migrations/0047_rent_buddy.sql`** (root, archived) grants the traveller `FOR ALL USING
   (auth.uid() = traveler_id)` on bookings — which would let a client edit `total_price`. The
   **live** schema does not: `rb_booking_parties` is SELECT-only and `rb_booking_traveler_ins` is

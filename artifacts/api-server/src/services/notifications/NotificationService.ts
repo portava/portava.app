@@ -9,7 +9,10 @@
  *   expire  → cleanup job integration
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
 import { isPostgrestBackedClient } from "../../lib/supabase.js";
+import { retryClassFor } from "../../lib/push.js";
+import { PushRetryQueue, holdPushClaim } from "../../lib/pushRetryQueue.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
@@ -21,6 +24,14 @@ const logger = rootLogger.child({ service: "NotificationService" });
 export interface CreateNotificationInput {
   /** Internal producer identity only. Never copy from a public request; existing PK makes concurrent inserts atomic. */
   idempotentId?: string;
+  /**
+   * The producer will hand the stored row to NotificationRouter at once. For a safety notice the
+   * push claim is then stored BEFORE the notice, so a process that dies between storing and
+   * routing leaves a claim the retry worker carries out. Never set it for a notice that is
+   * stored and deliberately not routed: the worker would push it two minutes later.
+   * `createDetailed(…, 'send')` implies it.
+   */
+  claimPush?: boolean;
   userId: string;
   eventType: string;
   params?: Record<string, string>;
@@ -214,8 +225,19 @@ export class NotificationService {
     // so the Activity Center and audit trail remain complete.  Channel preferences
     // (in_app/push/email/telegraph) are enforced in NotificationRouter after the
     // row exists, allowing independent per-channel control even when in_app is off.
+    // The claim comes first (review of 2026-12-19, finding 1). The notice's id is fixed here so the claim can name it.
+    const claimsPush = (mode === 'send' || input.claimPush === true) && deliveryChannels.includes('push')
+      && retryClassFor({ category, eventType: input.eventType }) === 'safety';
+    const noticeId = input.idempotentId ?? (claimsPush ? randomUUID() : undefined);
+    const claims = new PushRetryQueue(this.db);
+    const claim = claimsPush && noticeId ? await claims.startEarlyClaim({
+      notificationId: noticeId, userId: input.userId, title: sanitised.title, body: sanitised.body, eventType: input.eventType,
+      category, priority: priority ?? 'normal', actionUrl: actionUrl ?? null, noticeStored: false,
+    }) : null;
+    /** Nothing was stored for certain: the claim goes. After an unconfirmed insert it stays; the worker finds the notice or finds none. */
+    const unclaim = async (): Promise<void> => { if (claim) await claims.endFirstDispatch(claim); };
     const row: Record<string, unknown> = {
-      ...(input.idempotentId ? { id: input.idempotentId } : {}),
+      ...(noticeId ? { id: noticeId } : {}),
       user_id:       input.userId,
       category,
       event_type:    input.eventType,
@@ -237,9 +259,10 @@ export class NotificationService {
     const { senderId, tripId, isLiveShare } = input;
     const guarded = await insertUnlessDuplicate(this.db, row, dedupResult.fence ?? [],
       mode === 'send' ? { senderId, tripId, isLiveShare } : undefined);
-    if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); return { row: null, refusal: 'duplicate' }; }
+    if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); await unclaim(); return { row: null, refusal: 'duplicate' }; }
     if (guarded.kind === 'missing' && isPostgrestBackedClient(this.db)) {
       logger.error({ why: guarded.why }, 'NotificationService: guarded writer unavailable');
+      await unclaim();
       return { row: null, refusal: 'insert_failed' };
     }
     const { data, error } = guarded.kind === 'missing'
@@ -252,7 +275,9 @@ export class NotificationService {
     }
 
     logger.info('NotificationService: created');
-    return { row: rowToDto(data), refusal: null, ...(guarded.kind === 'written' && guarded.queued ? { dispatchQueued: true as const } : {}) };
+    const stored = rowToDto(data);
+    if (claim) holdPushClaim(stored, claim);
+    return { row: stored, refusal: null, ...(guarded.kind === 'written' && guarded.queued ? { dispatchQueued: true as const } : {}) };
   }
 
   async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {

@@ -383,6 +383,20 @@ export const FIRST_DISPATCH_STARTED = "first dispatch started; its outcome is no
 export const FIRST_DISPATCH_RECORDED = "the first dispatch recorded its outcome; only its started claim was left";
 /** The started claim of one first dispatch: the row and the nonce it is held under. */
 export interface StartedDispatch { id: string; nonce: string }
+/** The claim stored BEFORE a safety notice is stored or routed; the provider has not been asked under it. */
+export const EARLY_CLAIM = "claimed before the notice was stored or routed; nothing has been sent yet";
+/** An early claim whose notice was handled by another dispatch, which has its own record or its own claim. */
+export const OTHER_DISPATCH_HAS_IT = "another dispatch of this notice recorded its outcome or holds its own claim";
+/** An early claim whose notice was never stored: its producer died first, and promised nobody anything. */
+export const NOTICE_NEVER_STORED = "the notice of this claim was never stored";
+const PUSH_CLAIM = Symbol.for("rumazi.notification.pushClaim");
+/** The early claim `NotificationService` stored for this row, taken off it (a spread copy of the row carries it too; the first router call uses it). */
+export function takePushClaim(row: object): StartedDispatch | null {
+  const held = (row as Record<symbol, unknown>)[PUSH_CLAIM] as StartedDispatch | undefined;
+  if (held) delete (row as Record<symbol, unknown>)[PUSH_CLAIM];
+  return held ?? null;
+}
+export function holdPushClaim(row: object, claim: StartedDispatch): void { (row as Record<symbol, unknown>)[PUSH_CLAIM] = claim; }
 
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
   PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED,
@@ -440,8 +454,10 @@ interface RetryMarks {
   alarmOwed?: boolean;
   /** The row is the started claim of a safety push's first dispatch (startFirstDispatch). */
   firstDispatch?: boolean;
+  /** Before the first provider attempt. The worker must reload the notice before sending. */
+  early?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch", "early"] as const;
 /** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
 const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
@@ -656,6 +672,69 @@ export class PushRetryQueue {
       logger.warn({ err, notificationId: opts.notificationId }, "push retry: the started claim of a safety push could not be stored; the push is sent without one");
       return null;
     }
+  }
+
+  /**
+   * The claim that comes FIRST (review of 2026-12-19, finding 1): stored before the notice itself
+   * (NotificationService, `noticeStored: false`) or as the first step of routing it, before
+   * preferences, switch and devices are read. Until then a server that died between "notice
+   * stored" and the started claim lost the alert with no trace. The row is a started claim like
+   * startFirstDispatch's, marked `early` and without `asked`: the provider has not been asked
+   * under it. The dispatch turns it into the started claim proper just before it asks
+   * (upgradeEarlyClaim), into the retry (enqueue with `started`), or removes it when it decides
+   * not to push (endFirstDispatch). A dead process leaves it; stale recovery takes it after two
+   * minutes and a worker carries the dispatch out (resumeEarlyClaim). The text is the stored
+   * notice's own, so that a worker of an older server, which does not know `early`, sends
+   * that under its retry checks. Null when it could not be stored: the dispatch goes on without one.
+   */
+  async startEarlyClaim(opts: { notificationId: string; userId: string; title: string; body: string; eventType?: string | null; category?: string | null; priority?: string | null; actionUrl?: string | null; eventAt?: string; noticeStored: boolean }): Promise<StartedDispatch | null> {
+    const nonce = randomUUID();
+    const now = getNow();
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").insert({
+        // The notice may not exist yet (the claim comes first), and this column refers to it: its id travels in the data, where the worker reads it too.
+        notification_id: opts.noticeStored ? opts.notificationId : null, user_id: opts.userId, tokens: [],
+        payload: {
+          title: opts.title, body: opts.body,
+          data: { notificationId: opts.notificationId, category: opts.category ?? undefined, eventType: opts.eventType ?? undefined, priority: opts.priority ?? undefined, actionUrl: opts.actionUrl ?? undefined },
+          early: true, firstDispatch: true, retryClass: "safety",
+          ...(typeof opts.eventAt === "string" && Number.isFinite(Date.parse(opts.eventAt)) ? { eventAt: opts.eventAt } : {}),
+          ...(opts.eventType ? { eventKind: opts.eventType } : {}), ...(opts.category ? { noticeCategory: opts.category } : {}), ...(opts.priority ? { noticePriority: opts.priority } : {}),
+        },
+        attempt_count: 1, max_attempts: MAX_ATTEMPTS, next_retry_at: now, updated_at: now,
+        last_error: EARLY_CLAIM, status: "processing", claim_nonce: nonce, delivery_attempt_id: null,
+      }).select("id").single();
+      const id = (data as { id?: unknown } | null)?.id;
+      if (error || typeof id !== "string") throw error ?? new Error("no id returned");
+      return { id, nonce };
+    } catch (err) {
+      logger.warn({ err, notificationId: opts.notificationId }, "push retry: the early claim of a safety notice could not be stored; it is dispatched without one");
+      return null;
+    }
+  }
+
+  /**
+   * The dispatch is about to ask the provider: its early claim becomes the started claim, with
+   * the addresses and the payload it sends. "lost": the claim is no longer held (stale recovery
+   * gave it to a worker, which carries the dispatch out), so this dispatch must not send.
+   * "unknown": the write had no usable answer; the claim may or may not be renewed.
+   */
+  async upgradeEarlyClaim(started: StartedDispatch, opts: Pick<EnqueueOpts, "notificationId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority" | "eventAt">): Promise<"held" | "lost" | "unknown"> {
+    const now = getNow();
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").update({
+        notification_id: opts.notificationId, tokens: opts.tokens,
+        payload: {
+          ...opts.payload, ...(opts.audienceChecked ? { audienceChecked: true } : {}),
+          asked: true, firstDispatch: true, retryClass: "safety",
+          ...(typeof opts.eventAt === "string" && Number.isFinite(Date.parse(opts.eventAt)) ? { eventAt: opts.eventAt } : {}),
+          ...(opts.eventType ? { eventKind: opts.eventType } : {}), ...(opts.category ? { noticeCategory: opts.category } : {}), ...(opts.priority ? { noticePriority: opts.priority } : {}),
+        },
+        updated_at: now, last_error: FIRST_DISPATCH_STARTED,
+      }).eq("id", started.id).eq("claim_nonce", started.nonce).eq("status", "processing").select("id");
+      if (error || !Array.isArray(data)) return "unknown";
+      return data.length > 0 ? "held" : "lost";
+    } catch { return "unknown"; }
   }
 
   /** The first dispatch recorded its outcome: its started claim is removed. Tried twice; a claim that stays is ended by a worker without a send. */
@@ -915,6 +994,7 @@ export class PushRetryQueue {
         await end("failed", prevAttemptCount, gone ?? WAIT_TOO_LONG);
         return;
       }
+      if (marks.early === true) { await this.resumeEarlyClaim(item, claim, noticeId, { end, tooOld, deliberateStop, putBack }); return; }
       // Owner decision C (2026-12-18): an ordinary push gets max_attempts sends in total, and
       // each is counted in the row before the provider is asked (the claim renewal below). A row
       // that comes back still marked `asked` was counted and then lost its worker: that send
@@ -1171,6 +1251,55 @@ export class PushRetryQueue {
         await end("failed", newAttemptCount, String(err));
       }
     }
+  }
+
+  /**
+   * An early claim that outlived its process (startEarlyClaim): the notice was stored, or was
+   * about to be, and the provider was never asked under this claim. The worker carries the
+   * dispatch out, through the router, so the push gets the same checks, text and record as a
+   * first dispatch. It sends nothing when
+   *  - the notice was never stored (its producer died first), or is dismissed or expired;
+   *  - another dispatch of the notice recorded a push outcome or holds its own claim;
+   *  - the lifetime is over (ended with the alarm, as any expired safety retry);
+   *  - the recipient may no longer get it, or the alert is no longer true.
+   * A notice handed to /send whose handoff nobody started goes through that handoff's own
+   * claim, so the recovery pass and this worker cannot both send it. Anything unreadable
+   * throws: the row is put back without an attempt and tried again until the lifetime ends.
+   */
+  private async resumeEarlyClaim(item: any, claim: string, noticeId: string | null, h: {
+    end: (outcome: FinalState, attempts: number, reason?: string) => Promise<void>; tooOld: () => Promise<void>;
+    deliberateStop: () => Promise<{ stop: string | null; notice: RetryNotice | null }>;
+    putBack: (delaySeconds: number, waitMs: number, lastError: string, fields?: Record<string, unknown>) => Promise<string>;
+  }): Promise<void> {
+    const mine: StartedDispatch = { id: item.id, nonce: claim };
+    const drop = async (why: string): Promise<void> => {
+      logger.info({ id: item.id, notificationId: noticeId }, `push retry: an early claim ended without a send — ${why}`);
+      await this.endFirstDispatch(mine);
+    };
+    if (!noticeId) { await drop(NOTICE_NEVER_STORED); return; }
+    const full = await this.db.from("notifications").select("*").eq("id", noticeId).maybeSingle();
+    if (full.error) throw new RetryCheckUnreadable("push retry: the notice of an early claim is unreadable");
+    if (!full.data) { await drop(NOTICE_NEVER_STORED); return; }
+    const stored = full.data as { created_at?: unknown; event_type?: unknown };
+    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? stored.created_at, item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
+    const recorded = await this.db.from("notification_delivery_attempts").select("id").eq("notification_id", noticeId).eq("channel", "push").limit(1);
+    if (recorded.error || !Array.isArray(recorded.data)) throw new RetryCheckUnreadable("push retry: the delivery attempts of an early claim are unreadable");
+    const others = await this.db.from("push_retry_queue").select("id").in("status", ["queued", "processing"]).neq("id", item.id)
+      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
+    if (others.error || !Array.isArray(others.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
+    if (recorded.data.length > 0 || others.data.length > 0) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    const checked = await h.deliberateStop();
+    if (checked.stop) { await h.end("failed", item.attempt_count, checked.stop); return; }
+    if (this.stopping()) { await h.putBack(0, 0, EARLY_CLAIM); return; }
+    // Renewed, so stale recovery leaves the row alone while the dispatch runs, and proof that this worker still holds it.
+    const renewed = await this.db.from("push_retry_queue").update({ updated_at: new Date(_testNowFn ? Date.parse(getNow()) : Date.now()).toISOString() })
+      .eq("id", item.id).eq("status", "processing").eq("claim_nonce", claim).select("id");
+    if (renewed.error || !Array.isArray(renewed.data) || renewed.data.length === 0) { logger.warn({ id: item.id }, "push retry: early claim no longer held — nothing sent"); return; }
+    const [{ rowToDto }, { carryOutDispatch }] = await Promise.all([
+      import("../services/notifications/NotificationService.js"), import("../services/notifications/NotificationDispatch.js"),
+    ]);
+    logger.warn({ id: item.id, notificationId: noticeId }, "push retry: carrying out the dispatch of a safety notice whose process ended before it asked the provider");
+    await carryOutDispatch(this.db, rowToDto(full.data), mine, this.stopping);
   }
 
   /** The alarm of a lost safety push was raised: take the owed mark off its final row. A failure leaves the mark, and a later pass raises the alarm once more. */

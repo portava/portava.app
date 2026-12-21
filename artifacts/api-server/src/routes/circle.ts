@@ -307,7 +307,7 @@ async function sendCircleNotifications(
     await Promise.all(
       recipientIds.slice(0, 50).map(async (uid) => {
         try {
-          const row = await svc.create({ userId: uid, eventType, params });
+          const row = await svc.create({ userId: uid, eventType, params, claimPush: true });
           if (row) await router.route(row);
         } catch (err) { logCircleFanoutFailure(null, err, `circle notification ${eventType}`); }
       }),
@@ -2357,7 +2357,7 @@ export async function storeNeedHelpHostAlert(
     let unreadable = false;
     for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
       try {
-        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId });
+        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId, claimPush: true });
         if (made.row) return onStored(made.row);
         refusal = made.refusal;
       } catch (err) { refusal = err instanceof Error ? err.message : String(err); }

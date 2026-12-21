@@ -151,7 +151,7 @@ function gateRecordingDb() {
         select() { return b; }, eq(c: string, v: any) { filters.push((r) => r[c] === undefined || r[c] === v); return b; },
         in() { return b; }, gt() { return b; }, gte() { return b; }, lt() { return b; }, lte() { return b; }, neq() { return b; },
         order() { return b; }, limit() { return b; }, is() { return b; }, not() { return b; }, or() { return b; }, contains() { return b; },
-        update() { return b; }, delete() { return b; }, upsert() { return b; },
+        update() { if (table === "push_retry_queue") inserting = {}; return b; }, delete() { return b; }, upsert() { return b; }, // the queue row a dispatch claimed exists: its update answers with it
         insert(row: any) { inserting = row; if (table === "compass_notification_decisions") gate.push({ ...row }); return b; },
         maybeSingle() { return Promise.resolve({ data: inserting ? { id: "x", ...inserting } : list()[0] ?? null, error: null }); },
         single() { return b.maybeSingle(); },
