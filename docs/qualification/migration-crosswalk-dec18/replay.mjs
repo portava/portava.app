@@ -283,15 +283,22 @@ const helpers = readFileSync(join(HERE, 'scenarios.sql'), 'utf8').split(/^-- che
 const checksWith = (before) => Object.fromEntries(blocks('scenarios.sql', 'check').map(([name, sql]) => [name, attempt(`${before}\n${helpers}\n${sql}`)]));
 if (withFixture) {
   const plain = checksWith('');
+  const singlePayout = trees.release.includes('4394_rab_single_payout_path.sql');
   if (arm !== 'release' && arm !== 'pr827') {
-    const clock = attempt(readFileSync(join(HERE, 'payout-unreserved.sql'), 'utf8'));
-    if (clock !== 'first / t|t / marked, so it is sent again')
-      die(`${arm}: review the cross-version dispatch result without a prior balance: ${clock}`);
-    const pause = readFileSync(join(HERE, 'payout-pause.sql'), 'utf8');
-    const pauseCheck = readFileSync(join(HERE, 'payout-pause-check.sql'), 'utf8');
-    const paused = attempt([pause, pause, pauseCheck].join('\n'));
-    if (paused !== 'payout pause checks passed') die(`${arm}: ${paused}`);
-    console.log(`${arm}: ${paused}`);
+    if (singlePayout) {
+      const result = attempt(readFileSync(join(HERE, 'payout-release-check.sql'), 'utf8'));
+      if (result !== 'release payout checks passed') die(`${arm}: ${result}`);
+      console.log(`${arm}: ${result}`);
+    } else {
+      const clock = attempt(readFileSync(join(HERE, 'payout-unreserved.sql'), 'utf8'));
+      if (clock !== 'first / t|t / marked, so it is sent again')
+        die(`${arm}: review the cross-version dispatch result without a prior balance: ${clock}`);
+      const pause = readFileSync(join(HERE, 'payout-pause.sql'), 'utf8');
+      const pauseCheck = readFileSync(join(HERE, 'payout-pause-check.sql'), 'utf8');
+      const paused = attempt([pause, pause, pauseCheck].join('\n'));
+      if (paused !== 'payout pause checks passed') die(`${arm}: ${paused}`);
+      console.log(`${arm}: ${paused}`);
+    }
   }
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(plain, null, 1));
   // Each proposal is applied inside the same rolled-back transaction as the check.
@@ -301,7 +308,9 @@ if (withFixture) {
   if (arm !== 'pr827') for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (arm !== 'release' || f.startsWith('a-'))).sort()) {
     const sql = readFileSync(join(dir, f), 'utf8');
     const applies = attempt(`${sql}\n${sql}\nSELECT 'applies, and applies again';`);
-    if (f === 'f-one-payout-clock.sql') {
+    // Proposal F assumes both workers can send. Still record its effects, but
+    // on 4394 the live contract is the single sender exercised above.
+    if (f === 'f-one-payout-clock.sql' && !singlePayout) {
       const result = attempt(`${sql}\n${readFileSync(join(HERE, 'payout-clock-check.sql'), 'utf8')}`);
       if (result !== 'payout clock checks passed; unsafe, stuck and overpaid cases still open') die(`${arm}: ${result}`);
       console.log(`${arm}: ${result}`);
