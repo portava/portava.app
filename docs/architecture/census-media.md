@@ -11200,7 +11200,7 @@ is a scratch script, not committed.
    itself, so a user reaches each one without leaving the Media flow. No
    lane has measured any of them.
    - TagPreviewSheet opens on long-pressing an interactive @mention or #hashtag
-     (`travel-buddy-standalone/src/components/RichText.tsx:257#<TagPreviewSheet`).
+     (`travel-buddy-standalone/src/components/RichText.tsx:259#<TagPreviewSheet`).
    - ProfilePreviewCard opens on tapping an author
      (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1492#<ProfilePreviewCard`).
    - EngagementUserListSheet opens on tapping a like count

@@ -4581,7 +4581,7 @@ TV-U1, TV-P0**.
   `EventAttendancePanel` wraps the existing attendee name and correctly sized badge in the shared
   link; badge criteria and attendance actions remain separate. These are mounted-client corrections,
   not proof that a live traveler response supplies a badge.
-  Source: `travel-buddy-standalone/src/components/TravelerRow.tsx:138#identityBadge={user.identityBadge}`,
+  Source: `travel-buddy-standalone/src/components/TravelerRow.tsx:139#identityBadge={user.identityBadge}`,
   `travel-buddy-standalone/src/components/interaction/UserNameButton.tsx:39#<UserIdentityLink`,
   `travel-buddy-standalone/src/services/follows.ts:192#identityBadge?`.
 - TV-5a: the existing Safety & Verification hub now links to the existing verification screen and

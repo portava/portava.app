@@ -1987,7 +1987,7 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/contentDrawer.component.test.tsx": "7e989a43af270f2a914dbd79d675c4d35aa70175",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestDeadline.component.test.tsx": "024ea0394e40bdf2a9d8a375bf34aa4330103bea",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
-        "travel-buddy-standalone/src/components/RichText.tsx": "28ed8f4c3690c03a0a1415dfd346790272f18a53",
+        "travel-buddy-standalone/src/components/RichText.tsx": "3eb55b8f835f434373c383c05dc69b36e9e41f8f",
         "artifacts/api-server/src/lib/calls/callSignaling.ts": "9027fa46843bc8b8da0ed8828950ccd21a9dca73",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
         "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "5b76f9e5db5ec954c3c855b3f639c9512699861b",
@@ -2046,7 +2046,8 @@
       "review20261221FinanceAndPulse": "The regenerated inventory counts 67 messaging-related migrations among 1103. Finance changes the total without introducing a chat path.",
       "review20261221CaseDeadline": "The off-app policy case insert now shares the existing alert deadline. An unconfirmed write leaves administrator notification to recovery, using the same stable case ID. No message text is logged.",
       "review20261221ApiTypes": "The messaging test fixture declares block rows and forwards errors when starting the test server. Both account directions remain covered. The availability tests validate the response shape before reading quick status and member data. Visibility checks are unchanged.",
-      "review20261221Controls": "Route planning controls identify stop order, generation and route style. Meetup choices, suggestion filters and the chat header expose state without changing thread access or send behavior."
+      "review20261221Controls": "Route planning controls identify stop order, generation and route style. Meetup choices, suggestion filters and the chat header expose state without changing thread access or send behavior.",
+      "review20261221Nested": "Rich text exposes the role of mentions and hashtags without changing their navigation guards or message handling."
     },
     {
       "census": "census-compass.md",
@@ -3241,7 +3242,7 @@
         "travel-buddy-standalone/src/services/mediaInteractions.ts": "fb36041e2340d16cf74c3996e8856633c1a17a10",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.auxiliaryEligibility.component.test.tsx": "54ab66046b6f4e758deb3d543ff2d8b5eb56b656",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "386777ab3b0d278251bbe8cbe71c16b64b84b11e",
-        "travel-buddy-standalone/src/components/RichText.tsx": "28ed8f4c3690c03a0a1415dfd346790272f18a53",
+        "travel-buddy-standalone/src/components/RichText.tsx": "3eb55b8f835f434373c383c05dc69b36e9e41f8f",
         "travel-buddy-standalone/src/components/TagPreviewSheet.tsx": "0af9c6813f4772586dcb1a79fa259e9ef40a2eba",
         "travel-buddy-standalone/src/features/media/__tests__/perspectiveViewer.test.ts": "15bb4d7c2970c043a796a22f1ef30d7b780d1c14",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "28cd7be08ed023aa47807db584373f01382db0ba",
@@ -3414,7 +3415,8 @@
       "review20261221MentionRace": "The post-create path inserts a tag after checking visibility, block status and limits. Under concurrent submissions the unique key permits only the new writer to return a notification recipient. The media census citation now follows the insert.",
       "review20261221Historical media replay": "The four historical grant suites now replay PR 827 migration 4047 when the mixed replay supplies it. Both PostgreSQL versions restored the original client permissions after the fixture. Current access tests and production grants are unchanged.",
       "review20261221MobileTests": "The stamp renderer test removes an obsolete type suppression. Its click and visual-fill assertions are unchanged.",
-      "review20261221Controls": "The Watch timeline exposes ten-second seek actions on the active player. Its test checks both directions. ForYouNowStrip disables selection when the caller supplies no callback. Feed choices, hashtag actions and the gem form announce the same state that drives their visual controls. Playback eligibility, upload destinations and feed selection remain unchanged."
+      "review20261221Controls": "The Watch timeline exposes ten-second seek actions on the active player. Its test checks both directions. ForYouNowStrip disables selection when the caller supplies no callback. Feed choices, hashtag actions and the gem form announce the same state that drives their visual controls. Playback eligibility, upload destinations and feed selection remain unchanged.",
+      "review20261221Nested": "Inline tags and hashtags identify enabled links. Existing destinations, navigation eligibility and previews are unchanged."
     },
     {
       "census": "census-sensing.md",
@@ -5100,7 +5102,7 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. M13 and M226. The entire sheet delta adds the existing label as an accessibility name. The switch value, onValueChange, overlay reducer, filter vocabulary and marker inputs are unchanged.",
       "reviewedBlobs": {
         "travel-buddy-standalone/src/components/map/MapFilterSheet.tsx": "ff5f3d230f098b02c049f042ac04367bd6d69595",
-        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "3fe74002740a11fb455ae5c52e10302be226e301",
+        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "65444fb794f0ab1f4775e94696145645265653d4",
         "travel-buddy-standalone/src/components/map/__tests__/MapCardProjectedPayload.component.test.tsx": "39b812b5babb867a8ea8ac6dfabfce22b4501e48",
         "travel-buddy-standalone/src/features/map/search/searchAdapter.ts": "9e7800bb9b56d5a14586aa2b0fd32ac70b2918a0",
         "travel-buddy-standalone/src/components/map/LivePulseCard.tsx": "d338402af6ff20aa936f0d86e4f15bbb08651dce",
@@ -5129,7 +5131,8 @@
       "review20261218PulseVisit": "bcfeb39f1 keeps M16 headline selection and M191 deep links. The screen reads the shared scoped feed and retires it on blur and Passport entry. The map card delegates dismissal to the current batch owner. Card layout, camera transforms and navigation are unchanged.",
       "review20261221TripShare": "Trip Map omits Share when there is no detail page. The projection test covers linked and unlinked pins. Crew visibility, precision, live location sharing, and trip persistence are unchanged.",
       "review20261221MobileTests": "The tests type the overlay entry state and inspect the same omitted time and intent properties. Map transitions, inputs and precision rules are unchanged.",
-      "review20261221MapSearch": "Search still uses the served rows and geometry. The adapter delegates detail links to the shared search resolver. Coordinate-free saved results open a library preview or a discovery venue, with explicit tests for conflicting IDs. The server test checks both emitted destinations. Adapter tests cover gem, area, buddy, snapshot and canonical routes. No producer or geometry verdict changes."
+      "review20261221MapSearch": "Search still uses the served rows and geometry. The adapter delegates detail links to the shared search resolver. Coordinate-free saved results open a library preview or a discovery venue, with explicit tests for conflicting IDs. The server test checks both emitted destinations. Adapter tests cover gem, area, buddy, snapshot and canonical routes. No producer or geometry verdict changes.",
+      "review20261221Nested": "Map carousel details use the same open handler from the type badge and ordinary card tap. Row actions remain separate and map event callbacks are unchanged."
     },
     {
       "census": "census-input-intelligence.md",
