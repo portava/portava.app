@@ -39,7 +39,6 @@ import { interruptionHarness, type Row } from '../helpers/accountDeletionInterru
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
 import type { Stop } from '../helpers/erasureWorker.js';
-import { grantsBefore4399 } from './clientRights.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 
 /** A stopped case fails by name instead of holding the whole job. */
@@ -55,9 +54,6 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
 
   before(async () => {
     db = await openPressedLayoverDb();
-    // Recreate an old client racing deletion. Both cases run concurrently, so
-    // install the historical rights once in this lease. close() restores it.
-    await db.exec(grantsBefore4399('posts', 'post_media'));
     admin = (await db.seedUser('erasure-operator')).id;
     await db.exec(`UPDATE profiles SET role='admin' WHERE id='${admin}'`);
     h = interruptionHarness(db, admin);
@@ -1114,7 +1110,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(s.user), (await receipt(s)).status], [[], 'completed']);
   });
-  for (const down of [false, true]) it(`with pre-4399 rights, a post they break after the last check closes recovery, and ${down ? 'nobody can correct it once it is taken down' : 'they can still correct it while it is up'}`, async () => {
+  for (const down of [false, true]) it(`with direct edits denied, an API change after the last check closes recovery, and ${down ? 'nobody can correct it once it is taken down' : 'they can still correct it while it is up'}`, async () => {
     const s = await subject(), { post, media } = await shows(s.user, s.canonical), hold = down ? 'unlocated_media_copy' : 'media_post_conflict';
     const worker = await take(), run = execute(worker, s, { call: 'rpc/media_permanent_purge_paths', nth: 3, at: 'before', then: 'pause' });
     await run.paused; assert.equal((await receipt(s)).status, 'executing');
