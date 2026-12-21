@@ -197,6 +197,12 @@ Gem reviews require a matching linked place. Freehand gems retain their own vote
 
 All 133 projection, map and search tests and 275 component tests passed locally. Jest reported a worker exit warning. A separate open-handle run of the first 223 tests reported no open handles. Production type checking, route registration and documentation checks passed. The mobile test baseline remains at 132 diagnostics in 50 files. Physical navigation and OS delivery still need verification on this revision.
 
+## Test and navigation checks through f6dd9afeb
+
+The prior mobile job at d8d557239 passed all 13,831 native component tests and 13 web tests, then reported three failed search assertions in its Node suite. They assumed the trip could be identified from a plan item ID. The corrected suite checks both the missing destination and a supplied trip route. Circle search keeps the result ID and opens the eligible public owner's profile. Shared post and trip web links now reach the same detail components. The 44 API search tests, 132 client tests and 60 component tests passed locally. The registry accounts for 272 screens and nine layouts. The OS still has to deliver the links on a device.
+
+The mobile test checker previously missed four errors in grouped Expo paths. It now recognizes all 136 original errors across 52 files. Both mobile and API test baselines reached zero, including the API's original 852 diagnostics. All four nonincremental TypeScript runs passed at 10c31b6d1. Production and test checks passed again after the link changes. All 284 mobile component tests passed with open-handle detection after the Highlights cleanup. Fresh CI is required for this revision.
+
 ## Work remaining at this checkpoint
 
 Each of the 57 open [roadmap](codex-completion-roadmap.md) items appears once below by its next verification step. Some require several steps. Line numbers refer to the December 21 checklist.
