@@ -8,7 +8,6 @@ import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, v
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
-
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {

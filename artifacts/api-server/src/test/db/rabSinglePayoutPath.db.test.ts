@@ -1853,9 +1853,19 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     const journal = () => w.one<string>("SELECT prosrc FROM pg_proc WHERE oid='public.payment_post_transaction(jsonb)'::regprocedure");
     // The one line of 4386 that 4394 changes in it.
     const once = "v_key='rabpayout:'||rab_confirmed_payout.id::text||':paid'", again = "v_key ~ ('^rabpayout:'||rab_confirmed_payout.id::text||':paid(:[0-9]{1,3})?$')";
+    const earlier = readFileSync(file("../../../../../db/rollback/2026-12-18-4386-rab-payout-balance-rollback.sql"), "utf8");
+    const refuseEarlier = async (dependency: string) => {
+      const before = await shape();
+      const reason = await refusedWith(w.db.query(earlier));
+      await w.db.query("ROLLBACK");
+      assert.match(reason, new RegExp("roll back " + dependency + " first"));
+      assert.deepEqual(await shape(), before);
+    };
+    await refuseEarlier("4394");
     const used = await shape(), posts = await journal();
     assert.deepEqual([posts.split(again).length, posts.split(once).length], [2, 1]);
     assert.equal(await back(), "allowed");
+    await refuseEarlier("4393");
     const gone = await shape(), ours = /rab_payout_(switch|reconciliations|findings|api_guard)|rab_payouts_enabled|rab_(enable|disable)_payouts|rab_reconcile_payout|zz_rab_payout_clock_fence|rab_charge_released|^f (rab_dispatch_guard|payment_post_transaction)| proof_needed | asked_at | carried_payment_ids | refunds_counted | settled |^f rab_(payout_reported|refund_fees_owed)/;
     assert.deepEqual(gone.filter((l) => !/^f (rab_dispatch_guard|payment_post_transaction)/.test(l)), used.filter((l) => !ours.test(l)));
     assert.deepEqual([await guard(), await journal()], [GUARD_4386, posts.split(again).join(once)]);

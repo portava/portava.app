@@ -15,6 +15,12 @@ DECLARE
                          AND v_key='rabpayout:'||rab_confirmed_payout.id::text||':paid'))
 $exception$;
 BEGIN
+ IF to_regclass('public.rab_payout_reconciliations') IS NOT NULL THEN
+   RAISE EXCEPTION 'ROLLBACK REFUSED (4386): roll back 4394 first';
+ END IF;
+ IF to_regclass('public.rab_finance_decisions') IS NOT NULL THEN
+   RAISE EXCEPTION 'ROLLBACK REFUSED (4386): roll back 4393 first';
+ END IF;
  IF EXISTS (SELECT FROM public.rent_buddy_monthly_payouts
    WHERE resolution IS NOT NULL OR gross_minor IS NOT NULL OR adjustment_minor<>0 OR minimum_minor IS NOT NULL
       OR failure_code='no_answer_recorded') THEN

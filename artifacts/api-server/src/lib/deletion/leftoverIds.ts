@@ -169,6 +169,10 @@ keep | rab_unsubmitted_releases | coordinator | who gave reserved money back
 keep | rab_cash_reports | actor | what each side said about a cash payment
 keep | rab_served_segments | buddy_id | who served which part of a booking, and for how much
 keep | rab_action_receipts | actor_id buddy_id | who agreed to which price
+clear | rab_finance_operators | user_id | an operator authorization must end when the operator leaves
+keep | rab_finance_decisions | operator_id | who recorded a financial decision in the append-only journal
+keep | rab_payout_reconciliations | operator_id | who reconciled a payout against the provider's record
+keep | rab_refund_reconciliations | operator_id | who reconciled a refund against the provider's record
 keep | rab_service_plans | traveler | the agreed plan over several bookings
 keep | rab_gap_recovery_consents | traveler | that they agreed to a replacement
 keep | rab_introductions | traveler sponsor | who introduced whom for a booking

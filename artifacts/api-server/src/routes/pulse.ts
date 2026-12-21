@@ -1265,7 +1265,7 @@ router.get("/pulse/live", async (req, res) => {
 
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
-
+  const openEndedSince = new Date(nowMs - EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
   // ── 0. Safe Return — active sessions (urgency 0, highest priority) ─────────
   if (safeReturnEnabled) {
     try {
@@ -1322,7 +1322,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, max_attendees, going_count")
         .eq("host_id", user.id)
         .in("state", ["open", "started"])
-        .or(eventNotOver(nowMs)),
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`),
       sc.from("event_rsvps")
         .select("event_id, status")
         .eq("user_id", user.id)
@@ -1369,7 +1369,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
         .in("id", rsvpEventIds)
         .in("state", ["open", "started"])
-        .or(eventNotOver(nowMs))
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
         .neq("host_id", user.id);
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
@@ -1921,7 +1921,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
         .in("id", newSavedIds)
         .in("state", ["open", "started"])
-        .or(eventNotOver(nowMs))
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
         .in("visibility", ["public", "friends_only"]);
 
       for (const ev of (savedEvents as any[]) ?? []) {
@@ -2134,17 +2134,6 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
 
 // Events with no end time. Declared at the tail so no cited line moves.
 import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";
-
-/**
- * PostgREST filter: the event has not ended. `ends_at` is optional when an event
- * is created, and `ends_at > now` is never true for NULL, so a plain comparison
- * hid every open-ended event. Those are taken to last as long as check-in
- * assumes, so they also leave the rail instead of reading "Ongoing" forever.
- */
-export function eventNotOver(nowMs: number): string {
-  const openEndedSince = new Date(nowMs - EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
-  return `ends_at.gt.${new Date(nowMs).toISOString()},and(ends_at.is.null,starts_at.gt.${openEndedSince})`;
-}
 
 /** When the card leaves the rail: the recorded end, else the assumed one. `ends_at` itself stays null. */
 export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: string | null }): string | null {
