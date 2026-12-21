@@ -42,6 +42,7 @@ function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
         size={20}
         ringWidth={1.5}
         gap={1.5}
+        accessibilityLabel={host.name ? `Open highlights for ${host.name}` : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <Avatar uri={host.avatarUrl} name={host.name} size={20} />

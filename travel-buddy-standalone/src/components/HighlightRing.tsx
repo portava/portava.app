@@ -30,6 +30,7 @@ interface Props {
   isOwner?: boolean;
   size: number;
   onPress?: () => void;
+  accessibilityLabel?: string;
   ringWidth?: number;
   gap?: number;
   mediaType?: string;
@@ -41,6 +42,7 @@ export function HighlightRing({
   allViewed,
   size,
   onPress,
+  accessibilityLabel,
   ringWidth = 2.5,
   gap = 2,
   mediaType,
@@ -65,10 +67,26 @@ export function HighlightRing({
     return () => loop.stop();
   }, [hasActive, allViewed, pulseAnim]);
 
+  // The avatar can open a profile independently of the ring. Give the
+  // ring its own stop without grouping interactive children under it.
+  const ringAction = onPress ? (
+    <View
+      style={StyleSheet.absoluteFill}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'activate') onPress();
+      }}
+    />
+  ) : null;
+
   if (!hasActive) {
     if (!onPress) return <>{children}</>;
     return (
-      <Pressable onPress={onPress} style={{ width: size, height: size }}>
+      <Pressable accessible={false} onPress={onPress} style={{ width: size, height: size }}>
+        {ringAction}
         {children}
       </Pressable>
     );
@@ -87,7 +105,8 @@ export function HighlightRing({
   const badgeOffset = ringWidth + gap - 1; // sits just outside the inner edge
 
   return (
-    <Pressable onPress={onPress} hitSlop={4}>
+    <Pressable accessible={false} onPress={onPress} hitSlop={4}>
+      {ringAction}
       <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
         <View style={{ width: totalSize, height: totalSize, alignItems: 'center', justifyContent: 'center' }}>
           <Svg

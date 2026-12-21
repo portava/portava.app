@@ -8,7 +8,7 @@ it('keeps the secondary notification action separate from opening the notificati
   const view = await render(<NotificationCard notification={{
     id: 'n', userId: 'u', category: 'trips', eventType: 'invite', priority: 'normal',
     title: 'Trip invitation', body: 'A new invite', actionUrl: null, imageUrl: null,
-    sourceType: null, sourceId: null, actorId: null, metadata: null, privacyLevel: 'private',
+    sourceType: null, sourceId: null, actorId: null, metadata: {}, privacyLevel: 'private',
     readAt: null, dismissedAt: null, expiresAt: null, createdAt: '2026-01-01T00:00:00Z',
   }} onPress={open} onAction={accept} actionLabel="Accept" />);
   await fireEvent.press(view.getByRole('button', { name: 'Accept' }));

@@ -56,6 +56,9 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
     <>
       <Pressable
         style={mp.chip}
+        accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
+        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name}
+        disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >
         <HighlightRing
@@ -64,7 +67,6 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
           size={44}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
         >
           <Avatar uri={user.avatarUrl} name={user.name} size={44} />
         </HighlightRing>

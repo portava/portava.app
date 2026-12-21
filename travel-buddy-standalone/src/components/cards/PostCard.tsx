@@ -147,15 +147,18 @@ export function PostCard({
             with no text at all has nothing to wrap, and the body gap would
             show an empty row, so it gets no wrapper.) */}
         {captionNode || displayText ? (
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={displayText ?? 'Post'}
-            accessibilityActions={[{ name: 'activate' }]}
-            onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') onPress(); }}
-            testID="post-card-open"
-          >
-            {captionNode ?? <Text style={styles.text} numberOfLines={4}>{displayText}</Text>}
+          <View>
+            {/* A sibling stop leaves links and translation controls reachable. */}
+            <View
+              style={StyleSheet.absoluteFill}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={displayText ?? 'Post'}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') onPress(); }}
+              testID="post-card-open"
+            />
+            {captionNode ?? <Text accessible={false} style={styles.text} numberOfLines={4}>{displayText}</Text>}
           </View>
         ) : null}
 

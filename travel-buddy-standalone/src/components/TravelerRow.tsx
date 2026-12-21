@@ -117,6 +117,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         size={48}
         ringWidth={2}
         gap={2}
+        accessibilityLabel={user.username ? `Open highlights for ${user.username}` : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <UserAvatarButton

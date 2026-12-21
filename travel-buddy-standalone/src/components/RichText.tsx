@@ -186,6 +186,7 @@ export function RichText({
         <Text
           key={i}
           style={[_s.mention, mentionColor ? { color: mentionColor } : null]}
+          accessibilityRole={canNav ? 'link' : 'text'}
           onPress={canNav ? () => navigateTag(seg.tag, currentUserId) : undefined}
           onLongPress={handleLongPress}
           suppressHighlighting={canNav}
@@ -203,6 +204,7 @@ export function RichText({
       <Text
         key={i}
         style={[_s.hashtag, hashtagColor ? { color: hashtagColor } : null]}
+        accessibilityRole={disableNavigation ? 'text' : 'link'}
         onPress={!disableNavigation ? () => navigateHashtag(seg.hashtag.slug) : undefined}
         onLongPress={() => setPreview({ kind: 'hashtag', hashtag: seg.hashtag })}
         suppressHighlighting={!disableNavigation}

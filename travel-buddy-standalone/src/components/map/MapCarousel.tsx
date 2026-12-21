@@ -1032,18 +1032,27 @@ export function MapEntityCard({
   };
 
   const typeLabel = cfg.label;
+  const openCard = () => { onPress(); navigateToDetail(); };
 
   return (
     <Animated.View style={[cs.cardWrapper, animStyle]}>
       <Pressable
         style={cs.card}
-        onPress={() => { onPress(); navigateToDetail(); }}
-        accessibilityRole="button"
-        accessibilityLabel={`${typeLabel} card. Double-tap to view details.`}
-        accessibilityHint="Swipe left or right to browse nearby entities"
+        onPress={openCard}
+        accessible={false}
       >
-        {/* Type badge */}
-        <View style={[cs.typeBadge, { backgroundColor: cfg.color + '22' }]}>
+        {/* Keep the detail action separate from image information and row actions. */}
+        <View
+          style={[cs.typeBadge, { backgroundColor: cfg.color + '22' }]}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${typeLabel} card. Double-tap to view details.`}
+          accessibilityHint="Swipe left or right to browse nearby entities"
+          accessibilityActions={[{ name: 'activate' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'activate') openCard();
+          }}
+        >
           <View style={[cs.typeDot, { backgroundColor: cfg.color }]} />
           <Text style={[cs.typeLabel, { color: cfg.color }]}>{typeLabel}</Text>
         </View>

@@ -357,38 +357,40 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
 
   const details = (
     <>
-      {/* Left — UserAvatarButton for travelers/buddies, image+fallback for places, icon for others */}
-      {isTraveler ? (
-        <View style={styles.avatarCircle}>
-          <UserAvatarButton
-            userId={result.id}
-            handle={result.subtitle ?? result.id}
-            avatarUrl={result.avatarUrl}
+      <Pressable accessible={false} onPress={navigate}>
+        {/* Left — UserAvatarButton for travelers/buddies, image+fallback for places, icon for others */}
+        {isTraveler ? (
+          <View style={styles.avatarCircle}>
+            <UserAvatarButton
+              userId={result.id}
+              handle={result.subtitle ?? result.id}
+              avatarUrl={result.avatarUrl}
+              size={AVATAR_SIZE}
+              disabled
+            >
+              {initialsChild}
+            </UserAvatarButton>
+          </View>
+        ) : isPlace ? (
+          <PlaceImageThumbnail
+            imageUrl={result.imageUrl}
+            imageSource={(result.metadata?.headerImageSource as string | null | undefined) ?? null}
+            imageSourceType={(result.metadata?.imageSourceType as string | null | undefined) ?? null}
+            disclaimerRequired={(result.metadata?.disclaimerRequired as boolean | null | undefined) ?? null}
+            disclaimerText={(result.metadata?.disclaimerText as string | null | undefined) ?? null}
+            category={placeCategory}
             size={AVATAR_SIZE}
-            disabled
-          >
-            {initialsChild}
-          </UserAvatarButton>
-        </View>
-      ) : isPlace ? (
-        <PlaceImageThumbnail
-          imageUrl={result.imageUrl}
-          imageSource={(result.metadata?.headerImageSource as string | null | undefined) ?? null}
-          imageSourceType={(result.metadata?.imageSourceType as string | null | undefined) ?? null}
-          disclaimerRequired={(result.metadata?.disclaimerRequired as boolean | null | undefined) ?? null}
-          disclaimerText={(result.metadata?.disclaimerText as string | null | undefined) ?? null}
-          category={placeCategory}
-          size={AVATAR_SIZE}
-          placeId={result.id}
-        />
-      ) : (
-        <View style={styles.avatarSquare}>
-          <TypeIcon type={result.type} />
-        </View>
-      )}
+            placeId={result.id}
+          />
+        ) : (
+          <View style={styles.avatarSquare}>
+            <TypeIcon type={result.type} />
+          </View>
+        )}
+      </Pressable>
 
       {/* Centre — text */}
-      <View style={styles.content}>
+      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
             {result.title}
@@ -432,7 +434,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         {!!result.matchedReason && (
           <Text style={styles.reason} numberOfLines={1}>{result.matchedReason}</Text>
         )}
-      </View>
+      </Pressable>
     </>
   );
 
@@ -440,9 +442,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     const action = (saveToggling ? !isSaved : isSaved) ? 'Unsave' : 'Save';
     return (
       <View style={styles.row}>
-        <Pressable style={styles.resultLink} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
-          {details}
-        </Pressable>
+        <View style={styles.resultLink}>{details}</View>
         <View>
           <Pressable
             style={[styles.saveBtn, isSaved && styles.saveBtnActive]}
@@ -473,9 +473,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
 
   return (
     <View style={styles.row}>
-      <Pressable style={styles.resultLink} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
-        {details}
-      </Pressable>
+      <View style={styles.resultLink}>{details}</View>
       {/* Right — type-specific action buttons */}
 
       {/* Public traveler: Follow ↔ Following */}
