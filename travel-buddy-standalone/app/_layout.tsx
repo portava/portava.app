@@ -1,5 +1,5 @@
-import { useCallback, useEffect, type PropsWithChildren } from 'react';
-import { Stack, router } from 'expo-router';
+import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
+import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
 import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
@@ -67,7 +67,7 @@ import { AgeGate } from '../src/components/AgeGate';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
-import { observeRecovery } from '../src/services/passwordRecovery.ts';
+import { observeRecovery, presentRecovery } from '../src/services/passwordRecovery.ts';
 import { installWallAnalytics } from '../src/features/wall/services/installWallAnalytics';
 import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
@@ -299,9 +299,9 @@ function PushSetup() {
 const livekitBridge = createLiveKitBridge();
 
 function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only when the build is consistent
-  // The SDK and both native link entry points share one reset owner.
+  const [recoveryRequest, requestForm] = useState(0);
   useEffect(() => {
-    const recovery = observeRecovery(() => router.replace('/(auth)/update-password' as any));
+    const recovery = observeRecovery(() => requestForm(n => n + 1));
     let warmLink = false;
     const sub = Linking.addEventListener('url', ({ url }) => {
       warmLink = true;
@@ -366,7 +366,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" options={{ presentation: 'card' }} /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                       </Stack>
-                      {/* Root-level call UI — overlays any screen, survives navigation */}
+                      <RecoveryNavigation request={recoveryRequest} />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>
@@ -460,3 +460,18 @@ export default function RootLayout() {
 // Telegraph §6.3 (census-telegraph T62): the root-level thread-video presenter,
 // mounted beside CallSurface above. Imported at the foot so no cited line moves.
 import { CompactPlaybackHost } from '../src/features/telegraph/media/CompactPlaybackHost';
+
+// Inside both gates, alongside the stack. A gate remount retries only a
+// pending request. Leaving a presented form still retires its grant.
+function RecoveryNavigation({ request }: { request: number }) {
+  const { userId, loading, accountStatusLoaded } = useSession();
+  const navigation = useRootNavigationState();
+  const path = usePathname();
+  useEffect(() => {
+    if (!request || loading || !accountStatusLoaded || !navigation?.key) return;
+    if (presentRecovery(userId) && path !== '/update-password') {
+      router.replace('/(auth)/update-password');
+    }
+  }, [request, loading, accountStatusLoaded, navigation?.key, userId, path]);
+  return null;
+}

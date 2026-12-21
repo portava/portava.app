@@ -4,7 +4,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import UpdatePassword from '../update-password';
-import { observeRecovery, recoverySnapshot, submitRecovery } from '../../../src/services/passwordRecovery.ts';
+import { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } from '../../../src/services/passwordRecovery.ts';
 import { authedClient, supabase } from '../../../src/lib/supabase.ts';
 
 const mockReplace = jest.fn();
@@ -45,6 +45,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   active = null;
+  openForm.mockImplementation(() => presentRecovery(active?.user.id ?? null));
   recovery = observeRecovery(openForm);
   verify.mockReset().mockImplementation(async () => ({ data: { session: active }, error: null }));
   update.mockReset().mockResolvedValue({ data: { user: { id: 'alex' } }, error: null });
@@ -237,6 +238,30 @@ it('invalidates a previous reset if a new recovery link is refused', async () =>
   expect(ui.queryByLabelText('New password')).toBeNull();
   expect(ui.getByText('Link expired')).toBeTruthy();
   expect(update).not.toHaveBeenCalled();
+});
+
+it('survives the account gate unmount before the form has been presented', async () => {
+  openForm.mockImplementationOnce(() => {});
+  const initial = await render(<UpdatePassword />);
+  await act(async () => { emit('PASSWORD_RECOVERY', session('alex')); });
+  expect(initial.queryByLabelText('New password')).toBeNull();
+  await initial.unmount();
+  expect(presentRecovery('sam')).toBe(false);
+  expect(presentRecovery('alex')).toBe(true);
+  expect(presentRecovery('alex')).toBe(false);
+  const shown = await render(<UpdatePassword />);
+  expect(shown.getByLabelText('New password')).toBeTruthy();
+  await shown.unmount();
+  expect(presentRecovery('alex')).toBe(false);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('retires a pending reset if the session changes before the account gate opens', () => {
+  openForm.mockImplementationOnce(() => {});
+  emit('PASSWORD_RECOVERY', session('alex'));
+  emit('SIGNED_IN', session('alex', 'replacement'));
+  expect(presentRecovery('alex')).toBe(false);
+  expect(recoverySnapshot().phase).toBe('expired');
 });
 
 it('does not keep a reset grant after the user leaves and later reopens the screen', async () => {

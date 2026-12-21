@@ -37,7 +37,21 @@ export function dismissRecovery(previous: Snapshot) {
   if (snapshot === previous) publish('expired');
 }
 
-export function observeRecovery(openForm: () => void) {
+// The root observer survives account and age checks. A form mounted before
+// those checks finish can disappear when the account changes. Keep a verified
+// reset pending until the gated navigator can actually present it.
+export function presentRecovery(ownerId: string | null): boolean {
+  const { phase, grant } = snapshot;
+  if (phase !== 'waiting' || !grant || !ownerId || grant.ownerId !== ownerId) return false;
+  if (Date.now() >= grant.expiresAt) {
+    publish('expired');
+    return false;
+  }
+  publish('ready', grant);
+  return true;
+}
+
+export function observeRecovery(requestPresentation: () => void) {
   let observing = true;
   type Exchange = { seen: Identity | null; conflict: boolean; recovery: boolean };
   let exchange: Exchange | null = null;
@@ -45,8 +59,8 @@ export function observeRecovery(openForm: () => void) {
     const who = identity(session);
     const expiresAt = (session?.expires_at ?? 0) * 1000;
     if (!who || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return publish('expired');
-    publish('ready', { ...who, expiresAt });
-    openForm();
+    publish('waiting', { ...who, expiresAt });
+    requestPresentation();
   }
 
   const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {

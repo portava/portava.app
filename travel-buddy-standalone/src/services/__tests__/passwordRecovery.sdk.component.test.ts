@@ -54,8 +54,8 @@ afterAll(() => {
 
 it('keeps a late SDK password result from restoring the previous account or signing out its successor', async () => {
   const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
-  const { observeRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
-  const open = jest.fn();
+  const { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+  const open = jest.fn(() => presentRecovery('first'));
   const observer = observeRecovery(open);
   let finish!: () => void;
   try {
@@ -86,8 +86,8 @@ it('keeps a late SDK password result from restoring the previous account or sign
 
 it('completes an ordinary recovery once and clears the SDK session', async () => {
   const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
-  const { observeRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
-  const observer = observeRecovery(jest.fn());
+  const { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+  const observer = observeRecovery(() => presentRecovery('first'));
   try {
     await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
     const grant = recoverySnapshot().grant!;
@@ -105,8 +105,8 @@ it('completes an ordinary recovery once and clears the SDK session', async () =>
 
 it('keeps a new session if the prior sign-out response is delayed', async () => {
   const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
-  const { observeRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
-  const observer = observeRecovery(jest.fn());
+  const { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+  const observer = observeRecovery(() => presentRecovery('first'));
   let finish!: () => void;
   try {
     await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
