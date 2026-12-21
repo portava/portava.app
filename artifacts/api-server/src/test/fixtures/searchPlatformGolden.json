@@ -1320,7 +1320,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -1344,7 +1344,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -1368,7 +1368,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-hal",
+          "destinationRoute": "/u/c4000000-0000-4000-a000-000000000004",
           "metadata": {
             "ownerId": "c4000000-0000-4000-a000-000000000004"
           },
@@ -1929,7 +1929,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-venue",
+          "destinationRoute": "/gems/place-venue",
           "metadata": {
             "savedKind": "place",
             "category": "food",
@@ -1957,7 +1957,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-alice",
+          "destinationRoute": "/place/place-alice?savedPlaceId=place-alice",
           "metadata": {
             "savedKind": "place",
             "lat": 38.72,
@@ -2555,7 +2555,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -4139,7 +4139,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -4392,7 +4392,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -4977,7 +4977,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -5839,7 +5839,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -6097,7 +6097,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -6683,7 +6683,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -6941,7 +6941,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -7326,7 +7326,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-venue",
+          "destinationRoute": "/gems/place-venue",
           "metadata": {
             "savedKind": "place",
             "category": "food",
@@ -7920,7 +7920,7 @@
               "accessState": {
                 "canAccess": true
               },
-              "destinationRoute": "/circle/circle-alice",
+              "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
               "metadata": {
                 "ownerId": "c1000000-0000-4000-a000-000000000001"
               },
@@ -8751,7 +8751,7 @@
               "accessState": {
                 "canAccess": true
               },
-              "destinationRoute": "/circle/circle-alice",
+              "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
               "metadata": {
                 "ownerId": "c1000000-0000-4000-a000-000000000001"
               },

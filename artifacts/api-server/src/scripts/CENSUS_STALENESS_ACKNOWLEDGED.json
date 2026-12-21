@@ -1015,7 +1015,8 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "0487f40cf8bcaaf4b8f8cef8feca555787aa2499",
         "artifacts/api-server/src/test/discoveryTrailProvenance.test.ts": "c0770e39a0926a820b88457e914d79e906fae8ad",
         "artifacts/api-server/src/test/discoveryPlaceWriteBoundary.test.ts": "16d62760230f906c459fea9a79ef26a6c9e1214f",
-        "artifacts/api-server/src/services/tagging/TaggingService.ts": "1e6712ed1f541aafc282fe3a928ad41a5fa3c933"
+        "artifacts/api-server/src/services/tagging/TaggingService.ts": "1e6712ed1f541aafc282fe3a928ad41a5fa3c933",
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "c22dc1512723dea8acbe5aa7d9ccd244d72b07ba"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1074,7 +1075,8 @@
       "review20261221MentionRace": "Overlapping inline mentions previously returned a recipient from both ignored and successful writes. The insert now lets the unique index identify the single winner. Parsing, content visibility and permission filters are unchanged.",
       "review20261221ApiTypes": "DiscoveryPlace now declares the optional vote and rating fields already returned by the existing aggregate query. No query, filter, authorization or ranking logic changed.",
       "review20261221Controls": "Discovery filters report expansion and the selected tab, mode, filter and chip states. Search continues to use the existing handlers and served data.",
-      "review20261221MemoryCheck": "The API package adds a read-only checker for the committed memory index. Discovery scripts, routes and runtime dependencies are unchanged."
+      "review20261221MemoryCheck": "The API package adds a read-only checker for the committed memory index. Discovery scripts, routes and runtime dependencies are unchanged.",
+      "review20261221SearchRoutes": "Only 16 destinationRoute values in ten search and suggest cases changed. Thirteen circle links point to their owners, two saved venues open Gem detail and one saved snapshot uses the library key. All other fields, statuses and ordered database reads match. All 369 related API tests passed."
     },
     {
       "census": "census-telegraph.md",
@@ -5579,7 +5581,8 @@
         "travel-buddy-standalone/src/platform/input-assistance/creation/__tests__/duplicateDetection.test.ts": "e1089608c351cf55d0b6b76cdfcd44e715e0ebd1",
         "travel-buddy-standalone/src/platform/input-assistance/creation/duplicateDetection.ts": "d87a1715a6d7390d14fe6ff77d6b2923fcac7c5f",
         "artifacts/api-server/src/lib/countryCodes.ts": "82c5a2f82642cc15a187dcbde02bc5ca8a4b3883",
-        "travel-buddy-standalone/src/platform/input-assistance/services/__tests__/localRecentsBlock.component.test.ts": "1a446c6fa1d10eec36f38910c440b189a211d280"
+        "travel-buddy-standalone/src/platform/input-assistance/services/__tests__/localRecentsBlock.component.test.ts": "1a446c6fa1d10eec36f38910c440b189a211d280",
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "c22dc1512723dea8acbe5aa7d9ccd244d72b07ba"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
@@ -5646,7 +5649,8 @@
       "review20261217GridStamps": "The modal drops duplicate image prefetch. The clipboard action still only writes the share link.",
       "review20261218Combined": "Country selection now carries the registry code through both the input projection and the mobile resolver. The additional code parser and alias enumeration reuse registry labels. Neither changes who can appear in search or the suggestion ranking.",
       "review20261219Discovery": "Local recent search tests verify that a confirmed block removes a person from suggestions. Search ranking and server inputs remain unchanged.",
-      "review20261221Controls": "Search chips and gem submission choices announce their active state. The conversation title keeps the existing direct-profile guard. Input requests and ranking are unchanged."
+      "review20261221Controls": "Search chips and gem submission choices announce their active state. The conversation title keeps the existing direct-profile guard. Input requests and ranking are unchanged.",
+      "review20261221SearchRoutes": "Only 16 destinationRoute values in ten search and suggest cases changed. Thirteen circle links point to their owners, two saved venues open Gem detail and one saved snapshot uses the library key. All other fields, statuses and ordered database reads match. All 369 related API tests passed."
     },
     {
       "census": "census-trust.md",
