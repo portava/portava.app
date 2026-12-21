@@ -65,3 +65,9 @@ Keep the release hold in place. Recheck the target ledger, the authorization con
 ## Dispute follow-up
 
 At `eec2ecc55`, the Buddy worker compares dispute account, endpoint, provider and mode with the payment and report. The adapter handles both appeal states. For a loss with unreadable money, it asks the same connected account for that dispute and checks the payment reference and outcome. If it still cannot read the loss, it requests another delivery. The payment needs a durable Finance hold if this continues. That acceptance case remains open. The combined local selection passed 1,421 tests.
+
+## Hosted test follow-up
+
+[Database group 1](https://github.com/portava/portava.app/actions/runs/50736556039/job/156562337286) cancelled ten Trips cases because the shared database contained users before snapshot setup. Some suites intentionally retain users. The revised runner keeps the amendment suite first, then runs snapshot users before those persistent fixtures within each group. A local simulation checked file membership and error propagation across all four groups. The registration and amendment selection passed 752 tests. A hosted replay is still required.
+
+The [Android emulator](https://github.com/portava/portava.app/actions/runs/50735956477/job/156570846941) passed five of six cases. JavaScript recorded cancellation while the proxy still received a complete 4 MiB request and Storage listed the object. The revised test uses the 10,542,000-byte fixture to exercise cancellation during a write. It requires partial progress, a client disconnect, a rejected task, a cancellation receipt and a verified absent object. Even a pass cannot prove cleanup of an already buffered part. Separately verify that cancelling a job removes staged objects under the original session when a part reaches Storage during cancellation.

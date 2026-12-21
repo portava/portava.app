@@ -30,6 +30,7 @@ const storage = async (path, init = {}) => {
   if (!response.ok) throw new Error(`storage ${path}: ${response.status} ${await response.text()}`);
   return response;
 };
+const draining = new Set();
 const incomplete = new Set();
 const complete = new Set();
 /** Object name → whether the app was on screen ('front') or not ('away') when Storage accepted it. */
@@ -86,7 +87,9 @@ const harness = {
     return { bytes: received.get(name) ?? 0 };
   },
   async aborted({ name, run }) {
-    // A throttled 4 MiB body can take 25 s to drain before Node observes EOF.
+    // After native cancellation, drain already-buffered bytes at full speed.
+    // Do not close the request here. A fully buffered body must still fail.
+    draining.add(name);
     // A timeout is inconclusive. Only an interrupted incoming request counts.
     for (let i = 0; i < 450 && !incomplete.has(name) && !complete.has(name); i++) await sleep(100);
     // A failed lookup cannot prove absence. Require a successful, untruncated
@@ -162,7 +165,7 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
       received.set(name, (received.get(name) ?? 0) + chunk.length);
       if (!upstream.write(chunk) && !upstream.destroyed) await new Promise((resolve) => { wake = resolve; });
       // "slow-" objects take about 25 s for 4 MiB, long enough to act on mid-transfer.
-      if (name.startsWith('slow-')) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));
+      if (name.startsWith('slow-') && !draining.has(name)) await sleep(Math.ceil((chunk.length / (4 * 1024 * 1024)) * 25_000));
     }
     upstream.end();
   } catch { upstream.destroy(); }

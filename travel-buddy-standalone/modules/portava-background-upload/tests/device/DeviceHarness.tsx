@@ -70,10 +70,10 @@ async function transport(lifetime: UploadLifetime): Promise<FsLike> {
   return fs;
 }
 /** Start one PUT of the first part; resolves to the bridge's outcome and never rejects. */
-async function start(fs: FsLike, name: string) {
+async function start(fs: FsLike, name: string, length = PART) {
   const url = await sign(name);
   const uri = `${fs.cacheDirectory}${name}.bin`;
-  await fs.writeAsStringAsync(uri, await fs.readAsStringAsync(file, { encoding: 'base64', position: 0, length: PART }), { encoding: 'base64' });
+  await fs.writeAsStringAsync(uri, await fs.readAsStringAsync(file, { encoding: 'base64', position: 0, length }), { encoding: 'base64' });
   const state = { sent: 0 };
   const task = fs.createUploadTask(url, uri,
     { httpMethod: 'PUT', uploadType: fs.uploadBinary, sessionType: fs.sessionBackground, headers: { 'Content-Type': 'application/octet-stream' } },
@@ -115,19 +115,23 @@ const cases: Array<[string, () => Promise<unknown>]> = [
   ['cancel from JavaScript stops the transfer and is remembered', async () => {
     const { lifetime } = session('jscancel');
     const name = `slow-jscancel-${run}`;
-    const upload = await start(await transport(lifetime), name);
+    // A 4 MiB part can already be buffered by the emulator before the
+    // first progress event is handled. Cancel during a larger native write.
+    const upload = await start(await transport(lifetime), name, SIZE);
     await until(() => upload.state.sent > 0, 15_000, 'no progress event reached JavaScript');
     // Native progress can precede the first byte reaching the proxy.
     const before = await host<{ bytes: number }>('started', { name });
-    check(before.bytes > 0 && before.bytes < PART, 'no partial request observed before cancellation');
+    check(before.bytes > 0 && before.bytes < SIZE, 'no partial request observed before cancellation');
+    const sent = upload.state.sent;
+    check(sent < SIZE, 'native writer already finished before cancellation');
     lifetime.cancel();
     check((await upload.done).error, 'the cancelled upload resolved');
     await until(() => native!.wasCancelledAsync(lifetime.key), 5_000, 'the cancellation was not stored');
     const after = await host<{ aborted: boolean; complete: boolean; bytes: number; absent: boolean }>('aborted', { name, run });
-    check(!after.complete && after.bytes < PART, 'the server saw a complete request');
+    check(!after.complete && after.bytes < SIZE, 'the server saw a complete request');
     check(after.aborted, 'no client disconnect observed before the deadline');
     check(after.absent, 'Storage did not confirm that the cancelled object is absent');
-    return { before: before.bytes, after: after.bytes, absent: after.absent };
+    return { sent, size: SIZE, before: before.bytes, after: after.bytes, absent: after.absent };
   }],
   ['a replaced session stops old work and the next owner still uploads', async () => {
     const old = session('old');
