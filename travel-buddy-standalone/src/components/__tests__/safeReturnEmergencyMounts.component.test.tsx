@@ -135,7 +135,9 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
     await press(screen.getByText('Share your location'));
     await waitFor(() => expect(mockContacts).toHaveBeenCalledWith('sess-1', expect.objectContaining({ owner:expect.objectContaining({ownerId:'owner'}), isCurrent:expect.any(Function) })));
     await press(screen.getByText('Message Trusted Circle'));
-    expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages');
+    expect(screen.queryByText('Message Trusted Circle')).toBeNull();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages'));
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -207,6 +207,8 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
         </TouchableOpacity>
         {CATEGORIES.map((c) => (
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(category === c.key) }}
             key={c.key}
             style={[styles.chip, category === c.key && styles.chipActive]}
             onPress={() => setCategory(c.key)}
@@ -328,6 +330,8 @@ function LayoverTab() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
           {LAYOVER_OPTIONS.map((o) => (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(selected === o.minutes) }}
               key={o.minutes}
               style={[styles.chip, selected === o.minutes && styles.chipActive]}
               onPress={() => setSelected(o.minutes)}
@@ -423,6 +427,8 @@ function GemsForViewer() {
       <View style={styles.tabBar}>
         {TABS.map((t) => (
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(activeTab === t) }}
             key={t}
             style={[styles.tab, activeTab === t && styles.tabActive]}
             onPress={() => setActiveTab(t)}

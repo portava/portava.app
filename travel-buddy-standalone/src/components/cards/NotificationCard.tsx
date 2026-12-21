@@ -32,63 +32,67 @@ export function NotificationCard({ notification, onPress, actionLabel, onAction 
   const isUnread = !notification.readAt;
 
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.card,
-        isUnread && styles.cardUnread,
-        pressed && { opacity: layout.pressedOpacity },
-      ]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={notification.title}
-    >
-      {/* Unread dot */}
-      {isUnread ? <View style={styles.unreadDot} /> : null}
+    <View style={[styles.card, isUnread && styles.cardUnread]}>
+      <Pressable
+        style={({ pressed }) => [styles.main, pressed && { opacity: layout.pressedOpacity }]}
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityRole={onPress ? 'button' : 'text'}
+        accessibilityLabel={notification.title}
+        accessibilityHint={notification.body}
+      >
+        {/* Unread dot */}
+        {isUnread ? <View style={styles.unreadDot} /> : null}
 
-      {/* Icon or avatar */}
-      <View style={styles.iconWrap}>
-        {notification.imageUrl ? (
-          <AvatarImage
-            uri={notification.imageUrl}
-            user={{ displayName: notification.title }}
-            size={40}
-          />
-        ) : (
-          <View style={styles.bellWrap}>
-            <Bell size={18} color={color.signal} strokeWidth={1.5} />
-          </View>
-        )}
-      </View>
+        {/* Icon or avatar */}
+        <View style={styles.iconWrap}>
+          {notification.imageUrl ? (
+            <AvatarImage
+              uri={notification.imageUrl}
+              user={{ displayName: notification.title }}
+              size={40}
+            />
+          ) : (
+            <View style={styles.bellWrap}>
+              <Bell size={18} color={color.signal} strokeWidth={1.5} />
+            </View>
+          )}
+        </View>
 
-      {/* Content */}
-      <View style={styles.content}>
-        <Text style={styles.title} numberOfLines={1}>{notification.title}</Text>
-        <Text style={styles.body} numberOfLines={2}>{notification.body}</Text>
-        <Text style={styles.timestamp}>{formatTimeAgo(notification.createdAt)}</Text>
-      </View>
-
+        {/* Content */}
+        <View style={styles.content}>
+          <Text style={styles.title} numberOfLines={1}>{notification.title}</Text>
+          <Text style={styles.body} numberOfLines={2}>{notification.body}</Text>
+          <Text style={styles.timestamp}>{formatTimeAgo(notification.createdAt)}</Text>
+        </View>
+      </Pressable>
       {/* Optional action */}
       {onAction && actionLabel ? (
         <Pressable
           style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
-          onPress={(e) => { e.stopPropagation?.(); onAction(); }}
+          onPress={onAction}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
         >
           <Text style={styles.actionBtnText}>{actionLabel}</Text>
         </Pressable>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
+  main: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: color.paperRaised,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.haze,
@@ -136,6 +140,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   actionBtn: {
+    marginRight: space.lg,
     borderRadius: radius.pill,
     borderWidth: 1.5,
     borderColor: color.signal,

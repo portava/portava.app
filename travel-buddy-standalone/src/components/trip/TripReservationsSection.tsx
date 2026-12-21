@@ -173,6 +173,8 @@ function ReviewRow({
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {RESERVATION_TYPES.map((tp) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(row.type === tp) }}
               key={tp}
               style={[s.typeChip, row.type === tp && s.typeChipActive]}
               onPress={() => onChange(row.id, { type: tp })}

@@ -609,6 +609,8 @@ function EventsTabScreen() {
           >
             {DATE_PRESETS.map((p) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(datePreset === p.key) }}
                 key={p.key}
                 style={[styles.chip, datePreset === p.key && styles.chipActive]}
                 onPress={() => setDatePreset(p.key)}
@@ -661,6 +663,8 @@ function EventsTabScreen() {
               <Text style={styles.chipLabel}>Radius:</Text>
               {RADIUS_OPTIONS.map((r) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(radiusKm === r.km) }}
                   key={r.km}
                   style={[styles.chip, radiusKm === r.km && styles.chipActive]}
                   onPress={() => { setRadiusKm(r.km); if (locationState.coords) handleNearMeRequest(r.km); }}
@@ -678,6 +682,8 @@ function EventsTabScreen() {
           >
             {CATEGORIES.map((cat) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(category === cat) }}
                 key={cat}
                 style={[styles.chip, category === cat && styles.chipActive]}
                 onPress={() => setCategory(cat)}

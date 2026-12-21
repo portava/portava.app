@@ -383,7 +383,11 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
           {error ? <Text style={cm.error}>{error}</Text> : null}
 
-          <Pressable style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save"
+            accessibilityState={{ busy: Boolean(isBusy) }}
+            style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
             {isBusy
               ? <ActivityIndicator color="#fff" size="small" />
               : <Text style={cm.saveBtnText}>Save</Text>}
@@ -687,6 +691,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
             {CATEGORIES.map((c) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(category === c.key) }}
                 key={c.key}
                 style={[cm.chip, category === c.key && cm.chipActive]}
                 onPress={() => setCategory(c.key)}
@@ -701,6 +707,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           <View style={cm.visRow}>
             {(['public', 'circle_only', 'trip_crew', 'private'] as MemoryVisibility[]).map((v) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(visibility === v) }}
                 key={v}
                 style={[cm.visOption, visibility === v && cm.visOptionActive]}
                 onPress={() => setVisibility(v)}
@@ -770,7 +778,11 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           ) : null}
 
           {error ? <Text style={cm.error}>{error}</Text> : null}
-          <Pressable style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save Memory"
+            accessibilityState={{ busy: Boolean(isBusy) }}
+            style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
             {isBusy
               ? <ActivityIndicator color="#fff" size="small" />
               : <Text style={cm.saveBtnText}>Save Memory</Text>}

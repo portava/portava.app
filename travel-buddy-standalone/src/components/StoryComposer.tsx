@@ -428,10 +428,11 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           </Pressable>
           <Text style={s.title}>New Story</Text>
           <Pressable
+            accessibilityLabel={stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}
             accessibilityRole="button"
             onPress={handlePost}
             disabled={!mediaUri || posting || !retentionKnown}
-            accessibilityState={{ disabled: !mediaUri || posting || !retentionKnown }}
+            accessibilityState={{ busy: Boolean(posting), disabled: !mediaUri || posting || !retentionKnown }}
             style={[s.postBtn, (!mediaUri || posting || !retentionKnown) && s.postBtnDisabled]}
           >
             {posting
@@ -589,6 +590,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                 </>
               ) : VISIBILITY_OPTIONS.map((opt) => (
                 <Pressable
+                  accessibilityState={{ selected: Boolean(visibility === opt.value) }}
                   key={opt.value}
                   style={[s.visOption, visibility === opt.value && s.visOptionActive]}
                   accessibilityRole="button"

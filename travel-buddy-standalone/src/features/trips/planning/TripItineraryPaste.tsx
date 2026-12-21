@@ -206,6 +206,11 @@ export function TripItineraryPaste({
   const results = Object.values(sends).filter((x) => x.result !== 'pending');
   const addedCount = results.filter((x) => x.result !== 'pending' && x.result.state === 'recorded').length;
 
+  const confirmLabel = queue.length === 0 ? (anySent ? 'Nothing left to add' : 'Tick what to add')
+    : !batch.type ? 'Choose what these are'
+    : retrying ? `Try again (${queue.length})`
+    : `Add ${queue.length} stop${queue.length === 1 ? '' : 's'}`;
+
   return (
     <View testID="itinerary-paste">
       <Pressable onPress={() => setOpen(true)} style={s.entry} testID="itinerary-paste-open" accessibilityRole="button" accessibilityLabel="Paste an itinerary with times">
@@ -310,17 +315,15 @@ export function TripItineraryPaste({
                   <Text style={s.link}>Edit paste</Text>
                 </Pressable>
                 <Pressable
+                  accessibilityLabel={busy ? 'Adding stops' : confirmLabel}
                   onPress={() => void confirm()} disabled={!batch.type || queue.length === 0 || busy}
                   style={[s.primary, { flex: 1 }, (!batch.type || queue.length === 0 || busy) && s.disabled]}
                   testID="itinerary-paste-confirm" accessibilityRole="button"
-                  accessibilityState={{ disabled: !batch.type || queue.length === 0 || busy }}
+                  accessibilityState={{ busy: Boolean(busy), disabled: !batch.type || queue.length === 0 || busy }}
                 >
                   {busy ? <ActivityIndicator color={color.onInk} /> : (
                     <Text style={s.primaryText}>
-                      {queue.length === 0 ? (anySent ? 'Nothing left to add' : 'Tick what to add')
-                        : !batch.type ? 'Choose what these are'
-                        : retrying ? `Try again (${queue.length})`
-                        : `Add ${queue.length} stop${queue.length === 1 ? '' : 's'}`}
+                      {confirmLabel}
                     </Text>
                   )}
                 </Pressable>

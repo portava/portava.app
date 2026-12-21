@@ -43,7 +43,7 @@ export function CityVisualPulse({ zones, onSelectZone }: CityVisualPulseProps) {
             : null;
         return (
           <View key={z.id}>
-            <Pressable
+            <Pressable disabled={!onSelectZone}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               onPress={onSelectZone ? () => onSelectZone(z) : undefined}
               accessibilityRole={onSelectZone ? 'button' : undefined}

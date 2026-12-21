@@ -402,7 +402,7 @@ export function PassportIdentityCard({
                     gap={2}
                     onPress={onHighlightRingPress}
                   >
-                    <Pressable
+                    <Pressable accessibilityRole={onAvatarPress ? "button" : "image"} accessibilityLabel="Profile photo"
                       style={s.avatarPressable}
                       onPress={onAvatarPress}
                       disabled={!onAvatarPress}
@@ -511,6 +511,9 @@ export function PassportIdentityCard({
                 <View style={s.publicActions}>
                   {onFollowPress !== undefined ? (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+                      accessibilityState={{ busy: Boolean(followLoading) }}
                       style={[s.followPill, isFollowing && s.followPillActive]}
                       onPress={onFollowPress}
                       disabled={followLoading}

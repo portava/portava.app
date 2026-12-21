@@ -109,6 +109,8 @@ function BlockPicker({
         const active = value === b.key;
         return (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(active) }}
             key={b.key}
             style={[sub.blockBtn, active && sub.blockBtnActive, small && sub.blockBtnSmall]}
             onPress={() => onChange(active ? null : b.key)}
@@ -546,6 +548,8 @@ export function MeetupCreationSheet({
                         const locked   = lockedIds.has(c.id);
                         return (
                           <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: Boolean(selected) }}
                             key={c.id}
                             style={[s.candidateRow, (selected || locked) && s.candidateRowActive, locked && s.candidateRowLocked]}
                             onPress={() => !locked && toggleCandidate(c.id)}
@@ -637,6 +641,8 @@ export function MeetupCreationSheet({
                             const selected = selectedIds.has(c.id);
                             return (
                               <Pressable
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: Boolean(selected) }}
                                 key={c.id}
                                 style={[s.candidateRow, selected && s.candidateRowActive]}
                                 onPress={() => toggleCandidate(c.id)}

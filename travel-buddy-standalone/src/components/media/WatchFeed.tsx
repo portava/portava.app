@@ -106,6 +106,8 @@ function FeedToggle({ feedType, onChange }: FeedToggleProps) {
     <View style={ft.row}>
       {(['for_you', 'following'] as WatchFeedType[]).map((type) => (
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(feedType === type) }}
           key={type}
           onPress={() => onChange(type)}
           style={[ft.tab, feedType === type && ft.tabActive]}

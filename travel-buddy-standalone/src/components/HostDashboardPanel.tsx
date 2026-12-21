@@ -461,6 +461,9 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       {u.username ? <Text style={s.requestMsg}>@{u.username}</Text> : null}
                     </View>
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={invitedIds.has(u.id) ? 'Sent' : 'Invite'}
+                      accessibilityState={{ busy: Boolean(inviteSending === u.id) }}
                       style={[s.inviteBtn, invitedIds.has(u.id) && s.inviteBtnSent]}
                       onPress={() => !invitedIds.has(u.id) && handleSendInvite(u.id)}
                       disabled={invitedIds.has(u.id) || inviteSending === u.id}

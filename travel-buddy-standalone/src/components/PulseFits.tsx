@@ -75,7 +75,7 @@ export function FitsCard({
   const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (
-    <Pressable ref={visibleRef} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
+    <Pressable ref={visibleRef} accessible={false} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
       <View style={styles.media}>
         <View style={styles.timePill}><Text style={styles.timeText}>{time}</Text></View>
       </View>
@@ -84,7 +84,17 @@ export function FitsCard({
           <MapPin size={12} color={color.mute} />
           <Text style={styles.loc} numberOfLines={1}>{ev.city}</Text>
         </View>
-        <Text style={styles.title} numberOfLines={2}>{ev.title}</Text>
+        <Text
+          style={styles.title}
+          numberOfLines={2}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${ev.title}, ${time}, ${ev.city}, ${joinLabel}`}
+          accessibilityActions={[{ name: 'activate' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'activate') router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any);
+          }}
+        >{ev.title}</Text>
         {ev.host && (
           <View style={styles.hostRow}>
             <HostAvatar host={ev.host} />
@@ -99,12 +109,9 @@ export function FitsCard({
         <View style={styles.vibes}>
           <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? ev.category}</Text></View>
         </View>
-        <Pressable
-          style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}
-          onPress={joinLabel !== 'Full' ? () => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any) : undefined}
-        >
+        <View style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}>
           <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>
-        </Pressable>
+        </View>
       </View>
     </Pressable>
   );

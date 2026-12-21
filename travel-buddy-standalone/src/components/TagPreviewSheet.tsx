@@ -140,6 +140,9 @@ function HashtagCard({
       </Text>
       <View style={s.ctaRow}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={following ? 'Following' : 'Follow'}
+          accessibilityState={{ busy: Boolean(followBusy) }}
           style={[s.followBtn, following && s.followBtnActive]}
           onPress={onFollow}
           disabled={followBusy}
@@ -155,7 +158,11 @@ function HashtagCard({
           <Text style={s.viewBtnText}>View feed</Text>
         </Pressable>
       </View>
-      <Pressable style={s.reportBtn} onPress={handleReport} disabled={reportBusy}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Report hashtag"
+        accessibilityState={{ busy: Boolean(reportBusy) }}
+        style={s.reportBtn} onPress={handleReport} disabled={reportBusy}>
         {reportBusy
           ? <ActivityIndicator size="small" color={color.mute} />
           : <>

@@ -109,7 +109,10 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
             );
           })}
           {state.nextCursor ? (
-            <Pressable onPress={more} disabled={state.loadingMore} style={s.more} accessibilityRole="button" testID="profile-memories-more">
+            <Pressable
+              accessibilityLabel="Show more"
+              accessibilityState={{ busy: Boolean(state.loadingMore) }}
+              onPress={more} disabled={state.loadingMore} style={s.more} accessibilityRole="button" testID="profile-memories-more">
               {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>Show more</Text>}
             </Pressable>
           ) : null}

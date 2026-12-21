@@ -1212,6 +1212,8 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
           const active = isActive(tab);
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }}
               key={`${tab.type}-${tab.type === 'bucket' ? tab.bucket : ''}`}
               style={[bt.tab, active && bt.tabActive]}
               onPress={() => setActiveTab(tab)}
@@ -1435,6 +1437,8 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
           const active = slice === activeSlice;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }}
               key={slice}
               style={[tp.pill, active && tp.pillActive]}
               onPress={() => void selectSlice(slice)}

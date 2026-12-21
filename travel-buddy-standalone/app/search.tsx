@@ -646,6 +646,8 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         >
           {TABS.map((tb) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(activeTab === tb.key) }}
               key={tb.key}
               style={[styles.tab, activeTab === tb.key && styles.tabActive]}
               onPress={() => handleTabChange(tb.key)}
@@ -981,6 +983,8 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                     const isActive = activeChips.has(chip.key);
                     return (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(isActive) }}
                         key={chip.key}
                         style={[styles.chip, isActive && styles.chipActive]}
                         onPress={() => handleChipToggle(chip)}

@@ -71,7 +71,10 @@ function ThreadRow({
   const avatarUrl = isDirect && other ? other.avatarUrl : null;
 
   return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
+      style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress}>
       <Avatar
         uri={avatarUrl}
         name={displayName}
@@ -480,6 +483,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 
         {/* Send button */}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send"
+          accessibilityState={{ busy: Boolean(sending) }}
           style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
           onPress={handleSend}
           disabled={!selectedId || sending}

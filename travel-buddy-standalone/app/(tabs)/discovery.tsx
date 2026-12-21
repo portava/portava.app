@@ -931,7 +931,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             style={[styles.tabRow, filtersExpanded ? styles.tabRowSolid : styles.tabRowSemi]}
             pointerEvents="auto"
           >
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Discovery filters" accessibilityState={{ expanded: filtersExpanded }} accessibilityValue={{ text: `${totalActiveFilters} active` }}
               testID="discovery-filters-toggle"
               style={[styles.filtersTabBtn, hasNonDefaultFilters && styles.filtersTabBtnActive]}
               onPress={() => setFiltersExpanded((v) => !v)}
@@ -975,6 +975,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 const showSortedIndicator = active && activeFilters.sortBy != null;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(active) }}
                     key={tab.key}
                     style={[styles.tab, active && styles.tabActive, !active && isEmpty && styles.tabDim]}
                     onPress={() => handleTabChange(tab.key)}
@@ -995,10 +997,16 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
             {showMapToggle && (
               <View style={styles.viewToggle}>
-                <Pressable style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'list') }}
+                  style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
                   <Text style={[styles.toggleBtnText, viewMode === 'list' && styles.toggleBtnTextActive]}>List</Text>
                 </Pressable>
-                <Pressable style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'map') }}
+                  style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
                   <MapPin size={11} color={viewMode === 'map' ? color.signal : color.mute} />
                   <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]}>Map</Text>
                 </Pressable>
@@ -1029,7 +1037,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 {CONTEXT_MODES.map((m) => {
                   const active = m.key === contextMode;
                   return (
-                    <Pressable key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }}
+                      key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
                       <m.Icon size={12} color={active ? color.signal : color.mute} />
                       <Text style={[styles.modeChipLabel, active && styles.modeChipLabelActive]}>{m.label}</Text>
                     </Pressable>
@@ -1053,6 +1064,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                   const active = ageFilter === opt.key;
                   return (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }}
                       key={opt.key}
                       style={[styles.ageChip, active && styles.ageChipActive]}
                       onPress={() => {

@@ -161,6 +161,9 @@ export function MapLocationPicker({
             <Text style={s.errorText}>Couldn't resolve that location. Try again.</Text>
           )}
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Confirm location"
+            accessibilityState={{ busy: Boolean(confirming) }}
             style={[s.confirmBtn, confirming && s.btnDisabled]}
             onPress={handleConfirm}
             disabled={confirming}

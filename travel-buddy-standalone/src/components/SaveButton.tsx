@@ -130,7 +130,7 @@ function SaveButtonForItem({
 
   return (
     <>
-      <Pressable
+      <Pressable disabled={loading} accessibilityState={{ busy: loading, disabled: loading, selected: saved }}
         onPress={loading ? undefined : () => setPickerOpen(true)}
         onLongPress={loading ? undefined : () => setPickerOpen(true)}
         hitSlop={12}

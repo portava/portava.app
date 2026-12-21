@@ -489,6 +489,8 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <View style={styles.visRow}>
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(visibility === opt.value) }}
                 key={opt.value}
                 style={[styles.visBtn, visibility === opt.value && styles.visBtnActive]}
                 onPress={() => setVisibility(opt.value)}
@@ -561,7 +563,11 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-        <Pressable style={[styles.saveBtn, busy && { opacity: 0.7 }]} onPress={save} disabled={busy}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Save changes"
+          accessibilityState={{ busy: Boolean(busy) }}
+          style={[styles.saveBtn, busy && { opacity: 0.7 }]} onPress={save} disabled={busy}>
           {busy
             ? <ActivityIndicator color={color.onInk} />
             : <Text style={styles.saveBtnText}>Save changes</Text>}

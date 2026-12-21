@@ -716,6 +716,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
             })()}
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              accessibilityState={{ busy: Boolean(sending) }}
               style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
               onPress={handleSend}
               disabled={!selectedId || sending || !shareUrl}

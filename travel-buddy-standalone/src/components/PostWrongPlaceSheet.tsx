@@ -119,6 +119,8 @@ export function PostWrongPlaceSheet({
             <View style={s.reasons}>
               {REASONS.map((r) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(selected === r.value) }}
                   key={r.value}
                   style={[s.reasonRow, selected === r.value && s.reasonRowSelected]}
                   onPress={() => setSelected(r.value)}
@@ -142,6 +144,9 @@ export function PostWrongPlaceSheet({
 
             {/* Submit */}
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Submit report"
+              accessibilityState={{ busy: Boolean(submitting) }}
               style={[s.submitBtn, (!selected || submitting) && s.submitBtnDisabled]}
               onPress={submit}
               disabled={!selected || submitting}

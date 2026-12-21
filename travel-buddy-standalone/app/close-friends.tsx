@@ -120,6 +120,9 @@ export default function CloseFriendsScreen() {
           onSubmitEditing={handleAdd}
         />
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add"
+          accessibilityState={{ busy: Boolean(adding) }}
           onPress={handleAdd}
           disabled={!addInput.trim() || adding}
           style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}

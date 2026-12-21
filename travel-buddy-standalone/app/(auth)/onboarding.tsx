@@ -364,6 +364,9 @@ function SignedInOnboarding() {
                 </Pressable>
                 <View style={styles.locationActions}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Use my current location"
+                    accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
                     style={styles.locationBtn}
                     onPress={fillHomeFromGps}
                     disabled={gpsLoadingHome}
@@ -428,6 +431,9 @@ function SignedInOnboarding() {
           <View style={{ flex: 1 }} />
         )}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLastStep ? 'Enter Portava' : 'Next'}
+          accessibilityState={{ busy: Boolean(saving) }}
           style={[styles.nextBtn, nextDisabled && styles.nextBtnDisabled]}
           onPress={handleNext}
           disabled={nextDisabled}

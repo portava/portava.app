@@ -130,7 +130,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
             <Text style={ds.empty}>No one has marked this day free yet.</Text>
           ) : (
             freeMembers.map((m) => (
-              <Pressable
+              <Pressable disabled={!m.handle}
                 key={m.userId}
                 style={ds.memberRow}
                 accessibilityRole={m.handle ? 'button' : undefined}
@@ -234,7 +234,7 @@ export function AvailabilityGrid({
           {sorted.map((m) => {
             const isMe = m.userId === currentUserId;
             return (
-              <Pressable
+              <Pressable accessibilityRole={isMe && onEditOwn ? "button" : "text"} disabled={!isMe || !onEditOwn}
                 key={m.userId}
                 style={[g.nameRow, { height: ROW_H }]}
                 onPress={isMe ? onEditOwn : undefined}

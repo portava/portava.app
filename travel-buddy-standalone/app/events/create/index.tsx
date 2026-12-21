@@ -1216,6 +1216,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 const active = rsvpOptions.includes(opt.key);
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(active) }}
                     key={opt.key}
                     style={[styles.rsvpOptRow, active && styles.rsvpOptRowActive]}
                     onPress={() => {
@@ -1321,6 +1323,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 const Icon = v.icon;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(visibility === v.key) }}
                     key={v.key}
                     style={[styles.optRow, visibility === v.key && styles.optRowActive]}
                     onPress={() => handleSetVisibility(v.key)}
@@ -1349,6 +1353,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   ) : (
                     circles.map((c) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(circleId === c.id) }}
                         key={c.id}
                         style={[styles.optRow, circleId === c.id && styles.optRowActive]}
                         onPress={() => { setCircleId(c.id); scheduleSave(); }}
@@ -1397,6 +1403,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   ) : (
                     trips.map((trip) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(tripId === trip.id) }}
                         key={trip.id}
                         style={[styles.optRow, tripId === trip.id && styles.optRowActive]}
                         onPress={() => { setTripId(trip.id); scheduleSave(); }}
@@ -1422,6 +1430,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <View style={styles.row}>
                 {(['free', 'external'] as const).map((p) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(priceType === p) }}
                     key={p}
                     style={[styles.priceBtn, priceType === p && styles.priceBtnActive]}
                     onPress={() => { setPriceType(p); scheduleSave(); }}
@@ -1614,6 +1624,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Publish event"
+                accessibilityState={{ busy: Boolean(saving) }}
                 style={[styles.publishBtn, saving && { opacity: 0.6 }]}
                 onPress={handlePublish}
                 disabled={saving}

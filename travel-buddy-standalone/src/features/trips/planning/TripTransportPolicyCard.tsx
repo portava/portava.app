@@ -122,7 +122,10 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
           </View>
           {!isOwner ? <Text style={s.detail}>Only the trip owner can change these.</Text> : null}
           {isOwner && dirty ? (
-            <Pressable onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
+            <Pressable
+              accessibilityLabel="Save transport rules"
+              accessibilityState={{ busy: Boolean(saving) }}
+              onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
               {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.buttonTextOn]}>Save transport rules</Text>}
             </Pressable>
           ) : null}

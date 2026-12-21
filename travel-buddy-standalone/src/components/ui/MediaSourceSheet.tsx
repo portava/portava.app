@@ -273,10 +273,10 @@ export function MediaSourceSheet({
         {Platform.OS !== 'web' && (
           <Pressable
             style={[s.row, cameraDenied && s.rowDenied]}
-            onPress={handleCamera}
+            onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
             disabled={!!busy}
             accessibilityRole="button"
-            accessibilityLabel={`Take ${mediaLabel} with camera`}
+            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`}
           >
             <View style={[s.iconCircle, { backgroundColor: color.signal + '18' }]}>
               {busy === 'camera' ? (
@@ -296,13 +296,9 @@ export function MediaSourceSheet({
               </Text>
             </View>
             {cameraDenied && (
-              <Pressable
-                onPress={() => Linking.openSettings()}
-                hitSlop={8}
-                style={s.settingsBtn}
-              >
+              <View style={s.settingsBtn}>
                 <Text style={s.settingsBtnText}>Settings</Text>
-              </Pressable>
+              </View>
             )}
           </Pressable>
         )}
@@ -313,10 +309,10 @@ export function MediaSourceSheet({
         {/* Library row */}
         <Pressable
           style={[s.row, libraryDenied && s.rowDenied]}
-          onPress={handleLibrary}
+          onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel={`Choose ${mediaLabel} from library`}
+          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`}
         >
           <View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>
             {busy === 'library' ? (
@@ -338,13 +334,9 @@ export function MediaSourceSheet({
             </Text>
           </View>
           {libraryDenied && (
-            <Pressable
-              onPress={() => Linking.openSettings()}
-              hitSlop={8}
-              style={s.settingsBtn}
-            >
+            <View style={s.settingsBtn}>
               <Text style={s.settingsBtnText}>Settings</Text>
-            </Pressable>
+            </View>
           )}
         </Pressable>
 

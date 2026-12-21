@@ -580,7 +580,10 @@ function PassportDocumentScreenInner() {
                 contentContainerStyle={vs.tabBarContent}
               >
                 {tabOrder.map((key) => (
-                  <Pressable key={key} style={vs.tabItem} onPress={() => setTab(key)}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(tab === key) }}
+                    key={key} style={vs.tabItem} onPress={() => setTab(key)}>
                     <Text style={[vs.tabText, tab === key && vs.tabTextActive]}>
                       {TAB_LABELS[key].toUpperCase()}
                     </Text>

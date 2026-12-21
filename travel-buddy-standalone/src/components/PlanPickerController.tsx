@@ -427,6 +427,9 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               <LockTypeSelector value={lockType} onChange={setLockType} />
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add to Plan"
+                accessibilityState={{ busy: Boolean(submitting) }}
                 style={[s.confirmBtn, submitting && s.confirmBtnDisabled]}
                 onPress={handleConfirm}
                 disabled={submitting}

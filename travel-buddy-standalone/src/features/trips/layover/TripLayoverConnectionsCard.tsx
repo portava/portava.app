@@ -165,7 +165,10 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
                     </Pressable>
                   </View>
                 ) : c.status === 'detected' ? (
-                  <Pressable onPress={() => void onStart(c)} disabled={starting !== null} style={[s.button, s.primary]} testID={`trip-layover-start-${c.key}`} accessibilityRole="button">
+                  <Pressable
+                    accessibilityLabel="Start this layover"
+                    accessibilityState={{ busy: Boolean(starting === c.key) }}
+                    onPress={() => void onStart(c)} disabled={starting !== null} style={[s.button, s.primary]} testID={`trip-layover-start-${c.key}`} accessibilityRole="button">
                     {starting === c.key ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>Start this layover</Text>}
                   </Pressable>
                 ) : null}
@@ -182,7 +185,10 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
               <View style={s.pair}>{field('departureTerminal', 'Terminal (from)', 'optional')}{field('arrivalTerminal', 'Terminal (to)', 'optional')}</View>
               {field('bookingRef', 'Booking reference', 'optional')}
               {entryProblem ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID="trip-flight-problem">{entryProblem}</Text> : null}
-              <Pressable onPress={() => void onAdd()} disabled={adding} style={[s.button, s.primary]} testID="trip-flight-save" accessibilityRole="button">
+              <Pressable
+                accessibilityLabel="Add flight"
+                accessibilityState={{ busy: Boolean(adding) }}
+                onPress={() => void onAdd()} disabled={adding} style={[s.button, s.primary]} testID="trip-flight-save" accessibilityRole="button">
                 {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>Add flight</Text>}
               </Pressable>
               {addResult && addResult.state !== 'done' ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID="trip-flight-not-added">{writeFailureText(addResult)}</Text> : null}

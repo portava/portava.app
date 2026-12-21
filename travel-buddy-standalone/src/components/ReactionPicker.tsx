@@ -61,6 +61,8 @@ export function ReactionPicker({ visible, myReaction, onSelect, onRemove, onClos
         <View style={s.picker}>
           {REACTION_EMOJIS.map((emoji) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(myReaction === emoji) }}
               key={emoji}
               style={[s.emojiBtn, myReaction === emoji && s.emojiBtnSelected]}
               onPress={() => handlePress(emoji)}
@@ -99,6 +101,8 @@ export function ReactionSummary({
     <View style={s.summary}>
       {sorted.map(({ emoji, count }) => (
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(myReaction === emoji) }}
           key={emoji}
           style={[s.reactionChip, myReaction === emoji && s.reactionChipActive]}
           onPress={() => (onChipPress ? onChipPress(emoji) : onPress())}

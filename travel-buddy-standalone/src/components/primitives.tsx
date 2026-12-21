@@ -126,7 +126,7 @@ export function TravelEmptyState({ title, sub, action, onAction }: { title: stri
       <Text style={st.emptyTitle}>{title}</Text>
       {sub ? <Text style={st.emptySub}>{sub}</Text> : null}
       {action && onAction ? (
-        <Pressable style={({ pressed }) => [st.emptyBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onAction}>
+        <Pressable accessibilityRole="button" accessibilityLabel={action} style={({ pressed }) => [st.emptyBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onAction}>
           <Text style={st.emptyBtnText}>{action}</Text>
         </Pressable>
       ) : null}

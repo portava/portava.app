@@ -143,6 +143,9 @@ export default function EventInvitesScreen() {
                 )}
                 <View style={styles.actions}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Accept"
+                    accessibilityState={{ busy: Boolean(busy) }}
                     style={[styles.acceptBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleAccept(invite)}
                     disabled={busy}

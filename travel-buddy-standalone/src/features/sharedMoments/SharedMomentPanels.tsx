@@ -153,7 +153,10 @@ export function ContributePanel({ momentId, onContributed }: { momentId: string;
           <View key={p.id} style={s.row}>
             <Text style={[s.body, s.flex]} numberOfLines={2}>{p.caption || 'Your post'}</Text>
             {done ? <Text style={s.meta}>Added</Text> : (
-              <Pressable testID={`moment-contribute-${p.id}`} onPress={() => add(p)} disabled={busy !== null} style={s.smallPrimary} accessibilityRole="button">
+              <Pressable
+                accessibilityLabel="Add"
+                accessibilityState={{ busy: Boolean(busy === p.id) }}
+                testID={`moment-contribute-${p.id}`} onPress={() => add(p)} disabled={busy !== null} style={s.smallPrimary} accessibilityRole="button">
                 {busy === p.id ? <ActivityIndicator size="small" color={color.paper} /> : <Text style={s.smallPrimaryText}>Add</Text>}
               </Pressable>
             )}

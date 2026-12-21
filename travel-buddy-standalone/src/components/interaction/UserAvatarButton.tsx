@@ -36,7 +36,7 @@ export function UserAvatarButton({ userId, handle, avatarUrl, size = 40, childre
   }
 
   return (
-    <Pressable onPress={handlePress} disabled={disabled || !handle}>
+    <Pressable accessibilityRole={handle && !disabled ? "button" : "image"} accessibilityLabel={handle ? `Profile, ${handle}` : "Profile photo"} onPress={handlePress} disabled={disabled || !handle}>
       {children ?? (
         <AvatarImage
           uri={avatarUrl}

@@ -143,7 +143,7 @@ function LikerRow({ user, onClose }: LikerRowProps) {
         accessibilityRole="button"
         accessibilityLabel={followLabel}
         // Keep ownership of the touch so a second tap cannot open the row.
-        accessibilityState={{ busy: toggling, disabled: toggling || connected }}
+        accessibilityState={{ selected: Boolean(isFollowing || connected), busy: toggling, disabled: toggling || connected }}
       >
         {toggling ? (
           <ActivityIndicator

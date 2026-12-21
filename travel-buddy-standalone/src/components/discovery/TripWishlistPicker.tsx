@@ -174,6 +174,8 @@ export function TripWishlistPicker({
 
     return (
       <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: Boolean(isSaved) }}
         style={({ pressed }) => [
           styles.tripRow,
           isSaved && styles.tripRowSaved,

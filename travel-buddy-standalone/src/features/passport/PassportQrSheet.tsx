@@ -248,6 +248,7 @@ function OptionButton({
 }) {
   return (
     <Pressable
+      accessibilityState={{ selected: Boolean(active) }}
       style={[s.option, active && s.optionActive]}
       onPress={onPress}
       accessibilityRole="button"

@@ -345,7 +345,11 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
         </View>
 
         <View style={styles.actions}>
-          <Pressable style={styles.primaryBtn} onPress={handleConfirmSafe} disabled={loading}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={onConfirmArrival ? "I'm back at the airport" : "I'm Safe"}
+            accessibilityState={{ busy: Boolean(loading) }}
+            style={styles.primaryBtn} onPress={handleConfirmSafe} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" size="small" /> : (
               <>
                 <CheckCircle size={16} color="#fff" />
@@ -435,7 +439,11 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
             </View>
           )}
 
-          <Pressable style={styles.modalPrimaryBtn} onPress={onConfirmSafe} disabled={loading}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={confirmationLabel ?? "I'm Safe"}
+            accessibilityState={{ busy: Boolean(loading) }}
+            style={styles.modalPrimaryBtn} onPress={onConfirmSafe} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : (
               <>
                 <CheckCircle size={18} color="#fff" />

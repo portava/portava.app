@@ -247,6 +247,8 @@ export default function VerificationScreen() {
               </Text>
               <View style={v.ctaRow}>
                 <Pressable
+                  accessibilityLabel="ID Verification"
+                  accessibilityState={{ busy: Boolean(submitting) }}
                   style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
                   onPress={() => handleStartVerification('id')}
                   disabled={submitting}
@@ -257,6 +259,8 @@ export default function VerificationScreen() {
                     : <Text style={v.ctaBtnText}>ID Verification</Text>}
                 </Pressable>
                 <Pressable
+                  accessibilityLabel="ID + Selfie"
+                  accessibilityState={{ busy: Boolean(submitting) }}
                   style={[v.ctaBtn, v.ctaBtnPrimary, submitting && v.ctaBtnDisabled]}
                   onPress={() => handleStartVerification('id_selfie')}
                   disabled={submitting}
@@ -292,6 +296,8 @@ export default function VerificationScreen() {
                 Your identity is verified. You can re-verify to upgrade your verification level.
               </Text>
               <Pressable
+                accessibilityLabel="Re-verify (ID + Selfie)"
+                accessibilityState={{ busy: Boolean(submitting) }}
                 style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
                 onPress={() => handleStartVerification('id_selfie')}
                 disabled={submitting}

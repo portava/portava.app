@@ -536,7 +536,11 @@ export default function NewTrip() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {!live ? <Text style={styles.hint}>Sign in to save trips to your account.</Text> : null}
 
-        <Pressable style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Create trip"
+          accessibilityState={{ busy: Boolean(busy) }}
+          style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
           {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>Create trip</Text>}
         </Pressable>
       </ScrollView>

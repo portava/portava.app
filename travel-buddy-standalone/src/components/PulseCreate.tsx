@@ -1054,6 +1054,7 @@ function PostDraft({
           {selectedType && !DEDICATED_COMPOSERS[selectedType] && (
             <View style={[uc.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <Pressable
+                accessibilityLabel={SUBMIT_LABEL[selectedType]}
                 style={[uc.submitBtn, !canSubmit && uc.submitBtnDisabled]}
                 onPress={handleSubmit}
                 accessibilityRole="button"

@@ -226,6 +226,8 @@ export default function CircleContextSettingsScreen() {
 
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(current === opt.value) }}
                 key={opt.value}
                 style={[s.radioRow, current === opt.value && s.radioRowActive]}
                 onPress={() => handleModeSelect(opt.value as VisibilityMode | 'off')}

@@ -69,11 +69,17 @@ function ConsentControls({ memoryId, me, onDone, access }: { memoryId: string; m
       <Text style={s.caption}>{me.status === 'pending' ? 'Approve to be shown in it, or remove the tag. Only you can approve it.' : 'You can remove your tag at any time.'}</Text>
       <View style={s.buttons}>
         {me.status === 'pending' ? (
-          <Pressable testID="memory-tag-approve" onPress={() => decide(me.userId, 'approve')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
+          <Pressable
+            accessibilityLabel="Approve"
+            accessibilityState={{ busy: Boolean(busy === `${me.userId}:approve`) }}
+            testID="memory-tag-approve" onPress={() => decide(me.userId, 'approve')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
             {busy === `${me.userId}:approve` ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Approve</Text>}
           </Pressable>
         ) : null}
-        <Pressable testID="memory-tag-remove-self" onPress={confirmRemove} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
+        <Pressable
+          accessibilityLabel="Remove my tag"
+          accessibilityState={{ busy: Boolean(busy === `${me.userId}:remove`) }}
+          testID="memory-tag-remove-self" onPress={confirmRemove} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
           {busy === `${me.userId}:remove` ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={s.secondaryText}>Remove my tag</Text>}
         </Pressable>
       </View>

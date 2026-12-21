@@ -437,7 +437,10 @@ function ViewerSettings() {
                 <Text style={styles.prefLabel}>Interests</Text>
                 <View style={styles.chipGrid}>
                   {INTERESTS_OPTIONS.map((i) => (
-                    <Pressable key={i} style={[styles.chip, interests.includes(i) && styles.chipActive]} onPress={() => toggleInterest(i)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(interests.includes(i)) }}
+                      key={i} style={[styles.chip, interests.includes(i) && styles.chipActive]} onPress={() => toggleInterest(i)}>
                       <Text style={[styles.chipText, interests.includes(i) && styles.chipTextActive]}>{i}</Text>
                     </Pressable>
                   ))}
@@ -449,7 +452,10 @@ function ViewerSettings() {
                 <Text style={styles.prefLabel}>Food preferences</Text>
                 <View style={styles.chipGrid}>
                   {FOOD_OPTIONS.map((f) => (
-                    <Pressable key={f} style={[styles.chip, foodPreferences.includes(f) && styles.chipActive]} onPress={() => toggleFoodPref(f)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(foodPreferences.includes(f)) }}
+                      key={f} style={[styles.chip, foodPreferences.includes(f) && styles.chipActive]} onPress={() => toggleFoodPref(f)}>
                       <Text style={[styles.chipText, foodPreferences.includes(f) && styles.chipTextActive]}>{f}</Text>
                     </Pressable>
                   ))}
@@ -461,7 +467,10 @@ function ViewerSettings() {
                 <Text style={styles.prefLabel}>Nightlife preferences</Text>
                 <View style={styles.chipGrid}>
                   {NIGHTLIFE_OPTIONS.map((n) => (
-                    <Pressable key={n} style={[styles.chip, nightlifePreferences.includes(n) && styles.chipActive]} onPress={() => toggleNightlifePref(n)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(nightlifePreferences.includes(n)) }}
+                      key={n} style={[styles.chip, nightlifePreferences.includes(n) && styles.chipActive]} onPress={() => toggleNightlifePref(n)}>
                       <Text style={[styles.chipText, nightlifePreferences.includes(n) && styles.chipTextActive]}>{n}</Text>
                     </Pressable>
                   ))}
@@ -473,6 +482,8 @@ function ViewerSettings() {
                 <Text style={styles.prefLabel}>Travel pace</Text>
                 {PACE_OPTIONS.map((p) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(pace === p.value) }}
                     key={p.value}
                     style={[styles.radioRow, pace === p.value && styles.radioRowActive]}
                     onPress={() => { setPace(p.value); savePref({ pace: p.value }); }}
@@ -492,6 +503,8 @@ function ViewerSettings() {
                 <View style={styles.chipGrid}>
                   {GROUP_OPTIONS.map((g) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(groupStyle === g.value) }}
                       key={g.value}
                       style={[styles.chip, groupStyle === g.value && styles.chipActive]}
                       onPress={() => { setGroupStyle(g.value); savePref({ groupStyle: g.value }); }}
@@ -507,7 +520,10 @@ function ViewerSettings() {
                 <Text style={styles.prefLabel}>Preferred activity times</Text>
                 <View style={styles.chipGrid}>
                   {TIME_OPTIONS.map((tm) => (
-                    <Pressable key={tm} style={[styles.chip, prefTimes.includes(tm) && styles.chipActive]} onPress={() => toggleTime(tm)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(prefTimes.includes(tm)) }}
+                      key={tm} style={[styles.chip, prefTimes.includes(tm) && styles.chipActive]} onPress={() => toggleTime(tm)}>
                       <Text style={[styles.chipText, prefTimes.includes(tm) && styles.chipTextActive]}>{TIME_LABELS[tm]}</Text>
                     </Pressable>
                   ))}

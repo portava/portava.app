@@ -756,6 +756,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Visibility</Text>
                 {VISIBILITIES.map((v) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(visibility === v.key) }}
                     key={v.key}
                     style={[s.visRow, visibility === v.key && s.visRowActive]}
                     onPress={() => setVisibility(v.key)}
@@ -775,6 +777,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <View style={s.row}>
                   {(['free', 'external'] as const).map((p) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(priceType === p) }}
                       key={p}
                       style={[s.priceBtn, priceType === p && s.priceBtnActive]}
                       onPress={() => { setPriceType(p); if (isTicketLinkRefusal(error)) setError(null); }}
@@ -904,6 +908,9 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             <View style={{ flex: 1 }} />
             {!isLast && (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next"
+                accessibilityState={{ busy: Boolean(uploadingCover) }}
                 style={[s.navNext, uploadingCover && { opacity: 0.6 }]}
                 onPress={nextStep}
                 disabled={uploadingCover}

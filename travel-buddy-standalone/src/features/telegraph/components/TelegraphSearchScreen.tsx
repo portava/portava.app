@@ -126,6 +126,7 @@ export function TelegraphSearchScreen({
       <View testID="telegraph-search-counts" style={s.counts}>
         {SEARCH_BUCKETS.map((b) => (
           <Pressable
+            accessibilityState={{ selected: Boolean(bucket === b) }}
             key={b}
             testID={`telegraph-search-count-${b}`}
             accessibilityRole="button"

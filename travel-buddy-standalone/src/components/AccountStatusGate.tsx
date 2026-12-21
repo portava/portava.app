@@ -71,8 +71,9 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
         </Text>
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         <TouchableOpacity
+          accessibilityLabel={personal ? 'Reactivate my account' : 'Recover my profile'}
           accessibilityRole="button"
-          accessibilityState={{ disabled: loading || !available }}
+          accessibilityState={{ busy: Boolean(loading), disabled: loading || !available }}
           style={[styles.primaryBtn, (loading || !available) && styles.btnDisabled]}
           onPress={handleRecovery}
           disabled={loading || !available}
@@ -108,6 +109,8 @@ function StatusErrorScreen() {
           connection and try again.
         </Text>
         <TouchableOpacity
+          accessibilityLabel="Try again"
+          accessibilityState={{ busy: Boolean(retrying) }}
           accessibilityRole="button"
           style={[styles.primaryBtn, retrying && styles.btnDisabled]}
           onPress={handleRetry}

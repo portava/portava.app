@@ -798,6 +798,9 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
         </Pressable>
         {tripId && CAN_ADD_TO_PLAN.has(item.type) && (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={added ? 'Added' : 'Add to plan'}
+            accessibilityState={{ busy: Boolean(adding) }}
             style={[cb.itemBtn, cb.itemBtnPlan, added && cb.itemBtnAdded]}
             onPress={handleAddToPlan}
             disabled={adding || added}

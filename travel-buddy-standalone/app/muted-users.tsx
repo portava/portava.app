@@ -110,6 +110,9 @@ export default function MutedUsersScreen() {
                 ) : null}
               </View>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Unmute"
+                accessibilityState={{ busy: Boolean(unmuting === item.id) }}
                 style={s.unmuteBtn}
                 onPress={() => confirmUnmute(item)}
                 disabled={unmuting === item.id}

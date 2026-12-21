@@ -221,7 +221,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
               <ChevronRight size={14} color={color.mute} />
             </Pressable>
             {startPin ? (
-              <Pressable style={styles.clearPin} onPress={() => setStartPin(null)}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear start point" style={styles.clearPin} onPress={() => setStartPin(null)}>
                 <Text style={styles.clearPinText}>✕ Clear start point</Text>
               </Pressable>
             ) : null}
@@ -235,7 +235,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
               <ChevronRight size={14} color={color.mute} />
             </Pressable>
             {endPin ? (
-              <Pressable style={styles.clearPin} onPress={() => setEndPin(null)}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear end point" style={styles.clearPin} onPress={() => setEndPin(null)}>
                 <Text style={styles.clearPinText}>✕ Clear end point</Text>
               </Pressable>
             ) : null}
@@ -244,7 +244,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
               {STYLE_OPTIONS.map((opt) => (
                 <Pressable
-                  key={opt.value}
+                  key={opt.value} accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{ checked: routeStyle === opt.value }}
                   style={[styles.styleChip, routeStyle === opt.value && styles.styleChipActive]}
                   onPress={() => setRouteStyle(opt.value)}
                 >
@@ -281,7 +281,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable
-                    onPress={() => moveStop(idx, 'up')}
+                    accessibilityRole="button" accessibilityLabel={`Move stop ${idx + 1}, ${stop.title}, up`} accessibilityState={{ disabled: idx === 0 }} onPress={() => moveStop(idx, 'up')}
                     style={[styles.arrowBtn, idx === 0 && styles.arrowBtnDisabled]}
                     disabled={idx === 0}
                     hitSlop={6}
@@ -289,7 +289,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                     <Text style={styles.arrowText}>▲</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => moveStop(idx, 'down')}
+                    accessibilityRole="button" accessibilityLabel={`Move stop ${idx + 1}, ${stop.title}, down`} accessibilityState={{ disabled: idx === stops.length - 1 }} onPress={() => moveStop(idx, 'down')}
                     style={[styles.arrowBtn, idx === stops.length - 1 && styles.arrowBtnDisabled]}
                     disabled={idx === stops.length - 1}
                     hitSlop={6}
@@ -317,7 +317,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
             <Pressable
               style={[styles.generateBtn, (generating || stops.length < 2) && styles.generateBtnDisabled]}
-              onPress={handleGenerate}
+              accessibilityRole="button" accessibilityLabel="Generate Route" accessibilityState={{ busy: generating, disabled: generating || stops.length < 2 }} onPress={handleGenerate}
               disabled={generating || stops.length < 2}
             >
               {generating

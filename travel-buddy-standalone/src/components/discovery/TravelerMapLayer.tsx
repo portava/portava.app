@@ -109,7 +109,7 @@ function TravelerAvatarMarker({ traveler, onPress }: {
   const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl;
   const showImage = !!hydratedAvatarUrl && !imgFailed;
   return (
-    <Pressable onPress={() => onPress(traveler)} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || "Traveler"} onPress={() => onPress(traveler)} hitSlop={6}>
       <View style={m.avatarWrap}>
         {showImage ? (
           <Image

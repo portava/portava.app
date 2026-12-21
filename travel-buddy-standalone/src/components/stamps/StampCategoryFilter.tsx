@@ -40,6 +40,8 @@ export function StampCategoryFilter({ selected, onCategoryChange }: Props) {
       >
         {CATEGORIES.map((c) => (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(selected === c.value) }}
             key={c.value}
             style={[styles.pill, selected === c.value && styles.pillActive]}
             onPress={() => onCategoryChange(c.value)}

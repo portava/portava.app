@@ -311,6 +311,7 @@ describe('DiscoveryMapView — §25 long-press', () => {
     );
 
     const pin = await screen.findByTestId('place-pin-node/1');
+    expect(screen.getByRole('button', { name: 'Bến Xuân Café' })).toBe(pin);
     await fireEvent(pin, 'longPress', { nativeEvent: { pageX: 33, pageY: 44 } });
 
     expect(reported).toHaveLength(1);

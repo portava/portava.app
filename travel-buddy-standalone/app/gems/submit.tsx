@@ -330,6 +330,8 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         <View style={styles.categoryGrid}>
           {CATEGORIES.map((c) => (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(form.category === c.key) }}
               key={c.key}
               style={[styles.catBtn, form.category === c.key && styles.catBtnActive]}
               onPress={() => update('category', c.key)}
@@ -392,6 +394,8 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         <View style={styles.priceRow}>
           {PRICE_OPTIONS.map((p) => (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(form.priceRange === p) }}
               key={p}
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
@@ -500,6 +504,9 @@ function PhotoStep({
         </View>
       ) : (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Choose a photo, JPEG or PNG, up to 10 MB"
+          accessibilityState={{ busy: Boolean(uploading) }}
           style={styles.photoPickerBtn}
           onPress={pickAndUpload}
           disabled={uploading}
@@ -542,6 +549,8 @@ function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof Form
 
       {SENSITIVITY_OPTIONS.map((opt) => (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
           key={opt.key}
           style={[styles.privacyOption, form.sensitivityLevel === opt.key && styles.privacyOptionActive]}
           onPress={() => update('sensitivityLevel', opt.key)}
@@ -713,6 +722,9 @@ export default function SubmitGemScreen() {
       {/* Footer CTA */}
       <View style={styles.footer}>
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={step === STEPS.length - 1 ? 'Submit Gem' : 'Next'}
+          accessibilityState={{ busy: Boolean(submitting) }}
           style={[styles.nextBtn, (!canNext() || submitting) && styles.btnDisabled]}
           onPress={handleNext}
           disabled={!canNext() || submitting}

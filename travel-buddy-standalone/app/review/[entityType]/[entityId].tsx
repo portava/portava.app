@@ -82,6 +82,8 @@ function TagChip({
 }) {
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
       style={[s.chip, selected && s.chipSelected]}
       onPress={onPress}
     >

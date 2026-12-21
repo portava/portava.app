@@ -260,7 +260,7 @@ function TripAvailability({
   return (
     <View style={s.wrap}>
       {/* Header — tappable to collapse if large group */}
-      <Pressable
+      <Pressable accessibilityRole={canToggle ? "button" : "header"} disabled={!canToggle} accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
         style={s.headRow}
         onPress={canToggle ? () => setCollapsed((v) => !v) : undefined}
         hitSlop={4}

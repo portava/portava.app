@@ -237,6 +237,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                   const active = selectedCategories.includes(cat);
                   return (
                     <Pressable
+                      accessibilityState={{ selected: Boolean(active) }}
                       key={cat}
                       style={[styles.catChip, active && styles.catChipActive]}
                       onPress={() => toggleCategory(cat)}
@@ -288,6 +289,8 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           </ScrollView>
 
           <Pressable
+            accessibilityLabel="Run scenario"
+            accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.sandboxRunBtn, loading && { opacity: 0.6 }]}
             onPress={handleRun}
             disabled={loading}
@@ -439,6 +442,8 @@ function BreakdownEditSheet({
 
           {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
           <Pressable
+            accessibilityLabel="Save breakdown"
+            accessibilityState={{ busy: Boolean(saving) }}
             style={[styles.sandboxRunBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
             disabled={saving}

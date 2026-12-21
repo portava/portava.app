@@ -457,6 +457,7 @@ export function LocationCheckSheet({
                 const isSelected = selectedPlaceName === place.name;
                 return (
                   <Pressable
+                    accessibilityState={{ selected: Boolean(isSelected) }}
                     key={place.id}
                     style={[styles.savedPlaceRow, isSelected && styles.savedPlaceRowSelected]}
                     onPress={() => handleSelectPlace(place)}
@@ -526,6 +527,9 @@ export function LocationCheckSheet({
             />
           </View>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Check location"
+            accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.locationCheckBtn, loading && { opacity: 0.6 }]}
             onPress={handleCheck}
             disabled={loading}
@@ -642,6 +646,9 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
             ))}
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Find neighborhoods"
+              accessibilityState={{ busy: Boolean(submitting) }}
               style={[styles.submitBtn, submitting && { opacity: 0.6 }]}
               onPress={handleSubmitPrefs}
               disabled={submitting}

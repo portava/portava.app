@@ -173,7 +173,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
 
   return (
     <View style={card.wrap}>
-      <Pressable
+      <Pressable disabled={!post.author?.handle}
         style={card.authorRow}
         accessibilityRole={post.author?.handle ? 'button' : 'text'}
         accessibilityHint={post.author?.handle ? 'Opens profile' : undefined}

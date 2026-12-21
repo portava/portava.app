@@ -251,6 +251,8 @@ export function GeofenceSettingsSheet({
                   <Text style={[s.fieldLabel, { marginTop: space.md }]}>Preview level for non-accepted guests</Text>
                   {PREVIEW_OPTIONS.map((opt) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(publicPreviewLevel === opt.value) }}
                       key={opt.value}
                       style={[s.optionRow, publicPreviewLevel === opt.value && s.optionRowActive]}
                       onPress={() => setPublicPreviewLevel(opt.value)}
@@ -274,6 +276,8 @@ export function GeofenceSettingsSheet({
                   </View>
                   {EXACT_VIS_OPTIONS.map((opt) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(exactVisibility === opt.value) }}
                       key={opt.value}
                       style={[s.optionRow, exactVisibility === opt.value && s.optionRowActive]}
                       onPress={() => setExactVisibility(opt.value)}
@@ -319,6 +323,8 @@ export function GeofenceSettingsSheet({
                       <View style={s.presetRow}>
                         {RADIUS_PRESETS.map((r) => (
                           <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: Boolean(radiusM === r) }}
                             key={r}
                             style={[s.presetChip, radiusM === r && s.presetChipActive]}
                             onPress={() => setRadiusM(r)}

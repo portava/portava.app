@@ -178,7 +178,11 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
   // the row vanish with no feedback (looked like the tap did nothing).
   return (
     <View>
-      <Pressable style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={!loaded || (!open && replies.length === 0) ? 'View replies' : open ? 'Hide replies' : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
+        accessibilityState={{ busy: Boolean(loading) }}
+        style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
           {loading ? (
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
@@ -308,7 +312,7 @@ function ReplyRow({
           {isEditing ? (
             <View style={s.inlineEditWrap}>
               <TextInput
-                testID={`reply-edit-input-${reply.id}`}
+                accessibilityLabel="Edit reply" testID={`reply-edit-input-${reply.id}`}
                 style={s.inlineEditInput}
                 value={editText}
                 onChangeText={setEditText}
@@ -319,6 +323,9 @@ function ReplyRow({
               />
               <View style={s.inlineEditActions}>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Save"
+                  accessibilityState={{ busy: Boolean(editSaving) }}
                   testID={`reply-save-btn-${reply.id}`}
                   onPress={handleEditSave}
                   disabled={editSaving || !editText.trim()}
@@ -554,7 +561,7 @@ function CommentItem({
             {isEditing ? (
               <View style={s.inlineEditWrap}>
                 <TextInput
-                  testID={`comment-edit-input-${comment.id}`}
+                  accessibilityLabel="Edit comment" testID={`comment-edit-input-${comment.id}`}
                   style={s.inlineEditInput}
                   value={editText}
                   onChangeText={setEditText}
@@ -565,6 +572,9 @@ function CommentItem({
                 />
                 <View style={s.inlineEditActions}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Save"
+                    accessibilityState={{ busy: Boolean(editSaving) }}
                     testID={`comment-save-btn-${comment.id}`}
                     onPress={handleEditSave}
                     disabled={editSaving || !editText.trim()}

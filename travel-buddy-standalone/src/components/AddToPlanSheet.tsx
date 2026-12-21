@@ -125,6 +125,8 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               <View style={sh.catList}>
                 {CATEGORIES.map((c) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(c.value === category) }}
                     key={c.value}
                     style={[sh.catOption, c.value === category && sh.catOptionActive]}
                     onPress={() => { setCategory(c.value); setCatPickerOpen(false); }}

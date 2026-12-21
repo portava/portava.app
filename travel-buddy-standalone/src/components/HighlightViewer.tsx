@@ -670,7 +670,11 @@ export function HighlightViewer({
                 returnKeyType="send"
                 onSubmitEditing={handleReply}
               />
-              <Pressable onPress={handleReply} disabled={replying || !replyText.trim()} style={s.replyBtn}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                accessibilityState={{ busy: Boolean(replying) }}
+                onPress={handleReply} disabled={replying || !replyText.trim()} style={s.replyBtn}>
                 {replying
                   ? <ActivityIndicator size="small" color="#fff" />
                   : <Text style={s.replyBtnText}>Send</Text>}

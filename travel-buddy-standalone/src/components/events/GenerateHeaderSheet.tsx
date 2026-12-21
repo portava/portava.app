@@ -140,6 +140,8 @@ function ChipGroup<T extends string>({ label, options, selected, onSelect }: Chi
           const active = selected === opt.value;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }}
               key={opt.value}
               style={[cs.chip, active && cs.chipActive]}
               onPress={() => onSelect(active ? undefined : opt.value)}

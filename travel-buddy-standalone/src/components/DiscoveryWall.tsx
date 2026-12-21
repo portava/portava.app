@@ -416,7 +416,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           {gem.submittedBy ? (
             <View style={g.byRow}>
               <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} />
-              <Pressable
+              <Pressable accessibilityRole={gem.submittedBy.handle ? "button" : "text"} disabled={!gem.submittedBy.handle}
                 hitSlop={layout.hitSlop}
                 onPress={gem.submittedBy.handle ? () => router.push(`/u/${encodeURIComponent(gem.submittedBy!.handle!)}` as any) : undefined}
               >
@@ -521,7 +521,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
       <View style={tpk.head}>
         <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} />
         <View style={{ flex: 1 }}>
-          <Pressable
+          <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
             hitSlop={layout.hitSlop}
             onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
           >

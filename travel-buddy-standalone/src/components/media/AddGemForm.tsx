@@ -595,6 +595,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           <View style={styles.chipRow}>
             {CATEGORIES.map(({ value, label }) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(category === value) }}
                 key={value}
                 style={[styles.chip, category === value && styles.chipActive]}
                 onPress={() => setCategory(value)}
@@ -655,6 +657,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           <View style={styles.chipRow}>
             {VISIBILITIES.map(({ value, label }) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(visibility === value) }}
                 key={value}
                 style={[styles.chip, visibility === value && styles.chipActive]}
                 onPress={() => setVisibility(value)}
@@ -721,6 +725,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           <View style={styles.chipRow}>
             {PRICE_LEVELS.map(({ value, label }) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(priceLevel === value) }}
                 key={value}
                 style={[styles.chip, priceLevel === value && styles.chipActive]}
                 onPress={() => setPriceLevel(priceLevel === value ? null : value)}
@@ -741,6 +747,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           <View style={styles.chipRow}>
             {CROWD_LEVELS.map(({ value, label }) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(crowdLevel === value) }}
                 key={value}
                 style={[styles.chip, crowdLevel === value && styles.chipActive]}
                 onPress={() => setCrowdLevel(crowdLevel === value ? null : value)}
@@ -798,6 +806,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             <View style={styles.chipRow}>
               {activeTrips.map((trip) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(selectedTripId === trip.id) }}
                   key={trip.id}
                   style={[styles.chip, selectedTripId === trip.id && styles.chipActive]}
                   onPress={() => setSelectedTripId(selectedTripId === trip.id ? null : trip.id)}
@@ -841,6 +851,9 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
       <View style={styles.footer}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Publish Gem"
+          accessibilityState={{ busy: Boolean(submitting) }}
           style={[styles.primaryBtn, submitting && styles.btnDisabled]}
           onPress={handleSubmit}
           disabled={submitting}

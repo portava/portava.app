@@ -329,6 +329,8 @@ function CurrentTray({
               const active = activeFilters.includes(c);
               return (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(active) }}
                   key={c}
                   onPress={() => toggleFilter(c)}
                   hitSlop={6}

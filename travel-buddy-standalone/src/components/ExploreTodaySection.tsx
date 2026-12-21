@@ -216,6 +216,8 @@ export function ExploreTodaySection({
             const active = band === b.key;
             return (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(active) }}
                 key={b.key}
                 style={[s.bandTab, active && s.bandTabActive]}
                 onPress={() => setBand(b.key)}

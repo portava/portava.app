@@ -368,6 +368,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               <View style={s.chipRow}>
                 {VISIBILITIES.map(({ value, label }) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(vis === value) }}
                     key={value}
                     style={[s.chip, vis === value && s.chipOn]}
                     disabled={submitting} onPress={() => setVis(value)}
@@ -386,6 +388,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               <View style={s.chipRow}>
                 {DURATIONS.map(({ hours, label }) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(expiresInHours === hours) }}
                     key={hours}
                     style={[s.chip, expiresInHours === hours && s.chipOn]}
                     disabled={submitting} onPress={() => setExpiresInHours(hours)}
@@ -405,6 +409,9 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
           <View style={s.footer}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share Highlight"
+              accessibilityState={{ busy: Boolean(submitting) }}
               style={[s.submitBtn, !canSubmit && s.submitDisabled]}
               onPress={handleSubmit}
               disabled={!canSubmit}

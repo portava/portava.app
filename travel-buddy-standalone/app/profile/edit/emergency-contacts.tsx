@@ -184,7 +184,11 @@ function EditModal({
             <X size={20} color={color.ink} />
           </Pressable>
           <Text style={styles.modalTitle}>{editing ? 'Edit contact' : 'Add contact'}</Text>
-          <Pressable onPress={handleSave} disabled={saving} hitSlop={8}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save"
+            accessibilityState={{ busy: Boolean(saving) }}
+            onPress={handleSave} disabled={saving} hitSlop={8}>
             {saving
               ? <ActivityIndicator size="small" color={color.deep} />
               : <Text style={styles.modalSave}>Save</Text>}

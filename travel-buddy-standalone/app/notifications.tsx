@@ -423,6 +423,8 @@ export default function ActivityCenter() {
           const isActive = activeTab === tab.key;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(isActive) }}
               key={tab.key}
               style={[styles.tab, isActive && styles.tabActive]}
               onPress={() => handleTabPress(tab.key)}

@@ -902,6 +902,9 @@ function TripDetailScreen() {
         {/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mark trip as complete"
+            accessibilityState={{ busy: Boolean(completingTrip) }}
             style={[styles.markCompleteBtn, completingTrip && { opacity: 0.6 }]}
             onPress={handleMarkComplete}
             disabled={completingTrip}

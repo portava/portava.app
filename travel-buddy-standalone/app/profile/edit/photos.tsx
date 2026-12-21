@@ -224,7 +224,7 @@ export default function PhotosScreen() {
       {saveError ? <FieldHint tone="error">{saveError}</FieldHint> : null}
 
       <SettingsSection title="Cover Photo">
-        <Pressable style={st.coverWrap} onPress={() => setCoverSheetVisible(true)} disabled={busy}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change cover photo" accessibilityState={{ busy, disabled: busy }} style={st.coverWrap} onPress={() => setCoverSheetVisible(true)} disabled={busy}>
           {coverSource ? (
             <Image source={{ uri: coverSource }} style={st.coverImage} />
           ) : (
@@ -239,7 +239,7 @@ export default function PhotosScreen() {
 
       <SettingsSection title="Profile Photo">
         <View style={st.avatarSection}>
-          <Pressable style={st.avatarWrap} onPress={() => setAvatarSheetVisible(true)} disabled={busy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" accessibilityState={{ busy, disabled: busy }} style={st.avatarWrap} onPress={() => setAvatarSheetVisible(true)} disabled={busy}>
             {avatarSource ? (
               <Image source={{ uri: avatarSource }} style={st.avatar} />
             ) : (

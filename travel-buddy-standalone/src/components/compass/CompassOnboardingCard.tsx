@@ -50,6 +50,8 @@ function Chip({
 }: { label: string; selected: boolean; onPress: () => void }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
       style={[s.chip, selected && s.chipSelected]}
       onPress={onPress}
     >
@@ -182,6 +184,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         <View style={s.optionList}>
           {TRAVEL_STYLES.map(({ value, label }) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(travelStyle === value) }}
               key={value}
               style={[s.optionRow, travelStyle === value && s.optionRowSelected]}
               onPress={() => setTravelStyle(value)}
@@ -240,6 +244,9 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Done"
+            accessibilityState={{ busy: Boolean(saving) }}
             style={[s.nextBtn, saving && s.nextBtnDisabled]}
             onPress={handleFinish}
           >

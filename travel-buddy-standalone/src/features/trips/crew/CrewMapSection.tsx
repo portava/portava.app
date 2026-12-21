@@ -135,6 +135,8 @@ function VisibilitySelector({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vs.row}>
         {VISIBILITY_OPTIONS.map((opt) => (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(value === opt.value) }}
             key={opt.value}
             style={[vs.chip, value === opt.value && vs.chipActive]}
             onPress={() => !saving && onChange(opt.value)}

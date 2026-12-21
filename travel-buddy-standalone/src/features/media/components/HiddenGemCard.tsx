@@ -45,7 +45,7 @@ export function HiddenGemCard({ gem, variant = 'row', onOpen }: HiddenGemCardPro
   };
 
   return (
-    <Pressable
+    <Pressable disabled={!onOpen}
       testID={`hidden-gem-card-${gem.gemId}`}
       style={({ pressed }) => [
         variant === 'tile' ? styles.tile : styles.row,

@@ -176,6 +176,7 @@ export function MediaMapScreen({
             <React.Fragment key={c.placeId}>
               {firstUnpositioned ? <Text style={styles.subhead}>Not on this map view</Text> : null}
               <Pressable
+                accessibilityState={{ selected: Boolean(state.selectedPlaceId === c.placeId) }}
                 style={[styles.row, state.selectedPlaceId === c.placeId && styles.rowSelected]}
                 onPress={() => onSelect(c.placeId)}
                 accessibilityRole="button"

@@ -146,6 +146,9 @@ export function PlanCheckInView({
       {/* Check-in button */}
       {geofence.checkInRequired && !hasCheckedIn && (
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
+          accessibilityState={{ busy: Boolean(loading) }}
           style={[s.checkInBtn, (!canCheckIn || loading) && s.checkInBtnDim]}
           onPress={canCheckIn ? handleCheckIn : undefined}
           disabled={!canCheckIn || loading}

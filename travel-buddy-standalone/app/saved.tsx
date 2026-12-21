@@ -387,6 +387,9 @@ function CreateCollectionModal({
         )}
         {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Create"
+          accessibilityState={{ busy: Boolean(loading) }}
           style={[s.modalConfirm, (!name.trim() || loading) && s.btnDisabled]}
           onPress={handleCreate}
           disabled={!name.trim() || loading}
@@ -457,6 +460,9 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
         />
         {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Save"
+          accessibilityState={{ busy: Boolean(loading) }}
           style={[s.modalConfirm, (!name.trim() || loading || name.trim() === collection?.name) && s.btnDisabled]}
           onPress={handleRename}
           disabled={!name.trim() || loading || name.trim() === collection?.name}

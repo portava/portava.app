@@ -55,10 +55,16 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
           <Text style={s.title}>You were invited to this Moment</Text>
           <Text style={s.body}>Joining lets you see what members shared and add your own. Nothing of yours is added unless you choose it.</Text>
           <View style={s.row}>
-            <Pressable testID="moment-invite-accept" onPress={() => respond('accept')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
+            <Pressable
+              accessibilityLabel="Accept"
+              accessibilityState={{ busy: Boolean(busy === 'accept') }}
+              testID="moment-invite-accept" onPress={() => respond('accept')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
               {busy === 'accept' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Accept</Text>}
             </Pressable>
-            <Pressable testID="moment-invite-decline" onPress={() => respond('decline')} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
+            <Pressable
+              accessibilityLabel="Decline"
+              accessibilityState={{ busy: Boolean(busy === 'decline') }}
+              testID="moment-invite-decline" onPress={() => respond('decline')} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
               {busy === 'decline' ? <ActivityIndicator color={color.ink} /> : <Text style={s.secondaryText}>Decline</Text>}
             </Pressable>
           </View>
@@ -70,7 +76,10 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
       ) : moment.joinPolicy === 'approval_required' ? (
         <View style={s.card}>
           <Text style={s.body}>The organiser approves who joins.</Text>
-          <Pressable testID="moment-request-join" onPress={request} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
+          <Pressable
+            accessibilityLabel="Ask to join"
+            accessibilityState={{ busy: Boolean(busy === 'request') }}
+            testID="moment-request-join" onPress={request} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
             {busy === 'request' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Ask to join</Text>}
           </Pressable>
         </View>

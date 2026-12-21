@@ -832,6 +832,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   <View style={s.visDropdown}>
                     {visibilities.map((v) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(visibility === v.key) }}
                         key={v.key}
                         style={[s.visOption, visibility === v.key && s.visOptionActive]}
                         onPress={() => { setVisibility(v.key); setShowVis(false); }}

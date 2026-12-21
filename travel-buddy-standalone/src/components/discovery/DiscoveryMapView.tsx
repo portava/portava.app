@@ -626,7 +626,7 @@ export function DiscoveryMapView({
               <VisibleProjectedRecommendation recommendation={place.recommendationId
                 ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
-                testID={`place-pin-${place.id}`}
+                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.
@@ -724,6 +724,8 @@ export function DiscoveryMapView({
           const active = filter === opt.key;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }}
               key={opt.key}
               style={[s.filterBtn, active && s.filterBtnActive]}
               onPress={() => {

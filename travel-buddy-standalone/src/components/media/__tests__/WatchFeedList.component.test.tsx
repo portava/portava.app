@@ -98,14 +98,18 @@ jest.mock('../../../services/mediaFeed', () => ({
 // ── WatchVideoCell — capture isActive prop ────────────────────────────────────
 // NOTE: intentional stub — real video cell not under test; captures isActive.
 const mockCapturedIsActive: Record<string, boolean> = {};
+const mockSeek = jest.fn().mockResolvedValue(undefined);
 jest.mock('../WatchVideoCell.tsx', () => {
   const { View } = require('react-native');
-  return {
-    WatchVideoCell: ({ id, isActive }: { id: string; isActive: boolean }) => {
-      mockCapturedIsActive[id] = isActive;
-      return <View testID={`watch-video-cell-${id}`} />;
-    },
-  };
+  const React = require('react') as typeof import('react');
+  type MockCellProps = { id: string; isActive: boolean; onProgress: (ratio: number, duration: number) => void };
+  const WatchVideoCell = React.forwardRef<unknown, MockCellProps>(({ id, isActive, onProgress }, ref) => {
+    React.useImperativeHandle(ref, () => ({ videoRef: { current: { setPositionAsync: mockSeek } } }));
+    mockCapturedIsActive[id] = isActive;
+    React.useEffect(() => { if (isActive) onProgress(0.5, 30000); }, [isActive, onProgress]);
+    return <View testID={`watch-video-cell-${id}`} />;
+  });
+  return { WatchVideoCell };
 });
 
 // ── WatchItemOverlay — capture onLike callback ────────────────────────────────
@@ -201,6 +205,14 @@ describe('WatchFeedList — active item flag', () => {
     await fireEvent.press(view.getByLabelText('Find here'));
     expect(router.push).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith(query ? { pathname: '/search', params: { q: query } } : '/search');
+  });
+
+  it('offers ten-second seek actions only on the active video', async () => {
+    const view = await render(<WatchFeedList {...makeProps()} />);
+    const position = view.getByRole('adjustable', { name: 'Video position' });
+    await fireEvent(position, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    await fireEvent(position, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+    expect(mockSeek.mock.calls).toEqual([[25000], [5000]]);
   });
 
   it('item-0 receives isActive=true and item-1 receives isActive=false when activeIndex=0', async () => {

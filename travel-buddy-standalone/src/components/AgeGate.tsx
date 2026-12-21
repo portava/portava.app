@@ -287,6 +287,9 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
         </View>
 
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Confirm and continue"
+          accessibilityState={{ busy: Boolean(saving) }}
           style={[st.primaryBtn, saving && st.btnDisabled]}
           onPress={handleSave}
           disabled={saving}

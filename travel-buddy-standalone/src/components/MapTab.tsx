@@ -91,7 +91,10 @@ interface CountryPinBadgeProps {
 
 function CountryPinBadge({ count, selected, onPress }: CountryPinBadgeProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={12}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
+      onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <Text style={[pin.label, selected && pin.labelSelected]}>
           {count > 99 ? '99+' : String(count)}
@@ -306,7 +309,7 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
                 : ''}
             </Text>
           </View>
-          <Pressable onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close country details" onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
             <Text style={mp.calloutCloseText}>✕</Text>
           </Pressable>
         </View>

@@ -106,6 +106,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         <View style={s.options}>
           {DURATIONS.map((d) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(duration === d.value) }}
               key={d.value}
               style={[s.option, duration === d.value && s.optionActive]}
               onPress={() => setDuration(d.value)}
@@ -123,6 +125,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         <View style={s.options}>
           {VISIBILITY_OPTIONS.map((v) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(visibility === v.value) }}
               key={v.value}
               style={[s.option, visibility === v.value && s.optionActive]}
               onPress={() => setVisibility(v.value)}
@@ -175,7 +179,11 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
 
         {error ? <Text style={s.error}>{error}</Text> : null}
 
-        <Pressable style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start sharing"
+          accessibilityState={{ busy: Boolean(loading) }}
+          style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
           {loading ? (
             <ActivityIndicator color={color.onInk} />
           ) : (

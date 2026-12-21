@@ -923,6 +923,9 @@ function RequestCard({
               maxLength={500}
             />
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Submit Report"
+              accessibilityState={{ busy: Boolean(reportSending) }}
               style={[rc.reportBtn, reportSending && rc.reportBtnDisabled]}
               onPress={() => void submitReport('other', reportNote)}
               disabled={reportSending}

@@ -420,7 +420,24 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* ── Progress bar with scrub gesture ──────────────────────────── */}
       <GestureDetector gesture={scrubGesture}>
-        <View style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}>
+        <View
+          style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Video position"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(displayProgress * 100) }}
+          accessibilityActions={[{ name: 'increment', label: 'Forward 10 seconds' }, { name: 'decrement', label: 'Back 10 seconds' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            const duration = durationMsRef.current;
+            const video = cellVideoHandle.current?.videoRef.current;
+            if (!isActive || showRadialMenu || isScrubbingRef.current || !video || !duration || duration <= 0) return;
+            const { actionName } = nativeEvent;
+            if (actionName !== 'increment' && actionName !== 'decrement') return;
+            const delta = actionName === 'increment' ? 10000 : -10000;
+            const position = Math.max(0, Math.min(duration, progress * duration + delta));
+            void video.setPositionAsync(position).catch(() => {});
+          }}
+        >
           <View style={[s.progressTrack, isScrubbing && s.progressTrackActive]}>
             <View
               style={[

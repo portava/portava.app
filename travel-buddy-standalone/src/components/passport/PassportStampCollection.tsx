@@ -200,6 +200,8 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
       >
         {FILTERS.map((f) => (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(filter === f.key) }}
             key={f.key}
             style={[s.pill, filter === f.key && s.pillActive]}
             onPress={() => setFilter(f.key)}

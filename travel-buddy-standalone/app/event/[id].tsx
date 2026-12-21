@@ -1061,7 +1061,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
             {/* Host */}
             {event.host && (
-              <Pressable
+              <Pressable accessibilityRole={event.host?.handle ? "button" : "text"} disabled={!event.host?.handle}
                 style={styles.hostRow}
                 onPress={event.host!.handle ? () => router.push(`/u/${encodeURIComponent(event.host!.handle!)}` as any) : undefined}
               >
@@ -1405,7 +1405,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             </View>
           ) : event.visibility === 'invite_only' ? (
             /* ⑥ Invite-only — no request yet */
-            <Pressable style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Request to join"
+              accessibilityState={{ busy: Boolean(rsvpLoading) }}
+              style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color={color.onInk} />
                 : <Text style={styles.rsvpBtnText}>Request to join</Text>}
@@ -1443,7 +1447,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             </Pressable>
           ) : attendeeActions.canJoinWaitlist && event.waitlistEnabled ? (
             /* ⑩ Full + waitlist enabled — join waitlist */
-            <Pressable style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Join waitlist"
+              accessibilityState={{ busy: Boolean(rsvpLoading) }}
+              style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={styles.waitlistBtnText}>Join waitlist</Text>}

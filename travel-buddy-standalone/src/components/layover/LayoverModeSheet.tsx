@@ -364,6 +364,8 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           <View style={styles.segmented}>
             {(['domestic', 'international'] as FlightType[]).map((ft) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(flightType === ft) }}
                 key={ft}
                 style={[styles.segment, flightType === ft && styles.segmentActive]}
                 onPress={() => setFlightType(ft)}
@@ -423,6 +425,8 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           <View style={styles.comfortRow}>
             {COMFORT_OPTIONS.map((opt) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(comfortLevel === opt.key) }}
                 key={opt.key}
                 style={[styles.comfortCard, comfortLevel === opt.key && styles.comfortCardActive]}
                 onPress={() => setComfortLevel(opt.key)}
@@ -438,6 +442,8 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           <View style={styles.chipRow}>
             {VIBE_OPTIONS.map((v) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(vibeChips.includes(v.key)) }}
                 key={v.key}
                 style={[styles.chip, vibeChips.includes(v.key) && styles.chipActive]}
                 onPress={() => toggleVibe(v.key)}
@@ -455,6 +461,9 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           ) : null}
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Start layover"
+            accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
             onPress={handleCreate}
             disabled={loading}
