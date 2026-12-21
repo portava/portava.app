@@ -185,6 +185,18 @@ The Finance and schema selection at `c121a3fcb` passed 695 tests. The notificati
 
 The read-only verifier now expects the recovered 4393 checksum. Only that receipt changed. All 62 local migration comparison tests passed. GitHub must still regenerate the full verifier on fresh PostgreSQL 16 and 17 replays and repeat the release suites on the recovered revision.
 
+## Hosted verification at 1a63c4008
+
+[All 11 standard PR jobs](https://github.com/portava/portava.app/actions/runs/50838219156), [PostgreSQL 16 and 17 comparisons](https://github.com/portava/portava.app/actions/runs/50838202904) and [capture and withdrawal](https://github.com/portava/portava.app/actions/runs/50838202773) passed.
+
+The [mixed suites](https://github.com/portava/portava.app/actions/runs/50838206518) passed all 4,239 release tests across 282 files on each history. The aggregate remains red. Each frozen PR 827 suite still has two conflicting bookings and three direct reads denied by 4399. The forced 4383 and rejected C–F controls also remain visible. The [live check](https://github.com/portava/portava.app/actions/runs/50838219318) stopped at the migration hold. No production changes were made.
+
+## Mobile follow-up through 40951cf25
+
+Gem reviews require a matching linked place. Freehand gems retain their own votes. Place, Media and Roam have return controls, including direct entry. Trip Map omits Share without a destination. Compass routes matching cards to their destination. Buddy search opens the public profile. A plan item needs the parent trip route.
+
+All 133 projection, map and search tests and 275 component tests passed locally. Jest reported a worker exit warning. A separate open-handle run of the first 223 tests reported no open handles. Production type checking, route registration and documentation checks passed. The mobile test baseline remains at 132 diagnostics in 50 files. Physical navigation and OS delivery still need verification on this revision.
+
 ## Work remaining at this checkpoint
 
 Each of the 57 open [roadmap](codex-completion-roadmap.md) items appears once below by its next verification step. Some require several steps. Line numbers refer to the December 21 checklist.
