@@ -34,16 +34,16 @@ import { Platform } from 'react-native';
 // factory below is the complete surface secureStore.ts touches.
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'whenUnlockedThisDeviceOnly',
-  getItemAsync: (...a: unknown[]) => mockNative.getItemAsync(...a),
-  setItemAsync: (...a: unknown[]) => mockNative.setItemAsync(...a),
-  deleteItemAsync: (...a: unknown[]) => mockNative.deleteItemAsync(...a),
+  getItemAsync: (...a: Parameters<typeof mockNative.getItemAsync>) => mockNative.getItemAsync(...a),
+  setItemAsync: (...a: Parameters<typeof mockNative.setItemAsync>) => mockNative.setItemAsync(...a),
+  deleteItemAsync: (...a: Parameters<typeof mockNative.deleteItemAsync>) => mockNative.deleteItemAsync(...a),
 }));
 
 /** Mutable native backing so each test picks healthy or failing behaviour. */
 const mockNative = {
   store: new Map<string, string>(),
   fail: null as string | null,
-  getItemAsync: jest.fn(async (key: string) => {
+  getItemAsync: jest.fn(async (key: string): Promise<string | null> => {
     if (mockNative.fail) throw new Error(mockNative.fail);
     return mockNative.store.get(key) ?? null;
   }),

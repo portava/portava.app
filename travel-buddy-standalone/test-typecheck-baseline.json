@@ -6,14 +6,6 @@
     "baseline never sits above reality. Do not hand-edit."
   ],
   "project": "travel-buddy-standalone/tsconfig.test.json",
-  "total": 24,
-  "files": {
-    "src/features/passport/__tests__/TrustScreen.component.test.tsx": 4,
-    "src/hooks/__tests__/TripSavedPlacesSection.component.test.tsx": 2,
-    "src/lib/__tests__/e0Migration.component.test.ts": 1,
-    "src/lib/__tests__/secureStoreResilience.component.test.ts": 2,
-    "src/services/__tests__/savedScreen.handleRemove.test.ts": 3,
-    "src/services/deviceTimezoneSync.test.ts": 4,
-    "src/services/sdk54-downgrade-compat.test.ts": 8
-  }
+  "total": 0,
+  "files": {}
 }

@@ -134,10 +134,9 @@ describe('TrustScreen', () => {
     const proj = makeProjection();
     // Smuggle private fields onto the projection object; the screen must ignore
     // every one of them.
-    (proj as Record<string, unknown>).reportCount = 3;
-    (proj as Record<string, unknown>).moderationNotes = 'warned for spam';
-    (proj as Record<string, unknown>).safetyHistory = ['banned once'];
-    (proj.trust as Record<string, unknown>).reportCount = 5;
+    Object.assign(proj, { reportCount: 3, moderationNotes: 'warned for spam', safetyHistory: ['banned once'] });
+    if (!proj.trust) throw new Error('Test fixture requires a trust projection');
+    Object.assign(proj.trust, { reportCount: 5 });
 
     await render(<TrustScreen projectionOverride={proj} />);
 
