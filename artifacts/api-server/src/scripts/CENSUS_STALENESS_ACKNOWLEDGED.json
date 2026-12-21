@@ -4694,7 +4694,7 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "0917fb8b21a7deb50cc9a1dcb6154211691bda89",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "3e12afa93ba49f3830ebc83dcb453b9f986d6fb9",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "a7c2bad8379b61208e95d95624e40d100baf3f44",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
@@ -4731,7 +4731,7 @@
         "artifacts/api-server/src/test/db/rabRefundRequests.db.test.ts": "d9610b10317212ca77d641bcee291d845cd92e39",
         "artifacts/api-server/src/lib/privacy/dtos.ts": "dbc282f563196948571fe29f1aa850a770f52bff",
         "artifacts/api-server/src/test/db/clientAccessList.ts": "af19ea92448dd42ab0e9f0ae332d61dfedfeefda",
-        "artifacts/api-server/src/test/db/clientDatabaseAccess.db.test.ts": "2e9c6c29d361726475a3286437d4c16c49de0c28",
+        "artifacts/api-server/src/test/db/clientDatabaseAccess.db.test.ts": "ec450e1d0e956c31ff2b0cfc629d4a199ab79e02",
         "artifacts/api-server/src/test/db/clientRights.ts": "d3364a277bf9a5038abf686f3e5bbbfdc4892daf",
         "artifacts/api-server/src/test/db/clientRightsBefore4399.json": "7f5394975a10d2978482044aa1c21babd34fc063",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
@@ -4884,7 +4884,8 @@
       "review20261221FinanceGrants": "Both Finance rollback comparisons expand default table grants using the table owner. Confirmed on PostgreSQL 16 and 17 that an extra reader still fails equality. No trip, booking or payment behavior changes.",
       "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged.",
       "review20261221Payout replay fixtures": "Only five explicit migration-order tests reset the 4082 fixture inside disposable payout databases. The setup refuses to remove recorded dispatch times. No trip routes, payment logic or migration files changed.",
-      "review20261221Historical media replay": "Four historical media tests select their pre-4399 permissions by migration history. No trip data, policy, route or production grant changed."
+      "review20261221Historical media replay": "Four historical media tests select their pre-4399 permissions by migration history. No trip data, policy, route or production grant changed.",
+      "review20261221MixedPrivacy": "The notification fixture uses an active memory invitation, checks refusal of an orphan on 4067 and clears completed worker deadlines. The client access suite checks the two authenticated policy helpers and restrictive storage policy from the other history and pins the three withheld raw reads. Trip table and invitation policies are unchanged."
     },
     {
       "census": "census-map.md",
