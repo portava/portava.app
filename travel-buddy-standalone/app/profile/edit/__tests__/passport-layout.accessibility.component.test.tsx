@@ -158,7 +158,7 @@ describe.each(['sheet','settings'])('Passport section editor in %s', surface => 
       expect(markProfileStale).not.toHaveBeenCalled();
       expect(writes).toHaveLength(1);
       respond=body => reply({id:'one',...body});
-      await press(save);
+      await press(surface === 'sheet' ? save : 'Retry');
       expect(writes).toHaveLength(2);
       if(surface==='sheet') expect(saved).toHaveBeenCalledTimes(1);
       else expect(await screen.findByText('Saved')).toBeTruthy();
