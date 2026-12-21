@@ -582,7 +582,7 @@ describe("off-app alert threshold — the control cannot switch itself off silen
     await settle();
 
     assert.equal(nothingOpened(), true, "fixture check: the insert really did fail");
-    const lost = loggedMatching(/the case was NOT STORED/i);
+    const lost = loggedMatching(/NOT CONFIRMED that the case is stored, and this message told no administrator/i);
     assert.deepEqual(lost.map((l) => l.level), ["error"], "a repeat offender nobody knows of must not be a silent outcome");
 
     state.insertErrors = {};
