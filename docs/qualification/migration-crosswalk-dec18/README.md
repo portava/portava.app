@@ -2,7 +2,15 @@
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
-Replays use disposable PostgreSQL clusters and synthetic rows, locally and in GitHub Actions. The runs table distinguishes the tested revisions. No shared or production database was read or written. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing. Release migration 4387 has since adopted proposal C.
+Replays use disposable PostgreSQL clusters and synthetic rows, locally and in GitHub Actions. The runs table distinguishes the tested revisions. Those replays did not access a shared or production database. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing. Release migration 4387 has since adopted proposal C.
+
+## Shared CI preflight on December 21
+
+The [ordered plan](dec21-plan.csv) matches all 83 entries in the [GitHub dry run](https://github.com/portava/portava.app/actions/runs/50879523657) at `ab3193a9d` and the disposable replay. Each SHA-256 matches the release file and the verifier. The last two numeric columns count catalog facts that failed to return in the rollback rehearsal, separately for PostgreSQL 16 and 17. Do not sum these overlapping counts. Run the planner again before scheduling work.
+
+The separate read-only check of `portava-ci` returned **STOP**. All 53 PR 827 receipts and 118 early release receipts matched. Of 84 later receipts absent, 83 files are pending and 4383 remains excluded. Twenty applicable row counts were zero. The disputed-payment evidence check lacked its prerequisite and must run again after application. The single review concerned ranking debug samples. Keep the restricted grant unchanged.
+
+The four STOP findings are exact function body differences. Compared with the replay after PR 827, the shared CI erasure function lacks 14 comment lines and the Memory kernel has a space on 35 empty lines. Two readiness functions pin the resulting definitions. Both returned true. The [disposable rehearsal](rehearse-memory-definitions.mjs) reconstructs those four definitions from the replay, compares every full SHA-256 with the observed definition, verifies readiness and restores the originals inside a transaction that rolls back. It never changes the target or the verifier. Reconcile the differences on an isolated restored copy and repeat the verifier before approving any target change.
 
 ## Result
 
@@ -462,7 +470,7 @@ The merged server has to go live together with the release files. Four of them (
 
 ### What keeps the ledger check red
 
-`check:migration-ledger` fails while any recorded file is missing from the tree. Shared CI records 53 such files, so the check stays red after all 70 remaining files are applied. `certify:migrations` runs that check first, so it fails too.
+`check:migration-ledger` fails while any recorded file is missing from the tree. Shared CI records 53 such files, so the check stays red even if all 83 pending files through 4406 are applied. `certify:migrations` runs that check first, so it fails too.
 
 Step 2 above is the way forward: add the 53 files from `6417cb3cc` with the same names and bytes. Their recorded checksums already match that commit. Do not delete, edit or re-mark the 53 receipts, and do not relax the check.
 
@@ -522,7 +530,7 @@ psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/migration-crosswa
 
 It opens one read-only transaction with a 60 second limit, prints no row contents and rolls back. The last line starts with `RESULT` and says `STOP`, `REVIEW` or `OK`. `psql` exits 0 for OK or REVIEW, and 3 for STOP or an SQL error. Any other exit code means the check did not run. Anything the role may not see or ask is a STOP, including rows and feature flags hidden by row security. Continue only on exit 0 with a `RESULT` line, or on exit 3 when every STOP line is explained.
 
-A function can be replaced several times within one history. The check therefore expects the body that belongs to the last group of files recorded on the target. It has run only on disposable databases. On the replay that matches shared CI today it prints STOP once, for two synthetic payouts that the two servers read differently. On the control it also stops once for each of the four D1 privileges.
+A function can be replaced several times within one history. The check therefore expects the body that belongs to the last group of files recorded on the target. The December 21 shared CI preflight also used this read-only check. On the replay that matches shared CI today it prints STOP once, for two synthetic payouts that the two servers read differently. On the control it also stops once for each of the four D1 privileges.
 
 Four things test the check itself. It must not report a new STOP after a correct apply, and it must stop for exactly the four D1 privileges where 4383 has run. It must catch six changes made to that database, each undone afterwards: an altered receipt, an unknown receipt, a disabled trigger, a changed function body, a changed grant and a switched-on flag. It must stop for two roles with too little access: one that can read neither the receipts nor the rows, and one that can read the receipts but not the rows. The second must be told which rows it could not count. And each row count must rise when [verifier-rows.sql](verifier-rows.sql) plants the problem it looks for. The planted rows have also been tried on a small local database, where every count rose and returned to normal.
 
@@ -544,7 +552,7 @@ Four things test the check itself. It must not report a new STOP after a correct
 
 ## Rollback
 
-**There is no working SQL rollback for this set.** With writers paused, all 69 rollback scripts ran locally. Afterwards 272 catalog facts still differed from the earlier state and 41 receipts still said the files were applied. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
+**There is no working SQL rollback for this set.** Through 4406, 83 pending files share 82 rollback scripts. On both disposable servers 78 scripts ran, 4387 was paired with 4362, and four scripts refused to proceed. The payout guard in 4394 stopped reversal, which also blocked 4393, 4392 and 4386. The ledger retained 46 receipts. Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
 
 For release 4075 and 4076, save the individual JSON results of the [distribution](../../../db/rollback/2026-12-18-4075-distribution-before.sql) and [stamp](../../../db/rollback/2026-12-18-4076-stamps-before.sql) queries immediately before their respective files. Check the full migration names because PR 827 uses the same numbers. Keep the snapshots with the backup.
 
@@ -578,7 +586,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
    ```
 
-   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. With the hold still in place it prints the same list, says `RELEASE HOLD` and exits 1. On shared CI expect 70 files, with 4383 listed as skipped, plus one for each of B, D and E that is adopted. Then apply. The planner has no option to apply only some of them.
+   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. With the hold still in place it prints the same list, says `RELEASE HOLD` and exits 1. For the December 21 shared CI snapshot, expect exactly 83 pending files through 4406 and 4383 listed as skipped. Stop and reconcile any change in the list or checksums before applying. The planner has no option to apply only some of them.
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations
@@ -617,7 +625,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
    The two scripts for 4338 and 4339 refuse if the receipt, a function body or a permission is not exactly as expected. The `SET` records your word that writers have stopped. It stops nobody. Run the resume script before the callers start again, and never run the original migration again. The replay workflow suspends and resumes 4338 and 4339 on a clone ([event-roundtrip.mjs](event-roundtrip.mjs)). I ran the pairs for 4336 and 4341 once by hand on a local copy of the clean release through 4386. In all four cases the catalog and the receipts came back unchanged. Nobody has tried any of them on a hosted database.
 4. Write a new forward migration, and replay it here first.
-5. Use a single rollback file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as happens for 29 of the 70 files, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
+5. Use a single rollback file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as happens for 37 of the 83 files through 4406, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
 6. <a id="after-a-restore"></a>Stop all writers and restore. Everything written since the backup is lost, so deal with four things by hand:
    - **Money.** A restore does not undo what already happened at the payment provider. Compare every payment, refund, payout and dispute since the backup with the provider before payment workers start again.
    - **Erased accounts.** They come back with the backup. Before the restore, export the list of accounts erased since then, and erase them again before opening access.

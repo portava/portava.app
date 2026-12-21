@@ -19,6 +19,7 @@ import {
   planApply, runPlan, serviceGrantConflicts, TRIAL_FEE_RULE,
 } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase, trySql, whileOpen } from './local-database.mjs';
+import { rehearseMemoryDefinitions } from './rehearse-memory-definitions.mjs';
 import { rehearse } from './planner-command.mjs';
 import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
@@ -217,6 +218,7 @@ for (const [i, stage] of ARMS[arm].entries()) {
   writeFileSync(join(OUT, `plan-${label}.txt`), formatDryRun(plan, (f) => classifyMigration(byName.get(f), f)) + '\n');
   // The backup the rollback plan depends on, taken just before shared CI's pending files.
   if (arm === 'shared-ci' && i === 2) {
+    rehearseMemoryDefinitions(psql);
     if (VERIFY && withFixture) checkRowCounts('pending');
     const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
     const r = spawnSync('pg_basebackup', ['-h', '127.0.0.1', '-p', target.port, '-U', 'postgres', '-D', backup, '-X', 'stream', '-c', 'fast'], { encoding: 'utf8' });
