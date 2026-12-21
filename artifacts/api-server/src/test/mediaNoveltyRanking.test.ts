@@ -37,13 +37,15 @@ const FLAGS_ALL_ON: MediaRankingFlags = {
   newCreatorBoostEnabled:       false,
   returningCreatorBoostEnabled: false,
   underexposedBoostEnabled:     false,
+  publisherBoostEnabled: false,
+  featuredBoostEnabled: false,
   creatorFatigueEnabled:        false,
 };
 
 const EMPTY_SESSION: MediaSessionState = { creatorImpressions: new Map() };
 
 const VIEWER = {
-  viewerId:    "viewer-01",
+  userId:      "viewer-01",
   nowMs:       new Date("2026-07-28T12:00:00Z").getTime(),
   followedIds: new Set<string>(),
 };
@@ -52,7 +54,7 @@ function makeItem(overrides: Partial<MediaFeedItem> = {}): MediaFeedItem {
   return {
     id:        "item-default",
     authorId:  "author-01",
-    kind:      "photo",
+    kind:      "post",
     createdAt: "2026-07-28T10:00:00Z",
     ...overrides,
   };

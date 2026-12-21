@@ -45,6 +45,7 @@ const DEFAULT_PREFS: CallPreferences = {
 /** Fake gateway with per-test overrides. */
 function gw(over: Partial<CallContextGateway> = {}): CallContextGateway {
   return {
+    eventStaffRole: async () => null,
     getThreadParticipants: async () => ['caller', 'callee'],
     canMessage: async () => true,
     isBlockedEither: async () => false,

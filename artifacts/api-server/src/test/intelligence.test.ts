@@ -712,17 +712,21 @@ describe("F — Feedback events + ranking + privacy", () => {
     assert.ok(score < 0);
   });
 
+  const tripContext = {
+    briefType: "trip_context" as const, destination: null, tripStartDate: null, tripEndDate: null,
+  };
+
   // ── F11–F15: Daily brief engine unit tests ────────────────────────────────
 
   test("F11: buildDailyBrief with empty plan has free window", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({ tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
+    const brief = buildDailyBrief({ ...tripContext, tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
     assert.ok(brief.openWindows.length > 0);
   });
 
   test("F12: buildDailyBrief with plan items populates planPreview", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01",
       planItems: [{ id: "i1", title: "Breakfast", starts_at: "2026-07-01T08:00:00Z", ends_at: "2026-07-01T09:00:00Z", category: "dining", status: "confirmed", location_name: "Hotel", day_date: "2026-07-01" }],
       meetups: [], recommendations: [], preferenceProfile: null,
@@ -735,7 +739,7 @@ describe("F — Feedback events + ranking + privacy", () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
     const { defaultExplicit, defaultInferred } = await import("../lib/preferenceLearning.js");
     const profile = { userId: "u1", explicit: { ...defaultExplicit(), interests: ["food"] }, inferred: defaultInferred(), lastUpdatedAt: "" };
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [],
       recommendations: [
         { id: "r1", title: "Great restaurant", category: "food", reason: "match", estimatedTime: "1h", priceLevel: "$" },
@@ -748,7 +752,7 @@ describe("F — Feedback events + ranking + privacy", () => {
 
   test("F14: buildDailyBrief warns about cancelled meetup", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [],
       meetups: [{ id: "m1", title: "Cancelled meetup", proposed_time: null, attendee_count: 0, status: "cancelled" }],
       recommendations: [], preferenceProfile: null,
@@ -794,7 +798,7 @@ describe("F — Feedback events + ranking + privacy", () => {
     assert.equal(byId.get("m2"), 0, "declined invites don't count");
 
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [],
       meetups, recommendations: [], preferenceProfile: null,
     });
@@ -804,7 +808,7 @@ describe("F — Feedback events + ranking + privacy", () => {
 
   test("F15: buildDailyBrief isStale is false on fresh build", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({ tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
+    const brief = buildDailyBrief({ ...tripContext, tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
     assert.equal(brief.isStale, false);
   });
 

@@ -1094,7 +1094,7 @@ describe("incoming-call push preference gate", () => {
     const notified: any[] = [];
     _setTestPushDeps({
       getPrefs: async () => ({
-        whoCanCall: "everyone", allowRentABuddyCalls: true,
+        whoCanCall: "people_i_message", allowRentABuddyCalls: true,
         allowVideoCalls: true, incomingCallNotifications: true,
       }),
       notify: async (_sc, input) => { notified.push(input); },
@@ -1108,7 +1108,7 @@ describe("incoming-call push preference gate", () => {
 
       _setTestPushDeps({
         getPrefs: async () => ({
-          whoCanCall: "everyone", allowRentABuddyCalls: true,
+          whoCanCall: "people_i_message", allowRentABuddyCalls: true,
           allowVideoCalls: true, incomingCallNotifications: false,
         }),
         notify: async (_sc, input) => { notified.push(input); },

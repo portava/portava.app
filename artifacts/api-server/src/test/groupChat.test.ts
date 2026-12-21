@@ -39,7 +39,7 @@ interface State {
   users: Record<string, { id: string } | null>;
   trips:              Array<{ id: string; title: string; destination_city: string; owner_id: string }>;
   trip_members:       Array<{ trip_id: string; user_id: string; role: string }>;
-  message_threads:    Array<{ id: string; thread_type: string; trip_id?: string; circle_owner_id?: string; title?: string; status?: string; last_message_at?: string; created_at: string; updated_at: string }>;
+  message_threads:    Array<{ id: string; thread_type: string; trip_id?: string; circle_owner_id?: string; title?: string; status?: string; last_message_at?: string | null; created_at: string; updated_at: string }>;
   message_thread_members: Array<{ thread_id: string; user_id: string; joined_at: string; left_at: string | null; role: string }>;
   messages:           Array<{ id: string; thread_id: string; sender_id: string; body: string | null; deleted_at: string | null; created_at: string; edited_at: string | null; original_language: string | null }>;
   message_translations: any[];

@@ -440,7 +440,7 @@ describe("(b) an expired session serves nothing, with no sweep anywhere", () => 
 describe("(c) precision can only tighten — never widen, at any step", () => {
   it("the feature ceiling is DERIVED from the authority, not re-declared", () => {
     assert.ok(
-      Object.values(FEATURE_PRECISION_CEILING).includes(LOCATE_FRIENDS_FEATURE_CEILING),
+      Object.values(FEATURE_PRECISION_CEILING).some(value => value === LOCATE_FRIENDS_FEATURE_CEILING),
       "the ceiling must still be a row of presence/domain/types.ts FEATURE_PRECISION_CEILING",
     );
     assert.equal(LOCATE_FRIENDS_FEATURE_CEILING, FEATURE_PRECISION_CEILING.crew);

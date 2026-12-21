@@ -53,6 +53,7 @@ function baseProfile(overrides: Partial<CompassProfile> = {}): CompassProfile {
     trustScore:           75,
     trustLevel:           "trusted_traveler",
     activeUserScore:      null,
+    tripStateUnread: false,
     hasActiveTrip:        false,
     hasActiveBooking:     false,
     upcomingTripWithin48h: false,
@@ -60,6 +61,9 @@ function baseProfile(overrides: Partial<CompassProfile> = {}): CompassProfile {
     currentCity:          "Tokyo",
     currentCountry:       "Japan",
     safeReturnActive:     false,
+    categoryWeights: null,
+    ignoredItemIds: [],
+    mutedHashtags: [],
     computedAt:           new Date().toISOString(),
     ...overrides,
   };
@@ -93,6 +97,7 @@ function makePipelineResult(
   };
   return {
     item,
+    compassMatch: 0, communityScore: 0, rankingFactors: [],
     finalScore:       score,
     safetyPassed:     true,
     eligiblePassed:   true,
