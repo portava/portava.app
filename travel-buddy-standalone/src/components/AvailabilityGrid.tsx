@@ -23,7 +23,7 @@ import { color, space, radius, type as t } from '../theme/tokens.ts';
 // ── Layout constants ──────────────────────────────────────────────────────────
 
 const NAME_W  = 92;  // sticky left column width
-const DAY_W   = 34;  // each day column width
+const DAY_W   = 46;  // each day column width
 const CELL    = 22;  // square cell size
 const HEAD_H  = 46;  // header row height
 const ROW_H   = 36;  // member row height
@@ -264,7 +264,7 @@ export function AvailabilityGrid({
                   <Pressable
                     key={d}
                     style={[g.dayHead, { width: DAY_W, height: HEAD_H }, isToday && g.dayHeadToday]}
-                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`}
+                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`} accessibilityValue={isToday ? { text: "Today" } : undefined}
                     onPress={() => setSelectedDay(d)}
                   >
                     <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]}>{abbr}</Text>

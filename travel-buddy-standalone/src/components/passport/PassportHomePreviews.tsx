@@ -33,7 +33,7 @@ import {
 } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { PP, fmtMonthYear } from '../../theme/passportTokens.ts';
-import { space, radius, type as t, icon, avatar } from '../../theme/tokens.ts';
+import { space, radius, type as t, icon, avatar, aspect } from '../../theme/tokens.ts';
 import { usePassportProjection, type UsePassportProjectionResult } from '../../hooks/usePassportProjection.ts';
 import type {
   PassportStampView,
@@ -509,7 +509,7 @@ const s = StyleSheet.create({
   },
   memoryClose: { alignSelf: 'flex-end', minHeight: 48, justifyContent: 'center', paddingHorizontal: 18 },
   memoryCloseText: { ...t.bodyStrong, color: PP.ink },
-  memoryPhoto: { width: '100%', aspectRatio: 1, backgroundColor: PP.paperDeep },
+  memoryPhoto: { width: '100%', aspectRatio: aspect.square, backgroundColor: PP.paperDeep },
   memoryCaption: { padding: 20, gap: 6 },
   memoryHeading: { fontSize: 22, fontWeight: '700', color: PP.ink },
   memoryMeta: { fontSize: 15, color: PP.inkMuted },

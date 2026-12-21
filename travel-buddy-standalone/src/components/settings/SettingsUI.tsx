@@ -276,7 +276,8 @@ export function SaveButton({
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
+      accessibilityState={{ busy: state === 'saving', disabled: isDisabled }}
       testID={testID}
     >
       {state === 'saving' ? (
@@ -308,7 +309,7 @@ export function SaveBar({
       {error ? (
         <View style={st.errorBanner}>
           <AlertCircle size={16} color={PP.seal} />
-          <Text style={st.errorBannerText}>{error}</Text>
+          <Text accessibilityRole="alert" style={st.errorBannerText}>{error}</Text>
         </View>
       ) : null}
       <Pressable
@@ -319,8 +320,9 @@ export function SaveBar({
         ]}
         onPress={onPress}
         disabled={disabled || state === 'saving' || state === 'saved'}
+        accessibilityState={{ busy: state === 'saving', disabled: disabled || state === 'saving' || state === 'saved' }}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
       >
         {state === 'saving' ? (
           <ActivityIndicator size="small" color={PP.paper} />

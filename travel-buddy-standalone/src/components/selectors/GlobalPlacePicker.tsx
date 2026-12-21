@@ -805,7 +805,7 @@ export function GlobalPlacePicker({
               const { place, icon } = item;
               const resolving = resolvingId === place.id;
               return (
-                <Pressable style={s.row} onPress={() => select(place)} disabled={resolvingId != null}>
+                <Pressable style={s.row} accessibilityRole="button" accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
                   <View style={icon === 'near' ? [s.iconCircle, { backgroundColor: `${color.signal}15` }] : s.iconCircle}>
                     {icon === 'clock' && <Clock size={15} color={color.mute} />}
                     {icon === 'near' && <Navigation size={15} color={color.signal} />}
