@@ -216,7 +216,7 @@ describe('Account deletions', () => {
     for (const action of ['run', 'check'] as const) {
       receipts.mockReset().mockResolvedValueOnce({ ok: true, data: [] }).mockResolvedValue({ ok: true, data: [receipt] });
       m.listDeletionRequests.mockResolvedValue({ ok: true, data: [action === 'run' ? REQ : row] });
-      m.executeDeletionRequest.mockResolvedValue({ ok: true, data: { ok: true, userId: REQ.user_id, executedAt: '2026-10-02T00:00:00Z', steps: [], warnings: [], marks: ['storage-unconfirmed'], clean: false } });
+      m.executeDeletionRequest.mockResolvedValue({ ok: true, data: { ok: true, userId: REQ.user_id, deletionRequestId: REQ.id, generation: REQ.recovery_generation, stepCount: 0, executedAt: '2026-10-02T00:00:00Z', steps: [], warnings: [], marks: ['storage-unconfirmed'], clean: false } });
       m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true, clean: false } });
       const view = await render(<AdminDeletionRequestsScreen />), id = action === 'run' ? 'u-del' : 'receipt-1';
       await fireEvent.changeText(await screen.findByTestId('deletion-reason-' + id), 'Synthetic review');
