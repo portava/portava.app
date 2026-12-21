@@ -208,7 +208,7 @@ describe("over HTTP", () => {
   });
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
-    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null };
+    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`;
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {

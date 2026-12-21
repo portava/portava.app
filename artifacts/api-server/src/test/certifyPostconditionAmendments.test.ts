@@ -645,10 +645,12 @@ describe("the Trail payment checks after 4395", () => {
   const edited = (name: string) => (f: string) => sqlOf(f) + (f === name ? "\n-- changed" : "");
 
   it("lets its fourteen private helpers be private, and only once the reviewed file is installed", () => {
-    const helpers = /trail_fare_over\(uuid\)|trail_fare_payment_ended\(uuid\)|trail_fare_share_(?:ended|unsettled|waiting)\(uuid,uuid,integer\)|trail_fare_(?:returned|terms_changed|share|others_unpaid|blocks_new|news)\(uuid\)|trail_fare_end_withdrawn\(\)|trail_fare_activity\(uuid,integer,uuid\)|trail_fare_earlier\(uuid,uuid,jsonb\)/g;
+    const helpers = /trail_fare_over\(uuid\)|trail_fare_payment_ended\(uuid\)|trail_fare_share_(?:ended|unsettled|waiting)\(uuid,uuid,integer\)|trail_fare_returned\(uuid,boolean\)|trail_fare_(?:terms_changed|share|others_unpaid|blocks_new|news)\(uuid\)|trail_fare_end_withdrawn\(\)|trail_fare_activity\(uuid,integer,uuid\)|trail_fare_earlier\(uuid,uuid,jsonb\)/g;
     const current = plan([boundary], ORDER), before = plan([boundary], without);
     assert.deepEqual(current.refused, []);
-    assert.equal(current.blocks.find(b => b.line === 419)!.text.match(helpers)?.length, 28, "each exempted once and checked once");
+    const matches = current.blocks.find(b => b.line === 419)!.text.match(helpers) ?? [];
+    assert.equal(new Set(matches).size, 14);
+    for (const signature of new Set(matches)) assert.equal(matches.filter(m => m === signature).length, 2, signature);
     assert.equal(before.reasserted.length, 1, "a database without 4395 keeps the reviewed helpers of the files it has");
     assert.equal(before.blocks.find(b => b.line === 419)!.text.match(helpers), null);
     assert.equal(plan([boundary], ORDER, edited(later)).reasserted.length, 0, "an unreviewed 4395 exempts nothing");
