@@ -17,14 +17,23 @@
  * Standalone Node runs need the observedAuthStub.ts SDK fixture in place of
  * lib/supabase.ts so they do not load the native storage bridge.
  */
-import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+
+jest.mock('../../lib/supabase.ts', () => ({
+  ...jest.requireActual('../../lib/supabase.ts'),
+  isSupabaseConfigured: true,
+}));
+const previousBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+afterAll(() => {
+  if (previousBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = previousBase;
+});
 import {
   _setTestAuthToken,
   fetchCompassTripBrief,
   fetchCompassRecommendations,
   postCompassCreateSuggestions,
-} from '../services/compass.ts';
+} from '../compass.ts';
 
 const FAKE_TOKEN = 'fake-test-token-compass-components';
 
@@ -53,13 +62,13 @@ function countingFetch(counter: { calls: number }, inner: typeof fetch): typeof 
 describe('fetchCompassTripBrief — empty response (CompassTripBrief hides)', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     _setTestAuthToken(FAKE_TOKEN);
     process.env.EXPO_PUBLIC_API_BASE_URL = 'http://localhost';
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     _setTestAuthToken(null);
   });
@@ -107,13 +116,13 @@ describe('fetchCompassTripBrief — empty response (CompassTripBrief hides)', ()
 describe('CompassPassportSuggestions — isOwner guard (service not called)', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     _setTestAuthToken(FAKE_TOKEN);
     process.env.EXPO_PUBLIC_API_BASE_URL = 'http://localhost';
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     _setTestAuthToken(null);
   });
@@ -167,13 +176,13 @@ describe('CompassPassportSuggestions — isOwner guard (service not called)', ()
 describe('postCompassCreateSuggestions — service layer response shapes', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     _setTestAuthToken(FAKE_TOKEN);
     process.env.EXPO_PUBLIC_API_BASE_URL = 'http://localhost';
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     _setTestAuthToken(null);
   });

@@ -20,19 +20,18 @@
  *
  * Run:
  *   cd travel-buddy-standalone
- *   node --import tsx --test src/test/stampGracefulDegradation.test.ts
+ *   pnpm run test:stamps
  */
-import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   _setTestAuthToken,
   getMyRecentStamps,
-} from '../services/stamps.ts';
+} from '../stamps.ts';
 import {
   _setTestAuthToken as setPassportToken,
   getMyPassportStamps,
   getUserStampsByUsername,
-} from '../services/passportStamps.ts';
+} from '../passportStamps.ts';
 
 const FAKE_TOKEN = 'fake-test-token-stamp-degradation';
 
@@ -50,12 +49,12 @@ function mockFetch(status: number, body: unknown): typeof fetch {
 describe('getMyRecentStamps — graceful degradation (StampEarnedToast polling)', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     _setTestAuthToken(FAKE_TOKEN);
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     _setTestAuthToken(null);
   });
@@ -91,12 +90,12 @@ describe('getMyRecentStamps — graceful degradation (StampEarnedToast polling)'
 describe('getMyPassportStamps — graceful degradation (StampsTab/StampGrid owner view)', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     setPassportToken(FAKE_TOKEN);
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     setPassportToken(null);
   });
@@ -128,12 +127,12 @@ describe('getMyPassportStamps — graceful degradation (StampsTab/StampGrid owne
 describe('getUserStampsByUsername — graceful degradation (StampsTab non-owner view)', () => {
   let _savedFetch: typeof fetch;
 
-  before(() => {
+  beforeAll(() => {
     _savedFetch = globalThis.fetch;
     setPassportToken(FAKE_TOKEN);
   });
 
-  after(() => {
+  afterAll(() => {
     globalThis.fetch = _savedFetch;
     setPassportToken(null);
   });

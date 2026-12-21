@@ -588,7 +588,7 @@ describe('F: external and copy_link are destinations, not contextual actions', (
 
 it('shared web links for both posts and trips open the existing detail screens', async () => {
   const { readFileSync } = await import('node:fs');
-  const { fileURLToPath } = await import('node:url');
+  const { URL, fileURLToPath } = await import('node:url');
   const __dir = fileURLToPath(new URL('.', import.meta.url));
   const post = readFileSync(`${__dir}/../../../app/posts/[id].tsx`, 'utf8');
   const trip = readFileSync(`${__dir}/../../../app/trips/[id].tsx`, 'utf8');

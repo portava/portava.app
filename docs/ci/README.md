@@ -1201,39 +1201,19 @@ The runner rules, read from source and asserted as premises on every run:
 `.test.ts`, excluding `.component.test.`; `test:component` -> `jest.config.js`
 `testMatch` `src/**` and `app/**`, filtered to
 `--testPathPattern='\.component\.test\.'`; `jest.web.config.js` matches only
-`*.webrender.test.*` under those same two roots. Findings on the current tree
-(unchanged by the correction — the tree happens to contain no `app/**/*.test.ts`
-today, which is exactly why the hole was never noticed):
+`*.webrender.test.*` under those same two roots.
 
-```
-src/components/map/__tests__/MapCarousel.cardHeight.test.tsx
-src/components/map/__tests__/MapEntityActionRow.test.tsx
-src/services/__tests__/livekitBridge.activeSpeakers.test.tsx
-```
+**Class B covers files under `src/test/`.** Both configured runners exclude that
+directory. A test there needs a dedicated runner that CI invokes.
 
-**Class B — anything under `src/test/`.** Both configured runners exclude that
-directory outright: `run-node-tests.mjs` has
-`if (full === 'src/test') continue;`, and `jest.config.js` lists
-`<rootDir>/src/test/` in `testPathIgnorePatterns`. A file there runs only if some
-`package.json` script names it explicitly.
+The baseline is empty. The Map carousel and action row tests, LiveKit active
+speaker tests, Compass service cases and stamp error handling cases now run
+with the mobile component suite. Run `pnpm run test:stamps` inside
+`travel-buddy-standalone` to exercise the stamp cases separately.
 
-```
-src/test/compassComponents.test.ts          B1 — named by no script at all; runs nowhere
-src/test/stampGracefulDegradation.test.ts   B2 — named only by `test:stamps`, which
-                                                 scripts/run-all-checks.sh never invokes,
-                                                 so it runs only when a human types it
-```
-
-B2 is the pre-CI status quo in miniature: a test that exists, works, and only
-runs when somebody remembers. It is reported, not exempted.
-
-Fixing any of these means renaming files (touching `src/`) or editing
-`package.json` — both outside the scope of the CI work. So they are **baselined**,
-the same way the repo already baselines `UNREGISTERED_TESTS_ALLOWLIST.json`: the
-five known files are listed with their class, a **sixth fails the build
-immediately**, a file that changes class fails, and a baselined file that gets
-fixed or deleted must be removed from the list — which stops the baseline from
-quietly becoming permanent.
+Any newly unclaimed file fails the build. Check both
+`node .github/scripts/check-unrunnable-tests.mjs` at the repository root
+and `pnpm run lint:orphan-tests` inside the mobile package.
 
 The guard also **asserts its own premises** — that `run-node-tests.mjs` still
 skips `src/test`, still discovers by `.test.ts`, that jest still ignores
