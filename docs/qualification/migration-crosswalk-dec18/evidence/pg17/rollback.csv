@@ -9,7 +9,7 @@ order,migration,rollback file,result,facts it changed that did not return,receip
 8,4396_trip_invite_access.sql,2026-12-18-4396-trip-invite-access-rollback.sql,ran,6,no,
 9,4395_trail_payment_cancellation.sql,2026-12-18-4395-trail-payment-cancellation-rollback.sql,ran,23,no,
 10,4394_rab_single_payout_path.sql,2026-12-18-4394-rab-single-payout-path-rollback.sql,line 33: ERROR: ROLLBACK REFUSED (4394): a payout may have been sent.,94,yes,table public.rab_payout_reconciliations column proof_needed column asked_at column carried_payment_ids column refunds_counted column settled
-11,4393_rab_loss_share.sql,2026-12-18-4393-rab-loss-share-rollback.sql,line 42: ERROR: ROLLBACK REFUSED (4393): 4394 is in place and goes back first.,164,yes,column given_up_by_hand_minor column paid_outside_minor column given_up_minor column not_repeated_by table public.rab_finance_decisions column loss_adjustment_minor
+11,4393_rab_loss_share.sql,2026-12-18-4393-rab-loss-share-rollback.sql,line 45: ERROR: ROLLBACK REFUSED (4393): 4394 is in place and goes back first.,164,yes,column given_up_by_hand_minor column paid_outside_minor column given_up_minor column not_repeated_by table public.rab_finance_decisions column loss_adjustment_minor
 12,4392_rab_refund_reconciliation.sql,2026-12-18-4392-rab-refund-reconciliation-rollback.sql,line 22: ERROR: ROLLBACK REFUSED (4392): 4393 depends on the Finance journal. Roll it back first.,60,yes,column first_sent_at table public.rab_refund_reconciliations
 13,4391_roam_withdrawal_hold.sql,2026-12-18-4391-roam-withdrawal-hold-rollback.sql,ran,3,no,table public.roam_consent_withdrawals table public.roam_block_endings table public.roam_review_endings
 14,4390_roam_last_call.sql,2026-12-18-4390-roam-last-call-rollback.sql,ran,0,no,

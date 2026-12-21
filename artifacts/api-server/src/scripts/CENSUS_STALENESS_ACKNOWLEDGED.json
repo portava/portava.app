@@ -4751,10 +4751,11 @@
         "artifacts/api-server/src/test/db/rabLossFindings.db.test.ts": "0394343047e43f4ddf6a08a63a77d27c643a8317",
         "artifacts/api-server/src/test/db/rabLossShare.db.test.ts": "5b6d1ecfac0bcefa9d66c36e8b585670bdc6ecab",
         "artifacts/api-server/src/test/db/rabRefundByHand.db.test.ts": "5d1d2435ef8010227b280db05166d2aed195a4c8",
-        "artifacts/api-server/src/test/db/rabRefundReconciliation.db.test.ts": "c3c6510a923ba1805d971865eed1a67168af5fb4",
+        "artifacts/api-server/src/test/db/rabRefundReconciliation.db.test.ts": "e27b56ca6b6b03db878d298772e50c45bbf9c401",
         "artifacts/api-server/src/test/db/rabReplacementFinance.db.test.ts": "82458dbda808ea05189fc39a01c22248444d3fa1",
         "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "74abe22c4dc19cb9373965914302aab7aad6db96",
-        "artifacts/api-server/src/test/db/proposals/pr827_4054_discovery_ranking_debug_incidents.sql": "75535a1dfa34ebc471e0183d057fb84b4f71c48b"
+        "artifacts/api-server/src/test/db/proposals/pr827_4054_discovery_ranking_debug_incidents.sql": "75535a1dfa34ebc471e0183d057fb84b4f71c48b",
+        "artifacts/api-server/src/test/db/layoverExperienceContracts.db.test.ts": "54792c9292df8369480fecaa6f5146c803efbdf8"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -4889,7 +4890,8 @@
       "review20261221Historical media replay": "Four historical media tests select their pre-4399 permissions by migration history. No trip data, policy, route or production grant changed.",
       "review20261221MixedPrivacy": "The notification fixture uses an active memory invitation, checks refusal of an orphan on 4067 and clears completed worker deadlines. The client access suite checks the two authenticated policy helpers and restrictive storage policy from the other history and pins the three withheld raw reads. Trip table and invitation policies are unchanged.",
       "review20261221HeldReports": "Reviewed the unreadable dispute hold and recovery cases, generated loss shares with missing facts, and the two payout clock fixtures across the release and mixed histories. These changes exercise Buddy payments without changing Trips behavior.",
-      "review20261221IncidentSql": "The test-only copy of 4054 pins four optional Discovery incident functions to PR 827. It adds no Trips behavior or release migration."
+      "review20261221IncidentSql": "The test-only copy of 4054 pins four optional Discovery incident functions to PR 827. It adds no Trips behavior or release migration.",
+      "review20261221ReplayClocks": "The Layover integration fixture timestamps its airport evidence using the controlled clock. The refund fixture waits for HTTP shutdown before disconnecting PostgreSQL. Neither changes Trips behavior."
     },
     {
       "census": "census-map.md",

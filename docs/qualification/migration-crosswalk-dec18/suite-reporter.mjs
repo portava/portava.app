@@ -8,6 +8,8 @@ export default async function* report(source) {
     yield JSON.stringify({
       file: basename(data.file ?? ''), name: data.name, nesting: data.nesting, kind: data.details?.type ?? 'test',
       status: data.todo !== undefined ? 'todo' : data.skip !== undefined ? 'skip' : type === 'test:pass' ? 'pass' : 'fail', failure: e?.failureType,
+      exitCode: Number.isInteger(e?.exitCode) ? e.exitCode : undefined,
+      signal: typeof e?.signal === 'string' ? e.signal : undefined,
       error: type === 'test:fail' ? String(cause?.message ?? cause ?? '').replace(/\n--- script ---[\s\S]*/, '').slice(0, 600) : undefined,
       // A todo test still runs. Without a failure its checks passed.
       reason: data.todo === undefined ? undefined : String(data.todo),

@@ -91,7 +91,17 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
     fin = await person("fin_one");
     fin2 = await person("fin_two");
   });
-  after(async () => { server?.close(); _setTestServiceClient(null as never); await pool?.end(); await w?.close(); });
+  after(async () => {
+    // Finish HTTP requests before releasing the service client or its database.
+    const listening = server;
+    try {
+      if (listening) await new Promise<void>((resolve, reject) =>
+        listening.close(error => error ? reject(error) : resolve()));
+    } finally {
+      _setTestServiceClient(null as never);
+      try { await pool?.end(); } finally { await w?.close(); }
+    }
+  });
 
   beforeEach(() => {
     transport = sim.transport;

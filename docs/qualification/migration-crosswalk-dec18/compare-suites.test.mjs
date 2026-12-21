@@ -88,3 +88,16 @@ for (const [scenario, change, expected] of [
   assert.equal(result.status, expected, result.stdout + result.stderr);
   assert.equal(result.stdout.includes('::error::'), expected === 1, result.stdout);
 });
+
+test('the reporter keeps a file exit even when the individual tests passed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'crosswalk-exit-'));
+  try {
+    writeFileSync(join(root, file), fixture + " process.on('exit', () => { process.exitCode = 7; });");
+    const run = spawnSync(process.execPath, ['--test', '--test-reporter=' + script('suite-reporter.mjs'), file],
+      { cwd: root, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' });
+    assert.notEqual(run.status, 0);
+    const rows = run.stdout.trim().split('\n').map(JSON.parse);
+    assert.equal(rows.filter(row => row.status === 'pass' && row.kind === 'test').length, 2);
+    assert.equal(rows.find(row => row.status === 'fail')?.exitCode, 7);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
