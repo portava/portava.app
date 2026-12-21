@@ -1977,7 +1977,7 @@
         "travel-buddy-standalone/src/components/RichText.tsx": "28ed8f4c3690c03a0a1415dfd346790272f18a53",
         "artifacts/api-server/src/lib/calls/callSignaling.ts": "9027fa46843bc8b8da0ed8828950ccd21a9dca73",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
-        "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "fc00106fec701fc9001e052fa02e2d7f2bfb2ce9",
+        "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "5b76f9e5db5ec954c3c855b3f639c9512699861b",
         "artifacts/api-server/src/test/messagingOffApp.test.ts": "eeb0a34b965784a45e9ffc5fa452b0c0f954a4c5"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
@@ -2029,7 +2029,8 @@
       "review20261219MessagingInventory": "The generated route inventory no longer lists message_thread_members under rentABuddy. Session archiving now runs with the delayed notice worker.",
       "review20261221SafetyAndDeletion": "The inventory was regenerated and verified. Admin case notices exclude the reviewer\u2019s own cases. Safety pushes can reserve a retry before storing the notice. The reservation is delivery state and creates no conversation.",
       "review20261221CaseReview": "Repeated off-app solicitation opens one case. Eligible administrators outside the booking receive a notice and missed notices can be retried. The policy and route test leave suspension to human review.",
-      "review20261221FinanceAndPulse": "The regenerated inventory counts 67 messaging-related migrations among 1103. Finance changes the total without introducing a chat path."
+      "review20261221FinanceAndPulse": "The regenerated inventory counts 67 messaging-related migrations among 1103. Finance changes the total without introducing a chat path.",
+      "review20261221CaseDeadline": "The off-app policy case insert now shares the existing alert deadline. An unconfirmed write leaves administrator notification to recovery, using the same stable case ID. No message text is logged."
     },
     {
       "census": "census-compass.md",
@@ -4734,7 +4735,7 @@
         "artifacts/api-server/src/test/db/circleMemberRemoval.db.test.ts": "c34b65c7f5942c49c9f1c7c8c45b60445d26d3eb",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.safeReturnWithoutTrip.component.test.tsx": "eaa1caee9f0df3dc16dde2128830d9e8051e7382",
         "artifacts/api-server/src/test/db/adminReportedPeople.db.test.ts": "b926e01a809ad8c112b64810651dfa32cac5cd57",
-        "artifacts/api-server/src/test/db/rentBuddyOffAppCase.db.test.ts": "0bafa6de09041558e9928aa551b2a359ff976ad5",
+        "artifacts/api-server/src/test/db/rentBuddyOffAppCase.db.test.ts": "c3a92c842dd2fff02733cf5e3bb65699773f6763",
         "artifacts/api-server/src/test/db/rabDisputeReconciliation.db.test.ts": "91d5ca9bd4e885e7806f52708b4acd6db7eafe44",
         "artifacts/api-server/src/test/db/rabDisputedPayouts.db.test.ts": "d54cf84d360cb0f13b043bdef4ee6fb6d509ed99",
         "artifacts/api-server/src/test/db/rabFailedRefunds.db.test.ts": "e271d05307d32a198004ca7d4d85ec425308d28b",
@@ -4872,7 +4873,8 @@
       "review20261221LegacyPayoutClock": "Both payout installation orders now test an unanswered transfer. A complete negative provider report must wait through both windows, then be recorded once and retain the original 4082 time. The fixture changes no trip behavior.",
       "review20261221RefundRollback": "The refund suite now requires the explicit 4393 dependency refusal before undoing 4392. It retains the check for recorded decisions and restores the unused database in dependency order. Trip behavior is unchanged.",
       "review20261221CircleRetry": "The lost-reply test for a trip circle help alert now runs the retry worker beyond the early claim lease before reading a single dispatch. It still requires one notice and one delivered push. Trip membership and access decisions are unchanged.",
-      "review20261221FinanceGrants": "Both Finance rollback comparisons expand default table grants using the table owner. Confirmed on PostgreSQL 16 and 17 that an extra reader still fails equality. No trip, booking or payment behavior changes."
+      "review20261221FinanceGrants": "Both Finance rollback comparisons expand default table grants using the table owner. Confirmed on PostgreSQL 16 and 17 that an extra reader still fails equality. No trip, booking or payment behavior changes.",
+      "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged."
     },
     {
       "census": "census-map.md",
