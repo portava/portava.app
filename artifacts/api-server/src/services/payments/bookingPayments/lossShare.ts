@@ -108,7 +108,7 @@ export function heldMinor(evidence: DisputeEvidence, currency: string, netMinor:
   const room = Math.max(0, netMinor);
   let held = 0;
   for (const { accepted, reconcile } of Object.values(evidence)) {
-    if ((accepted ?? reconcile)?.currency !== currency || (reconcile && (reconcile.currency !== currency || reconcile.reason === "state_moved"))) return room;
+    if ((accepted ?? reconcile)?.currency !== currency || (reconcile && (reconcile.currency !== currency || reconcile.reason === "state_moved" || reconcile.reason === "unreadable"))) return room;
     const open = accepted && (reconcile || accepted.state === "needs_response" || accepted.state === "under_review") ? accepted.amountMinor : 0;
     const deducted = accepted?.state === "lost" ? accepted.amountMinor : 0;
     held += Math.max(0, Math.max(open, reconcile?.amountMinor ?? 0) - deducted);

@@ -37,6 +37,7 @@
 import {
   intentHandle,
   type DisputeSnapshot,
+  type UnreadableDispute,
   type PaymentIntentSnapshot,
   type PaymentWebhookBody,
   type PaymentWebhookEvent,
@@ -48,7 +49,7 @@ import {
 import { applyPaymentEvent, emptyPaymentEventState } from "../paymentEventFold.js";
 import { outcome, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { stateFromIntent } from "./checkout.js";
-import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
+import { decideDispute, heldDispute, holdUnreadable, stateWithDisputes } from "./disputeEvidence.js";
 import { planChargebackPosting } from "./ledgerPostings.js";
 import { lostMinor, refundFeeInAllMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, BookingPaymentState, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
@@ -82,7 +83,7 @@ const bodyTime = (b: PaymentWebhookBody): string => {
     case "refund": return b.refund.updatedAt;
     case "recipient": return b.recipient.updatedAt;
     case "payout": return b.payout.updatedAt;
-    case "dispute": return b.dispute.updatedAt;
+    case "dispute": case "dispute_unreadable": return b.dispute.updatedAt;
     default: return "";
   }
 };
@@ -509,7 +510,7 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
  * next delivery of that dispute books what is missing. disputeReconciliation.ts
  * also comes through here, with what it read from the provider itself.
  */
-export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
+export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot | UnreadableDispute, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const r = await applyDisputeOnce(deps, snap, event);
     if (r !== CAS_MISS) return done(r) ? (await returnFees(deps, snap.intentRef)) ?? r : r;
@@ -517,13 +518,15 @@ export async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot
   return "payment changed concurrently on every attempt";
 }
 
-async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
+async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot | UnreadableDispute, event?: PaymentWebhookEvent): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment: BookingPaymentRecord | null = found.value;
   if (!payment) {
     // Not a Buddy payment: a trail fare charge records its own disputes and,
-    // once one is lost, posts its chargeback.
+    // once one is lost, posts its chargeback. Its records have no form for one
+    // that could not be read, so that event stays open and the report names it.
+    if ("unreadable" in snap) return "a dispute that could not be read, on a charge that is not a Buddy's";
     const { recordFareDispute } = await import("../trailFareAuthority.js");
     const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
     // A held loss is stored and withholds the fare's credit; a retry would not settle it, so it is acknowledged.
@@ -539,7 +542,7 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot, e
   }
   const held = await deps.store.readDisputeEvidence(payment.id);
   if (!held.ok) return "dispute evidence unreadable";
-  let decision = decideDispute(held.value, snap, payment);
+  let decision = "unreadable" in snap ? holdUnreadable(held.value, snap) : decideDispute(held.value, snap, payment);
   if (decision.kind === "reconcile") {
     // Finance settled this dispute from what the provider said later than this report: an event from before it, delivered
     // late, contradicts nothing.
@@ -603,7 +606,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       case "refund": result = await applyRefund(deps, event.body.refund, event.providerEventId); break;
       case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
-      case "dispute": result = await applyDispute(deps, event.body.dispute, event); break;
+      case "dispute": case "dispute_unreadable": result = await applyDispute(deps, event.body.dispute, event); break;
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);

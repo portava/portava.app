@@ -29,6 +29,8 @@
 -- 6. THE FLOOR. 3822 lets only a chargeback take what a Buddy is owed below zero. rab_may_owe names three bookings that
 --    may as well, because none of them makes anybody carry more than before: see there.
 -- 7. NO JIT. The planner overrates these nested functions a thousandfold; compiling a query that takes 6 ms took 2 s a call.
+-- 8. UNREADABLE REPORTS. A dispute the API could not read in full, such as one with a status that did not exist before, is
+--    kept with null for what it did not say. All of its charge is held until Finance settles it with the provider's answer.
 -- DEPLOY. Apply it, stop new traffic to the API workers from before it and let them finish, then look:
 --   SELECT * FROM public.rab_payment_books() WHERE (payable_minor,clearing_minor) IS DISTINCT FROM (payable_booked,clearing_booked);
 -- Start the new workers when it is empty. A payment listed there was booked by a worker that stopped before it wrote the
@@ -208,7 +210,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
   SELECT coalesce(v#>>'{accepted,state}','') AS state,coalesce((v#>>'{accepted,amountMinor}')::bigint,0) AS accepted,
     coalesce((v#>>'{reconcile,amountMinor}')::bigint,0) AS contradicting,v->'reconcile'<>'null'::jsonb AS contradicted,
     coalesce(v#>>'{accepted,currency}',p.currency)<>p.currency OR coalesce(v#>>'{reconcile,currency}',p.currency)<>p.currency
-      OR coalesce(v#>>'{reconcile,reason}','')='state_moved' AS unknown
+      OR coalesce(v#>>'{reconcile,reason}','') IN ('state_moved','unreadable') AS unknown
    FROM jsonb_each(p.disputes) x(k,v)
  ), t AS (
   SELECT coalesce(sum(accepted) FILTER(WHERE state='lost'),0) AS lost,
@@ -606,8 +608,12 @@ END $floor$;
 -- A dispute lost again after its loss was taken back, or lost for another amount, is a new booking with a key of its own:
 -- `…:lost:` and the time of the row it starts from. 4344's fence and its reader of booked losses know it too, and now that
 -- one dispute can have several keys, the fence also keeps a second chargeback out while the first one stands.
+--
+-- 4344's rule for one report gets one more reason to hold it. A report that could not be read in full is kept with what it
+-- did say: only there may the state, the amount or the currency be null. An accepted report is as strict as it was.
+-- This block is run again whenever 4344's file was, as 4344's rollback says.
 DO $lost$
-DECLARE definition text; f text; old text:=':dispute:(.{1,255}):lost$'; done text:='  RETURN NEW;';
+DECLARE definition text; f text; part text[]; old text:=':dispute:(.{1,255}):lost$'; done text:='  RETURN NEW;';
 BEGIN
  FOREACH f IN ARRAY ARRAY['public.rab_chargeback_fence()','public.rab_booked_losses()'] LOOP
   definition:=pg_get_functiondef(f::regprocedure);
@@ -620,6 +626,18 @@ BEGIN
     RAISE EXCEPTION ''ptx_rab_chargeback_fence: this dispute has a chargeback that still stands (4393)'' USING ERRCODE = ''RB409'';
   END IF;
 '||done);
+
+ definition:=pg_get_functiondef('public.rab_dispute_facts_ok(jsonb,boolean)'::regprocedure);
+ FOREACH part SLICE 1 IN ARRAY ARRAY[
+  ['state','f->>''state'' IN (''needs_response'',''under_review'',''won'',''lost'')'],
+  ['amountMinor','jsonb_typeof(f->''amountMinor'') = ''number'' AND (f->>''amountMinor'') ~ ''^[0-9]{1,15}$'''],
+  ['currency','jsonb_typeof(f->''currency'') = ''string'' AND (f->>''currency'') ~ ''^[A-Z]{3}$'''],
+  [NULL,'''state_moved'')']] LOOP
+  IF array_length(string_to_array(definition,part[2]),1)<>2 THEN RAISE EXCEPTION 'PRECONDITION FAILED (4393): rab_dispute_facts_ok is not the function 4344 defined.'; END IF;
+  definition:=replace(definition,part[2],CASE WHEN part[1] IS NULL THEN '''state_moved'',''unreadable'')'
+    ELSE format('(%s OR held AND f->>''reason'' = ''unreadable'' AND f->%L = ''null''::jsonb)',part[2],part[1]) END);
+ END LOOP;
+ EXECUTE definition;
 END $lost$;
 -- The chargeback that stands for one dispute, by its key. NULL when none is booked or it was taken back.
 CREATE FUNCTION public.rab_standing_chargeback(p_payment uuid,p_dispute text) RETURNS text

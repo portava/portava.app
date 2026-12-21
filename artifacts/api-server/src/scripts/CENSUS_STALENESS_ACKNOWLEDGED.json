@@ -4744,15 +4744,15 @@
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.safeReturnWithoutTrip.component.test.tsx": "eaa1caee9f0df3dc16dde2128830d9e8051e7382",
         "artifacts/api-server/src/test/db/adminReportedPeople.db.test.ts": "b926e01a809ad8c112b64810651dfa32cac5cd57",
         "artifacts/api-server/src/test/db/rentBuddyOffAppCase.db.test.ts": "c3a92c842dd2fff02733cf5e3bb65699773f6763",
-        "artifacts/api-server/src/test/db/rabDisputeReconciliation.db.test.ts": "91d5ca9bd4e885e7806f52708b4acd6db7eafe44",
+        "artifacts/api-server/src/test/db/rabDisputeReconciliation.db.test.ts": "de712a88bc382248b87adb073099246f9b8e74cb",
         "artifacts/api-server/src/test/db/rabDisputedPayouts.db.test.ts": "d54cf84d360cb0f13b043bdef4ee6fb6d509ed99",
         "artifacts/api-server/src/test/db/rabFailedRefunds.db.test.ts": "e271d05307d32a198004ca7d4d85ec425308d28b",
         "artifacts/api-server/src/test/db/rabLossFindings.db.test.ts": "0394343047e43f4ddf6a08a63a77d27c643a8317",
-        "artifacts/api-server/src/test/db/rabLossShare.db.test.ts": "29c1d2cde4b8f31d79c61a4b1292bc6c92c4f728",
+        "artifacts/api-server/src/test/db/rabLossShare.db.test.ts": "5b6d1ecfac0bcefa9d66c36e8b585670bdc6ecab",
         "artifacts/api-server/src/test/db/rabRefundByHand.db.test.ts": "5d1d2435ef8010227b280db05166d2aed195a4c8",
         "artifacts/api-server/src/test/db/rabRefundReconciliation.db.test.ts": "c3c6510a923ba1805d971865eed1a67168af5fb4",
         "artifacts/api-server/src/test/db/rabReplacementFinance.db.test.ts": "82458dbda808ea05189fc39a01c22248444d3fa1",
-        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "c54b1cf29efe73306ae773337d627b6cf3ebef2a"
+        "artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts": "74abe22c4dc19cb9373965914302aab7aad6db96"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -4885,7 +4885,8 @@
       "review20261221CaseDeadline": "The delayed Buddy case test now has a 30-second outer deadline so a missed alert timeout fails promptly. Trip, booking and chat permissions are unchanged.",
       "review20261221Payout replay fixtures": "Only five explicit migration-order tests reset the 4082 fixture inside disposable payout databases. The setup refuses to remove recorded dispatch times. No trip routes, payment logic or migration files changed.",
       "review20261221Historical media replay": "Four historical media tests select their pre-4399 permissions by migration history. No trip data, policy, route or production grant changed.",
-      "review20261221MixedPrivacy": "The notification fixture uses an active memory invitation, checks refusal of an orphan on 4067 and clears completed worker deadlines. The client access suite checks the two authenticated policy helpers and restrictive storage policy from the other history and pins the three withheld raw reads. Trip table and invitation policies are unchanged."
+      "review20261221MixedPrivacy": "The notification fixture uses an active memory invitation, checks refusal of an orphan on 4067 and clears completed worker deadlines. The client access suite checks the two authenticated policy helpers and restrictive storage policy from the other history and pins the three withheld raw reads. Trip table and invitation policies are unchanged.",
+      "review20261221HeldReports": "Reviewed the unreadable dispute hold and recovery cases, generated loss shares with missing facts, and the two payout clock fixtures across the release and mixed histories. These changes exercise Buddy payments without changing Trips behavior."
     },
     {
       "census": "census-map.md",

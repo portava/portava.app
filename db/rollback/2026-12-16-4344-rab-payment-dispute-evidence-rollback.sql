@@ -32,7 +32,8 @@ BEGIN;
 --   SELECT * FROM public.rab_dispute_findings();          -- settle each line
 --   SELECT public.rab_require_settled_disputes();         -- must not raise
 -- Where 4393 is installed, run its `DO $lost$ … END $lost$;` block again in between: 4344's file puts back the fence that
--- knows only the first loss of a dispute. Until then a second one is refused, and nothing wrong is booked.
+-- knows only the first loss of a dispute, and takes no report that could not be read in full. Until then those are refused,
+-- and nothing wrong is booked.
 -- and only then roll the 4344 worker out. Rehearsed with a committed rollback by
 -- src/test/db/rabPaymentDisputeRecovery.db.test.ts.
 --

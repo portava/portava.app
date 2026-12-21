@@ -13,7 +13,7 @@
 -- A posting that was reversed does not count as booked, until its reversal is itself reversed.
 --   buddy_dispute   the findings of 4344's rab_dispute_findings(), by their own names. Those count a chargeback as not
 --                   booked once anybody has reversed it, also when that reversal was itself reversed.
---                   Finance settles a contradiction with settle-dispute.
+--                   Finance settles a contradiction with settle-dispute, and `unreadable` (4393) as well.
 --   buddy_loss      the findings of 4393's rab_loss_findings(): who bears a loss, and what is still to be done about it
 --     loss_share_not_booked         Portava's share is not in the books: a loss accepted before 4393, or a provider fee reported
 --                                   since. The next event of that dispute books it, and so does settle-dispute.

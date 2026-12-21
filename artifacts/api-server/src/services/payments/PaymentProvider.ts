@@ -964,6 +964,19 @@ export interface DisputeSnapshot {
   readonly updatedAt: string;
 }
 
+/** A dispute this platform was told of and could not read in full: what it does not know is null, and nothing is guessed. */
+export interface UnreadableDispute {
+  readonly unreadable: true;
+  readonly disputeRef: string;
+  readonly intentRef: string;
+  readonly recipientRef: string | null;
+  readonly state: DisputeState | null;
+  readonly amountMinor: number | null;
+  readonly currency: string | null;
+  readonly livemode: boolean;
+  readonly updatedAt: string;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Webhooks
 // ─────────────────────────────────────────────────────────────────────────────
@@ -991,6 +1004,8 @@ export type PaymentWebhookBody =
   | { readonly kind: "recipient"; readonly recipient: RecipientSnapshot }
   | { readonly kind: "payout"; readonly payout: PayoutSnapshot }
   | { readonly kind: "dispute"; readonly dispute: DisputeSnapshot }
+  /** Never `ignored`: money may have been taken. The charge is held until a person has looked at it. */
+  | { readonly kind: "dispute_unreadable"; readonly dispute: UnreadableDispute }
   /** Signature-verified, and about something this contract does not model. Acknowledge and drop. */
   | { readonly kind: "ignored" };
 
@@ -1646,6 +1661,14 @@ export function isDisputeSnapshot(v: unknown): v is DisputeSnapshot {
   );
 }
 
+export function isUnreadableDispute(v: unknown): v is UnreadableDispute {
+  return (
+    isObject(v) && v["unreadable"] === true && nonEmpty(v["disputeRef"]) && nonEmpty(v["intentRef"]) &&
+    (v["state"] === null || DISPUTE_STATES.includes(v["state"] as DisputeState)) && (v["amountMinor"] === null || isMinorUnits(v["amountMinor"])) &&
+    (v["currency"] === null || (typeof v["currency"] === "string" && /^[A-Z]{3}$/.test(v["currency"]))) && typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
+  );
+}
+
 export function isDisputeReading(v: unknown): v is DisputeReading {
   return isObject(v) && isDisputeSnapshot(v["dispute"]) && isPaymentIntentSnapshot(v["intent"]) &&
     Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"]);
@@ -1690,6 +1713,8 @@ export function isPaymentWebhookBody(v: unknown): v is PaymentWebhookBody {
       return isPayoutSnapshot(v["payout"]);
     case "dispute":
       return isDisputeSnapshot(v["dispute"]);
+    case "dispute_unreadable":
+      return isUnreadableDispute(v["dispute"]);
     case "ignored":
       return true;
     default:

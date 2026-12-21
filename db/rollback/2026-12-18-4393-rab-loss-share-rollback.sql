@@ -12,6 +12,9 @@ BEGIN
    OR EXISTS(SELECT FROM public.payment_transactions WHERE scope='rab_payments' AND idempotency_key LIKE 'rabpay:%:lossshare:%') THEN
   RAISE EXCEPTION 'ROLLBACK REFUSED (4393): a share of a lost dispute is booked.';
  END IF;
+ IF EXISTS(SELECT FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL jsonb_each(p.disputes) x(k,v) WHERE v#>>'{reconcile,reason}'='unreadable') THEN
+  RAISE EXCEPTION 'ROLLBACK REFUSED (4393): a dispute that could not be read in full is held.';
+ END IF;
  -- 4394's switch, guard and findings read functions that go here.
  IF to_regprocedure('public.rab_payout_findings()') IS NOT NULL THEN RAISE EXCEPTION 'ROLLBACK REFUSED (4393): 4394 is in place and goes back first.'; END IF;
  -- 4347's two reads and 4344's two, as they defined them, and the journal's floor as 4386 left it.
@@ -35,6 +38,22 @@ BEGIN
  END IF;
 END $rollback$;
 
+-- 4344's rule for one report, as it defined it.
+CREATE OR REPLACE FUNCTION public.rab_dispute_facts_ok(f jsonb, held boolean) RETURNS boolean
+LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, public AS $$
+  SELECT CASE WHEN jsonb_typeof(f) IS DISTINCT FROM 'object' THEN false ELSE COALESCE(
+        (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(f) AS k)
+          = CASE WHEN held THEN ARRAY['amountMinor','currency','reason','state','updatedAt']
+                 ELSE ARRAY['amountMinor','currency','state','updatedAt'] END
+    AND f->>'state' IN ('needs_response','under_review','won','lost')
+    AND jsonb_typeof(f->'amountMinor') = 'number' AND (f->>'amountMinor') ~ '^[0-9]{1,15}$'
+    AND jsonb_typeof(f->'currency') = 'string' AND (f->>'currency') ~ '^[A-Z]{3}$'
+    AND jsonb_typeof(f->'updatedAt') = 'string'
+    AND (f->>'updatedAt') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+    AND (NOT held OR (jsonb_typeof(f->'reason') = 'string'
+         AND f->>'reason' IN ('outcome_changed','amount_changed','currency_differs','reopened_after_close','exceeds_charge','state_moved'))),
+    false) END
+$$;
 -- 4386's balance, credits and index, as it defined them.
 CREATE OR REPLACE FUNCTION public.rab_payout_balance(p_party uuid,p_currency text,p_exclude uuid DEFAULT NULL)
 RETURNS bigint LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS $$

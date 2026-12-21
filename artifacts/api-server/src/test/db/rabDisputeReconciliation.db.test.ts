@@ -251,8 +251,8 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
   // ── e) taking 4393 back ────────────────────────────────────────────────────
 
   const shape = async (c: pg.Client) => (await c.query(`SELECT md5(string_agg(x, E'\\n' ORDER BY x)) AS s FROM (
-    SELECT 'f '||p.oid::regprocedure||md5(pg_get_functiondef(p.oid))||coalesce(p.proacl::text,'') AS x FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
-    UNION ALL SELECT 't '||c.relname||coalesce(c.relacl::text,'') FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','i')
+    SELECT 'f '||p.oid::regprocedure||md5(pg_get_functiondef(p.oid))||coalesce(p.proacl,acldefault('f',p.proowner))::text AS x FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
+    UNION ALL SELECT 't '||c.relname||coalesce(c.relacl,acldefault('r',c.relowner))::text FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','i')
     UNION ALL SELECT 'a '||attrelid::regclass||attname FROM pg_attribute WHERE attrelid='public.rent_buddy_booking_payments'::regclass AND NOT attisdropped
     UNION ALL SELECT 'g '||tgname||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
     UNION ALL SELECT 'm '||to_jsonb(l)::text FROM public.schema_migration_ledger l
@@ -271,6 +271,32 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
   it("the rollback refuses while 4394 is in place", async () => {
     assert.deepEqual([await w.one("SELECT count(*)::int FROM public.rab_finance_decisions"), await w.one("SELECT count(*)::int FROM public.rent_buddy_booking_payments WHERE loss_adjustment_minor<>0")], [0, 0], "premise");
     await rollbackRefused(/ROLLBACK REFUSED \(4393\): 4394 is in place and goes back first/);
+  });
+
+  /** The event `d` as the API reads it when Stripe leaves out, or words in a new way, what `known` does not give. */
+  function unread(d: WebhookDelivery, known: Json = {}, after = 400): WebhookDelivery {
+    const e = JSON.parse(d.rawBody), { disputeRef, intentRef, recipientRef, livemode, updatedAt } = e.data.dispute;
+    e.id = `evt_${randomUUID().replaceAll("-", "")}`;
+    e.data = { kind: "dispute_unreadable", dispute: { unreadable: true, disputeRef, intentRef, recipientRef, livemode, state: null, amountMinor: null, currency: null, updatedAt: new Date(Date.parse(updatedAt) + after).toISOString(), ...known } };
+    return w.processor.control.webhooks.signRawBody(JSON.stringify(e), "connect") as WebhookDelivery;
+  }
+  const disputeFindings = async (b: Pick<Paid, "payment">) => (await w.all<Json>("SELECT finding FROM public.rab_dispute_findings() WHERE payment_id=$1 ORDER BY 1", [b.payment])).map((f) => f["finding"]);
+
+  // Also before any share or decision.
+  it("a dispute that cannot be read in full is never dropped: its whole charge is held, the Buddy's other one is paid, and the rollback refuses", async () => {
+    const b = await buddy("unreadable"), c = await booking(b), other = await booking(b);
+    const dispute = w.processor.control.openDispute(c.intent, "fraudulent", HALF).disputeRef;
+    const event = unread(unheard()[0]!);
+    await hear([event, event]);
+    const was = await everything(c), { updatedAt, ...held } = was.row["disputes"][dispute].reconcile;
+    assert.deepEqual([was.row["state"], was.row["held"], was.row["net"], was.row["disputes"][dispute].accepted, held], ["disputed", NET, NET, null, { state: null, amountMinor: null, currency: null, reason: "unreadable" }]);
+    assert.ok(Date.parse(updatedAt) > 0);
+    assert.deepEqual([await disputeFindings(c), await standing(c), await payable(c)], [["unreadable"], [], 2 * NET], "it is listed, and no loss is made up");
+    assert.equal((await plan(b))?.amount, NET);
+    assert.equal(await w.one("SELECT payout_id IS NOT NULL FROM public.rent_buddy_booking_payments WHERE id=$1", [other.payment]), true);
+    await rollbackRefused(/ROLLBACK REFUSED \(4393\): a dispute that could not be read in full is held/);
+    // 4344's own rollback asks the same before it goes: its recovery could not read such a report.
+    await assert.rejects(w.db.query("SELECT public.rab_require_settled_disputes()"), /unreadable=1/);
   });
 
   // Next, while no decision is on record: the decision would be named before the share.
@@ -402,6 +428,81 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.equal((await plan(c))?.amount, NET - HALF, "the rest of the charge is still paid out");
     w.processor.control.resolveDispute(c.dispute, "won");
     assert.deepEqual([(await settle(c)).body["outcome"], (await row(c))["held"]], ["won", 0], "once the provider has closed it, it is settled");
+  });
+
+  for (const truth of ["lost", "won"] as const) it(`reported in a way nobody can read, and ${truth} at the provider: held until Finance settles it, with what the report did say on record`, async () => {
+    const c = await opened(await paid(`unread_${truth}`), HALF);
+    assert.equal((await row(c))["held"], HALF, "premise");
+    await hear([unread(c.opening, { state: "lost", currency: "USD" })]);
+    const held = await row(c);
+    assert.deepEqual([held["state"], held["held"], await standing(c)], ["disputed", NET, []], "a loss of nobody knows how much: all of the charge is held, and nothing is booked");
+    assert.deepEqual([(await settle(c)).body["why"], (await row(c))["disputes"]], ["still_open", held["disputes"]]);
+    // The provider closes it and says so in full. That is taken in, and what nobody could read still waits for Finance.
+    w.processor.control.resolveDispute(c.dispute, truth);
+    await hear();
+    const entry = (await row(c))["disputes"][c.dispute];
+    assert.deepEqual([entry.accepted.state, entry.reconcile.reason, (await row(c))["fee_back"], await plan(c), await disputeFindings(c)], [truth, "unreadable", 0, null, ["unreadable"]]);
+    await hear([restated(c.opening, truth === "won" ? "lost" : "won", { updatedAt: new Date(Date.now() + 1000).toISOString() })]);
+    assert.equal((await row(c))["disputes"][c.dispute].reconcile.reason, "unreadable", "a contradiction does not narrow what is held");
+
+    assert.deepEqual([(await settle(c, { operatorUserId: w.id.admin })).httpStatus, (await settle(c)).httpStatus], [403, 200]);
+    const [made, ...more] = await decisions(c), now = await row(c);
+    assert.deepEqual([more, made!["kind"], made!["evidence"].state, made!["evidence"].amountMinor, made!["previous"].dispute], [[], "dispute_settled", truth, HALF, entry]);
+    assert.deepEqual([now["state"], now["held"], now["fee_back"], await standing(c), await payable(c), await disputeFindings(c)],
+      truth === "lost" ? ["reversed", 0, 400, [HALF], 1800, []] : ["succeeded", 0, 0, [], NET, []]);
+    assert.equal((await plan(c))?.amount, truth === "lost" ? 1800 : NET);
+    // Heard late: it is from before the decision, and holds nothing again.
+    await hear([unread(c.opening)]);
+    assert.deepEqual([(await row(c))["held"], (await decisions(c)).length], [0, 1]);
+  });
+
+  it("an unreadable report from before one that was read says nothing new; one from after a win holds the charge again", async () => {
+    const c = await opened(await paid("unread_order"));
+    w.processor.control.resolveDispute(c.dispute, "won");
+    const [closing] = await hear(), was = await row(c);
+    assert.equal(was["state"], "succeeded", "premise");
+    await hear([unread(c.opening, {}, 0)]);
+    assert.deepEqual(await row(c), was);
+    await hear([unread(closing!, { amountMinor: WHOLE, currency: "USD" })]);
+    const held = await row(c);
+    assert.deepEqual([held["state"], held["held"], held["disputes"][c.dispute].accepted.state, held["disputes"][c.dispute].reconcile.amountMinor, held["disputes"][c.dispute].reconcile.state], ["disputed", NET, "won", WHOLE, null]);
+  });
+
+  it("of two unreadable reports the later one stands in either order, and a closing that comes after them does not clear it", async () => {
+    for (const late of [false, true]) {
+      const c = await opened(await paid(`unread_twice_${late}`), HALF);
+      const first = unread(c.opening, { amountMinor: 1 }, 400), second = unread(c.opening, { amountMinor: 2 }, 800);
+      await hear(late ? [second, first] : [first, second]);
+      const kept = async () => (await row(c))["disputes"][c.dispute].reconcile;
+      assert.deepEqual([(await kept()).amountMinor, (await kept()).reason], [2, "unreadable"], `late: ${late}`);
+      // The closing carries an earlier time than the opening that was taken in: the two contradict each other, and more than that is unknown.
+      const updatedAt = new Date(Date.parse(JSON.parse(c.opening.rawBody).data.dispute.updatedAt) - 400).toISOString();
+      await hear([restated(c.opening, "won", { updatedAt })]);
+      const now = await row(c);
+      assert.deepEqual([now["disputes"][c.dispute].accepted.state, (await kept()).amountMinor, (await kept()).reason, now["state"], now["held"]], ["won", 2, "unreadable", "disputed", NET], `late: ${late}`);
+    }
+  });
+
+  it("a dispute on another Buddy's account is not this payment's: refused, kept open and listed, and nothing is written", async () => {
+    const c = await paid("own_account"), other = await paid("other_account"), was = await everything(c);
+    const dispute = w.processor.control.openDispute(c.intent, "fraudulent").disputeRef, [event] = unheard();
+    for (const recipientRef of [other.recipient, null]) for (const wrong of [restated(event!, "lost", { recipientRef }), unread(event!, { recipientRef })]) {
+      assert.equal((await processPaymentWebhook(deps, wrong)).httpStatus, 503);
+      assert.deepEqual(await everything(c), was);
+      assert.equal(await w.one("SELECT count(*)::int FROM public.payment_webhook_events WHERE provider_event_id=$1 AND processed_at IS NULL", [JSON.parse(wrong.rawBody).id]), 1, "the report names it as not processed");
+    }
+    await hear([event!]);
+    assert.deepEqual(Object.keys((await row(c))["disputes"]), [dispute], "the true one is taken in");
+  });
+
+  it("the database takes an unknown part only in a report that is held as unreadable", async () => {
+    const full = { state: "won", amountMinor: 1, currency: "USD", updatedAt: "2026-08-10T12:00:00.000Z" };
+    const fits = (f: Json, held: boolean) => w.one<boolean>("SELECT public.rab_dispute_facts_ok($1,$2)", [JSON.stringify(f), held]);
+    for (const part of ["state", "amountMinor", "currency"]) {
+      const { [part]: _gone, ...without } = full as Json, unknown = { ...full, [part]: null };
+      assert.deepEqual([part, await fits(unknown, false), await fits({ ...unknown, reason: "outcome_changed" }, true), await fits({ ...unknown, reason: "unreadable" }, true), await fits({ ...without, reason: "unreadable" }, true)], [part, false, false, true, false]);
+    }
+    for (const wrong of [{ updatedAt: null }, { amountMinor: -1 }, { amountMinor: "1" }, { state: "prevented" }, { currency: "usd" }, { reasonCode: "x" }]) assert.equal(await fits({ ...full, reason: "unreadable", ...wrong }, true), false, JSON.stringify(wrong));
   });
 
   it("another account, payment, dispute, currency, mode or amount, or an old reading: refused, and nothing is written", async () => {

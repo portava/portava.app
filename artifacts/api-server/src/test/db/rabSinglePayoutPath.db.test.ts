@@ -1569,6 +1569,37 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
       await w.db.query("UPDATE public.rent_buddy_monthly_payouts SET state='canceled', payout_ref=NULL WHERE id=ANY($1::uuid[])", [[lagging, twice, gone]]);
     });
   });
+
+  // Last: from here on this database has PR 827's column, guard and claim as well.
+  it("a payout that carries PR 827's clock is settled from Stripe's own record, and one that never left is planned again under a new key", async () => {
+    const never = await unsent("clock_never"), left = await unheard("clock_left"), both = [never, left];
+    const hasClock = await w.one<boolean>(`SELECT EXISTS (SELECT FROM pg_attribute
+      WHERE attrelid = 'public.rent_buddy_monthly_payouts'::regclass
+        AND attname = 'first_dispatch_attempted_at' AND NOT attisdropped)`);
+    if (!hasClock) await w.db.query(PR_827);
+    else {
+      // On a mixed template, reproduce the 4082 backfill only for these two new fixtures.
+      await w.db.query(`UPDATE public.rent_buddy_monthly_payouts SET first_dispatch_attempted_at = created_at
+        WHERE id IN ($1, $2) AND state IN ('planned','held') AND first_dispatch_attempted_at IS NULL`,
+        [never.payout, left.payout]);
+    }
+    const clock = (id: string) => w.one<string | null>("SELECT first_dispatch_attempted_at::text FROM public.rent_buddy_monthly_payouts WHERE id=$1", [id]);
+    const was = await Promise.all(both.map(async (b) => ({ clock: await clock(b.payout), key: (await row(b.payout))["idempotency_key"] })));
+    assert.ok(was.every((x) => x.clock !== null), "premise: PR 827 takes both for sent");
+    for (const b of both) {
+      assert.deepEqual([await said(b.payout), await refusal(b.payout)], [["planned", null, "no_answer_recorded"], [409, "too_early"]], "its wait starts again");
+      await aged(b.payout, 24.1);
+    }
+    assert.deepEqual([(await settle(never.payout)).body["outcome"], (await settle(left.payout)).body["outcome"]], ["not_sent", "pending"]);
+    assert.deepEqual([await said(never.payout), await said(left.payout)], [["canceled", null, "not_sent"], ["pending", left.ref, null]]);
+    assert.deepEqual(await Promise.all(both.map(async (b) => ({ clock: await clock(b.payout), key: (await row(b.payout))["idempotency_key"] }))), was, "neither the clock nor the key was moved");
+
+    const next = await plan(never, 1);
+    assert.deepEqual([(await row(next))["idempotency_key"] === was[0]!.key, await clock(next), (await send(next))["result"]], [false, null, "requested"]);
+    for (const ref of [(await row(next))["payout_ref"], left.ref]) sim.control.payPayout(ref);
+    await deliver();
+    assert.deepEqual([asked(never.recipient), asked(left.recipient), await books({ ...never, payout: next }), await books(left)], [[(await row(next))["idempotency_key"]], [was[1]!.key], PAID, PAID], "each Buddy was paid once");
+  });
 });
 
 describe("PR 827's payout path is shut, whichever of the two is applied first", { skip: !HAVE_DB }, () => {

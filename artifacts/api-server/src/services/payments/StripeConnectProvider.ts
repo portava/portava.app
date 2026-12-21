@@ -131,6 +131,7 @@ import {
   type ReturnPlatformFeeRequest,
   type ReverseOrHoldPayoutRequest,
   type WebhookDelivery,
+  type UnreadableDispute,
 } from "./PaymentProvider.js";
 
 export const STRIPE_PROVIDER_ID = "stripe" as const;
@@ -267,6 +268,9 @@ const refundList = (body: Obj): Obj[] | null => {
 };
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
+/** An object's currency as it is stored here, or null for what is none. */
+const disputeAmount = (v: unknown): number | null => { const n = int(v); return n && n < 1e15 ? n : null; };
+const currencyOf = (o: Obj): string | null => { const c = str(o["currency"])?.toUpperCase() ?? ""; return /^[A-Z]{3}$/.test(c) ? c : null; };
 const isoFromUnix = (v: unknown): string | null => (typeof v === "number" && Number.isFinite(v) ? new Date(v * 1000).toISOString() : null);
 
 const META = {
@@ -575,18 +579,37 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const disputeSnapshot = (d: Obj, recipientRef: string | null, updatedAt: string): DisputeSnapshot | null => {
     const disputeRef = str(d["id"]);
     const intentRef = str(d["payment_intent"]);
-    const amount = int(d["amount"]);
-    const currency = str(d["currency"]);
+    const amount = disputeAmount(d["amount"]);
+    const currency = currencyOf(d);
     const status = str(d["status"]);
     const state = status && Object.hasOwn(DISPUTE_STATE, status) ? DISPUTE_STATE[status] : null;
-    if (!disputeRef || !intentRef || !amount || amount >= 1e15 || !currency || !isCurrencyCode(currency.toUpperCase()) || !state) return null;
+    if (!disputeRef || !intentRef || !amount || !currency || !isCurrencyCode(currency) || !state) return null;
     return {
       disputeRef, intentRef, recipientRef, state,
-      amount: { amountMinor: amount, currency: currency.toUpperCase() },
+      amount: { amountMinor: amount, currency },
       reasonCode: safeCode(d["reason"]) ?? "unknown",
       livemode: d["livemode"] === true,
       updatedAt,
     };
+  };
+
+  /** What such a dispute does say. Only for one that names itself and a charge of this platform's. */
+  const unreadableDispute = (d: Obj, disputeRef: string, intentRef: string, recipientRef: string | null, updatedAt: string): UnreadableDispute => ({
+    unreadable: true, disputeRef, intentRef, recipientRef, state: typeof d["status"] === "string" && Object.hasOwn(DISPUTE_STATE, d["status"]) ? DISPUTE_STATE[d["status"]] ?? null : null,
+    amountMinor: disputeAmount(d["amount"]), currency: currencyOf(d), livemode: d["livemode"] === true, updatedAt,
+  });
+
+  /** A dispute's intent, from the charge it names where the dispute leaves it out. Null: that charge was made without one, so it is not this adapter's. */
+  const disputedIntent = async (d: Obj, account: string, requestIds?: string[]): Promise<{ readonly intentRef: string | null } | PaymentRefusal> => {
+    const named = str(d["payment_intent"]), charge = str(d["charge"]);
+    if (named) return { intentRef: named };
+    if (!charge) return malformed("dispute");
+    const c: Call = await send("GET", `/v1/charges/${encodeURIComponent(charge)}`, { account, ...(requestIds && { requestIds }) });
+    if (!c.ok) return paymentFailed(id, "provider_error", `the disputed charge could not be read (${c.refusal.status}: ${c.refusal.reason})`, true);
+    if (c.body["id"] !== charge) return malformed("charge");
+    if (c.body["payment_intent"] === null) return { intentRef: null };
+    const intentRef = str(c.body["payment_intent"]);
+    return intentRef ? { intentRef } : malformed("charge");
   };
 
   const marketOf = (country: string): string | null => STRIPE_DOCUMENTED_MARKETS[country] ?? null;
@@ -805,7 +828,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const askedAt = isoFromUnix(Math.floor(nowMs() / 1000)) ?? nowIso(), requestIds: string[] = [];
       const r: Call = await send("GET", `/v1/disputes/${encodeURIComponent(req.disputeRef)}`, { account, requestIds });
       if (!r.ok) return r.refusal; const at = r.at ?? askedAt; // in whole seconds and by Stripe's clock, as in findRefund
-      const dispute = disputeSnapshot(r.body, account, at);
+      const about = await disputedIntent(r.body, account, requestIds);
+      if (!("intentRef" in about)) return about;
+      const dispute = disputeSnapshot({ ...r.body, payment_intent: about.intentRef ?? "" }, account, at);
+      if (!about.intentRef) return paymentFailed(id, "not_found", "this dispute is about another payment");
       if (!dispute || typeof r.body["livemode"] !== "boolean") return malformed("dispute");
       if (dispute.intentRef !== h.intentRef) return paymentFailed(id, "not_found", "this dispute is about another payment");
       const read = await readIntentFull(h, at, undefined, requestIds);
@@ -1050,11 +1076,18 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         return done(snap ? { kind: "payout", payout: snap } : { kind: "ignored" });
       }
       if (type.startsWith("charge.dispute.")) {
-        const snap = disputeSnapshot(object, accountRef, occurredAt);
+        // Never "ignored" for what cannot be read: the event would be done with, and a loss it was about never booked.
+        const disputeRef = str(object["id"]);
+        if (!accountRef && !str(object["payment_intent"])) return done({ kind: "ignored" }); // a platform-account charge, as above
+        const about = await disputedIntent(object, accountRef ?? "");
+        if (!("intentRef" in about)) return about;
+        if (!about.intentRef) return done({ kind: "ignored" }); // a charge made without an intent: not one of this adapter's
+        if (!disputeRef) return malformed("dispute");
+        const snap = disputeSnapshot({ ...object, payment_intent: about.intentRef }, accountRef, occurredAt);
         if (snap) return done({ kind: "dispute", dispute: snap });
         // A missing amount cannot be posted as a zero loss. Recover the facts
         // only for this report, without attaching a later state to its timestamp.
-        const ref = str(object["id"]), intent = str(object["payment_intent"]);
+        const ref = disputeRef, intent = about.intentRef;
         if (ref && intent && object["status"] === "lost" && accountRef && delivery.endpoint === "connect" && object["livemode"] === false) {
           const read = await send("GET", `/v1/disputes/${encodeURIComponent(ref)}`, { account: accountRef });
           const fresh = read.ok && read.body["livemode"] === false ? disputeSnapshot(read.body, accountRef, occurredAt) : null;
@@ -1062,7 +1095,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
             return done({ kind: "dispute", dispute: fresh });
           }
         }
-        return paymentFailed(id, "provider_error", "Dispute facts incomplete. Retry and reconcile with the provider.", true);
+        return done({ kind: "dispute_unreadable", dispute: unreadableDispute(object, disputeRef, about.intentRef, accountRef, occurredAt) });
       }
       return done({ kind: "ignored" });
     },

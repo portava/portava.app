@@ -4,13 +4,13 @@ Three commands for a Finance operator. The owner report in [rab-dispute-payout-r
 
 | Report line | Command |
 | --- | --- |
-| `buddy_dispute` with a contradiction | `settle-dispute` |
+| `buddy_dispute` with a contradiction, or `unreadable` | `settle-dispute` |
 | `loss_share_not_booked`, `loss_not_booked` | `settle-dispute` |
 | `payee_owes_platform`, `write_off_exceeds_debt`, `paid_twice` | `write-off-debt` |
 | `owed_by_erased_account`, `booked_against_erased_account` | `write-off-fare-loss` |
 | `loss_fee_not_returned`, `refund_fee_not_returned`, `loss_cover_not_funded`, `journal_differs_from_payment`, `payee_balance_unexplained`, `disputed_unexplained`, `reversed_unexplained`, `booking_without_loss`, `booking_without_payment` | none: see [Lines without a command](#lines-without-a-command) |
 
-Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
+Most losses need none of this. A lost dispute is booked by itself: the Buddy bears their part of what they earned from the charge, and Portava gives its fee back for the rest. While a dispute is open, only the disputed amount is held, unless its report could not be read. All of it is, also the part that is more than the Buddy earned from that charge, because Stripe takes the whole amount from their balance when the dispute opens.
 
 A refund that somebody makes by hand at Stripe after the Buddy was paid for the charge is treated the same way. Of 11.00 refunded on a charge of 44.00 with a fee of 8.00, 9.00 come off the Buddy's next payouts and Portava gives 2.00 of its fee back by itself. When the Buddy earns nothing more, the rest stays in the report as `payee_owes_platform`. Nothing is written off until you decide it.
 
@@ -42,6 +42,8 @@ You decide that it is settled, not how. The server reads the dispute from Stripe
 - Not closed yet: nothing changes, the amount stays held, and the exit is 1.
 
 `fee_given_up` means Portava already gave a fee back for a loss that turns out to be won or smaller. That money cannot be fetched back. The answer names the amount. If you accept it, run the command again with `--accept-fee-loss <that amount>`. It is recorded as the cost of the decision.
+
+The line `unreadable` means that Stripe sent a report this server could not read in full, for example with a status that is new. All of its charge is held, not only the disputed amount, because the amount or the outcome is not certain. A later report does not release it. Once Stripe has closed the dispute, settle it with this command. If the answer is that the dispute could not be read, or says something this server does not know, nothing was changed: the server has to learn it first.
 
 `decisionId` is empty when nothing contradicted the provider's answer. It was then taken in as its event would have been. Run again on a settled dispute, the command names the decision that settled it.
 

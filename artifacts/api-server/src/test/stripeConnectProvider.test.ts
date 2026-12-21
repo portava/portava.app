@@ -132,7 +132,7 @@ runDisputeContract("stripe (stubbed transport)", (): DisputeHarness => {
         on(path, "a list", "provider_unreachable", (a) => ({ ...a, body: [a.body] })),
       ]),
       ...[DISPUTE, INTENT].flatMap((path) => ["id", "amount", "currency", "status"].map((f) => on(path, `no ${f}`, "provider_error", (a) => ({ ...a, body: withField(a.body, [f]) })))),
-      on(DISPUTE, "no payment", "provider_error", (a) => ({ ...a, body: withField(a.body, ["payment_intent"]) })),
+      on(DISPUTE, "no payment and no charge", "provider_error", (a) => ({ ...a, body: withField(withField(a.body, ["payment_intent"]), ["charge"]) })),
       on(DISPUTE, "an amount that is text", "provider_error", (a) => ({ ...a, body: withField(a.body, ["amount"], "3000") })),
     ],
     changes: () => sim.requests.filter((r) => r.method !== "GET").length,
@@ -550,6 +550,62 @@ describe("SC5 — markets, models and events this adapter does not serve", () =>
       assert.equal(e.body.dispute.recipientRef, rec);
     }
   });
+
+  /** A dispute event of a charge of this platform's, its object changed and signed again. */
+  async function disputeEvent(key: string) {
+    const c = await chargedFor(key);
+    c.sim.control.deliveries();
+    const disputeRef = c.sim.control.openDispute(c.intent.intentRef, { amountMinor: 1200 }), [d] = c.sim.control.deliveries();
+    const hear = async (change: Record<string, unknown>, event: Record<string, unknown> = {}) => {
+      const e = JSON.parse(d!.rawBody);
+      return c.provider.verifyAndParseWebhook(c.sim.control.sign(JSON.stringify({ ...e, ...event, data: { object: { ...e.data.object, ...change } } }), event["account"] === null ? "platform" : "connect"));
+    };
+    return { ...c, disputeRef, hear, said: async (change: Record<string, unknown>) => okValue(await hear(change), JSON.stringify(change)).body };
+  }
+
+  it("a dispute that cannot be read in full is reported with what it does say, under every event name, and is never ignored", async () => {
+    const { intent, recipient, disputeRef, hear, said } = await disputeEvent("unread");
+    const known = { unreadable: true, disputeRef, intentRef: intent.intentRef, recipientRef: recipient, state: "needs_response", amountMinor: 1200, currency: "USD", livemode: false };
+    for (const [change, unknown] of [
+      ...["prevented", "charge_refunded", "LOST", "", null, 4].map((status) => [{ status }, { state: null }]),
+      ...[null, "1200", -1, 12.5].map((amount) => [{ amount }, { amountMinor: null }]),
+      ...[null, "", "us", "dollars", 840].map((currency) => [{ currency }, { currency: null }]),
+      [{ status: "prevented", amount: null, currency: null }, { state: null, amountMinor: null, currency: null }],
+      [{ status: "lost", amount: undefined }, { state: "lost", amountMinor: null }],
+    ] as Array<[Record<string, unknown>, Record<string, unknown>]>) {
+      const body = await said(change);
+      const { updatedAt, ...dispute } = body.kind === "dispute_unreadable" ? body.dispute : assert.fail(`${JSON.stringify(change)}: ${JSON.stringify(body)}`);
+      assert.deepEqual([dispute, Number.isFinite(Date.parse(updatedAt))], [{ ...known, ...unknown }, true], JSON.stringify(change));
+    }
+    for (const type of ["created", "updated", "closed", "funds_withdrawn", "funds_reinstated"])
+      assert.equal(okValue(await hear({ status: "prevented" }, { type: `charge.dispute.${type}` }), type).body.kind, "dispute_unreadable", type);
+  });
+
+  it("a dispute that leaves its intent out is found by its charge. One that names neither, or a charge that cannot be read, is asked for again", async () => {
+    const { sim, provider, intent, recipient, disputeRef, hear, said } = await disputeEvent("by_charge"), from = sim.requests.length;
+    const whole = await said({ payment_intent: null });
+    assert.deepEqual([whole.kind, whole.kind === "dispute" && [whole.dispute.intentRef, whole.dispute.state, whole.dispute.amount]], ["dispute", [intent.intentRef, "needs_response", { amountMinor: 1200, currency: "USD" }]]);
+    assert.deepEqual(sim.requests.slice(from).map((r) => [r.method, r.path.replace(/ch_.*/, "ch"), r.headers["Stripe-Account"]]), [["GET", "/v1/charges/ch", recipient]]);
+    assert.equal((await said({ payment_intent: null, status: "prevented" })).kind, "dispute_unreadable");
+    sim.control.changeDispute(disputeRef, { payment_intent: null });
+    assert.equal(okValue(await provider.findDispute!({ intent, disputeRef }), "reading").dispute.intentRef, intent.intentRef, "Finance can read it as well");
+
+    // The webhook worker answers `provider_error` with 503, so Stripe sends the event again.
+    const again = async (change: Record<string, unknown>) => { const r = await hear(change); return [r.status, r.status === "failed" && r.reason]; };
+    for (const change of [{ payment_intent: null, charge: null }, { id: null }, { payment_intent: null, charge: "ch_unknown" }]) assert.deepEqual(await again(change), ["failed", "provider_error"], JSON.stringify(change));
+    sim.control.failNext(503);
+    assert.deepEqual(await again({ payment_intent: null }), ["failed", "provider_error"]);
+    for (const patch of [{ id: "ch_other" }, { payment_intent: undefined }, { payment_intent: "" }]) {
+      sim.control.changeReads("/v1/charges/", (a) => ({ ...a, body: { ...(a.body as object), ...patch } }));
+      assert.deepEqual(await again({ payment_intent: null }), ["failed", "provider_error"]);
+    }
+    // Only what this platform cannot have made is left alone: a charge without an intent, or one on no Buddy's account.
+    sim.control.changeReads("/v1/charges/", (a) => ({ ...a, body: { ...(a.body as object), payment_intent: null } }));
+    assert.equal((await said({ payment_intent: null })).kind, "ignored");
+    assert.deepEqual(await provider.findDispute!({ intent, disputeRef }).then((r) => [r.status, r.status === "failed" && r.reason]), ["failed", "not_found"]);
+    assert.equal(okValue(await hear({ payment_intent: null }, { account: null }), "platform").body.kind, "ignored");
+    assert.deepEqual(sim.violations, []);
+  });
 });
 
 // ── SC6 ──────────────────────────────────────────────────────────────────────
@@ -714,10 +770,12 @@ describe("SC9 — reading a dispute", () => {
     for (const patch of [{ amount: null }, { currency: "?" }, { status: "won" }, { livemode: true }, { id: "dp_elsewhere" }, { payment_intent: "pi_elsewhere" }]) {
       sim.control.changeReads(DISPUTE, (a) => ({ ...a, body: { ...(a.body as Record<string, unknown>), ...patch } }));
       const r = await hear({ status: "lost", amount: null });
-      assert.equal(r.status, "failed");
+      const held = okValue(r, "unresolved loss").body;
+      assert.equal(held.kind, "dispute_unreadable");
+      if (held.kind === "dispute_unreadable") assert.equal(held.dispute.amountMinor, null);
     }
     sim.control.changeReads(DISPUTE, null);
-    assert.equal((await hear({ status: "unrecognised" })).status, "failed");
+    assert.equal(okValue(await hear({ status: "unrecognised" }), "unknown state").body.kind, "dispute_unreadable");
   });
 
   it("three reads: the dispute and its charge on the Buddy's account, the fee on the platform's, and the ids Stripe gave them", async () => {

@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
-import { stateWithDisputes, type DisputeEvidence, type DisputeFacts, type HeldDispute, type ReconcileReason } from "../../services/payments/bookingPayments/disputeEvidence.ts";
+import { stateWithDisputes, type DisputeEvidence, type DisputeFacts, type HeldDispute } from "../../services/payments/bookingPayments/disputeEvidence.ts";
 import { supabaseDisputeFinance, writeOffDebt } from "../../services/payments/bookingPayments/disputeReconciliation.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { planChargebackPosting, type LedgerPosting, type LedgerPostingKind } from "../../services/payments/bookingPayments/ledgerPostings.ts";
@@ -94,16 +94,17 @@ function generated(seed: number, count: number): Generated[] {
     for (let i = pick(0, 1, 1, 2, 2, 3, 3), room = amount; i > 0; i--) {
       const kind = allLost ? "lost" : pick("lost", "lost", "lost", "needs_response", "under_review", "won", "lost, contradicted", "open, contradicted", "won, contradicted", "never accepted");
       const some = upTo(amount), facts = (state: DisputeFacts["state"], amountMinor: number, as = currency): DisputeFacts => ({ state, amountMinor, currency: as, updatedAt: "2026-12-16T09:00:00.000Z" });
-      let accepted: DisputeFacts | null = null, reason: ReconcileReason | null = null;
+      let accepted: DisputeFacts | null = null, reason: NonNullable<HeldDispute["reconcile"]>["reason"] | null = null;
       if (kind.startsWith("lost")) {
         if (room === 0) continue;
         accepted = facts("lost", pick(room, upTo(room), upTo(Math.floor(room / 3))));
         room -= accepted.amountMinor;
       } else if (kind !== "never accepted") accepted = facts(kind.startsWith("won") ? "won" : kind.startsWith("open") ? pick("needs_response", "under_review") : kind as DisputeFacts["state"], some);
-      if (kind.endsWith("contradicted")) reason = pick("outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved");
-      if (kind === "never accepted") reason = pick("currency_differs", "exceeds_charge");
+      if (kind.endsWith("contradicted")) reason = pick("outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved", "unreadable");
+      if (kind === "never accepted") reason = pick("currency_differs", "exceeds_charge", "unreadable");
       const said = reason === "state_moved" ? accepted! : reason === "currency_differs" ? facts("lost", some, "USD") : facts(pick("needs_response", "won", "lost"), reason === "exceeds_charge" ? amount + some : some);
-      evidence[`dp_${i}`] = { accepted, reconcile: reason && { ...said, reason } };
+      evidence[`dp_${i}`] = { accepted, reconcile: reason === "unreadable" ? { state: pick(null, said.state), amountMinor: pick(null, said.amountMinor), currency: pick(null, currency), updatedAt: said.updatedAt, reason }
+        : reason && { ...said, reason } };
       traits.push(kind, ...(reason ? [reason] : []));
     }
     const lost = lostMinor(evidence);
@@ -324,7 +325,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     for (const t of ["small", "more than 64 bits when multiplied", "no commission", "the fee is the whole charge", "approved fee", "lost after a reviewed refund alone", "lost after a reviewed refund and an ordinary one", "lost after a review that names no refund", "captured in part", "no refund", "part refund", "whole refund", "no fee back", "part fee back", "all fee back",
       "no provider fee", "provider fee recipient JPY", "provider fee platform JPY", "provider fee recipient USD", "disputes 0", "disputes 1", "disputes 2", "disputes 3", "losses 2", "losses 3", "lost more than was left", "nothing was in the loss",
       "lost", "needs_response", "under_review", "won", "lost, contradicted", "open, contradicted", "won, contradicted", "never accepted",
-      "outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved"]) assert.ok((seen.get(t) ?? 0) >= 25, `${t}: ${seen.get(t) ?? 0} charges`);
+      "outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved", "unreadable"]) assert.ok((seen.get(t) ?? 0) >= 25, `${t}: ${seen.get(t) ?? 0} charges`);
   });
 
   it("a2 the figures themselves, worked out by hand", () => {

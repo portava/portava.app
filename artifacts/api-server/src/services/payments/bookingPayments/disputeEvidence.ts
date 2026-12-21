@@ -33,7 +33,7 @@
  * lossShare.ts. A held contradiction is settled by a Finance operator from the
  * provider's own answer (disputeReconciliation.ts).
  */
-import type { DisputeSnapshot, DisputeState } from "../PaymentProvider.js";
+import type { DisputeSnapshot, DisputeState, UnreadableDispute } from "../PaymentProvider.js";
 import { compareDisputeReports } from "../paymentEventFold.js";
 import type { BookingPaymentRecord, BookingPaymentState } from "./model.js";
 
@@ -48,14 +48,16 @@ export interface DisputeFacts {
 /**
  * Why a report is held. `state_moved` is written by 4344's replay alone: while 4344 was rolled back a worker that keeps
  * no evidence moved the payment's state, and what it was told is not on record, so the entry restates its own facts.
+ * `unreadable` (4393): the report could not be read in full. What it did not say is null, and the whole charge is held.
  */
 export type ReconcileReason = "outcome_changed" | "amount_changed" | "currency_differs" | "reopened_after_close" | "exceeds_charge" | "state_moved";
+export type UnreadFacts = { readonly [K in Exclude<keyof DisputeFacts, "updatedAt">]: DisputeFacts[K] | null } & Pick<DisputeFacts, "updatedAt">;
 
 export interface HeldDispute {
   /** The facts this platform acted on; null while no report could be accepted. */
   readonly accepted: DisputeFacts | null;
   /** The latest report that contradicted `accepted` or could not be accepted. Cleared by a person, never by a delivery. */
-  readonly reconcile: (DisputeFacts & { readonly reason: ReconcileReason }) | null;
+  readonly reconcile: (DisputeFacts & { readonly reason: ReconcileReason }) | (UnreadFacts & { readonly reason: "unreadable" }) | null;
 }
 
 /** Keyed by the provider's dispute reference. */
@@ -79,7 +81,7 @@ export function heldDispute(evidence: DisputeEvidence, ref: string): HeldDispute
   return Object.prototype.hasOwnProperty.call(evidence, ref) ? evidence[ref] ?? null : null;
 }
 
-const sameFacts = (a: DisputeFacts, b: DisputeFacts): boolean =>
+const sameFacts = (a: UnreadFacts, b: UnreadFacts): boolean =>
   a.state === b.state && a.amountMinor === b.amountMinor && a.currency === b.currency && Date.parse(a.updatedAt) === Date.parse(b.updatedAt);
 
 /** Why a report cannot be accepted against this charge, or null. */
@@ -102,6 +104,7 @@ export function decideDispute(evidence: DisputeEvidence, snap: DisputeSnapshot, 
   const acc = held?.accepted ?? null;
   const next = (entry: HeldDispute): DisputeEvidence => ({ ...evidence, [ref]: entry });
   const hold = (reason: ReconcileReason): DisputeDecision => {
+    if (held?.reconcile?.reason === "unreadable") return STALE; // all of the charge is held already, until Finance has asked the provider
     const r = { ...f, reason };
     if (held?.reconcile && held.reconcile.reason === reason && sameFacts(held.reconcile, r)) return STALE; // the same contradiction again: already held
     return { kind: "reconcile", evidence: next({ accepted: acc, reconcile: r }) };
@@ -118,9 +121,21 @@ export function decideDispute(evidence: DisputeEvidence, snap: DisputeSnapshot, 
   if (acc !== null && order < 0) {
     // A closure timed BEFORE the open report held: the close is final, so the held report is the contradiction.
     // Either arrival order ends here: the closure accepted, the later open report held for a person.
-    return { kind: "reconcile", evidence: next({ accepted: f, reconcile: { ...acc, reason: "reopened_after_close" } }) };
+    return { kind: "reconcile", evidence: next({ accepted: f, reconcile: held?.reconcile?.reason === "unreadable" ? held.reconcile : { ...acc, reason: "reopened_after_close" } }) };
   }
   return { kind: "accept", evidence: next({ accepted: f, reconcile: held?.reconcile ?? null }) };
+}
+
+/**
+ * A report that could not be read in full. It is held for Finance with what it did say, whatever else is on record: it is
+ * never taken for a win, and no amount is made up. One from before the report accepted last says nothing new.
+ */
+export function holdUnreadable(evidence: DisputeEvidence, report: UnreadableDispute): DisputeDecision {
+  const held = heldDispute(evidence, report.disputeRef), at = Date.parse(report.updatedAt);
+  if (held?.accepted && at < Date.parse(held.accepted.updatedAt)) return STALE;
+  if (held?.reconcile?.reason === "unreadable" && at <= Date.parse(held.reconcile.updatedAt)) return STALE;
+  const { state, amountMinor, currency, updatedAt } = report;
+  return { kind: "reconcile", evidence: { ...evidence, [report.disputeRef]: { accepted: held?.accepted ?? null, reconcile: { state, amountMinor, currency, updatedAt, reason: "unreadable" } } } };
 }
 
 const isLost = (e: HeldDispute): boolean => e.accepted?.state === "lost";
@@ -176,6 +191,14 @@ export function evidenceAllowsState(state: string, evidence: DisputeEvidence): b
   return true;
 }
 
+function parseUnread(v: unknown): UnreadFacts | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
+  const { state, amountMinor, currency } = v as Record<string, unknown>;
+  // What is there has to be a fact like any other. What is not there is null, never left out.
+  const known = parseFacts({ ...v, state: state === null ? "lost" : state, amountMinor: amountMinor === null ? 0 : amountMinor, currency: currency === null ? "USD" : currency });
+  return known && { state: state === null ? null : known.state, amountMinor: amountMinor === null ? null : known.amountMinor, currency: currency === null ? null : known.currency, updatedAt: known.updatedAt };
+}
+
 function parseFacts(v: unknown): DisputeFacts | undefined {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
@@ -199,9 +222,10 @@ export function parseDisputeEvidence(raw: unknown): DisputeEvidence | null {
     let reconcile: HeldDispute["reconcile"] = null;
     if (e["reconcile"] !== null) {
       const f = parseFacts(e["reconcile"]);
-      const reason = (e["reconcile"] as Record<string, unknown> | undefined)?.["reason"];
-      if (!f || typeof reason !== "string" || !REASONS.has(reason)) return null;
-      reconcile = { ...f, reason: reason as ReconcileReason };
+      const reason = (e["reconcile"] as Record<string, unknown> | undefined)?.["reason"], unread = reason === "unreadable" ? parseUnread(e["reconcile"]) : undefined;
+      if (unread) reconcile = { ...unread, reason: "unreadable" };
+      else if (!f || typeof reason !== "string" || !REASONS.has(reason)) return null;
+      else reconcile = { ...f, reason: reason as ReconcileReason };
     }
     if (accepted === null && reconcile === null) return null;
     out.push([ref, { accepted, reconcile }]);
@@ -211,7 +235,7 @@ export function parseDisputeEvidence(raw: unknown): DisputeEvidence | null {
 
 /** Exactly the fields 4344 stores, whatever else an object carries. */
 export function projectDisputeEvidence(e: DisputeEvidence): Record<string, unknown> {
-  const facts = (f: DisputeFacts) => ({ state: f.state, amountMinor: f.amountMinor, currency: f.currency, updatedAt: f.updatedAt });
+  const facts = (f: UnreadFacts) => ({ state: f.state, amountMinor: f.amountMinor, currency: f.currency, updatedAt: f.updatedAt });
   return Object.fromEntries(Object.entries(e).map(([ref, d]) => [ref, {
     accepted: d.accepted ? facts(d.accepted) : null,
     reconcile: d.reconcile ? { ...facts(d.reconcile), reason: d.reconcile.reason } : null,
