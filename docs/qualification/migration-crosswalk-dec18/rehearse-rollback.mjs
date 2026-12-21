@@ -14,6 +14,7 @@ import { checkGrantRollback } from './check-grant-rollback.mjs';
 import { checkFareRollback } from './check-fare-rollback.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { localDatabase } from './local-database.mjs';
+import { evidenceFile } from './evidence-rows.mjs';
 import { REPAIR } from './trees.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(resolve(process.argv[process.argv.indexOf('--out') + 1]), 'shared-ci');
@@ -97,7 +98,8 @@ for (const step of steps.filter(s => /^(4388|4389|4390)_roam_/.test(s.file))) {
 }
 const at = process.argv.indexOf('--recorded');
 if (at > 0) {
-  const was = join(resolve(process.argv[at + 1]), 'rollback.csv');
+  const { server } = JSON.parse(readFileSync(join(OUT, 'result.json'), 'utf8'));
+  const was = join(resolve(process.argv[at + 1]), evidenceFile('rollback.csv', server));
   if (!existsSync(was)) fail('evidence/rollback.csv is not recorded');
   else if (readFileSync(was, 'utf8') !== csv) { const old = new Set(readFileSync(was, 'utf8').split('\n')); fail(`evidence/rollback.csv disagrees: ${csv.split('\n').filter((l) => l && !old.has(l)).slice(0, 5).join(' // ')}`); }
 }

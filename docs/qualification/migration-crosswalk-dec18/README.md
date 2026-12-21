@@ -650,7 +650,7 @@ gh workflow run migration-crosswalk.yml --repo portava/portava.app --ref <branch
 A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
 
 1. Read every `::error::` line. Each is a result that is new or gone, a file nobody recorded, or work that did not run.
-2. If the change is right, copy the CSV files and `verify-target.sql` from the `crosswalk-summary-pg16` artifact over the committed ones.
+2. Review both summary artifacts. If the changes are correct, use the CSV files and `verify-target.sql` from `crosswalk-summary-pg16` for the common record. Keep the PostgreSQL 17 copies of `files-release.csv`, `indirect-tables.csv` and `rollback.csv` in `evidence/pg17/`. Migration 2490 requires PostgreSQL 17. The PostgreSQL 16 baseline retains two extra relation grants on `user_stamps` before 4399, so the files affected by their removal must match each version exactly. In the 3520 failure message, compare the same role and column pairs in sorted order, preserving duplicates. Review any new verifier stops before replacing verifier output.
 3. Run the command again, because the first run tested the old verifier. Both replay jobs and the release suites on the clean order must then pass. A suite job with an entry in [known-suite-failures.csv](known-suite-failures.csv) stays red, and so does the final suite comparison. In those jobs, check that the log has no `::error::` line.
 
 The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes and the two limited roles must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.

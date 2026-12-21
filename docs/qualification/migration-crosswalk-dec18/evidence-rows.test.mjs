@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { controlRows, dataRows, differences, finalCheckRows, proposalRows, verifierRows, startersOf } from './evidence-rows.mjs';
+import { controlRows, dataRows, evidenceFile, stableFailure, differences, finalCheckRows, proposalRows, verifierRows, startersOf } from './evidence-rows.mjs';
 
 const text = (rows) => rows.map((r) => r.join(' ~ ')).join('\n');
 const changed = (before, after) => { const d = differences(text(before), text(after)); return [d.added.length, d.gone.length]; };
@@ -73,4 +73,25 @@ test('what can start a file is found through any kind of import and through othe
     "const m = await import('../services/accountDeletion/DeletionDryRun.js');", "import '../services/accountDeletion/DeletionDryRun.js';", "export * from '../services/accountDeletion/DeletionDryRun.js';",
     "import { verify } from '../services/accountDeletion/verification.js';", "void import(`../services/accountDeletion/verification.js`);"]) assert.deepEqual(from(text), ['routes/account.ts'], text);
   for (const text of ["import type { Report } from '../services/accountDeletion/DeletionDryRun.js';", "import { x } from '../services/other/DeletionDryRun.js';", "import { x } from '../lib/x.js';"]) assert.deepEqual(from(text), [], text);
+});
+
+test('only the three version-dependent records use the PostgreSQL 17 evidence', () => {
+  for (const name of ['files-release.csv', 'indirect-tables.csv', 'rollback.csv']) {
+    assert.equal(evidenceFile(name, '16.15'), name);
+    assert.equal(evidenceFile(name, '17.12 (Ubuntu)'), 'pg17/' + name);
+  }
+  assert.equal(evidenceFile('verifier.csv', '17.12'), 'verifier.csv');
+  for (const v of [undefined, '', '18.0', '17x']) assert.throws(() => evidenceFile('rollback.csv', v));
+});
+
+test('3520 compares every role and column including duplicates, independent of aggregation order', () => {
+  const name = '3520_user_stamps_client_column_grants.sql:333';
+  const prefix = 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: ';
+  const msg = prefix + 'authenticated.id, anon.id.';
+  const expected = prefix + 'anon.id, authenticated.id.';
+  assert.equal(stableFailure(name, msg), expected);
+  assert.equal(stableFailure('different', msg), msg);
+  for (const list of ['anon.id.', 'anon.id, anon.id, authenticated.id.', 'authenticated.id, anon.city.']) {
+    assert.notEqual(stableFailure(name, prefix + list), expected);
+  }
 });

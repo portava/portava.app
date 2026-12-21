@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { REPAIR } from './trees.mjs';
-import { controlRows, dataRows, differences, finalCheckRows, portless, proposalRows, verifierRows } from './evidence-rows.mjs';
+import { controlRows, dataRows, evidenceFile, differences, finalCheckRows, portless, proposalRows, verifierRows } from './evidence-rows.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i < 0 ? d : argv[i + 1]; };
@@ -258,8 +258,9 @@ for (const a of MIXED) { const p = Object.entries(stored(a, 'proposals.json')).f
 // The committed evidence is the record. A rerun that disagrees, or a file nobody recorded, fails.
 const recorded = opt('recorded', null);
 if (recorded) for (const f of ['overlaps.csv', 'between-orders.csv', 'shared-tables.csv', 'indirect-tables.csv', 'readiness.csv', 'behaviour.csv', 'final-checks.csv', 'proposals.csv', 'data-differences.csv', 'verifier.csv', 'files-release.csv', 'files-pr827.csv', 'control-4383.csv', 'service-boundary.csv', 'service-dependants.csv']) {
-  if (!existsSync(join(recorded, f))) { problems.push(`evidence/${f} is not recorded`); continue; }
-  const { added, gone } = differences(readFileSync(join(recorded, f), 'utf8'), existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8') : '');
+  const expected = join(recorded, evidenceFile(f, result.release.server));
+  if (!existsSync(expected)) { problems.push(`evidence/${f} is not recorded`); continue; }
+  const { added, gone } = differences(readFileSync(expected, 'utf8'), existsSync(join(OUT, f)) ? readFileSync(join(OUT, f), 'utf8') : '');
   for (const l of added) problems.push(`evidence/${f}, new: ${l.slice(0, 400)}`);
   for (const l of gone) problems.push(`evidence/${f}, gone: ${l.slice(0, 400)}`);
 }

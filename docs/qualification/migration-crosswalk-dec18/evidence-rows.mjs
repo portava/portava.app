@@ -40,7 +40,7 @@ export function finalCheckRows(runs, mixed) {
   const onRelease = state('release'), on827 = state('pr827');
   const rows = (order, scope, list, { failed, refused }, keep = () => true, message = true) => {
     const all = [
-      ...failed.filter((f) => keep(f.check)).map((f) => [order, scope, list, f.check, onRelease(f.check), on827(f.check), message ? f.message : '']),
+      ...failed.filter((f) => keep(f.check)).map((f) => [order, scope, list, f.check, onRelease(f.check), on827(f.check), message ? stableFailure(f.check, f.message) : '']),
       ...refused.map((m) => [order, scope, list, 'refused', '', '', m]),
     ];
     return all.length ? all : [[order, scope, list, 'none', '', '', '']];
@@ -79,3 +79,22 @@ export function startersOf(sources, targets) {
 
 /** Data rows without the port a scheduled job was created on. Each replay has its own. */
 export const portless = (d) => Object.fromEntries(Object.entries(d).map(([t, r]) => [t, t === 'cron.job' ? r.map((x) => x.replace(/"nodeport":\d+/, '"nodeport":0')) : r]));
+
+// The 16 replay skips 2490 (MAINTAIN needs 17). When 4399 runs, two
+// relation grants on user_stamps remain only on 16. Keep the exact records.
+export function evidenceFile(name, server) {
+  const major = /^(16|17)\./.exec(server)?.[1];
+  if (!major) throw new Error('Unrecognized PostgreSQL replay version: ' + server);
+  const separate = ['files-release.csv', 'indirect-tables.csv', 'rollback.csv'];
+  return major === '17' && separate.includes(name) ? 'pg17/' + name : name;
+}
+
+// 3520 aggregates role.column pairs without ORDER BY. Preserve multiplicity.
+export function stableFailure(check, message) {
+  if (check !== '3520_user_stamps_client_column_grants.sql:333') return message;
+  const prefix = 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: ';
+  if (!message?.startsWith(prefix) || !message.endsWith('.')) return message;
+  const pairs = message.slice(prefix.length, -1).split(', ');
+  if (!pairs.every(pair => /^(anon|authenticated)\.[a-z_]+$/.test(pair))) return message;
+  return prefix + pairs.sort().join(', ') + '.';
+}
