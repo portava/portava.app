@@ -9,6 +9,7 @@
  * Pattern: node:test + _setTestClient / _setTestServiceClient (no live DB).
  * Run: node --import tsx/esm --test src/test/adminMediaModerateAudit.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -129,7 +130,7 @@ async function moderate(url: string, id: string, body: unknown) {
     headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 function baseTables(extra: Record<string, FakeTable> = {}): Record<string, FakeTable> {

@@ -21,6 +21,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripPlan.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -257,7 +258,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { connection: "close" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function post(port: number, path: string, token?: string, body?: unknown) {
@@ -267,7 +268,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     method: "POST", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(port: number, path: string, token?: string, body?: unknown) {
@@ -277,7 +278,7 @@ async function patch(port: number, path: string, token?: string, body?: unknown)
     method: "PATCH", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function del(port: number, path: string, token?: string) {
@@ -464,7 +465,7 @@ describe("PATCH /remove — soft-delete", () => {
     const { port, close } = await startServer(s);
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     assert.equal(r.status, 200);
-    assert.equal(r.body.items.length, 0, "removed item should not appear");
+    assert.equal(jsonRows(r.body.items).length, 0, "removed item should not appear");
     await close();
   });
 });
@@ -506,8 +507,8 @@ describe("GET /plan — GPS privacy", () => {
     const { port, close } = await startServer(s);
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     assert.equal(r.status, 200);
-    assert.equal(r.body.items.length, 1);
-    const item = r.body.items[0];
+    assert.equal(jsonRows(r.body.items).length, 1);
+    const item = jsonRows(r.body.items)[0];
     assert.equal(item.approximate_lat, undefined, "approximate_lat must not be exposed");
     assert.equal(item.approximate_lng, undefined, "approximate_lng must not be exposed");
     await close();

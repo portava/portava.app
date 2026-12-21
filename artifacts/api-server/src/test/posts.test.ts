@@ -1,3 +1,4 @@
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, BEARER, type FakeState } from "./helpers.js";
@@ -49,14 +50,14 @@ async function doPost(baseUrl: string, path: string, token?: string, body?: unkn
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function doGet(baseUrl: string, path: string, token?: string) {
   const headers: Record<string, string> = { connection: "close" };
   if (token) headers["Authorization"] = token;
   const res = await fetch(`${baseUrl}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function doPatch(baseUrl: string, path: string, token?: string, body?: unknown) {
@@ -67,14 +68,15 @@ async function doPatch(baseUrl: string, path: string, token?: string, body?: unk
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function doDel(baseUrl: string, path: string, token?: string) {
   const headers: Record<string, string> = { connection: "close" };
   if (token) headers["Authorization"] = token;
   const res = await fetch(`${baseUrl}${path}`, { method: "DELETE", headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  if (res.status === 204) return { status: res.status, body: null };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -214,7 +216,7 @@ describe("GET /api/posts — global feed", () => {
     const { status, body } = await doGet(baseUrl, "/api/posts", BEARER("stranger-tok"));
     await close();
     assert.equal(status, 200);
-    const ids = body.posts.map((p: any) => p.id);
+    const ids = jsonRows(body.posts).map((p: any) => p.id);
     assert.ok(ids.includes("p1"), "p1 (public) should appear");
     assert.ok(!ids.includes("p2"), "p2 (private) must not leak");
     assert.ok(!ids.includes("p3"), "p3 (trip_only) must not leak");
@@ -238,10 +240,10 @@ describe("GET /api/posts?feed=following — author identity", () => {
     const { status, body } = await doGet(baseUrl, "/api/posts?feed=following", BEARER("member-tok"));
     await close();
     assert.equal(status, 200);
-    const post = body.posts.find((p: any) => p.id === "p1");
+    const post = jsonRows(body.posts).find((p: any) => p.id === "p1");
     assert.ok(post, "post from a followed author must appear in the following feed");
-    assert.equal(post.author.username, "portava", `expected username to be resolved, got: ${JSON.stringify(post.author)}`);
-    assert.notEqual(post.author.name, undefined, "author.name must not be undefined (legacy column drift)");
+    assert.equal(jsonObject(post.author).username, "portava", `expected username to be resolved, got: ${JSON.stringify(post.author)}`);
+    assert.notEqual(jsonObject(post.author).name, undefined, "author.name must not be undefined (legacy column drift)");
   });
 });
 
@@ -262,7 +264,7 @@ describe("PATCH /api/posts/:id — author-only edit", () => {
     const { status, body } = await doPatch(baseUrl, "/api/posts/p1", BEARER("stranger-tok"), { content: "hijack" });
     await close();
     assert.equal(status, 403);
-    assert.equal(body.error, "forbidden");
+    assert.equal(body?.error, "forbidden");
   });
 
   it("14. cannot set trip_only on a standalone post (400)", async () => {
@@ -293,7 +295,7 @@ describe("DELETE /api/posts/:id — author-only soft delete", () => {
     const { status, body } = await doDel(baseUrl, "/api/posts/p1", BEARER("stranger-tok"));
     await close();
     assert.equal(status, 403);
-    assert.equal(body.error, "forbidden");
+    assert.equal(body?.error, "forbidden");
   });
 });
 

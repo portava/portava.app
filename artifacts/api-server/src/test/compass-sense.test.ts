@@ -17,6 +17,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB)
  * Run: node --import tsx/esm --test src/test/compass-sense.test.ts
  */
+import { jsonObject, jsonRows, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -166,7 +167,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */
@@ -246,8 +247,8 @@ describe("Compass Sense", () => {
     const { fakeClient } = makeFakeClient({ feature_flags: [enabledFlag()] });
     _setTestClient(fakeClient, true);
     const r = await api("GET", "/compass/sense/settings");
-    assert.equal(r.json.settings.presenceLevel, "passive");
-    for (const v of Object.values(r.json.settings.categories)) assert.equal(v, true);
+    assert.equal(jsonObject(r.json.settings).presenceLevel, "passive");
+    for (const v of Object.values(jsonObject(jsonObject(r.json.settings).categories))) assert.equal(v, true);
   });
 
   it("PUT updates presence + categories and rejects unknown categories", async () => {
@@ -258,9 +259,9 @@ describe("Compass Sense", () => {
       categories: { events: false },
     });
     assert.equal(ok.status, 200);
-    assert.equal(ok.json.settings.presenceLevel, "aware");
-    assert.equal(ok.json.settings.categories.events, false);
-    assert.equal(ok.json.settings.categories.weather, true);
+    assert.equal(jsonObject(ok.json.settings).presenceLevel, "aware");
+    assert.equal(jsonObject(jsonObject(ok.json.settings).categories).events, false);
+    assert.equal(jsonObject(jsonObject(ok.json.settings).categories).weather, true);
 
     const bad = await api("PUT", "/compass/sense/settings", { categories: { spam: true } });
     assert.equal(bad.status, 400);
@@ -279,7 +280,7 @@ describe("Compass Sense", () => {
     const r = await api("POST", "/compass/sense/check", {});
     assert.equal(r.json.presenceLevel, "passive");
     assert.equal(r.json.evaluated, 0);
-    assert.equal(r.json.delivered.length, 0);
+    assert.equal(jsonRows(r.json.delivered).length, 0);
     assert.equal((store.notifications ?? []).length, 0);
     assert.equal((store.compass_sense_nudges ?? []).length, 0);
   });
@@ -294,7 +295,7 @@ describe("Compass Sense", () => {
 
     const r = await api("POST", "/compass/sense/check", {});
     assert.equal(r.json.evaluated, 0);
-    assert.equal(r.json.delivered.length, 0);
+    assert.equal(jsonRows(r.json.delivered).length, 0);
     assert.equal((store.notifications ?? []).length, 0);
   });
 
@@ -311,12 +312,12 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 1);
-    const nudge = r.json.delivered[0];
+    assert.equal(jsonRows(r.json.delivered).length, 1);
+    const nudge = jsonRows(r.json.delivered)[0];
     assert.equal(nudge.type, "saved_event_starting");
     assert.equal(nudge.actionUrl, "/event/evt-0");
-    assert.equal(nudge.confidence.sourceClass, "verified_live");
-    assert.ok(nudge.confidence.label);
+    assert.equal(jsonObject(nudge.confidence).sourceClass, "verified_live");
+    assert.ok(jsonObject(nudge.confidence).label);
     // Delivered through the existing notification pathway
     const notifs = store.notifications ?? [];
     assert.equal(notifs.length, 1);
@@ -340,9 +341,9 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 1);
-    assert.equal(r.json.delivered[0].type, "leave_earlier");
-    assert.equal(r.json.delivered[0].actionUrl, "/route-plan/rp-1");
+    assert.equal(jsonRows(r.json.delivered).length, 1);
+    assert.equal(jsonRows(r.json.delivered)[0].type, "leave_earlier");
+    assert.equal(jsonRows(r.json.delivered)[0].actionUrl, "/route-plan/rp-1");
 
     // Ample time (2h left, 20 min travel) → silence
     const store2: Record<string, Row[]> = {
@@ -357,7 +358,7 @@ describe("Compass Sense", () => {
     const { fakeClient: fc2 } = makeFakeClient(store2);
     _setTestClient(fc2, true);
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 0);
+    assert.equal(jsonRows(r2.json.delivered).length, 0);
     assert.equal(r2.json.evaluated, 0);
   });
 
@@ -375,10 +376,10 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 1);
-    assert.equal(r.json.delivered[0].type, "weather_change");
-    assert.ok(r.json.delivered[0].title.includes(city));
-    assert.equal(r.json.delivered[0].actionUrl, "/trip/trip-1");
+    assert.equal(jsonRows(r.json.delivered).length, 1);
+    assert.equal(jsonRows(r.json.delivered)[0].type, "weather_change");
+    assert.ok(jsonString(jsonRows(r.json.delivered)[0].title).includes(city));
+    assert.equal(jsonRows(r.json.delivered)[0].actionUrl, "/trip/trip-1");
 
     // Same rainy forecast but NO plan items today → silence (no fabricated relevance)
     const city2 = "SenseRainCityTwo";
@@ -392,7 +393,7 @@ describe("Compass Sense", () => {
     const { fakeClient: fc2 } = makeFakeClient(store2);
     _setTestClient(fc2, true);
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 0);
+    assert.equal(jsonRows(r2.json.delivered).length, 0);
   });
 
   it("per-category permission is enforced server-side", async () => {
@@ -405,9 +406,9 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 0);
-    assert.equal(r.json.suppressed.length, 1);
-    assert.equal(r.json.suppressed[0].reason, "category_disabled");
+    assert.equal(jsonRows(r.json.delivered).length, 0);
+    assert.equal(jsonRows(r.json.suppressed).length, 1);
+    assert.equal(jsonRows(r.json.suppressed)[0].reason, "category_disabled");
     assert.equal((store.notifications ?? []).length, 0);
   });
 
@@ -421,14 +422,14 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 0);
-    assert.equal(r.json.suppressed[0].reason, "presence_aware_category");
+    assert.equal(jsonRows(r.json.delivered).length, 0);
+    assert.equal(jsonRows(r.json.suppressed)[0].reason, "presence_aware_category");
 
     store.compass_sense_settings = [senseSettings("active")];
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 1);
-    assert.equal(r2.json.delivered[0].type, "circle_plan_change");
-    assert.equal(r2.json.delivered[0].actionUrl, "/meetup/m-1");
+    assert.equal(jsonRows(r2.json.delivered).length, 1);
+    assert.equal(jsonRows(r2.json.delivered)[0].type, "circle_plan_change");
+    assert.equal(jsonRows(r2.json.delivered)[0].actionUrl, "/meetup/m-1");
   });
 
   it("quiet hours silence all sense nudges", async () => {
@@ -443,12 +444,12 @@ describe("Compass Sense", () => {
 
     _setTestNowMinutes(23 * 60); // 23:00 — inside quiet window
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 0);
-    assert.equal(r.json.suppressed[0].reason, "quiet_hours");
+    assert.equal(jsonRows(r.json.delivered).length, 0);
+    assert.equal(jsonRows(r.json.suppressed)[0].reason, "quiet_hours");
 
     _setTestNowMinutes(12 * 60); // noon — outside quiet window
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 1);
+    assert.equal(jsonRows(r2.json.delivered).length, 1);
   });
 
   it("the same nudge never delivers twice (dedupe)", async () => {
@@ -461,11 +462,11 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r1 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r1.json.delivered.length, 1);
+    assert.equal(jsonRows(r1.json.delivered).length, 1);
 
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 0);
-    assert.equal(r2.json.suppressed[0].reason, "duplicate");
+    assert.equal(jsonRows(r2.json.delivered).length, 0);
+    assert.equal(jsonRows(r2.json.suppressed)[0].reason, "duplicate");
     assert.equal((store.compass_sense_nudges ?? []).length, 1);
   });
 
@@ -480,15 +481,15 @@ describe("Compass Sense", () => {
 
     const r = await api("POST", "/compass/sense/check", {});
     assert.equal(r.json.evaluated, 12);
-    assert.equal(r.json.delivered.length, ACTIVE_DAILY_CAP);
-    const capped = r.json.suppressed.filter((s: any) => s.reason === "daily_cap");
+    assert.equal(jsonRows(r.json.delivered).length, ACTIVE_DAILY_CAP);
+    const capped = jsonRows(r.json.suppressed).filter((s: any) => s.reason === "daily_cap");
     assert.equal(capped.length, 12 - ACTIVE_DAILY_CAP);
     assert.equal((store.notifications ?? []).length, ACTIVE_DAILY_CAP);
 
     // A second storm the same day delivers nothing more
     savedEventSignal(store, 0);
     const r2 = await api("POST", "/compass/sense/check", {});
-    assert.equal(r2.json.delivered.length, 0);
+    assert.equal(jsonRows(r2.json.delivered).length, 0);
   });
 
   it("free-time block fires only in daytime on a planned day with a real gap", async () => {
@@ -507,9 +508,9 @@ describe("Compass Sense", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", "/compass/sense/check", {});
-    assert.equal(r.json.delivered.length, 1);
-    assert.equal(r.json.delivered[0].type, "free_time_block");
-    assert.equal(r.json.delivered[0].confidence.sourceClass, "ai_inference");
+    assert.equal(jsonRows(r.json.delivered).length, 1);
+    assert.equal(jsonRows(r.json.delivered)[0].type, "free_time_block");
+    assert.equal(jsonObject(jsonRows(r.json.delivered)[0].confidence).sourceClass, "ai_inference");
 
     // Night time → silence
     const store2: Record<string, Row[]> = JSON.parse(JSON.stringify(store));
@@ -602,8 +603,8 @@ describe("Compass Sense", () => {
 
     await api("POST", "/compass/sense/check", {});
     const r = await api("GET", "/compass/sense/nudges");
-    assert.equal(r.json.nudges.length, 1);
-    assert.equal(r.json.nudges[0].type, "saved_event_starting");
-    assert.ok(r.json.nudges[0].confidence);
+    assert.equal(jsonRows(r.json.nudges).length, 1);
+    assert.equal(jsonRows(r.json.nudges)[0].type, "saved_event_starting");
+    assert.ok(jsonRows(r.json.nudges)[0].confidence);
   });
 });

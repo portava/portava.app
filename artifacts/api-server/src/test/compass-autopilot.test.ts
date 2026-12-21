@@ -22,6 +22,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB, no network)
  * Run: node --import tsx/esm --test src/test/compass-autopilot.test.ts
  */
+import { jsonArray, jsonObject, jsonRows, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -206,7 +207,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */
@@ -369,20 +370,20 @@ describe("Trip Autopilot", () => {
 
     const r = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
     assert.equal(r.status, 200);
-    const conflict = r.json.issues.find((i: any) => i.type === "timing_conflict");
+    const conflict = jsonRows(r.json.issues).find((i: any) => i.type === "timing_conflict");
     assert.ok(conflict, "timing conflict detected");
-    assert.match(conflict.reason, /Harbor tour/);
-    assert.match(conflict.reason, /Dinner at Luz/);
-    assert.match(conflict.reason, /min/);
+    assert.match(jsonString(conflict.reason), /Harbor tour/);
+    assert.match(jsonString(conflict.reason), /Dinner at Luz/);
+    assert.match(jsonString(conflict.reason), /min/);
 
-    assert.equal(r.json.proposalsCreated.length, 1);
-    const p = r.json.proposalsCreated[0];
+    assert.equal(jsonRows(r.json.proposalsCreated).length, 1);
+    const p = jsonRows(r.json.proposalsCreated)[0];
     assert.equal(p.issueType, "timing_conflict");
     // Only the dinner (flexible) moves; the fixed tour and the unrelated
     // morning item are untouched.
-    assert.equal(p.changes.length, 1);
-    assert.equal(p.changes[0].itemId, I2);
-    assert.ok(new Date(p.changes[0].after.startsAt).getTime() > new Date(at(18)).getTime());
+    assert.equal(jsonRows(p.changes).length, 1);
+    assert.equal(jsonRows(p.changes)[0].itemId, I2);
+    assert.ok(new Date(jsonString(jsonObject(jsonRows(p.changes)[0].after).startsAt)).getTime() > new Date(at(18)).getTime());
 
     // Propose, never execute: the item row itself is unchanged.
     const dinner = store.trip_plan_items!.find((i) => i.id === I2)!;
@@ -397,8 +398,8 @@ describe("Trip Autopilot", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
-    assert.ok(r.json.issues.some((i: any) => i.type === "timing_conflict"));
-    assert.equal(r.json.proposalsCreated.length, 0);
+    assert.ok(jsonRows(r.json.issues).some((i: any) => i.type === "timing_conflict"));
+    assert.equal(jsonRows(r.json.proposalsCreated).length, 0);
   });
 
   it("permission bounds: allowMoveFlexible=false blocks flexible-item proposals", async () => {
@@ -409,11 +410,11 @@ describe("Trip Autopilot", () => {
     _setTestClient(fakeClient, true);
 
     const s = await api("PUT", `/trips/${TRIP_ID}/autopilot/settings`, { allowMoveFlexible: false });
-    assert.equal(s.json.settings.allowMoveFlexible, false);
+    assert.equal(jsonObject(s.json.settings).allowMoveFlexible, false);
 
     const r = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
-    assert.ok(r.json.issues.some((i: any) => i.type === "timing_conflict"), "conflict still reported");
-    assert.equal(r.json.proposalsCreated.length, 0, "no proposal without permission");
+    assert.ok(jsonRows(r.json.issues).some((i: any) => i.type === "timing_conflict"), "conflict still reported");
+    assert.equal(jsonRows(r.json.proposalsCreated).length, 0, "no proposal without permission");
   });
 
   it("autopilot disabled: issues still reported, zero proposals created", async () => {
@@ -425,8 +426,8 @@ describe("Trip Autopilot", () => {
 
     await api("PUT", `/trips/${TRIP_ID}/autopilot/settings`, { enabled: false });
     const r = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
-    assert.ok(r.json.issues.length > 0);
-    assert.equal(r.json.proposalsCreated.length, 0);
+    assert.ok(jsonRows(r.json.issues).length > 0);
+    assert.equal(jsonRows(r.json.proposalsCreated).length, 0);
     assert.equal((store.trip_autopilot_proposals ?? []).length, 0);
   });
 
@@ -444,19 +445,20 @@ describe("Trip Autopilot", () => {
       simulate: [{ kind: "item_cancelled", itemId: I1, note: "operator cancelled due to weather" }],
     });
     assert.equal(r.status, 200);
-    const recovery = r.json.proposalsCreated.find((p: any) => p.issueType === "disruption_recovery");
+    const recovery = jsonRows(r.json.proposalsCreated).find((p: any) => p.issueType === "disruption_recovery");
     assert.ok(recovery, "recovery proposal created");
-    assert.match(recovery.reason, /cancelled/);
+    assert.match(jsonString(recovery.reason), /cancelled/);
     // Touches ONLY the cancelled anchor + the same-day flexible successor.
-    const touched = recovery.changes.map((c: any) => c.itemId).sort();
+    const touched = jsonRows(recovery.changes).map((c: any) => c.itemId).sort();
     assert.deepEqual(touched, [I1, I2].sort());
     // Fixed breakfast and tomorrow's item are preserved untouched.
     assert.ok(!touched.includes(I3));
     assert.ok(!touched.includes(I4));
     // Before/after reasoning present.
-    const cancelChange = recovery.changes.find((c: any) => c.itemId === I1);
-    assert.equal(cancelChange.before.status, "confirmed");
-    assert.equal(cancelChange.after.status, "cancelled");
+    const cancelChange = jsonRows(recovery.changes).find((c: any) => c.itemId === I1);
+    assert.ok(cancelChange);
+    assert.equal(jsonObject(cancelChange.before).status, "confirmed");
+    assert.equal(jsonObject(cancelChange.after).status, "cancelled");
   });
 
   it("dedupe: re-running the check skips existing pending proposals", async () => {
@@ -467,9 +469,9 @@ describe("Trip Autopilot", () => {
     _setTestClient(fakeClient, true);
 
     const r1 = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
-    assert.equal(r1.json.proposalsCreated.length, 1);
+    assert.equal(jsonRows(r1.json.proposalsCreated).length, 1);
     const r2 = await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
-    assert.equal(r2.json.proposalsCreated.length, 0);
+    assert.equal(jsonRows(r2.json.proposalsCreated).length, 0);
     assert.equal(r2.json.proposalsSkipped, 1);
     assert.equal((store.trip_autopilot_proposals ?? []).length, 1);
   });
@@ -484,7 +486,7 @@ describe("Trip Autopilot", () => {
 
     await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
     const list = await api("GET", `/trips/${TRIP_ID}/autopilot/proposals`);
-    const proposal = list.json.proposals[0];
+    const proposal = jsonRows(list.json.proposals)[0];
     assert.equal(proposal.status, "pending");
 
     const c = await api("POST", `/autopilot/proposals/${proposal.id}/confirm`, {});
@@ -507,15 +509,15 @@ describe("Trip Autopilot", () => {
 
     await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
     const list = await api("GET", `/trips/${TRIP_ID}/autopilot/proposals`);
-    const proposal = list.json.proposals[0];
+    const proposal = jsonRows(list.json.proposals)[0];
 
     // User re-types the gallery to fixed before confirming.
     store.trip_plan_items!.find((i) => i.id === I2)!.lock_type = "fixed";
 
     const c = await api("POST", `/autopilot/proposals/${proposal.id}/confirm`, {});
     assert.equal(c.json.applied, 0);
-    assert.equal(c.json.blocked.length, 1);
-    assert.match(c.json.blocked[0], /Fixed/);
+    assert.equal(jsonArray(c.json.blocked).length, 1);
+    assert.match(jsonString(jsonArray(c.json.blocked)[0]), /Fixed/);
     const gallery = store.trip_plan_items!.find((i) => i.id === I2)!;
     assert.equal(gallery.starts_at, at(11, 3), "fixed item untouched");
   });
@@ -529,7 +531,7 @@ describe("Trip Autopilot", () => {
 
     await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
     const list = await api("GET", `/trips/${TRIP_ID}/autopilot/proposals`);
-    const d = await api("POST", `/autopilot/proposals/${list.json.proposals[0].id}/decline`, {});
+    const d = await api("POST", `/autopilot/proposals/${jsonRows(list.json.proposals)[0].id}/decline`, {});
     assert.equal(d.json.status, "declined");
     const gallery = store.trip_plan_items!.find((i) => i.id === I2)!;
     assert.equal(gallery.starts_at, at(11, 3));
@@ -545,11 +547,11 @@ describe("Trip Autopilot", () => {
 
     const r = await api("GET", `/trips/${TRIP_ID}/heartbeat`);
     assert.equal(r.status, 200);
-    const hb = r.json.heartbeat;
+    const hb = jsonObject(r.json.heartbeat);
     assert.equal(hb.status, "healthy");
     assert.deepEqual(hb.itemCounts, { fixed: 1, flexible: 0, optional: 1, total: 2 });
     assert.equal(hb.pendingProposals, 0);
-    assert.equal(hb.nextItem.id, I1, "next upcoming item surfaced");
+    assert.equal(jsonObject(hb.nextItem).id, I1, "next upcoming item surfaced");
   });
 
   it("heartbeat: at_risk on a cancelled linked meetup (social change), with pending proposals counted", async () => {
@@ -562,9 +564,9 @@ describe("Trip Autopilot", () => {
 
     await api("POST", `/trips/${TRIP_ID}/autopilot/check`, {});
     const r = await api("GET", `/trips/${TRIP_ID}/heartbeat`);
-    const hb = r.json.heartbeat;
+    const hb = jsonObject(r.json.heartbeat);
     assert.equal(hb.status, "at_risk");
-    assert.ok(hb.issues.some((i: any) => i.type === "social_change" && /cancelled/.test(i.reason)));
+    assert.ok(jsonRows(hb.issues).some((i: any) => i.type === "social_change" && /cancelled/.test(i.reason)));
     assert.equal(hb.pendingProposals, 1);
   });
 
@@ -575,9 +577,9 @@ describe("Trip Autopilot", () => {
     _setTestClient(fakeClient, true);
 
     const r = await api("GET", `/trips/${TRIP_ID}/heartbeat`);
-    const hb = r.json.heartbeat;
+    const hb = jsonObject(r.json.heartbeat);
     assert.equal(hb.status, "attention");
-    assert.ok(hb.risks.some((x: any) => x.type === "weather"));
-    assert.ok(hb.issues.some((i: any) => i.type === "weather_clash" && /Beach picnic/.test(i.reason)));
+    assert.ok(jsonRows(hb.risks).some((x: any) => x.type === "weather"));
+    assert.ok(jsonRows(hb.issues).some((i: any) => i.type === "weather_clash" && /Beach picnic/.test(i.reason)));
   });
 });

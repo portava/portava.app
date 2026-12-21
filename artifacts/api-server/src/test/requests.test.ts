@@ -15,6 +15,7 @@
  *
  * Run: node --import tsx/esm --test src/test/requests.test.ts
  */
+import { jsonObject, jsonRows, jsonString } from "./helpers/jsonResponse.js";
 import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -226,7 +227,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function post(port: number, path: string, token?: string, body?: unknown) {
@@ -237,7 +238,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 const T1 = "2026-06-01T00:00:00Z";
@@ -277,7 +278,7 @@ describe("GET /api/me/requests", () => {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
       assert.ok(Array.isArray(r.body.items));
-      assert.equal(r.body.items.length, 0);
+      assert.equal(jsonRows(r.body.items).length, 0);
     } finally { await srv.close(); }
   });
 
@@ -288,12 +289,12 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items.length, 1);
-      const item = r.body.items[0];
+      assert.equal(jsonRows(r.body.items).length, 1);
+      const item = jsonRows(r.body.items)[0];
       assert.equal(item.type,      "friend_request");
       assert.equal(item.direction, "incoming");
       assert.equal(item.id,        FR_ID);
-      assert.equal(item.actor?.handle, "bob");
+      assert.equal(jsonObject(item.actor).handle, "bob");
     } finally { await srv.close(); }
   });
 
@@ -304,8 +305,8 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items[0].direction,    "outgoing");
-      assert.equal(r.body.items[0].actor?.handle, "bob");
+      assert.equal(jsonRows(r.body.items)[0].direction,    "outgoing");
+      assert.equal(jsonObject(jsonRows(r.body.items)[0].actor).handle, "bob");
     } finally { await srv.close(); }
   });
 
@@ -316,8 +317,8 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items[0].type,      "circle_invite");
-      assert.equal(r.body.items[0].direction, "incoming");
+      assert.equal(jsonRows(r.body.items)[0].type,      "circle_invite");
+      assert.equal(jsonRows(r.body.items)[0].direction, "incoming");
     } finally { await srv.close(); }
   });
 
@@ -330,11 +331,11 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      const item = r.body.items[0];
+      const item = jsonRows(r.body.items)[0];
       assert.equal(item.type,             "trip_invite");
       assert.equal(item.direction,        "incoming");
       assert.equal(item.targetName,       "Bali Adventure");
-      assert.equal(item.actor?.handle,    "bob");
+      assert.equal(jsonObject(item.actor).handle,    "bob");
     } finally { await srv.close(); }
   });
 
@@ -345,8 +346,8 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items.length, 1);
-      assert.equal(r.body.items[0].status, "accepted");
+      assert.equal(jsonRows(r.body.items).length, 1);
+      assert.equal(jsonRows(r.body.items)[0].status, "accepted");
     } finally { await srv.close(); }
   });
 
@@ -359,13 +360,13 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items.length, 1);
-      const item = r.body.items[0];
+      assert.equal(jsonRows(r.body.items).length, 1);
+      const item = jsonRows(r.body.items)[0];
       assert.equal(item.type,          "trip_invite");
       assert.equal(item.direction,     "outgoing");
       assert.equal(item.targetName,    "Tokyo Run");
-      assert.equal(item.actor?.handle, "bob");
-      assert.ok(item.id.includes(TRIP_ID), "compound id includes tripId");
+      assert.equal(jsonObject(item.actor).handle, "bob");
+      assert.ok(jsonString(item.id).includes(TRIP_ID), "compound id includes tripId");
     } finally { await srv.close(); }
   });
 
@@ -377,9 +378,9 @@ describe("GET /api/me/requests", () => {
     try {
       const r = await get(srv.port, "/api/me/requests", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.items.length, 2);
-      assert.equal(r.body.items[0].type, "circle_invite",  "newer circle invite comes first");
-      assert.equal(r.body.items[1].type, "friend_request", "older friend request comes second");
+      assert.equal(jsonRows(r.body.items).length, 2);
+      assert.equal(jsonRows(r.body.items)[0].type, "circle_invite",  "newer circle invite comes first");
+      assert.equal(jsonRows(r.body.items)[1].type, "friend_request", "older friend request comes second");
     } finally { await srv.close(); }
   });
 });

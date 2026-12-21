@@ -12,6 +12,7 @@
  * - DELETE /api/reviews/:id: author can retract (state → hidden), admin removes (state → removed)
  * - POST /api/reviews/:id/report: 404 when review is hidden or removed
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -227,7 +228,7 @@ function authHeader(token: string) {
 
 async function fetchGet(url: string, path: string, token: string) {
   const res = await fetch(`${url}${path}`, { headers: authHeader(token) });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchPost(url: string, path: string, token: string, body: unknown) {
@@ -236,7 +237,7 @@ async function fetchPost(url: string, path: string, token: string, body: unknown
     headers: authHeader(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchDelete(url: string, path: string, token: string) {
@@ -244,7 +245,7 @@ async function fetchDelete(url: string, path: string, token: string) {
     method: "DELETE",
     headers: authHeader(token),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchPatch(url: string, path: string, token: string, body: unknown) {
@@ -253,7 +254,7 @@ async function fetchPatch(url: string, path: string, token: string, body: unknow
     headers: authHeader(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Shared fixture: a completed trip with REVIEWER_ID as a member ─────────────
@@ -583,7 +584,7 @@ describe("GET /api/trips/:id/reviews", () => {
     server = await startServer({ ...completedTripTables(reviews) });
     const { status, body } = await fetchGet(server.url, `/api/trips/${TRIP_ID}/reviews`, "reviewer-token");
     assert.equal(status, 200);
-    assert.equal(body.reviews.length, 2, "removed review should be excluded");
+    assert.equal(jsonRows(body.reviews).length, 2, "removed review should be excluded");
     assert.equal(body.total, 2);
     assert.equal(body.avgRating, 4.0);
     assert.equal(body.page, 1);
@@ -830,8 +831,8 @@ describe("avgRating lifecycle — create then refetch", () => {
     assert.equal(status, 200);
     assert.equal(body.total, 1);
     assert.equal(body.avgRating, 4.0, "avgRating should equal the single submitted rating");
-    assert.equal(body.reviews.length, 1);
-    assert.equal(body.reviews[0].rating, 4);
+    assert.equal(jsonRows(body.reviews).length, 1);
+    assert.equal(jsonRows(body.reviews)[0].rating, 4);
   });
 
   it("avgRating is the rounded mean after a second review is added", async () => {
@@ -921,7 +922,7 @@ describe("avgRating lifecycle — create then refetch", () => {
     assert.equal(status, 200);
     assert.equal(body.total, 1, "only the published review should count");
     assert.equal(body.avgRating, 5.0, "avgRating should only reflect published reviews");
-    assert.equal(body.reviews.length, 1, "only one review should be returned");
+    assert.equal(jsonRows(body.reviews).length, 1, "only one review should be returned");
   });
 });
 

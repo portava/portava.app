@@ -19,6 +19,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripMembers.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -178,7 +179,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     method: "POST", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function del(port: number, path: string, token?: string) {
