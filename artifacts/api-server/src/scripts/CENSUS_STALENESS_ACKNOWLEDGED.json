@@ -150,7 +150,7 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. P3, P11, P18\u201319, P68, P70, P77, P83, P87, P143\u2013150 and P168. Home, shared context, stamps and planning retain their entry points. Context is checked again before handoff, previews expire on scope changes and telemetry keeps its event vocabulary. Those restrictions cannot supply the missing source link for the People view. The dormant and live cases remain distinct.",
       "reviewedBlobs": {
         "travel-buddy-standalone/app/passport/shared-context.tsx": "ee6f437c069be48f8d2b712627d5670b8ef83c8e",
-        "travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx": "56df50bfb577ded1dd71388fd40a56876118b183",
+        "travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx": "cfec6e8d1dfb4b44b50b7d3d9bb370bb65833adf",
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "1c81e0c3f1e1c48ec962716679f73dca0d120510",
         "travel-buddy-standalone/src/features/passport/SharedContextScreen.tsx": "0091091caccb51603842ab2a3aa2ede8cb547c5b",
         "travel-buddy-standalone/src/features/passport/installPassportTelemetry.ts": "40d6e16da5e3a72c1a2a24eaf576578f44821f84",
@@ -201,7 +201,8 @@
       "review20261221ApiTypes": "DiscoveryPlace now declares the optional vote and rating fields already returned by the existing aggregate query. No query, filter, authorization or ranking logic changed.",
       "review20261221MemoryPreview": "Passport previews show the selected projection row in place. No secondary lookup uses the unrelated memories table. The existing viewer lists and action gates remain in place.",
       "review20261221Plans": "Connect remains gated on can_make_plan and uses the projected identity to select an eligible messaging result. The traveler must still confirm the recipient.",
-      "review20261221Controls": "Passport document tabs and stamp filtering report their current selections. The same handlers select the tab and apply the filter."
+      "review20261221Controls": "Passport document tabs and stamp filtering report their current selections. The same handlers select the tab and apply the filter.",
+      "review20261221Aspect": "The Passport preview still renders a square photo using the shared aspect.square token. Selection and visibility are unchanged."
     },
     {
       "census": "census-discovery.md",

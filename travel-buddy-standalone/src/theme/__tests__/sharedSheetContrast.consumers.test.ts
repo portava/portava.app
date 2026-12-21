@@ -696,7 +696,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       // Save's white label on its own fill. `disabled={saving}` swaps the label for a spinner, so the label is never dimmed.
       pair(tp, 'transport.save.label', '#FFFFFF', '#FFFFFF', 'sheetSignalStrong', 'text', [...raised(tp, tpCard),
         [tp, 'save: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'],
-        [tp, '<Pressable onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">'],
+        [tp, 'onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">'],
         [tp, "buttonTextOn: { color: '#fff' },"], [tp, '<Text style={[s.buttonText, s.buttonTextOn]}>Save transport rules</Text>']], { wasOn: 'sheetSignal' }),
     ]),
     card(sdf, /<(StageBoundsFields|CommitmentDetailsFields)\b/, [tsc], [

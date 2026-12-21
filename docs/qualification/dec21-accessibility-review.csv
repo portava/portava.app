@@ -1,0 +1,117 @@
+classification,file,line,component,review
+device-only,app/hashtag/[slug].tsx,74,PostRow,wrapper-not-focusable
+device-only,app/messages/[id].tsx,629,MeetupCard,wrapper-not-focusable
+device-only,app/messages/[id].tsx,879,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,887,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,897,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,919,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,933,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,942,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,951,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,982,MessageBubble,wrapper-not-focusable
+device-only,app/messages/[id].tsx,1043,MessageBubble,wrapper-not-focusable
+device-only,app/passport/[username].tsx,457,PassportDocumentScreenInner,wrapper-not-focusable
+device-only,app/passport/[username].tsx,649,PassportDocumentScreenInner,wrapper-not-focusable
+device-only,app/pending-posts.tsx,74,PendingPostCard,wrapper-not-focusable
+device-only,app/post/[id].tsx,466,PostDetailContent,wrapper-not-focusable
+device-only,app/profile/edit/location.tsx,157,OptionSheet,wrapper-not-focusable
+device-only,app/profile/edit/notifications.tsx,79,QuietTimePicker,wrapper-not-focusable
+device-only,app/stamps.tsx,204,StampList,wrapper-not-focusable
+device-only,src/components/AvailabilityGrid.tsx,118,DaySummaryModal,wrapper-not-focusable
+potential,src/components/AvailabilityGrid.tsx,264,AvailabilityGrid,state-visual-only
+device-only,src/components/CommentsSheet.tsx,545,CommentItem,wrapper-not-focusable
+device-only,src/components/CommentsSheet.tsx,864,CommentsSectionContent,wrapper-not-focusable
+device-only,src/components/CommentsSheet.tsx,1341,CommentsSheetContent,wrapper-not-focusable
+device-only,src/components/CommentsSheet.tsx,1351,CommentsSheetContent,wrapper-not-focusable
+device-only,src/components/CompassTelegraphTray.tsx,210,CardRow,wrapper-not-focusable
+device-only,src/components/ConciergeCommandBar.tsx,309,ConfirmationSheet,wrapper-not-focusable
+device-only,src/components/DatePickerField.tsx,85,DatePickerField,native-picker-name
+device-only,src/components/DatePickerField.tsx,105,DatePickerField,native-picker-name
+device-only,src/components/DateTimePickerField.tsx,94,DatePickerField,native-picker-name
+device-only,src/components/EngagementUserListSheet.tsx,108,LikerRow,wrapper-not-focusable
+device-only,src/components/EventDiscoveryCard.tsx,127,EventDiscoveryCard,wrapper-not-focusable
+potential,src/components/FollowingHighlightsStrip.tsx,136,FollowingHighlightsStrip,state-visual-only
+device-only,src/components/GroupChatScreen.tsx,371,GroupMessageBubble,wrapper-not-focusable
+device-only,src/components/HighlightComposer.tsx,261,HighlightDraft,wrapper-not-focusable
+potential,src/components/HighlightComposer.tsx,349,HighlightDraft,state-visual-only
+potential,src/components/HighlightRing.tsx,108,HighlightRing,swallowed-by-wrapper | wrapper-not-focusable | swallowed by src/components/FollowingHighlightsStrip.tsx:136 | swallowed by src/components/telegraph/TelegraphPrimitives.tsx:95 | swallowed by src/components/MapTab.tsx:57 | swallowed by src/components/TripPage.tsx:635 | swallowed by src/components/StoriesStrip.tsx:65 | swallowed by src/components/StoriesStrip.tsx:93
+device-only,src/components/HighlightViewer.tsx,629,HighlightViewer,long-press-not-announced
+device-only,src/components/HighlightViewer.tsx,688,HighlightViewer,long-press-not-announced
+device-only,src/components/HighlightViewersSheet.tsx,53,HighlightViewersSheet,wrapper-not-focusable
+device-only,src/components/LivePulseCard.tsx,380,LivePulseCard,wrapper-not-focusable
+unresolved,src/components/LivePulseCard.tsx,446,LivePulseCard,accessibilityState could not be read
+device-only,src/components/LocationPermissionPrompt.tsx,34,LocationPermissionPrompt,wrapper-not-focusable
+device-only,src/components/MemoriesTab.tsx,523,MemoryCard,wrapper-not-focusable
+unresolved,src/components/MentionInput.tsx,279,MentionInput,input-placeholder-only | role arrives through a spread
+potential,src/components/PlaceQuickActions.tsx,79,PlaceQuickActions,state-visual-only
+potential,src/components/PlaceQuickActions.tsx,93,PlaceQuickActions,state-visual-only
+potential,src/components/PlaceQuickActions.tsx,111,PlaceQuickActions,state-visual-only
+potential,src/components/PostcardComposer.tsx,644,PostcardComposerContent,gesture-without-equivalent
+device-only,src/components/ProfilePreviewCard.tsx,55,Preview,wrapper-not-focusable
+device-only,src/components/PulseCreate.tsx,1002,PostDraft,native-picker-name
+device-only,src/components/PulseFits.tsx,79,FitsCard,wrapper-not-focusable
+device-only,src/components/ReviewsSection.tsx,67,ReviewCard,wrapper-not-focusable
+potential,src/components/RichText.tsx,186,RichText,disabled-not-exposed | long-press-not-announced
+potential,src/components/RichText.tsx,204,RichText,disabled-not-exposed | long-press-not-announced
+device-only,src/components/StoryViewer.tsx,493,StorySession,wrapper-not-focusable
+device-only,src/components/StoryViewer.tsx,606,StorySession,wrapper-not-focusable
+device-only,src/components/TelegraphFeedbackMenu.tsx,66,TelegraphFeedbackMenu,wrapper-not-focusable
+unresolved,src/components/TelegraphRecommendationCard.tsx,150,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read
+unresolved,src/components/TelegraphRecommendationCard.tsx,202,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read
+unresolved,src/components/TelegraphRecommendationCard.tsx,212,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read
+unresolved,src/components/TelegraphRecommendationCard.tsx,222,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read
+unresolved,src/components/TelegraphRecommendationCard.tsx,232,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read
+device-only,src/components/ThreadPickerSheet.tsx,54,ThreadPickerSheet,wrapper-not-focusable
+device-only,src/components/TripAvailabilitySection.tsx,89,CellEditSheet,wrapper-not-focusable
+unresolved,src/components/TripPage.tsx,1024,TripPostsSection,missing-role | too deep
+potential,src/components/TripsTab.tsx,210,TripsTab,state-visual-only
+device-only,src/components/calls/EventRoomScreen.tsx,123,EventRoomScreen,long-press-not-announced
+device-only,src/components/cards/EventCard.tsx,104,EventCard,wrapper-not-focusable
+device-only,src/components/cards/EventCard.tsx,112,EventCard,wrapper-not-focusable
+device-only,src/components/cards/MediaCard.tsx,63,MediaCard,long-press-not-announced
+potential,src/components/cards/NotificationCard.tsx,71,NotificationCard,sometimes-unnamed
+device-only,src/components/compass/CompassFeedbackMenu.tsx,252,CompassFeedbackMenu,wrapper-not-focusable
+device-only,src/components/compass/CompassPicksSection.tsx,322,CompassPickCard,wrapper-not-focusable
+device-only,src/components/compass/CompassTravelerRow.tsx,247,TravelerCard,wrapper-not-focusable
+device-only,src/components/compass/CompassWhySheet.tsx,46,CompassWhySheet,wrapper-not-focusable
+potential,src/components/create/CreateHubSheet.tsx,245,EntryRow,state-visual-only
+unresolved,src/components/discovery/DiscoveryMapView.tsx,584,DiscoveryMapView,<Map> could not be traced to a component
+device-only,src/components/discovery/DiscoveryMapView.tsx,628,DiscoveryMapView,long-press-not-announced
+device-only,src/components/discovery/DiscoveryMapView.tsx,726,DiscoveryMapView,long-press-not-announced
+device-only,src/components/discovery/PlaceCard.tsx,270,PlaceCard,wrapper-not-focusable
+potential,src/components/discovery/PlaceDetailSheet.tsx,266,PlaceDetailSheet,gesture-without-equivalent
+device-only,src/components/interaction/BlockUserConfirmSheet.tsx,17,BlockUserConfirmSheet,wrapper-not-focusable
+device-only,src/components/interaction/MuteUserSheet.tsx,18,MuteUserSheet,wrapper-not-focusable
+device-only,src/components/interaction/ReportUserSheet.tsx,35,ReportForm,wrapper-not-focusable
+device-only,src/components/interaction/RestrictUserSheet.tsx,18,RestrictUserSheet,wrapper-not-focusable
+potential,src/components/interaction/UserIdentityLink.tsx,125,UserIdentityLink,sometimes-unnamed
+device-only,src/components/interaction/UserOverflowMenu.tsx,128,UserMenuForTarget,wrapper-not-focusable
+unresolved,src/components/itinerary/TimelineView.tsx,139,PlanItemCard,the gesture handlers arrive through a spread
+potential,src/components/itinerary/TimelineView.tsx,144,PlanItemCard,state-visual-only
+device-only,src/components/itinerary/TimelineView.tsx,209,PlanItemCard,wrapper-not-focusable
+potential,src/components/media/MediaQuickCreateSheet.tsx,207,EntryRow,state-visual-only
+potential,src/components/media/WatchFeedList.tsx,391,CellWrapper,gesture-without-equivalent
+potential,src/components/media/WatchFeedList.tsx,422,CellWrapper,gesture-without-equivalent
+device-only,src/components/media/WatchItemOverlay.tsx,124,ActionBtn,long-press-not-announced
+unresolved,src/components/passport/PassportIdentityCard.tsx,223,StatTicket,missing-role | Icon is taken to be an icon | value arrives through a spread
+unresolved,src/components/passport/PassportSectionControls.tsx,58,PassportSectionControls,the gesture handlers arrive through a spread
+potential,src/components/primitives.tsx,129,TravelEmptyState,sometimes-unnamed
+device-only,src/components/search/SearchResultCard.tsx,360,SearchResultCard,wrapper-not-focusable
+device-only,src/components/selectors/GlobalCalendarPicker.tsx,232,GlobalCalendarPicker,wrapper-not-focusable
+potential,src/components/selectors/GlobalPlacePicker.tsx,808,GlobalPlacePicker,state-visual-only
+device-only,src/components/selectors/GlobalTimePicker.tsx,201,GlobalTimePicker,native-picker-name
+unresolved,src/components/settings/SettingsUI.tsx,209,SettingsRow,accessibilityState could not be read
+unresolved,src/components/settings/SettingsUI.tsx,362,TextField,input-placeholder-only | role arrives through a spread
+device-only,src/components/stamps/StampDetailModal.tsx,108,StampDetailModal,wrapper-not-focusable
+potential,src/components/ui/DisplayMediaImage.tsx,336,ScopedMediaImage,swallowed-by-wrapper | swallowed by src/components/FollowingHighlightsStrip.tsx:136 | swallowed by src/features/memories/social/ProfileMemoryAlbums.tsx:102 | swallowed by src/components/passport/PassportHighlightsStrip.tsx:56 | swallowed by app/memory/location.tsx:39 | swallowed by src/features/memories/TripMemorySection.tsx:106 | swallowed by src/components/MemoriesStrip.tsx:56 | swallowed by src/components/PostReferenceCard.tsx:97 | swallowed by src/components/discovery/DiscoveryEventPostCard.tsx:58 | swallowed by src/components/media/GridTile.tsx:107 | swallowed by src/features/telegraph/sharing/SharedMessageMedia.tsx:65 | swallowed by src/features/telegraph/sharing/PortavaObjectMessage.tsx:87 | swallowed by src/components/search/SearchSuggestionsPanel.tsx:148 | swallowed by src/components/TripPage.tsx:1024
+potential,src/components/ui/FullscreenPhoto.tsx,79,PhotoForViewer,swallowed-by-wrapper | swallowed by src/components/MemoriesTab.tsx:469 | swallowed by src/features/wall/components/objects/VideoWallItem.tsx:114 | swallowed by src/features/wall/components/objects/PostcardWallItem.tsx:33
+potential,src/components/ui/FullscreenPhoto.tsx,86,PhotoForViewer,gesture-without-equivalent
+potential,src/components/ui/MediaAttachmentTray.tsx,405,DraggableMediaCard,gesture-without-equivalent
+potential,src/components/ui/VideoThumbnail.tsx,70,VideoThumbnail,swallowed-by-wrapper | conditional spread | role arrives through a spread | swallowed by src/components/MemoriesTab.tsx:460 | swallowed by src/components/TripsTab.tsx:210
+potential,src/features/media/components/HiddenGemCard.tsx,48,HiddenGemCard,state-visual-only
+unresolved,src/features/media/components/MediaActionRail.tsx,414,ActiveMediaActionRail,accessibilityState could not be read
+potential,src/features/placeRecaps/PlaceRecapsSection.tsx,61,PlaceRecapsSection,state-visual-only
+potential,src/features/telegraph/coordination/CoordinationPanel.tsx,492,CoordinationPanel,state-visual-only
+potential,src/features/telegraph/messageActions/MessageReportSheet.tsx,83,MessageReportSheet,sometimes-unnamed
+potential,src/features/telegraph/safety/SafetyModeBar.tsx,216,Chip,state-visual-only
+unresolved,src/platform/input-assistance/components/SmartInput.tsx,452,SmartInput,role arrives through a spread

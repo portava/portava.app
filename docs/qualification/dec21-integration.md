@@ -218,6 +218,12 @@ The [previous mobile job](https://github.com/portava/portava.app/actions/runs/50
 
 These test groups overlap. Both packages passed source and test type checks. Physical sign-in, reset links, native modal dismissal and cross-account delivery still require device evidence. This batch changes no migrations or release holds.
 
+## Accessibility and navigation through `a2d0fe786`
+
+The mobile changes cover modal dismissal before navigation, separate actions on cards, loading and selection announcements, transport rules, media reordering and playback controls. The related Jest run at `baa571c46` passed 4,801 tests in 581 suites. Subsequent overlapping runs passed 322 tests in 45 suites and 264 tests in 21 suites. Both mobile TypeScript checks reported zero diagnostics. The two failing transport contrast assertions shared a stale source fragment. All 13 contrast tests passed after updating the fragment to match the labeled Save button.
+
+The offline scan classified 3,807 controls. The [review queue](dec21-accessibility-review.csv) contains 31 potential findings, 16 unresolved controls and 69 device checks. Confirm focus order, names, gesture alternatives and state announcements on both mobile platforms. The scan separately classified 1,048 minor items. Four original finding groups were marked fixed and 13 changed enough to require fresh review. This scan cannot establish native accessibility sign-off.
+
 ## Work remaining at this checkpoint
 
 Each of the 57 open [roadmap](codex-completion-roadmap.md) items appears once below by its next verification step. Some require several steps. Line numbers refer to the December 21 checklist.
