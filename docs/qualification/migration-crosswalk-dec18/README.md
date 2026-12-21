@@ -445,7 +445,7 @@ These answers come from Finance migration 4394, which needs 4392 and 4393. The [
 
 Still to do, without a decision:
 
-1. Replay 4392 to 4394 on every mixed order. Include a payout that carries 4082's clock and is then settled. No test does that yet. From the code it should work, because settling changes none of the values that 4082 fixes.
+1. Replay 4392 to 4394 on every mixed order. Verify the two migration orders in the [single payout suite](../../../artifacts/api-server/src/test/db/rabSinglePayoutPath.db.test.ts). The cases check an actual 4082 claim and a backfilled clock, both waiting periods, one recorded decision and an unchanged dispatch time on replay.
 2. Make release keep a dispute that it cannot read in full (N3). A lost dispute without a usable amount, and either appeal status, is marked as handled and not recorded. The owner already lets Finance settle unclear dispute reports by hand, so the payment should wait for Finance.
 3. Carry over PR 827's check that a dispute belongs to the payment's own account (F27). Release's `payouts.ts` already checks the Finance hold when it plans and again before it sends, so F28 closes with release's worker. Proposal E stays optional.
 4. Before release's refund worker first runs on a database that PR 827's server used, list every refund that is still `requested` without a `refund_ref`, and compare each with the provider (N2). 4392 can settle one once somebody has found it.

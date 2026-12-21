@@ -1646,6 +1646,32 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     assert.match(await refusedWith(o.w.db.query("SELECT public.rab_enable_payouts('database owner','Too soon')")), new RegExp(`^RB409 Payouts stay off: nobody has settled ${open.length} of the records`));
     assert.match(await refusedWith(o.w.db.query(ROLLBACK)), /may have been sent/);
     await o.w.db.query("ROLLBACK");
+
+    // A real 4082 claim in the first order, a backfilled 4082 clock in the second.
+    // A complete provider search found no transfer. Only the release wait moves.
+    const id = sentBy827 ?? o.planned;
+    const original = await o.at(id);
+    assert.ok(original["clock"]);
+    const reconcile = () => o.w.one<Json>(`
+      SELECT public.rab_reconcile_payout($2,p.id,$3,p.updated_at,
+        jsonb_build_object('provider','stripe','account','acct_older','payoutId',p.id,'livemode',p.livemode,
+          'since','2026-01-01T00:00:00Z','checkedAt',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'complete',true,'requestIds',jsonb_build_array('req_fixture'),'matches','[]'::jsonb,'unlabelled','[]'::jsonb),
+        NULL)
+      FROM public.rent_buddy_monthly_payouts p WHERE p.id=$1`, [id, o.w.id.admin, WHY]);
+    assert.equal((await reconcile())["refused"], "too_early");
+    const ageMark = (minutes: number) => o.w.db.query(
+      "UPDATE public.rent_buddy_monthly_payouts SET updated_at=now()-make_interval(mins=>$2) WHERE id=$1", [id, minutes]);
+    await ageMark(23 * 60 + 30);
+    assert.equal((await reconcile())["why"], "window_open");
+    await ageMark(25 * 60);
+    const answer = await reconcile();
+    assert.deepEqual([answer["outcome"], answer["state"], answer["replayed"]], ["not_sent", "canceled", false]);
+    const twice = await reconcile();
+    assert.deepEqual([twice["replayed"], twice["reconciliationId"]], [true, answer["reconciliationId"]]);
+    assert.equal((await o.at(id))["clock"], original["clock"]);
+    assert.deepEqual(await o.w.all("SELECT previous->>'firstDispatchAttemptedAt' AS clock FROM public.rab_payout_reconciliations WHERE payout_id=$1", [id]),
+      [{ clock: original["clock"] }]);
   }
 
   it("4082 first: what it claimed is marked, also for a Buddy who owes, and its server can send nothing more", async () => {
