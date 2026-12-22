@@ -256,6 +256,13 @@ describe("the existing required SQL job registers its actual file discovery with
     const f = await fixture();
     const actual = f.requiredLocalDatabaseTestFiles(f.scripts, f.workflow, f.runner, f.files);
     assert.deepEqual([...actual].sort(), f.files.sort());
+    // These four transactions require the migrated PostgreSQL job. Running them
+    // again in the API-only job would skip all four without a database.
+    for (const name of ["bookingReferralProvenance", "creatorBookingRates", "localExpertRecognition", "trailRetentionBoundaries"]) {
+      const path = "src/test/db/" + name + ".db.test.ts";
+      assert.ok(actual.has(path), path);
+      assert.ok(!f.scripts.test!.split(/\s+/).includes(path), path);
+    }
     for (const name of ["mediaAssetRetry", "memoryCaptureUpload", "mediaAssetRetirement"]) assert.ok(actual.has(`src/test/db/${name}.db.test.ts`));
   });
   for (const [label, change] of [
