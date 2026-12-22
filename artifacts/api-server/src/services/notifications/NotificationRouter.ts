@@ -801,12 +801,12 @@ export class NotificationRouter {
    * stored, so that a worker looks at the notice again; without one only a log line would remain. Best effort.
    */
   private async claimAgain(queue: PushRetryQueue, notification: NotificationRow): Promise<void> {
-    try {
-      await queue.startEarlyClaim({
-        notificationId: notification.id, userId: notification.userId, title: notification.title, body: notification.body, eventType: notification.eventType,
-        category: notification.category, priority: notification.priority, actionUrl: notification.actionUrl, eventAt: noticeEventAt(notification), noticeStored: true,
-      });
-    } catch (err) { logger.error({ err, notificationId: notification.id }, 'NotificationRouter: a lost safety push claim could not be replaced; nothing holds this push'); }
+    // startEarlyClaim answers null when the claim could not be stored; it does not throw.
+    const again = await queue.startEarlyClaim({
+      notificationId: notification.id, userId: notification.userId, title: notification.title, body: notification.body, eventType: notification.eventType,
+      category: notification.category, priority: notification.priority, actionUrl: notification.actionUrl, eventAt: noticeEventAt(notification), noticeStored: true,
+    }).catch(() => null);
+    if (!again) logger.error({ notificationId: notification.id }, 'NotificationRouter: a lost safety push claim could not be replaced; nothing holds this push');
   }
 
   private async logAttempt(

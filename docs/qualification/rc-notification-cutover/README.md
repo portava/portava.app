@@ -706,11 +706,11 @@ it can: repeated, never lost.
   - N28: when that dispatch cannot read what became of its lost claim or of
     the notice, it stores a fresh early claim before it gives up, so that a
     worker looks again.
-  - N30, first half: a worker that carries out a started handoff asks the
-    audience again with the handoff's context. NOT done, second half: a
-    producer that leaves the push to a worker still removes the handoff, so
-    that worker has no context. Keeping the handoff changes what K8.2, K8.3
-    and K8.6 expect and needs a hosted run.
+  - N30: a worker that carries out a started handoff asks the audience
+    again with the handoff's context. LIMIT, left as it is: a worker's own
+    check has no context, so a restricted account or a block of a sender who
+    is not the actor is asked only by a dispatch, not by a worker that takes
+    over a push whose handoff is already removed.
   - N31: the privacy guard marks a block that comes from a failed read of
     the trip membership as `unreadable`, as for the Ghost Mode setting.
   - N32: a refusal whose insert got no answer is read once more before it
@@ -719,7 +719,31 @@ it can: repeated, never lost.
     under a claim must leave its record; if it cannot, the claim is kept for
     a worker. NOT covered: "no push tokens" and "too old", which carry the
     loss record's metadata.
-  - RH7: not done.
+  - N28, a second push: the fresh claim is an early claim. A worker that
+    takes it reads the notice's other claims and its recorded outcome
+    first (pushRetryQueue.ts, the early-claim branch of the worker): a
+    started claim or a recorded outcome removes it (`OTHER_DISPATCH_HAS_IT`),
+    another early claim makes it wait or removes it as spare (the K7 rule,
+    `SPARE_CLAIM`); it sends only when nothing else holds the push. Read,
+    not run on a database.
+  - RH7, attempt text: the final write of a delivery attempt is repeated
+    once when it fails. LIMIT: when it fails twice, or when the final write
+    of the queue row is not confirmed, the attempt keeps its interim text
+    ("...; queued for retry") although the row is final; only the pass for
+    owed alarms corrects it. The outcome readers go by the queue row, so
+    this affects the history shown, not a later send.
+  - RH7, drain count, STILL OPEN and not mine to close: `notificationBacklog`
+    counts failed rows of `push_retry_queue` by `payload->>alarmOwed` and
+    failed push rows of `notification_delivery_attempts` by
+    `metadata->>alarmOwed`. No index covers either (the queue's partial
+    indexes cover queued and processing only), so both read every failed
+    row. A count that times out makes the backlog unreadable, and the loop
+    then never reports empty: a drain cannot end. It needs two partial
+    indexes, which is a migration and so Codex's to number.
+  - Tests through `route()` with one stand-in
+    (`notificationDispatchRefusal.test.ts`): N17 rest (left conversation,
+    audience), N28, N29, N33 at its four sites. "Muted" applies to ordinary
+    conversation notices only and is not reached by a safety push.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see

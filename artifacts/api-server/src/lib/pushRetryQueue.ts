@@ -1878,14 +1878,20 @@ export class PushRetryQueue {
       if (error) logger.warn({ err: error, queueId }, "push retry: could not record the attempt of a first dispatch that died");
     }
     if (deliveryAttemptId) {
-      const { error } = await this.db
-        .from("notification_delivery_attempts")
-        .update({
-          status:        attemptStatus,
-          error_message: errorMessage ?? null,
-          metadata:      { retryAttempts: attemptCount, ...evidence },
-        })
-        .eq("id", deliveryAttemptId);
+      // RH7: the queue row is final from here on and no later pass comes back to it, so an attempt whose update fails
+      // kept its interim text ("...; queued for retry") for good. The write is safe to repeat and is made once more.
+      const write = async () => {
+        try {
+          return (await this.db.from("notification_delivery_attempts")
+            .update({
+              status:        attemptStatus,
+              error_message: errorMessage ?? null,
+              metadata:      { retryAttempts: attemptCount, ...evidence },
+            })
+            .eq("id", deliveryAttemptId)).error;
+        } catch (err) { return err; }
+      };
+      const error = await write() && await write();
 
       if (error) {
         logger.warn(

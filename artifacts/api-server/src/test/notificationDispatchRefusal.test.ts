@@ -7,7 +7,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
-import { REFUSED_AUDIENCE } from "../lib/pushRetryQueue.js";
+import { REFUSED_AUDIENCE, _setTestRetryAudience } from "../lib/pushRetryQueue.js";
+import { LEFT_CONVERSATION, THREAD_SAFETY_SOURCE } from "../lib/pushRetrySafety.js";
+import { _setTestFetch } from "../lib/push.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
 const USER = "00000000-0000-4000-8000-000000000001", SENDER = "00000000-0000-4000-8000-000000000002", NOTICE = "00000000-0000-4000-8000-0000000000aa";
@@ -181,4 +183,142 @@ describe("follow-ups to the review of ec99d466e", () => {
     const invited = await new NotificationPrivacyGuard(fake({ rowsOf: { trip_members: [{ role: "invited" }] } }).db).sanitise("t", "b", { ...ctx, category: "plans", eventType: "plan.item_added" });
     assert.deepEqual([invited.blocked, invited.blockReason, invited.unreadable], [true, "pending_member", undefined]);
   });
+});
+
+/**
+ * A stand-in for everything NotificationRouter.route() reads and writes on the way to a push. Tables answer from
+ * `rows` (a function gets the filters as text); the claim q-1 is held unless `claim: "gone"`; the provider is counted.
+ */
+function world(opts: {
+  rows?: Record<string, Row[] | Row | null | ((filters: string) => Row[] | Row | null)>;
+  claim?: "held" | "gone"; fail?: Array<"attempt-insert" | "claim-read" | "notice-read" | "claim-insert">;
+} = {}) {
+  const log: string[] = []; const attempts: Row[] = []; const newClaims: Row[] = []; const seen = { pushes: 0, claimEnded: false };
+  const failed = (what: NonNullable<typeof opts.fail>[number]) => opts.fail?.includes(what) === true;
+  const no = { data: null, error: { message: "unreadable", code: "XX000" } };
+  const from = (table: string) => {
+    let verb = "select"; let row: Row | null = null; const filters: string[] = [];
+    const answer = (): { data: unknown; error: unknown; count?: number } => {
+      const where = filters.join(",");
+      log.push(`${verb} ${table} ${where}`);
+      if (table === "notification_delivery_attempts" && verb === "insert") {
+        if (failed("attempt-insert")) return no;
+        attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null };
+      }
+      if (table === "push_retry_queue") {
+        if (verb === "insert") { if (failed("claim-insert")) return no; newClaims.push(row ?? {}); return { data: [{ id: `q-new-${newClaims.length}` }], error: null }; }
+        if (verb === "delete") { if (where.includes("eq(id:q-1)")) seen.claimEnded = true; return { data: [], error: null }; }
+        if (verb === "update") return { data: where.includes("eq(id:q-1)") && opts.claim === "gone" ? [] : [{ id: "q-1" }], error: null };
+        if (failed("claim-read")) return no;
+        return { data: [], error: null };
+      }
+      if (table === "notifications" && verb === "select" && where.includes("eq(id:") && failed("notice-read")) return no;
+      const r = opts.rows?.[table]; const got = typeof r === "function" ? r(where) : r;
+      return { data: got === undefined ? [] : got, error: null, count: 0 };
+    };
+    const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
+      if (key === "then") return (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, bad);
+      if (key === "maybeSingle" || key === "single") return () => { const a = answer(); return Promise.resolve({ ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }); };
+      if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; row = p ?? null; return chain; };
+      return (...args: unknown[]) => { if (key !== "select") filters.push(`${key}(${args.map(String).join(":")})`); return chain; };
+    } });
+    return chain;
+  };
+  _setTestFetch((async (_url: unknown, init: { body: string }) => {
+    seen.pushes++;
+    return { ok: true, status: 200, json: async () => ({ data: (JSON.parse(init.body) as unknown[]).map(() => ({ status: "ok", id: "t-1" })) }) };
+  }) as unknown as typeof fetch);
+  const db = { from, rpc: () => Promise.resolve({ data: null, error: null }) } as unknown as SupabaseClient;
+  return { db, log, attempts, newClaims, seen };
+}
+const DEVICE = { notification_devices: [{ push_token: "ExponentPushToken[router-stand-in]" }] };
+const flags = (compassBlock: boolean) => (where: string): Row => ({ enabled: where.includes("push_notifications_enabled") ? true : compassBlock });
+const stored = (id = NOTICE, extra: Row = {}): Row => ({
+  id, user_id: USER, actor_id: null, category: "safe_return", event_type: "safe_return.missed", source_type: "safe_return_session", source_id: null,
+  priority: "urgent", created_at: new Date().toISOString(), dismissed_at: null, expires_at: null, metadata: {}, ...extra,
+});
+const routed = async (w: ReturnType<typeof world>, n: NotificationRow): Promise<string> => {
+  const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+  try { await new NotificationRouter(w.db).route(n, undefined, CLAIM, true); return ""; }
+  catch (err) { return String((err as Error)?.message ?? err); }
+  finally { _setTestFetch(null); _setTestRetryAudience(null); }
+};
+
+describe("through route(): a decision not to push under a claim must leave its record (N33)", () => {
+  const sites: Array<[string, Parameters<typeof world>[0], NotificationRow, RegExp]> = [
+    ["the recipient's own setting for the category", { rows: { notification_category_preferences: [{ user_id: USER, category: "safe_return", in_app_enabled: true, push_enabled: false, email_enabled: false, digest_enabled: false }] } },
+      notice({ priority: "high" }), /./],
+    ["the push switch is off", { rows: { feature_flags: { enabled: false } } }, notice({}), /push_notifications_enabled=false/],
+    // As in compassNotificationAttention.test.ts: an undeclared Compass pick goes to the wall, not to a push.
+    ["the Attention Engine routes it away from a push", { rows: { ...DEVICE, feature_flags: (where: string): Row | null => where.includes("push_notifications_enabled") ? { enabled: true } : null,
+      compass_user_preferences: { compass_enabled: true, exclude_budget_styles: [], muted_topics: [], category_weights: {} } } },
+      notice({ priority: "normal", category: "compass", eventType: "compass.live_pick", sourceType: null, metadata: {} } as Partial<NotificationRow>), /^attention:/],
+    ["Compass suppresses it", { rows: { ...DEVICE, feature_flags: flags(true) } }, notice({ priority: "normal", category: "social", eventType: "social.follow" }), /./],
+  ];
+  for (const [name, opts, n, reason] of sites) {
+    it(`${name}: stored, the claim ends; not stored, the claim is kept and the dispatch says so`, async () => {
+      const ok = world(opts);
+      assert.equal(await routed(ok, n), "", ok.log.join(" | "));
+      assert.deepEqual([ok.attempts.map((a) => [a.channel, a.status]), ok.seen.claimEnded, ok.seen.pushes], [[["push", "suppressed"]], true, 0], ok.log.join(" | "));
+      assert.match(String(ok.attempts[0]!.error_message ?? "-"), name.startsWith("the recipient") ? /.*/ : reason);
+      const lost = world({ ...opts, fail: ["attempt-insert"] });
+      assert.match(await routed(lost, n), /decision not to push could not be recorded/, lost.log.join(" | "));
+      assert.deepEqual([lost.seen.claimEnded, lost.seen.pushes], [false, 0]);
+    });
+  }
+});
+
+describe("through route(): the early claim is lost and its row is gone (N17 rest, N28, N29)", () => {
+  const thread = { sourceType: THREAD_SAFETY_SOURCE, sourceId: "00000000-0000-4000-8000-0000000000dd", category: "safety", eventType: "telegraph.safety_alert" } as Partial<NotificationRow>;
+  const threadRow = stored(NOTICE, { source_type: THREAD_SAFETY_SOURCE, source_id: thread.sourceId, category: "safety", event_type: "telegraph.safety_alert" });
+
+  it("control: nobody holds the push and the alert stands: one push under a new claim", async () => {
+    _setTestRetryAudience(async () => true);
+    const w = world({ claim: "gone", rows: { ...DEVICE, feature_flags: flags(false), notifications: stored() } });
+    assert.equal(await routed(w, notice({})), "", w.log.join(" | "));
+    assert.deepEqual([w.seen.pushes, w.newClaims.length], [1, 1], w.log.join(" | "));
+  });
+
+  it("N17 rest: the recipient has left the conversation: no push, and the reason is recorded (N29)", async () => {
+    _setTestRetryAudience(async () => true);
+    const w = world({ claim: "gone", rows: { ...DEVICE, feature_flags: flags(false), notifications: threadRow, message_thread_members: [] } });
+    assert.equal(await routed(w, notice(thread)), "", w.log.join(" | "));
+    assert.deepEqual([w.seen.pushes, w.newClaims.length, w.attempts.map((a) => [a.status, a.error_message])], [0, 0, [["suppressed", LEFT_CONVERSATION]]], w.log.join(" | "));
+    // Still a member: the same notice is pushed.
+    _setTestRetryAudience(async () => true);
+    const member = world({ claim: "gone", rows: { ...DEVICE, feature_flags: flags(false), notifications: threadRow, message_thread_members: [{ user_id: USER, archived_at: null }] } });
+    assert.equal(await routed(member, notice(thread)), "", member.log.join(" | "));
+    assert.equal(member.seen.pushes, 1, member.log.join(" | "));
+  });
+
+  it("N17 rest: the recipient may no longer get it: no push", async () => {
+    _setTestRetryAudience(async () => false);
+    const w = world({ claim: "gone", rows: { ...DEVICE, feature_flags: flags(false), notifications: stored() } });
+    assert.equal(await routed(w, notice({})), "", w.log.join(" | "));
+    assert.deepEqual([w.seen.pushes, w.attempts.map((a) => a.status)], [0, ["suppressed"]]);
+  });
+
+  it("N29: the notice is gone: one suppressed attempt and no push; a failed insert changes nothing else", async () => {
+    const w = world({ claim: "gone", rows: { ...DEVICE, feature_flags: flags(false), notifications: null } });
+    assert.equal(await routed(w, notice({})), "", w.log.join(" | "));
+    assert.deepEqual([w.seen.pushes, w.newClaims.length, w.seen.claimEnded, w.attempts.map((a) => [a.channel, a.status])], [0, 0, false, [["push", "suppressed"]]], w.log.join(" | "));
+    const unstored = world({ claim: "gone", fail: ["attempt-insert"], rows: { ...DEVICE, feature_flags: flags(false), notifications: null } });
+    assert.equal(await routed(unstored, notice({})), "", "no error: the row and the notice are gone, nothing is left to keep");
+    assert.deepEqual([unstored.seen.pushes, unstored.newClaims.length, unstored.seen.claimEnded], [0, 0, false]);
+  });
+
+  for (const [what, failing, message] of [["the lost claim", "claim-read", /lost safety push claim could not be read/], ["the notice", "notice-read", /notice of a lost safety push claim could not be read/]] as const) {
+    it(`N28: ${what} cannot be read: one new early claim, no push, and the error as before; also when the new claim cannot be stored`, async () => {
+      _setTestRetryAudience(async () => true);
+      const w = world({ claim: "gone", fail: [failing], rows: { ...DEVICE, feature_flags: flags(false), notifications: stored() } });
+      assert.match(await routed(w, notice({})), message, w.log.join(" | "));
+      assert.deepEqual([w.seen.pushes, w.newClaims.length, w.seen.claimEnded], [0, 1, false], w.log.join(" | "));
+      const fresh = w.newClaims[0] as { status?: string; payload?: { early?: boolean; data?: { notificationId?: string } }; notification_id?: string };
+      assert.deepEqual([fresh.status, fresh.payload?.early, fresh.notification_id], ["processing", true, NOTICE]);
+      _setTestRetryAudience(async () => true);
+      const none = world({ claim: "gone", fail: [failing, "claim-insert"], rows: { ...DEVICE, feature_flags: flags(false), notifications: stored() } });
+      assert.match(await routed(none, notice({})), message);
+      assert.deepEqual([none.seen.pushes, none.newClaims.length], [0, 0]);
+    });
+  }
 });

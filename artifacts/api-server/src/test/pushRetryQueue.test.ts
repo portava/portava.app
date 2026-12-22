@@ -95,6 +95,8 @@ interface FakeClientOpts {
   tableErrors?: Record<string, { message: string }>;
   /** How many of the next put-back writes (status queued, under a claim) fail. */
   dropPutBacks?: number;
+  /** How many of the next updates of notification_delivery_attempts fail (they stay recorded as calls). */
+  dropAttemptWrites?: number;
 }
 
 function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeClientOpts = {}) {
@@ -184,6 +186,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
           inFilters: { ...inFilters },
           ltFilters: { ...ltFilters },
         });
+        if (tableName === "notification_delivery_attempts" && (opts.dropAttemptWrites ?? 0) > 0) { opts.dropAttemptWrites!--; return { data: null, error: { message: "connection reset" } as never }; }
 
         // The claim step: UPDATE push_retry_queue … .eq("status","queued") .lte("next_retry_at",now) … .select()
         // Returns only queueRows that pass all filters (eq + lte + lt) so processItem() works on
@@ -6489,5 +6492,26 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
     assert.equal(await place({ ...onTrip, foreignGroup: true }), "kept", "a group of another trip: the whole crew was told");
     assert.equal(await place({ ...onTrip, foreignGroup: true, recipientOnTrip: false }), "hidden");
     assert.equal(await place({ ...onTrip, inSubgroup: true, fail: "trip_subgroups" }), "hidden");
+  });
+});
+
+describe("PushRetryQueue.finalise() — the attempt's final write is made once more when it fails (RH7)", () => {
+  const row = () => ({
+    id: QUEUE_ROW_ID, user_id: USER_ID, notification_id: NOTIF_ID, tokens: [PUSH_TOKEN], payload: BASE_PAYLOAD, attempt_count: 1, max_attempts: 3,
+    delivery_attempt_id: ATTEMPT_ID, status: "queued", next_retry_at: new Date(Date.now() - 1_000).toISOString(),
+  });
+  const attemptWrites = async (drop: number) => {
+    const client = makeFakeClient([row()], { dropAttemptWrites: drop });
+    _setTestFetch(expoOkFetch());
+    await new PushRetryQueue(client as never).processQueue();
+    return {
+      attempts: client.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.filters.id, c.patch.status]),
+      queueFinal: client.updateCalls.filter((c) => c.table === "push_retry_queue" && c.patch.status === "sent").length,
+    };
+  };
+  it("no failure: one write; one failure: a second write of the same final state; two failures: it stops there, and the queue row stays final", async () => {
+    assert.deepEqual(await attemptWrites(0), { attempts: [[ATTEMPT_ID, "sent"]], queueFinal: 1 });
+    assert.deepEqual(await attemptWrites(1), { attempts: [[ATTEMPT_ID, "sent"], [ATTEMPT_ID, "sent"]], queueFinal: 1 });
+    assert.deepEqual(await attemptWrites(2), { attempts: [[ATTEMPT_ID, "sent"], [ATTEMPT_ID, "sent"]], queueFinal: 1 });
   });
 });
