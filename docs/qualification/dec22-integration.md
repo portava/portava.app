@@ -135,11 +135,13 @@ The [CI inventory request for b570db444](https://github.com/portava/portava.app/
 
 ## Versioned booking replies
 
-The [changed-terms rehearsal](../../artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts) combines the timing and Finance revisions through `7499d4bf8` with the reply checks at `7aeb62c15`. A reply includes the change ID and step number the traveller saw. The booking lock serializes revisions and answers. An answer for an older step returns `terms_changed`. Repeating a reply for a closed window reads that decision without touching a newer window. A key reused with a different price, initiator, term flag, reference, Buddy agreement, supplied start or response window returns `change_key_conflict`.
+The [changed-terms rehearsal](../../artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts) combines the timing and Finance revisions through `9873bb28e` with the reply checks at `7aeb62c15`. A reply includes the change ID and step number the traveller saw. The booking lock serializes revisions and answers. An answer for an older step returns `terms_changed`. Repeating a reply for a closed window reads that decision without touching a newer window. A key reused with a different price, initiator, term flag, reference, Buddy agreement, supplied start or response window returns `change_key_conflict`.
 
-The disposable PostgreSQL run passed 26 cases, including three regressions for delayed answers and conflicting keys. All 125 registration tests passed with 62 required database files. Separately, the booking attempt suite passed all 20 cases after extending only the database copy timeout. The original attempt stopped waiting for the first clone after 60 seconds and cancelled four cases.
+The disposable PostgreSQL run passed 30 cases, including three regressions for delayed answers and conflicting keys. All 125 registration tests passed with 62 required database files. Separately, the booking attempt suite passed all 20 cases after extending only the database copy timeout. The original attempt stopped waiting for the first clone after 60 seconds and cancelled four cases.
 
 A late sweep records cancellation at the response deadline. Each revision checks the service start. Moving it earlier can shorten the deadline, and a later revision cannot extend it. The fixture uses the earliest possible start for a local booking time without a supplied instant. The draft requires Buddy agreement before a platform price reduction. That policy remains subject to owner review.
+
+An ordinary traveller cancellation during an imposed change records a decline in the same transaction. The database checks the deadline when processing the cancellation. A window already closed by time counts as expired even before the sweep runs. A traveller-initiated change retains the original cancellation policy. The fixture records the refund basis only.
 
 A sequence of prices uses the latest accepted or applied price. A traveller request needs the Buddy’s agreement. A declined or expired imposed change after the booking started or ended goes to manual review. It cannot automatically establish a full refund.
 
