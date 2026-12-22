@@ -52,6 +52,7 @@ it('says why each payment is listed', async () => {
     'The permission ended, and the hold is not confirmed as released', 'The trip, the review or its terms have ended, so it cannot be charged any more']) expect(screen.getByText(text)).toBeTruthy();
   expect([screen.getAllByText('Ask to cancel').length, screen.getAllByText('Close case').length]).toEqual([3, 2]);
   expect(screen.queryByTestId('trail-payment-act-' + uid(9))).toBeNull();
+  expect(screen.getAllByText(/^Close the case before you send this money back yourself\./)).toHaveLength(1);
 });
 
 it('closes the case of a paid one once, under a reference, and reads the list again', async () => {

@@ -1495,9 +1495,12 @@ export async function reconcileFareCredit(provider:PaymentProvider,parent:Paymen
   if(provider.id!=='fake' || snap.livemode || parent.reference.kind!=='trail_fare') return true;
   const key=await provider.readFareRefundRequest?.(snap);
   if(!key?.startsWith('trail-fare-credit:')) return true;
-  return await rpc('trail_reconcile_fare_credit',{instruction_id:parent.reference.id,processor_id:provider.id,
+  const said={instruction_id:parent.reference.id,processor_id:provider.id,
     handle:intentHandle(parent),p:{command_key:key,operation:snap.refundRef,event:eventId,state:snap.state,
-      currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}})===true;
+      currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}};
+  if(await rpc('trail_reconcile_fare_credit',said)===true) return true;
+  // It went through although an operator had closed its case, because there was no answer (4395).
+  return snap.state==='succeeded' && await rpc('trail_fare_late_credit',said)===true;
 }
 
 // The verified webhook establishes the handle. Only an authoritative fresh processor read

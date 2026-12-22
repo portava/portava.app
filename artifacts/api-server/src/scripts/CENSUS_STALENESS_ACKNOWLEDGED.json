@@ -3832,6 +3832,7 @@
       "review20261222PaymentGuard": "K16 and K43 now verify the installed 4403 dependency before removing it on an isolated clone to exercise the earlier payment rollback assertions. Both cases passed on the revised shared template. No hosted database was changed.",
       "review20261222FenceRollback": "The isolated test helper verifies that preflight and rollback both refuse to remove 4395 under 4403. It reverses 4403 in the test clone before exercising the original payment fence and cancellation checks. No installed schema or live activation changes.",
       "review20261222OperatorHold": "Deletion tests distinguish closure from repayment and check both guards. Payment scenarios distinguish future occurrences from reschedules, and a charged payment cannot be withdrawn. The screen test checks that the action stays hidden during provider read failure.",
+      "review20261222LateCredit": "The refund tests distinguish operator closure from processor settlement. The admin screen explains that closing an unanswered case stops retries. The rollback guard still requires removing the operator hold first.",
       "review20261222Combined": "The payment test clone checks each dependency before removal. The target check also simulates a missing 4403 while 4411 remains. K43 reinstalls both when present. The merged worker fixtures preserve trip clocks and refused refunds.",
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "files": [
@@ -4905,7 +4906,7 @@
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "b4a776d55ab3b1ebe5211b8fb1a594f7b33b8623",
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "20a47f10ab62e5bd69d4e0ccd21c320bcfe5f8a3",
-        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "7d6daf6a2eb035ef3ac517c98133fdb46edd510d",
+        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "0ebb6fcb0add773c06df8974bbc4d167724866d7",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
         "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "93ae5cf1fc3df12ef479b903b70bfb2786c21a9c",
         "artifacts/api-server/src/test/db/rabCancelledBookingStop.db.test.ts": "54b3db5f01cd778c07bfa60f67e4b2d330e35192",

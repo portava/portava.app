@@ -195,12 +195,13 @@ $$;
 
 -- A payment that was captured and whose money all went back: refunded, or lost in a dispute. The latest
 -- report counts, so a refund that failed later is not one. Of each dispute, the state that stands.
--- `asked`: what was asked back counts as well, as long as the answer to one of those requests is not on record.
+-- `asked`: what was asked back counts as well, as long as the answer to one of those requests is not on record. A request
+-- that ended because an operator closed the case has none: the operator may have sent the money back in another way.
 CREATE FUNCTION public.trail_fare_returned(instruction_id uuid, asked boolean DEFAULT false) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT coalesce((SELECT o.captured > 0 AND o.captured <= greatest(o.refunded,CASE WHEN $2 THEN (SELECT sum(c.amount_minor)
      + (SELECT coalesce(sum(m.minor),0) FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund')
-    FROM public.trail_fare_credit_requests c WHERE c.instruction = $1 AND c.no_effect_event IS NULL AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m
+    FROM public.trail_fare_credit_requests c WHERE c.instruction = $1 AND (c.no_effect_event IS NULL OR c.no_effect_event LIKE 'closed:%') AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m
      WHERE m.instruction = $1 AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor)) END) + coalesce((SELECT sum(d.amount_minor) FROM (
     SELECT DISTINCT ON (k.processor,k.dispute) k.state,k.amount_minor FROM public.trail_fare_disputes k WHERE k.instruction = $1
      ORDER BY k.processor,k.dispute,k.state_rank DESC,(k.state='lost') DESC,k.provider_time DESC) d WHERE d.state='lost'),0)
@@ -793,9 +794,25 @@ BEGIN
  RETURN scope;
 END; $$;
 
+-- The processor says that a refund went through, and an operator had closed its case because there was no answer: it was
+-- on its way, or its answer was lost. It is booked like any other. Only for trail_reconcile_fare_credit to decide.
+CREATE FUNCTION public.trail_fare_late_credit(instruction_id uuid, processor_id text, handle jsonb, p jsonb) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE closed public.trail_fare_credit_requests;
+BEGIN
+ PERFORM 1 FROM public.trail_fare_instructions g WHERE g.id=instruction_id FOR UPDATE;
+ SELECT * INTO closed FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.command_key=p->>'command_key' AND c.no_effect_event LIKE 'closed:%';
+ IF NOT FOUND OR p->>'state' IS DISTINCT FROM 'succeeded' THEN RETURN false; END IF;
+ UPDATE public.trail_fare_credit_requests c SET no_effect_event=NULL WHERE c.instruction=closed.instruction AND c.credit=closed.credit;
+ IF public.trail_reconcile_fare_credit(instruction_id,processor_id,handle,p) THEN RETURN true; END IF;
+ UPDATE public.trail_fare_credit_requests c SET no_effect_event=closed.no_effect_event WHERE c.instruction=closed.instruction AND c.credit=closed.credit;
+ RETURN false;
+END; $$;
+
 -- An operator closes the case of a payment that was taken: it was settled in some way that is not on record here, or
 -- it can stay as it is. Nothing is refunded, released or allowed by that, and what waits for it goes on waiting. A refund
--- without an answer is still sent again.
+-- that had no answer for an hour ends here and is not sent again: the operator may send the money back in another way, and
+-- then it would go back twice. One that was asked for since then is still sent.
 CREATE FUNCTION public.trail_fare_operator_close(operator uuid, instruction_id uuid, case_ref text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE trip uuid;
@@ -806,6 +823,9 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(trip::text,4104));
  IF public.trail_fare_open_case(instruction_id) THEN
   IF public.trail_fare_others_withdrawing(instruction_id) THEN RETURN '{"error":"conflict"}'; END IF;
+  PERFORM 1 FROM public.trail_fare_instructions i WHERE i.id=instruction_id FOR UPDATE;
+  UPDATE public.trail_fare_credit_requests c SET no_effect_event='closed:'||case_ref WHERE c.instruction=instruction_id
+   AND c.operation IS NULL AND c.no_effect_event IS NULL AND c.asked_at<=statement_timestamp()-interval '1 hour';
   UPDATE public.trail_fare_instructions i SET case_closed_at=statement_timestamp(),case_closed_by=operator,case_closed_ref=case_ref,
    case_closed_for=public.trail_fare_to_settle(i.id) WHERE i.id=instruction_id;
  ELSIF NOT EXISTS(SELECT FROM public.trail_fare_instructions i WHERE i.id=instruction_id AND i.case_closed_at IS NOT NULL) THEN
@@ -844,14 +864,14 @@ REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_pe
  public.trail_fare_paused(uuid), public.trail_fare_plain(text), public.trail_fare_same_activity(jsonb,jsonb,boolean), public.trail_fare_others_charged(uuid),
  public.trail_fare_others_withdrawing(uuid), public.trail_fare_open_case(uuid), public.trail_fare_withdrawal_paused(uuid,uuid,uuid),
  public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
- public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_carrier_said(uuid,jsonb), public.trail_fare_to_settle(uuid),
+ public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb), public.trail_fare_carrier_said(uuid,jsonb), public.trail_fare_to_settle(uuid),
  public.trail_fare_due_releases(integer,uuid), public.trail_fare_open_payments(uuid),
  public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 -- The review runs as its caller, the service role.
 GRANT EXECUTE ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_permission(uuid,uuid,uuid), public.trail_fare_due_releases(integer,uuid),
  public.trail_fare_sent(uuid,uuid,uuid), public.trail_fare_ended(uuid,uuid), public.trail_fare_unreleased(),
  public.trail_fare_due_reads(integer), public.trail_fare_untold_news(), public.trail_fare_news_told(uuid,text),
- public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text),
+ public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb),
  public.trail_fare_withdrawal_paused(uuid,uuid,uuid), public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
  public.trail_fare_open_payments(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) TO service_role;
 
@@ -908,6 +928,7 @@ BEGIN
     ('public.trail_fare_operator_close(uuid,uuid,text)', true, true, NULL),
     ('public.trail_fare_due_credits(integer)', true, true, NULL),
     ('public.trail_fare_credit_refused(uuid,text,text)', true, true, NULL),
+    ('public.trail_fare_late_credit(uuid,text,jsonb,jsonb)', true, true, NULL),
     ('public.trail_fare_carrier_said(uuid,jsonb)', true, false, NULL),
     ('public.trail_fare_to_settle(uuid)', true, false, NULL),
     ('public.trail_fare_occurrence_ambiguous(text,uuid,jsonb)', true, true, NULL)

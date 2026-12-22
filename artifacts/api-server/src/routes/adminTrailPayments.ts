@@ -11,7 +11,7 @@
  * terms have ended. So are payments that were taken (`taken`) and cannot stay as they are: somebody else's share
  * of the fare cannot follow (`others_unpaid`), somebody who shares it asked to withdraw (`others_withdrawing`), a
  * new fare for the same activity waits until this money went back (`blocks_new_fare`), the processor refused a refund
- * for good (`refund_refused`), or one has no answer after an hour (`refund_unanswered`; the sweep goes on sending it).
+ * for good (`refund_refused`), or one has no answer after an hour (`refund_unanswered`; the sweep goes on sending it until the case is closed).
  * Those cannot be cancelled. They leave the list when the other share is paid, when the money was refunded in full, which
  * takes the carrier's credit, or when an operator closes the case. Not because time passed. Closing moves no money and
  * allows no charge, and anything else that has to be settled later puts the payment back on the list.

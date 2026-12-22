@@ -139,6 +139,12 @@ releases nothing and allows no charge. A new fare that waits for the payment goe
 case again. So does anything else that has to be settled later: what was closed is on record (K48). It is refused while
 somebody who shares the fare is still waiting to withdraw.
 
+Closing also ends a refund that had no answer for an hour (K52): `no_effect_event` then says `closed:` and the case.
+Neither the sweep nor the payer can send it again, because the operator may send the money back in another way. So the
+order is: close the case, wait a few minutes, because an attempt that had already started can still arrive, then look at
+the processor whether the refund went through after all, and only then send the money back by hand. If it did go through, the processor's event is booked as usual. The others who share the fare go on
+waiting until the money came back, or until their time is over.
+
 Administrators have both requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
 payment is listed and calls it cancelled only when the processor said so.
 
@@ -152,7 +158,7 @@ growing intervals of up to an hour, and not while the bank disputes the charge (
 
 | The processor | What is on record | Who hears |
 | --- | --- | --- |
-| Does not answer, or can't do it now | The refund stays open, and is sent again | Operators after an hour, `refund_unanswered` |
+| Does not answer, or can't do it now | The refund stays open, and is sent again until an operator closes the case | Operators after an hour, `refund_unanswered` |
 | Refuses it for good (`illegal_state`, `amount_exceeds_refundable` and the like) | The refusal. The money no longer counts as on its way back, so the others who share the fare can go on | The payer at once, `refund_rejected`. Operators, `refund_refused` |
 
 A processor forgets a key after some time, and then the same request could be a second refund. The permitted local
@@ -444,6 +450,7 @@ the processor's file, not from what a worker says.
 | The end of waiting is told once, and only to whoever waited | K49: for the other's hold, and for an earlier payment that came back |
 | The carrier's answer to a hold and to a charge | K50 |
 | 4395 stays while a refund may never have been sent | K51, with the preflight |
+| A refund whose case was closed is not sent again, and one that went through before is still booked | K52 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -466,8 +473,8 @@ payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a 
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
 Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
-were each caught by at least one of these tests. That was before K46 to K51. For what these cover, and the
-rules next to it, another 40 were tried in 4395 and six in the server code: 43 were caught, and three change
+were each caught by at least one of these tests. That was before K46 to K52. For what these cover, and the
+rules next to it, another 49 were tried in 4395 and seven in the server code: 53 were caught, and three change
 nothing that can be observed, because another check always comes first or gives the same answer.
 
 ## Run it

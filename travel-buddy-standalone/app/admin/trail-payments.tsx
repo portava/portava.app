@@ -90,6 +90,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
               <Text style={a.mono} selectable>Payer {row.payer}</Text>
               <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${new Date(row.last_verified.at).toLocaleString()}` : 'The processor has not confirmed this payment yet'}
                 {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
+              {row.taken && row.refund_unanswered && <Text style={a.meta}>Close the case before you send this money back yourself. Until then the refund is sent again automatically. After closing, wait a few minutes and check at the card processor whether it went through.</Text>}
               {!!row.case_closed_ref && <Text style={a.meta}>Closed before, case {row.case_closed_ref}</Text>}
               {!!row.operator_case && <Text style={a.meta}>A cancellation was asked for before, case {row.operator_case}</Text>}
               {(!row.taken || canClose(row)) && <><TextInput style={a.input} accessibilityLabel="Case reference" placeholder="Case reference, for example CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}

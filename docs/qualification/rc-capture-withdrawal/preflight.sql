@@ -106,9 +106,8 @@ BEGIN
   -- What an operator has to settle: cancel the first, refund or close the second.
   SELECT count(*) INTO cases FROM public.trail_fare_instructions g WHERE public.trail_fare_open_case(g.id);
   IF cases > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) were taken and wait to be settled', cases; END IF;
-  -- Nothing would send these again. Let the sweep finish, or close the case once it is settled at the processor.
-  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c JOIN public.trail_fare_instructions g ON g.id = c.instruction
-   WHERE c.operation IS NULL AND c.no_effect_event IS NULL AND NOT coalesce(to_jsonb(g)#>'{case_closed_for,refunds_unanswered}' ? c.credit,false);
+  -- Nothing would send these again. Let the sweep finish, or close the case, which ends them, and then settle it at the processor.
+  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c WHERE c.operation IS NULL AND c.no_effect_event IS NULL;
   IF unanswered > 0 THEN RAISE EXCEPTION 'Not ready: % refund(s) were asked for and may never have been sent', unanswered; END IF;
   -- 4403 asks trail_fare_settled(uuid) before an account is deleted, and 4395's rollback drops it.
   -- Check this independently in case 4403 was removed out of order.

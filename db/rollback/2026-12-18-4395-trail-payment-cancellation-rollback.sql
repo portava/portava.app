@@ -1,7 +1,7 @@
 -- Rollback of 4395: restores the exact definitions 4385 left. Run it BEFORE 4385's rollback, which
 -- refuses while 4395's definitions are installed, and AFTER 4403's: what 4403 asks before an account is
 -- deleted reads trail_fare_settled(uuid), which goes with this file, and PostgreSQL would not object. No
--- account could be deleted any more. Refused while 4403 is installed.
+-- account could be deleted any more. Refused while 4403 is installed, or 4411, which asks more of them and goes before 4403.
 --
 -- What comes back: a capture that was claimed and never sent waits for the carrier again, and a
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
@@ -20,8 +20,9 @@
 -- while a withdrawal is paused, and while a payment that was taken still has to be settled: once the
 -- operators' list is gone nobody would see either. Cancel the first, and refund or close the second.
 -- And while a refund was asked for and has no answer, however recently: nothing would send it again. Let the
--- sweep finish. If the processor never answers, settle it there and close the case as an operator, which a
--- payment can be an hour after the refund was asked for.
+-- sweep finish. If the processor never answers, close the case as an operator, which is possible an hour after the
+-- refund was asked for: then it is not sent again. Only after that look at the processor, and settle what it does not have.
+-- If such a refund turns out to have gone through once 4395 is off, its event is refused until 4395 is back.
 --
 -- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
 -- what each payment is for, what its payer was told, which cases were closed and when each refund was
@@ -68,8 +69,7 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: Unresolved Trail fare cases: % payment(s) were taken and wait to be settled', open_cases
       USING HINT = 'Refund each one in full, or close its case as an operator.';
   END IF;
-  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c JOIN public.trail_fare_instructions g ON g.id = c.instruction
-   WHERE c.operation IS NULL AND c.no_effect_event IS NULL AND NOT coalesce(g.case_closed_for->'refunds_unanswered' ? c.credit,false);
+  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c WHERE c.operation IS NULL AND c.no_effect_event IS NULL;
   IF unanswered > 0 THEN
     RAISE EXCEPTION '4395 rollback: Unanswered Trail fare refunds: % refund(s) were asked for and may never have been sent', unanswered
       USING HINT = 'Let the sweep send each one and read it back, or close its case as an operator.';
@@ -154,6 +154,7 @@ END; $$;
 
 DROP FUNCTION public.trail_fare_due_credits(integer);
 DROP FUNCTION public.trail_fare_credit_refused(uuid,text,text);
+DROP FUNCTION public.trail_fare_late_credit(uuid,text,jsonb,jsonb);
 DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
