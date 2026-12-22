@@ -1,10 +1,22 @@
 /** SupplementPort over a service-role client. Test-only adapter for bookingSupplementaryCaptureProposal.sql. */
 import { paymentRow } from "../../../services/payments/bookingPayments/supabaseStore.js";
-import { readFail, readOk, writeFail, writeOk } from "../../../services/payments/bookingPayments/model.js";
+import { readFail, readOk, writeFail, writeOk, type Read } from "../../../services/payments/bookingPayments/model.js";
 import type { Answer, SupplementDue, SupplementPort } from "../../../services/payments/bookingPayments/supplementaryCheckout.js";
 
 /** Refusals that the database raises when an attempt is stored; the rest is a failed write. */
 const RAISED = /^[a-z]+(_[a-z]+)+$/;
+
+/** The price agreed last, from the booking side's records (Chat 05), for PaymentSliceDeps.agreedServiceMinor. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped service client, as in supabaseStore.ts
+export async function readAgreedServiceMinor(sc: any, bookingId: string): Promise<Read<number | null>> {
+  try {
+    const { data, error } = await sc.from("rab_material_change_price_state").select("latest_accepted_minor, price_change_id").eq("booking_id", bookingId).maybeSingle();
+    if (error) return readFail("agreed price read failed");
+    if (!data || data.price_change_id === null) return readOk(null);
+    const minor = Number(data.latest_accepted_minor);
+    return Number.isSafeInteger(minor) && minor >= 0 ? readOk(minor) : readFail("agreed price unreadable");
+  } catch { return readFail("agreed price read threw"); }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped service client, as in supabaseStore.ts
 export function supabaseSupplements(sc: any): SupplementPort {

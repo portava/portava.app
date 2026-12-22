@@ -26,7 +26,7 @@ import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationReques
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import { confirmSupplementaryPayment, quoteSupplement, startSupplementaryCheckout } from "../../services/payments/bookingPayments/supplementaryCheckout.ts";
-import { supabaseSupplements } from "./fixtures/supplementStore.ts";
+import { readAgreedServiceMinor, supabaseSupplements } from "./fixtures/supplementStore.ts";
 import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
@@ -116,6 +116,9 @@ const tax = createFakeTaxProvider();
 const buddyDeps: PaymentSliceDeps = {
   provider: enforcePaymentPolicy(guardPaymentProvider(payments, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
   tax, store: deps.store, ledger, paymentsOperational: () => ({ operational: true, reason: "ok" }),
+  // Only a database that has the proposal knows agreed prices.
+  agreedServiceMinor: async (id) => (await pool.query("SELECT to_regclass('public.rab_material_change_price_state') IS NOT NULL AS there")).rows[0].there
+    ? readAgreedServiceMinor(bridge.client, id) : { ok: true, value: null },
   bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
 };
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {

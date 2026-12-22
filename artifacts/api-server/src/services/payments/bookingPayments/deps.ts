@@ -5,7 +5,7 @@
 import type { PaymentProvider } from "../PaymentProvider.js";
 import type { TaxProvider } from "../TaxProvider.js";
 import type { BookingPartyEligibility } from "../../../lib/rentBuddyIdentityEligibility.js";
-import type { BookingForPayment, BookingPaymentStore } from "./model.js";
+import type { BookingForPayment, BookingPaymentStore, Read } from "./model.js";
 import type { PaymentLedgerPort } from "./ledgerPostings.js";
 
 export interface PaymentSliceDeps {
@@ -21,6 +21,11 @@ export interface PaymentSliceDeps {
   readonly bookingParties: (booking: BookingForPayment) => Promise<BookingPartyEligibility>;
   /** Current identity verification of one person, for payout eligibility. */
   readonly personVerified: (userId: string) => Promise<"verified" | "not_verified" | "unreadable">;
+  /**
+   * The service price the two people agreed on after the booking was made, or null when it was never changed. DRAFT: set only
+   * where the agreed-price records are installed. Without it the booking's own price counts, as before.
+   */
+  readonly agreedServiceMinor?: (bookingId: string) => Promise<Read<number | null>>;
   readonly newId: () => string;
   readonly now: () => Date;
 }

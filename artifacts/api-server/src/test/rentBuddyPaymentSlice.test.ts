@@ -454,6 +454,30 @@ describe("checkout refusals — every one creates nothing", () => {
     assert.equal(w.store.payments.size, 0);
   });
 
+  it("requires the new agreed total before the first charge and recalculates tax", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const deps: PaymentSliceDeps = { ...w.deps, agreedServiceMinor: async () => ({ ok: true, value: 3000 }) };
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER };
+    for (const extra of [{}, { expectedTotalMinor: 4400 }]) {
+      const stale = await startBookingCheckout(deps, { ...req, ...extra });
+      assert.equal(stale.body["error"], "quote_changed");
+      assert.equal(w.store.payments.size, 0);
+    }
+    const paid = await startBookingCheckout(deps, { ...req, expectedTotalMinor: 3300 });
+    assert.equal(paid.httpStatus, 201);
+    assert.deepEqual([...w.store.payments.values()].map(p => p.amount.amountMinor), [3300]);
+  });
+
+  it("an unreadable agreement prevents fallback to the original price", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const deps: PaymentSliceDeps = { ...w.deps, agreedServiceMinor: async () => ({ ok: false, detail: "unavailable" }) };
+    const result = await startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER, expectedTotalMinor: 4400 });
+    assert.equal(result.httpStatus, 503);
+    assert.equal(w.store.payments.size, 0);
+  });
+
   it("a market WITHOUT direct charges is refused, never silently made a destination charge", async () => {
     w.enabledMarkets = ["US", "GB", "JP"];
     seedBooking(w, { serviceCountry: "JP", currency: "JPY", serviceMinor: 5000 });

@@ -385,7 +385,50 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     // Before the booking itself is paid there is nothing to add to.
     const unpaid = await c.booked(worker, "p9unpaid", false), first = await c.accepted(unpaid, 5000);
     assert.equal((await c.start(worker, unpaid, first, 1000))["body"].error, "original_payment_not_settled");
-    assert.equal((await unpaid.checkout(worker, 4400)).body.error, "price_revision_superseded", "nor is it paid at the price that was replaced");
+    assert.equal((await unpaid.checkout(worker, 4400)).body.error, "quote_changed", "nor is it paid at the price that was replaced");
+  });
+
+  it("P9b the price changed before the first payment: the booking is paid once, at the agreed price, and only when that total was seen", async () => {
+    for (const [name, prices] of [["p9b30", [3000]], ["p9b50", [5000]], ["p9b45", [5000, 4500]]] as const) {
+      const b = await c.booked(worker, name, false), last = prices.at(-1)!;
+      // A page opened at the old price. Its attempt ends with the price.
+      assert.equal((await b.checkout(worker, 4400)).httpStatus, 201);
+      for (const p of prices) await c.accepted(b, p);
+      assert.notEqual((await b.confirm(worker)).httpStatus, 200, name);
+      const old = await b.checkout(worker, 4400);
+      assert.deepEqual([old.httpStatus, old.body.error, old.body.quote.total.amountMinor], [422, "quote_changed", withTax(last)]);
+      assert.equal((await worker.call("buddy", "checkout", [{ ...b.as, tipMinor: 0 }])).body.error, "quote_changed", "nobody is charged a new total unseen");
+      assert.equal((await worker.call("buddy", "quote", [{ ...b.as, tipMinor: 0 }])).body.quote.total.amountMinor, withTax(last));
+      // A server that does not know agreed prices yet: the database refuses its attempt at the old price.
+      assert.equal(await c.raised(`INSERT INTO ${PAYMENTS} SELECT (jsonb_populate_record(NULL::${PAYMENTS}, to_jsonb(p)||jsonb_build_object('id',gen_random_uuid(),'attempt_no',9,'idempotency_key','old:'||p.id,'intent_ref',NULL,'state','creating','intent_state',NULL,'provider_cancel_owed',false))).* FROM ${PAYMENTS} p WHERE booking_id=$1`, [b.booking]), "price_revision_superseded");
+      const both = await Promise.all([worker, other].map((by) => b.checkout(by, withTax(last))));
+      assert.ok(both.some((r) => r.httpStatus === 201 || r.httpStatus === 200), JSON.stringify(both));
+      assert.equal((await b.confirm(worker)).httpStatus, 200);
+      await w.deliver(worker);
+      assert.deepEqual(await c.classes(b), [{ class: "original", captured: withTax(last) }], name);
+      assert.equal((await c.taken(b)).reduce((x, y) => x + y, 0), withTax(last));
+      assert.equal((await b.checkout(worker, withTax(last))).httpStatus, 409);
+    }
+  });
+
+  it("P9c 40 paid, lowered to 30, raised to 35: the 5 waits until the 10 have gone back", async () => {
+    const b = await c.booked(worker, "p9c");
+    await c.accepted(b, 3000);
+    const up = await c.accepted(b, 3500);
+    await c.finance(b, up, 500, 1100);
+    const early = await c.start(worker, b, up, 500);
+    assert.deepEqual([early["httpStatus"], early["body"].error], [409, "refund_not_settled"]);
+    assert.deepEqual(await c.taken(b), [4400]);
+    await c.finance(b, up, 500);
+    assert.equal((await c.start(worker, b, up, 500))["httpStatus"], 201);
+    // A refund is owed again before the confirmation, on the same obligation: the processor is not asked.
+    await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=1100 WHERE booking_id=$1", [b.booking]);
+    assert.equal((await c.confirm(worker, b, up))["body"].error, "refund_not_settled");
+    assert.deepEqual(await c.taken(b), [4400, 0]);
+    await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=0 WHERE booking_id=$1", [b.booking]);
+    assert.equal((await c.confirm(worker, b, up))["httpStatus"], 200);
+    await w.deliver(worker);
+    assert.deepEqual(await c.taken(b), [4400, 550]);
   });
 
   it("P10 cancelled after the payment was opened: the confirmation does not reach the processor", async () => {
@@ -670,6 +713,11 @@ describe("the installation meets payments from before, and can be taken back", {
     const named = [[{ class: "original", captured: 4400 }, { class: "duplicate", captured: 4400 }], [{ class: "original", captured: 4400 }], []];
     assert.deepEqual(await found(), named);
     assert.deepEqual(await rows(), money);
+    // The rule underneath cannot be taken away first: that would remove the one-open-attempt check with this part still there.
+    const with_ = await shape();
+    assert.equal(await c.raised(fixture("bookingCaptureOutcomeRollbackProposal")), "supplementary_capture_present");
+    await w.db.query("ROLLBACK");
+    assert.equal(await shape(), with_);
     await w.db.query(fixture("bookingSupplementaryCaptureRollbackProposal"));
     assert.equal(await shape(), before);
     assert.deepEqual(await rows(), money);

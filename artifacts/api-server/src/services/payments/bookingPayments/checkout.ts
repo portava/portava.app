@@ -91,6 +91,8 @@ export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
 interface Loaded {
   readonly booking: BookingForPayment;
   readonly payments: readonly BookingPaymentRecord[];
+  /** The two people agreed on another price after the booking was made, and `booking.serviceMinor` is that price. */
+  readonly priceChanged: boolean;
 }
 
 /** Load and authorise. Answers the refusal, or the booking and its payments. */
@@ -101,7 +103,10 @@ export async function loadForTraveller(deps: PaymentSliceDeps, bookingId: string
   if (b.value.travelerId !== actorUserId) return refusal(403, "forbidden", "Only the traveller on this booking can pay for it.");
   const p = await deps.store.listPaymentsForBooking(bookingId);
   if (!p.ok) return READ_FAILED();
-  return { booking: b.value, payments: p.value };
+  const agreed = deps.agreedServiceMinor ? await deps.agreedServiceMinor(bookingId) : null;
+  if (agreed && !agreed.ok) return READ_FAILED();
+  if (agreed?.value == null) return { booking: b.value, payments: p.value, priceChanged: false };
+  return { booking: { ...b.value, serviceMinor: agreed.value }, payments: p.value, priceChanged: true };
 }
 
 export const isOutcome = (v: SliceOutcome | Loaded): v is SliceOutcome => "httpStatus" in v;
@@ -210,7 +215,8 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
 
   const quote = await buildQuote(deps, booking, recipient, req.tipMinor);
   if (!isQuote(quote)) return quote;
-  if ((booking.reviewedTipMinor !== undefined || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
+  // After a price change the total has to be named: a page from before it must not be charged the new one unseen.
+  if ((loaded.priceChanged || booking.reviewedTipMinor !== undefined || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
     return refusal(422, "quote_changed", "The price changed since it was shown. Please review the new total. No charge was made.", { quote: quoteBody(quote) });
   }
 

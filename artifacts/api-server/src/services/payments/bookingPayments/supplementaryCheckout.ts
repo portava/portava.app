@@ -54,6 +54,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   supplementary_charge_paid: "This price change has already been paid for.",
   nothing_outstanding: "There is nothing more to pay for this booking.",
   refund_with_finance: "There is nothing more to pay. Money for this booking goes back to you.",
+  refund_not_settled: "Money for this booking is still on its way back to you. The rest can be paid once that has arrived.",
   finance_obligation_required: "The amount still to pay is being worked out. Please try again in a moment.",
   finance_obligation_stale: "The amount still to pay is being worked out again. Please try again in a moment.",
   finance_obligation_invalid: "The amount still to pay is being checked. Please contact support. No charge was made.",

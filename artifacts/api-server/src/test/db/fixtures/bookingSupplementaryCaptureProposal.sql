@@ -166,6 +166,8 @@ BEGIN
    WHERE booking_id=p_booking AND capture_class IS NOT NULL) IS DISTINCT FROM (SELECT coalesce(array_agg(x::uuid ORDER BY x::uuid),'{}')
    FROM jsonb_array_elements_text(CASE jsonb_typeof(f->'counted') WHEN 'array' THEN f->'counted' ELSE '[]' END) x) THEN RETURN 'finance_obligation_stale'; END IF;
  IF coalesce((f->>'service_minor')::bigint,0)=0 THEN RETURN CASE WHEN coalesce((f->>'refund_minor')::bigint,0)>0 THEN 'refund_with_finance' ELSE 'nothing_outstanding' END; END IF;
+ -- Owner: the additional payment comes after the refund settles. Finance names a refund until it has arrived.
+ IF coalesce((f->>'refund_minor')::bigint,0)<>0 THEN RETURN 'refund_not_settled'; END IF;
  IF (f->>'service_minor')::bigint<0 OR (f->>'service_minor')::bigint>c.revised_minor OR (f->>'obligation')::uuid IS NULL
    OR f->>'currency' IS DISTINCT FROM c.currency OR f->>'currency' IS DISTINCT FROM o.currency THEN RETURN 'finance_obligation_invalid'; END IF;
  SELECT * INTO s FROM public.rab_supplementary_charges WHERE change_id=c.id ORDER BY seq DESC LIMIT 1;
