@@ -8,6 +8,17 @@
 -- one was closed, stay for as long as they hold anything.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+-- Begin 4411 dependency check
+-- 4411 extends the same deletion guard. Dropping and reinstalling 4403 alone
+-- would silently restore the older guard while 4411 still appears installed.
+DO $dependency$
+BEGIN
+  IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'ROLLBACK REFUSED (4403): roll back 4411 first';
+  END IF;
+END;
+$dependency$;
+-- End 4411 dependency check
 DROP TRIGGER refuse_identity_deletion_while_held ON public.user_deletion_requests;
 DROP TRIGGER refuse_claim_while_held ON public.user_deletion_requests;
 DROP FUNCTION public.account_deletion_checks_ready();
