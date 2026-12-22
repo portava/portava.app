@@ -374,6 +374,36 @@ describe('reconciler', () => {
     assert.equal(session.status, 'ended'); // second delivery: no-op, no corruption
   });
 
+  it('retries missed demotions without revoking a promoted speaker or a quiet listener', async () => {
+    const { store } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'event',
+      contextId: 'e', threadId: null, startedBy: 'u', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    const listener = (userId: string) => ({
+      callId: 'c1', userId, role: 'listener' as const, status: 'joined' as const,
+      invitedAt: null, joinedAt: ISO, leftAt: null,
+    });
+    store.getParticipants = async () => ['a', 'b', 'promoted', 'quiet'].map(listener);
+    store.getParticipant = async (_, id) => id === 'promoted' ? { ...listener(id), role: 'speaker' } : listener(id);
+    const publishing = new Set(['a', 'b', 'promoted', 'host']);
+    const attempts: string[] = [];
+    const provider = {
+      ...admin,
+      listPublisherIds: async () => [...publishing],
+      revokeParticipantPublish: async (_: string, id: string) => {
+        attempts.push(id);
+        if (attempts.length === 1) throw new Error('temporary outage');
+        publishing.delete(id);
+      },
+    };
+    await sweepOpenSessions(store, provider, NOW);
+    assert.deepEqual(attempts, ['a', 'b']);
+    await sweepOpenSessions(store, provider, NOW);
+    await sweepOpenSessions(store, provider, NOW);
+    assert.deepEqual(attempts, ['a', 'b', 'a']);
+    assert.deepEqual([...publishing], ['promoted', 'host']);
+  });
+
   it('sweep expires overdue rings to missed', async () => {
     const { store, session } = makeStore({
       id: 'c2', roomName: 'pcall_y', status: 'ringing', callType: 'voice', contextType: 'telegraph_dm',

@@ -84,10 +84,14 @@ export function makeRoomAdmin(env: LivekitEnv): {
   listRoomNames(): Promise<Set<string>>;
   endRoom(roomName: string): Promise<void>;
   removeParticipant(roomName: string, userId: string): Promise<void>;
+  listPublisherIds(roomName: string): Promise<string[]>;
   muteParticipantAudio(roomName: string, userId: string): Promise<void>; revokeParticipantPublish(roomName: string, userId: string): Promise<void>; listParticipantIds(roomName: string): Promise<string[]>;
 } {
   const svc = new RoomServiceClient(env.url, env.apiKey, env.apiSecret);
-  return { revokeParticipantPublish: (room, userId) => revokePublish(svc, room, userId), listParticipantIds: async (room) => (await svc.listParticipants(room)).map((p) => p.identity),
+  return {
+    listPublisherIds: async room => (await svc.listParticipants(room))
+      .filter(p => p.permission?.canPublish === true).map(p => p.identity),
+    revokeParticipantPublish: (room, userId) => revokePublish(svc, room, userId), listParticipantIds: async (room) => (await svc.listParticipants(room)).map((p) => p.identity),
     async roomExists(roomName: string) {
       // listRooms with a name filter — read-only probe for ghost healing.
       const rooms = await svc.listRooms([roomName]);

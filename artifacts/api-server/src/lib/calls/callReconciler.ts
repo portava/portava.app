@@ -24,6 +24,7 @@ export interface CallStore {
     patch: { connectedAt?: string; endedAt?: string }, onlyIfEmpty?: boolean): Promise<boolean>;
   markParticipantJoined(callId: string, userId: string, atIso: string): Promise<void>;
   markParticipantLeft(callId: string, userId: string, atIso: string, joinId?: string | null): Promise<void>;
+  getParticipants?(callId: string): Promise<CallParticipant[]>;
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
@@ -33,6 +34,7 @@ export interface CallStore {
 
 export interface RoomAdminPort {
   endRoom(roomName: string): Promise<void>;
+  listPublisherIds?(roomName: string): Promise<string[]>;
   removeParticipant?(roomName: string, userId: string): Promise<void>; revokeParticipantPublish?(roomName: string, userId: string): Promise<void>; listParticipantIds?(roomName: string): Promise<string[]>;
   /**
    * Ghost healing probe: does the LiveKit room still exist? Optional — when
@@ -175,7 +177,9 @@ export async function sweepOpenSessions(
       ghosted++;
     } else if (session.callType === 'group_voice' && session.status === 'active') liveGroups.push(session);
   }
-  await disconnectRemoved(store, admin, liveGroups); return { missed, capped, ghosted };
+  await disconnectRemoved(store, admin, liveGroups);
+  await reconcileListeners(store, admin, liveGroups);
+  return { missed, capped, ghosted };
 }
 
 /**
@@ -228,5 +232,35 @@ async function disconnectRemoved(
     }
   } catch (err) {
     logger.warn({ err }, 'removed call participants could not be read; the next sweep tries again');
+  }
+}
+
+// A demotion may commit while the provider is unavailable. No new join event
+// is guaranteed, so retry only listeners who still have publishing permission.
+async function reconcileListeners(
+  store: CallStore, admin: RoomAdminPort, sessions: Array<CallSession & { roomName: string }>,
+): Promise<void> {
+  if (!store.getParticipants || !store.getParticipant || !admin.listPublisherIds || !admin.revokeParticipantPublish) return;
+  for (const session of sessions) {
+    try {
+      const members = await store.getParticipants(session.id);
+      const listeners = members.filter(row => row.role === 'listener' && row.status === 'joined');
+      if (!listeners.length) continue;
+      const publishers = new Set(await admin.listPublisherIds(session.roomName));
+      for (const { userId } of listeners) {
+        if (!publishers.has(userId)) continue;
+        try {
+          // A promotion may have happened during the provider round trip.
+          const current = await store.getParticipant(session.id, userId);
+          if (current?.role === 'listener' && current.status === 'joined') {
+            await admin.revokeParticipantPublish(session.roomName, userId);
+          }
+        } catch (err) {
+          logger.warn({ err, callId: session.id }, 'listener permission update failed; retrying next sweep');
+        }
+      }
+    } catch (err) {
+      logger.warn({ err, callId: session.id }, 'listener permission read failed; retrying next sweep');
+    }
   }
 }
