@@ -325,8 +325,20 @@ describe("the worker-only entry as a process", () => {
     return s;
   }
 
-  function run(database: string, env: Record<string, string> = {}, script = SCRIPT) {
-    const child = spawn(process.execPath, ["--import", "tsx/esm", script], {
+  // A parent can signal as soon as the first byte is visible. Observe the
+  // listeners at the write itself so a slow parent cannot hide a startup race.
+  const readinessProbe = "data:text/javascript," + encodeURIComponent(`
+    const write = process.stdout.write;
+    process.stdout.write = function (line, ...rest) {
+      if (String(line).startsWith('{"state":"started"')) {
+        const missing = ["SIGTERM", "SIGINT", "SIGHUP"].filter(name => !process.listenerCount(name));
+        process.stderr.write("missing stop listeners: " + JSON.stringify(missing) + "\\n");
+      }
+      return write.call(this, line, ...rest);
+    };
+  `);
+  function run(database: string, env: Record<string, string> = {}, script = SCRIPT, probe = false) {
+    const child = spawn(process.execPath, ["--import", "tsx/esm", ...(probe ? ["--import", readinessProbe] : []), script], {
       env: { PATH: process.env.PATH!, NODE_ENV: "test", SUPABASE_URL: database, SUPABASE_SERVICE_ROLE_KEY: database ? "dummy" : "", ...env }, stdio: ["ignore", "pipe", "pipe"],
     });
     children.push(child);
@@ -378,7 +390,7 @@ describe("the worker-only entry as a process", () => {
       standIn({ counts: { retries: 2, asked: 1 } }), standIn({ counts: { started: 1 } }), standIn(), standIn({ counts: { retries: 1 }, pushOn: false }),
     ]);
     const DRAIN = { NOTIFICATION_WORKER_EXIT_WHEN_EMPTY: "true" };
-    const stopped = run(busy.origin);
+    const stopped = run(busy.origin, {}, SCRIPT, true);
     const two = run(unconfirmed.origin, DRAIN);
     const zero = run(empty.origin, { ...DRAIN, NOTIFICATION_WORKER_STOP_LIMIT_MS: "999999999" });
     const off = run(switchedOff.origin, DRAIN);
@@ -386,6 +398,7 @@ describe("the worker-only entry as a process", () => {
     await stopped.until(STARTED);
     stopped.child.kill("SIGTERM");
     assert.equal(await stopped.exited, 3, stopped.all());
+    assert.ok(stopped.err().includes("missing stop listeners: []"), stopped.all());
     assert.deepEqual(stopped.ended(), { state: "ended", pass: "drained", emptied: false, signal: "SIGTERM",
       left: { unstarted: 0, retries: 2, retriesAsked: 1, startedUnconfirmed: 0, alarmsOwed: 0 }, exitCode: 3 });
 

@@ -86,7 +86,6 @@ export async function runNotificationWorker(): Promise<number> {
   const exitWhenEmpty = drainSetting;
   const stopLimitMs = workerStopLimitMs(process.env.NOTIFICATION_WORKER_STOP_LIMIT_MS);
   const worker = startNotificationWorkerOnly({ db: () => getServiceClient(), exitWhenEmpty });
-  say(process.stdout, { state: "started", exitWhenEmpty, stopLimitMs });
 
   let signal: string | null = null;
   let onStop: (result: Promise<"drained" | "unfinished">) => void = () => {};
@@ -102,6 +101,9 @@ export async function runNotificationWorker(): Promise<number> {
       onStop(worker.stop(stopLimitMs));
     });
   }
+
+  // A supervisor can signal immediately after reading this line.
+  say(process.stdout, { state: "started", exitWhenEmpty, stopLimitMs });
 
   // Once a signal has arrived only stop() decides: it waits for the sends in flight and holds
   // the limit. Without one, the loop ended by itself (exitWhenEmpty).
