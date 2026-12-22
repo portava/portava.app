@@ -16,12 +16,14 @@ SET LOCAL lock_timeout='5s';
 DO $pre$
 BEGIN
  IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
+   OR to_regprocedure('public.rab_own_booking(uuid,uuid)') IS NULL OR to_regprocedure('public.rab_paid_by_another(public.rent_buddy_booking_payments)') IS NULL
  THEN RAISE EXCEPTION 'change_finance_prerequisite_missing'; END IF;
 END $pre$;
 
 -- ── Money that went back beside the lower prices ─────────────────────────────
 -- Somebody refunded part of a charge around the time its price was lowered. Only Finance can say whether that was for this
--- change, so that nothing more goes back for it, or for something else. The last word counts until the change is recorded.
+-- change, so that nothing more goes back for it, or for something else. The last word counts until the change is carried out:
+-- one whose own refund was never asked for, or was closed after it had failed, can still have been paid by other money.
 CREATE TABLE public.rab_refund_covers (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  seq bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
@@ -229,7 +231,7 @@ END $$;
 -- Finance says what other money on a charge was for. Said the same way twice, it answers with the first one.
 CREATE FUNCTION public.rab_decide_other_refund(p_operator uuid,p_change uuid,p_payment uuid,p_covers boolean,p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
-DECLARE c public.rab_material_changes; v public.rab_refund_covers; decision uuid;
+DECLARE c public.rab_material_changes; v public.rab_refund_covers; a public.rab_change_adjustments; decision uuid;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
  IF p_covers IS NULL OR coalesce(length(btrim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
@@ -237,10 +239,14 @@ BEGIN
  IF NOT FOUND OR NOT EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment AND p.booking_id=c.booking_id AND p.amount_captured_minor>0) THEN RETURN '{"refused":"not_found"}'; END IF;
  IF public.rab_own_booking(p_operator,c.booking_id) THEN RETURN '{"refused":"own_booking"}'; END IF;
  PERFORM FROM public.rent_buddy_bookings WHERE id=c.booking_id FOR UPDATE;
+ -- A refund that is being asked for just now is there for all of what follows, or waits and finds this word (rab_price_refund_guard).
+ PERFORM FROM public.rent_buddy_booking_payments WHERE id=p_payment FOR UPDATE;
  IF c.outcome NOT IN ('accepted','applied') OR c.revised_minor>=c.original_minor THEN RETURN '{"refused":"nothing_to_decide"}'; END IF;
  SELECT * INTO v FROM public.rab_refund_covers WHERE change_id=c.id AND payment_id=p_payment ORDER BY seq DESC LIMIT 1;
  IF FOUND AND v.covers=p_covers THEN RETURN jsonb_build_object('decisionId',v.id,'replayed',true); END IF;
- IF EXISTS(SELECT FROM public.rab_change_adjustments WHERE change_id=c.id AND payment_id=p_payment) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
+ -- Paid by other money, or by its own refund: one that was made, is under way, or failed and is still to be settled.
+ SELECT * INTO a FROM public.rab_change_adjustments WHERE change_id=c.id AND payment_id=p_payment;
+ IF FOUND AND (a.covered_by IS NOT NULL OR EXISTS(SELECT FROM public.rab_refund_attempts(p_payment) r WHERE r.not_repeated_by IS NULL AND regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','')=a.request)) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
  INSERT INTO public.rab_refund_covers(change_id,payment_id,booking_id,covers,operator_id,reason) VALUES(c.id,p_payment,c.booking_id,p_covers,p_operator,btrim(p_reason)) RETURNING id INTO decision;
  RETURN jsonb_build_object('decisionId',decision,'replayed',false);
 END $$;
@@ -338,14 +344,17 @@ CREATE TRIGGER rab_change_payout_guard BEFORE UPDATE OF failure_code ON public.r
  FOR EACH ROW WHEN (NEW.failure_code='no_answer_recorded' AND OLD.failure_code IS DISTINCT FROM NEW.failure_code) EXECUTE FUNCTION public.rab_change_payout_guard();
 
 -- ── The refund of a lower price ──────────────────────────────────────────────
--- 3931's list and one more reason. Such a refund exists only for an adjustment on record, under its key and for its amount.
+-- 3931's list and one more reason. Such a refund exists only for an adjustment on record, under its key and for its amount,
+-- and not once Finance has said that other money paid it.
 ALTER TABLE public.rent_buddy_payment_refunds DROP CONSTRAINT rent_buddy_payment_refunds_reason_check,
  ADD CONSTRAINT rent_buddy_payment_refunds_reason_check CHECK (reason IN ('provider_cancelled','service_unavailable','safety_issue_upheld','cancelled_before_service','support_decision','duplicate','price_reduced'));
 CREATE FUNCTION public.rab_price_refund_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN
+ IF TG_OP='INSERT' THEN PERFORM FROM public.rent_buddy_booking_payments p WHERE p.id=NEW.booking_payment_id FOR KEY SHARE; END IF;
  IF NOT EXISTS(SELECT FROM public.rab_change_adjustments a WHERE a.payment_id=NEW.booking_payment_id AND a.reason='price_reduced' AND a.covered_by IS NULL AND a.refund_minor=NEW.amount_minor AND a.currency=NEW.currency
-   AND a.request=regexp_replace(NEW.idempotency_key,':again:[0-9]{1,6}$','')) THEN RAISE EXCEPTION 'change_not_recorded'; END IF;
+   AND a.request=regexp_replace(NEW.idempotency_key,':again:[0-9]{1,6}$','')
+   AND NOT coalesce((SELECT v.covers FROM public.rab_refund_covers v WHERE v.change_id=a.change_id AND v.payment_id=a.payment_id ORDER BY v.seq DESC LIMIT 1),false)) THEN RAISE EXCEPTION 'change_not_recorded'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER rab_price_refund_guard BEFORE INSERT OR UPDATE OF reason,amount_minor,idempotency_key,booking_payment_id ON public.rent_buddy_payment_refunds

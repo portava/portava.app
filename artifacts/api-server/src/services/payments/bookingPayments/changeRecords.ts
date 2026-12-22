@@ -39,7 +39,8 @@ export interface AdjustmentRecord extends AdjustmentPart {
 
 /**
  * Finance's word on money that went back on a charge beside its lower prices: was it given for this change, or for something
- * else? The last one counts, until the change is recorded.
+ * else? The last one counts, until the change is carried out. One whose own refund was never asked for, or was closed by
+ * Finance after it had failed, can still have been paid by other money, so Finance can say so after it was recorded as well.
  */
 export interface RefundCover {
   readonly id: string;
@@ -165,6 +166,7 @@ function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: reado
  *   done           it went back by its own refund or with the whole charge, or Finance closed that refund. Whether it is
  *                  booked is for payouts.ts to say, as for any other refund.
  *   goes_with_all  a refund of the whole charge is on its way, so nothing is sent beside it.
+ *                  The same where Finance says since that other money paid it, and that money is still gone.
  *   covered        Finance says that other money gave it back already, and that money is still gone. It is to be recorded.
  *   owed           it goes back by a refund of its own. Whether that was asked for, or failed, is for refunds.ts to see.
  *   Held           other money went back that may have been given for this very change, or does not cover it, or not any
@@ -173,26 +175,36 @@ function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: reado
 export type PartStanding = "done" | "goes_with_all" | "covered" | "owed" | Held;
 const OTHER_REFUND = "other_refund_on_charge" as const;
 type Part = Pick<AdjustmentPart, "changeId" | "paymentId" | "refundMinor">;
+const lastWord = (part: Pick<Part, "changeId" | "paymentId">, view: ChangeView): boolean | null => view.covers.filter((x) => x.changeId === part.changeId && x.paymentId === part.paymentId).at(-1)?.covers ?? null;
+/** Was what this record gives back paid by other money? It was recorded so, or Finance said so since. */
+const paidByOther = (a: AdjustmentRecord, view: ChangeView): boolean => a.coveredBy !== null || lastWord(a, view) === true;
+const ownRefund = (a: Pick<Part, "changeId">, c: BookingPaymentRecord, last: readonly RefundRecord[]): RefundRecord | undefined => last.find((r) => requestOf(r) === priceRefundKey(c.id, a.changeId));
+/** What of the money beside the refunds of lower prices is spoken for: by a change it paid, or by a refund that Finance closed because of it. */
+const spokenFor = (c: BookingPaymentRecord, view: ChangeView, last: readonly RefundRecord[]): number => view.recorded.filter((a) => a.paymentId === c.id)
+  .reduce((n, a) => { const mine = ownRefund(a, c, last); return n + (paidByOther(a, view) ? a.refundMinor : mine?.notRepeatedBy ? mine.givenUpByHandMinor ?? 0 : 0); }, 0);
+/** What went back on this charge beside the refunds of its lower prices, by the provider or by a lost dispute. */
+const besidePrices = (c: BookingPaymentRecord, own: readonly RefundRecord[], view: ChangeView): number => {
+  const standing = own.filter(standsNow);
+  return Math.max(c.amountRefundedMinor, total(c, standing)) - total(c, standing.filter(byPrice)) + lostOn(c, view);
+};
 /** `coveredMinor`: what other money on the charge is said to cover for earlier changes that are not recorded yet. */
 function partStanding(part: Part, view: ChangeView, coveredMinor = 0): PartStanding {
   const c = view.charges.find((x) => x.id === part.paymentId)!, own = refundsOf(view, c.id), last = lastAttempts(own);
   if (allGone(c, view)) return "done";
-  const mine = last.find((r) => requestOf(r) === priceRefundKey(c.id, part.changeId));
+  const mine = ownRefund(part, c, last);
   if (mine?.notRepeatedBy) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
   if (mine) return mine.state === "succeeded" ? "done" : "owed";
   if (last.some((r) => standsNow(r) && requestOf(r).endsWith(":full"))) return "goes_with_all";
 
-  const here = (x: { readonly changeId: string; readonly paymentId: string }) => x.changeId === part.changeId && x.paymentId === c.id;
-  const record = view.recorded.find(here), said = view.covers.filter(here).at(-1);
-  if (record && !record.coveredBy) return "owed";
-  if (!record && said && !said.covers) return "owed";
-  if (!record && !said) {
-    if (lostOn(c, view) === 0 && !otherRefundSince(view.instructions.find((i) => i.changeId === part.changeId)!.decidedAt, c, own)) return "owed";
+  const record = view.recorded.find((x) => x.changeId === part.changeId && x.paymentId === c.id), said = lastWord(part, view);
+  if (!record?.coveredBy && said === false) return "owed";
+  if (!record?.coveredBy && said === null) {
+    // Once it is on record it is asked for. Only a loss can still have come in between.
+    if (lostOn(c, view) === 0 && (record || !otherRefundSince(view.instructions.find((i) => i.changeId === part.changeId)!.decidedAt, c, own))) return "owed";
     return { ok: false, reason: OTHER_REFUND, detail: `other money went back on ${c.id}, and nobody has said whether it was for ${part.changeId}` };
   }
   // The other money has to be enough for all that it is said to cover.
-  const standing = own.filter(standsNow), gone = Math.max(c.amountRefundedMinor, total(c, standing)) - total(c, standing.filter(byPrice)) + paidOutsideMinor(own.filter((r) => !byPrice(r))) + lostOn(c, view);
-  const covered = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && a.coveredBy ? a.refundMinor : 0), record ? 0 : coveredMinor + part.refundMinor);
+  const gone = besidePrices(c, own, view) + paidOutsideMinor(own.filter((r) => !byPrice(r))), covered = spokenFor(c, view, last) + (record ? 0 : coveredMinor + part.refundMinor);
   if (gone < covered) return { ok: false, reason: OTHER_REFUND, detail: `${gone} of other money went back on ${c.id}, and ${covered} are said to be for ${part.changeId} and what came before it: ${covered - gone} are missing` };
   return record ? "done" : "covered";
 }
@@ -276,8 +288,8 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
  *
  *   change_not_settled  something still goes back on it for them, or a person has to look at them first.
  *   change_money_kept   Finance closed the refund of a lower price, because the traveller was paid in another way or not at
- *                       all. The Buddy's balance still has that money, so the payout would be for the old price. A refund
- *                       of this charge for something else does not make up for it.
+ *                       all. The Buddy's balance still has that money, so the payout would be for the old price. Another
+ *                       refund of this charge makes up for it once Finance has said that it was made for that change.
  *
  * Only what the changes take from this very charge counts. A dispute, or a refund, on another charge of the booking keeps
  * that one's money back and nothing else (owner, 2026-12-18): payouts.ts looks at each charge for that.
@@ -292,10 +304,11 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   const gone = allGone(c, view), cuts = (walked.value?.cuts ?? []).filter((x) => x.charge.id === p.id)
     .map((x) => view.recorded.find((r) => r.changeId === x.changeId && r.paymentId === p.id) ?? { changeId: x.changeId, paymentId: p.id, refundMinor: x.fromMinor - x.toMinor, unrecorded: true });
   if (cuts.some((x) => partStanding(x, view) !== "done" || ("unrecorded" in x && !gone))) return HOLD;
+  // What was paid outside the provider does not count: the Buddy's balance still has that.
   const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view);
   // Money returned by hand made up for what it had covered when Finance closed that refund, and does for what nobody has explained since.
-  const closed = cuts.reduce((n, x) => { const mine = last.find((r) => requestOf(r) === priceRefundKey(c.id, x.changeId)); return n + (mine?.notRepeatedBy ? x.refundMinor - (mine.givenUpByHandMinor ?? 0) : 0); }, 0);
-  return Math.max(short, closed - refundPosition(c, own).unexplainedMinor) > 0 ? "change_money_kept" : null;
+  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? x.refundMinor - (mine.givenUpByHandMinor ?? 0) : 0); }, 0);
+  return short > 0 || closed > refundPosition(c, own).unexplainedMinor ? "change_money_kept" : null;
 }
 
 /** The charges of a changed booking that nothing about its changes keeps back. A payout of any other one is refused by the database too. */

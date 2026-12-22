@@ -203,8 +203,9 @@ BEGIN
  -- It is, or was, in a payout that may have left. One that was closed without proof has let its charges go, so its own lists are asked too.
  IF EXISTS(SELECT FROM public.rent_buddy_monthly_payouts o WHERE o.recipient_party_id=g.recipient_party_id AND (o.id=g.payout_id OR g.id=ANY(o.booking_payment_ids) OR g.id=ANY(o.carried_payment_ids))
    AND (o.proof_needed IS NOT NULL OR o.state IN ('requested','pending','in_transit') OR o.state IN ('planned','held') AND o.failure_code='no_answer_recorded')) THEN RETURN '{"refused":"payout_not_settled"}'; END IF;
- -- Portava bore what the Buddy had been paid for it. Paid for the other one as well, the Buddy would have both.
- IF EXISTS(SELECT FROM public.rab_write_offs(g.recipient_party_id,g.currency,NULL) w WHERE w.payment_id=g.id AND w.written_off>0) THEN RETURN '{"refused":"loss_written_off"}'; END IF;
+ -- Portava bore what the Buddy had been paid for the booking. Paid for the one that stays as well, the Buddy would have both.
+ IF EXISTS(SELECT FROM public.rab_write_offs(g.recipient_party_id,g.currency,NULL) w WHERE w.written_off>0 AND (w.payment_id=g.id OR p_replaces IS NOT NULL AND w.payment_id IN (SELECT o.id FROM public.rab_paid_for_the_same(g) o)))
+  AND EXISTS(SELECT FROM public.rab_paid_for_the_same(g) o WHERE public.rab_money_left(o)>0) THEN RETURN '{"refused":"loss_written_off"}'; END IF;
 
  INSERT INTO public.rab_finance_decisions(kind,payment_id,replaces_id,currency,amount_minor,operator_id,reason,evidence,previous)
  VALUES(kind_,p.id,p_replaces,g.currency,0,p_operator,trim(p_reason),
@@ -252,15 +253,28 @@ BEGIN
  EXECUTE replace(was,first_,'WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' '||first_);
 END $rescue$;
 
+-- ── What a loss may be written off for ───────────────────────────────────────
+-- What the traveller has not got back of this payment, by a refund or by a lost dispute.
+CREATE FUNCTION public.rab_money_left(p public.rent_buddy_booking_payments) RETURNS bigint
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT greatest(0,p.amount_captured_minor-p.amount_refunded_minor-coalesce((SELECT sum((x.value#>>'{accepted,amountMinor}')::bigint) FROM jsonb_each(p.disputes) x WHERE x.value#>>'{accepted,state}'='lost'),0))::bigint
+$$;
+-- The other payments that took money for the same thing.
+CREATE FUNCTION public.rab_paid_for_the_same(p public.rent_buddy_booking_payments) RETURNS SETOF public.rent_buddy_booking_payments
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT o.* FROM public.rent_buddy_booking_payments o WHERE o.booking_id=p.booking_id AND o.id<>p.id AND o.amount_captured_minor>0 AND NOT coalesce(public.rab_payment_slot(o)<>public.rab_payment_slot(p),false)
+$$;
+
 -- The first payment had been paid out and was lost after that, so the Buddy owes it, and what the other one earned pays that
--- debt. Written off, the Buddy would be paid for the booking twice. True: Finance decided that this payment counts for
--- nothing, because another one was made for the same thing. Whether the decision stands just now makes no difference, nor
--- whether the other one has left in a payout or what it is worth just now: a payout from before the decision can turn up
--- later, a dispute can be won, and a refund can fail. When the other one had taken its place and went back as well, Finance
--- records that first. Then this payment is the one that counts, and its loss is one like any other.
+-- debt. Written off, the Buddy would be paid for the booking twice. So nothing is written off
+--   * while another payment for the same thing has money, whatever was decided: that one may count, and
+--   * after Finance decided that another one took this one's place, until it has recorded that this other one went back too.
+--     Whether the decision stands just now makes no difference: a dispute can be won, and a refund can fail.
+-- When all of them went back and Finance has said so, the loss is one like any other, on whichever of them the debt is.
 CREATE FUNCTION public.rab_debt_is_repaid(p_payment uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT public.rab_duplicate_standing(p_payment)<>'undecided'
+ SELECT public.rab_duplicate_standing(p_payment)<>'undecided' AND NOT public.rab_duplicate_returned(p_payment)
+  OR EXISTS(SELECT FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_paid_for_the_same(p) o WHERE p.id=p_payment AND public.rab_money_left(o)>0)
 $$;
 -- 4393's function, with one refusal more. It holds the lock of rab_resolve_duplicate, so neither runs inside the other.
 DO $write_off$
@@ -270,15 +284,35 @@ BEGIN
  EXECUTE replace(was,next_,' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10)||next_);
 END $write_off$;
 
--- And the other way round: that dispute is won after all, so the charge has its money again. The other payment has been paid
+-- And after it: a dispute about another payment for the same thing is won, or its refund fails, so that one has money again.
+-- The loss that Portava bore is none then, or a smaller one. What that payment has for the Buddy comes off the write-off first,
+-- so it is not paid out beside it. rab_loss_findings names what covers nothing any more, and Finance takes it back as always.
+-- It counts once it was paid out, or can be: while a payment is held, nothing is kept back for it from other earnings.
+CREATE FUNCTION public.rab_paid_by_another(p public.rent_buddy_booking_payments) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT coalesce(sum(greatest(0,c.net_minor-c.held_minor)),0)::bigint FROM public.rab_paid_for_the_same(p) o CROSS JOIN LATERAL public.rab_charge_position(o) c
+  WHERE o.recipient_party_id=p.recipient_party_id AND o.currency=p.currency
+   AND (o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s) OR NOT public.rab_second_payment_waits(p.booking_id))
+$$;
+-- 4393's function: what a write-off covers, and what one that is taken back had covered, both come from here.
+DO $with$
+DECLARE was text:=pg_get_functiondef('public.rab_charge_with(public.rent_buddy_booking_payments,text[],bigint)'::regprocedure); net_ text:=' SELECT c.net_minor-(';
+BEGIN
+ IF (length(was)-length(replace(was,net_,'')))/length(net_)<>1 THEN RAISE EXCEPTION 'rab_charge_with is not the one of 4393'; END IF;
+ EXECUTE replace(was,net_,' SELECT public.rab_paid_by_another(p)+c.net_minor-(');
+END $with$;
+
+-- While nothing was written off: that dispute is won after all, so the charge has its money again. The other payment has been paid
 -- out by then, less this debt, and the traveller has paid for both. What came back is held, as it was while the dispute was
 -- lost, until Finance has decided again: the Buddy would otherwise get it with the next payout. While the other payment has
 -- not left, that one waits, and this one is the Buddy's. A charge whose decision stands has nothing that could be held.
+-- Where Finance had decided about more than one of them, the first one is the Buddy's and the later ones wait.
 CREATE FUNCTION public.rab_credit_waits(p public.rent_buddy_booking_payments) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_returned' AND d.payment_id=p.id OR d.kind='duplicate_replacement' AND d.replaces_id=p.id)
-  AND EXISTS(SELECT FROM public.rent_buddy_booking_payments o WHERE o.booking_id=p.booking_id AND o.id<>p.id AND o.amount_captured_minor>o.amount_refunded_minor AND public.rab_duplicate_standing(o.id)<>'settled'
-    AND NOT coalesce(public.rab_payment_slot(o)<>public.rab_payment_slot(p),false) AND o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s))
+ WITH said AS (SELECT DISTINCT coalesce(d.replaces_id,d.payment_id) AS id FROM public.rab_finance_decisions d JOIN public.rent_buddy_booking_payments x ON x.id=d.payment_id
+   WHERE x.booking_id=p.booking_id AND d.kind IN ('duplicate_returned','duplicate_replacement'))
+ SELECT p.id IN (SELECT id FROM said) AND EXISTS(SELECT FROM public.rab_paid_for_the_same(p) o WHERE public.rab_money_left(o)>0 AND public.rab_duplicate_standing(o.id)<>'settled'
+   AND (o.id NOT IN (SELECT id FROM said) OR o.attempt_no<p.attempt_no) AND o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s))
 $$;
 -- 4393's function: what a payout pays, and what it says it paid for each charge (4394), both come from here.
 DO $position$
@@ -288,8 +322,8 @@ BEGIN
  EXECUTE replace(was,then_,'CASE WHEN unknown OR public.rab_credit_waits(p) THEN greatest(net,0) ELSE least(');
 END $position$;
 
-REVOKE ALL ON FUNCTION public.rab_own_booking(uuid,uuid),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
+REVOKE ALL ON FUNCTION public.rab_own_booking(uuid,uuid),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
  public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),
  public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;
 COMMIT;

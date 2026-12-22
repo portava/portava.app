@@ -179,7 +179,7 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
  * worked out here, and a charge for which it cannot be is left out before it is planned.
  * sql/rab-dispute-payout-reconciliation.sql names these bookings (booking_paid_twice, second_payment_unresolved).
  */
-async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | NonNullable<ReturnType<typeof changesHold>> | "unreadable" | null> {
+async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | NonNullable<ReturnType<typeof changesHold>> | "change_not_worked_out" | "unreadable" | null> {
   const changes = deps.changes ? await readChanges(deps, p.bookingId) : null;
   if (changes === "unreadable") return "unreadable";
   const supplements = agreedSupplements(changes);
@@ -197,7 +197,8 @@ async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord)
   }
   const held = changesHold(p, changes);
   if (held || !changes || !deps.obligations) return held;
-  return (await workOutObligation(deps, p.bookingId)).state === "waiting" ? "change_not_settled" : null;
+  // It could not be worked out just now. That passes, so a plan is not taken back for it.
+  return (await workOutObligation(deps, p.bookingId)).state === "waiting" ? "change_not_worked_out" : null;
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -346,7 +347,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) { ineligible.push({ paymentId: p.id, reason: refundWaits }); continue; }
     const twice = await bookingPaidTwice(deps, p);
-    if (twice) { ineligible.push({ paymentId: p.id, reason: twice === "unreadable" ? "booking_unreadable" : twice }); continue; }
+    if (twice) { ineligible.push({ paymentId: p.id, reason: twice === "unreadable" ? "booking_unreadable" : twice === "change_not_worked_out" ? "change_not_settled" : twice }); continue; }
     const settled = p.settlement?.settled.currency;
     if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;

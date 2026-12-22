@@ -58,14 +58,14 @@ const REFUSED: Record<string, readonly [number, string]> = {
   evidence_differs: [409, "What the provider answered does not match this payment. Nothing was changed."],
   not_conclusive: [409, "The provider was read too long ago. Run this again."],
   not_booked_yet: [409, "The provider reports other amounts than the books have. Run this again shortly."],
-  refund_open: [409, "A refund of this payment is still under way, owed or unclear. Settle it first."],
+  refund_open: [409, "A refund of this payment is still under way, owed or unclear. Wait for it. One that failed is repeated, or closed as not repeated. Say then what was paid outside Stripe, as it was. Nothing is owed and nothing was paid outside only where all of it has gone back in Stripe since."],
   dispute_open: [409, "A dispute about this payment is still open or contradicts itself. Settle it first."],
   money_not_back: [409, "Some of this payment's money has not gone back to the traveller."],
   payout_not_settled: [409, "This payment is in a payout that may have left. Settle the payout first."],
   replaced_payment_not_returned: [409, "The payment that would be replaced is still in a payout, or not all of its money has gone back."],
   replacement_does_not_match: [409, "The two payments do not pay for the same thing, so one cannot take the place of the other."],
   replacement_already_recorded: [409, "Another replacement of one of these payments is already on record."],
-  loss_written_off: [409, "Finance wrote off the loss of this payment. The Buddy would be paid for the booking twice."],
+  loss_written_off: [409, "Finance wrote off a loss of this booking, and the Buddy would be paid for it twice. Where that write-off covers nothing any more, take it back first. Otherwise the payment that would stay is refunded."],
 };
 
 const refused = (why: string, extra: Record<string, unknown> = {}): SliceOutcome => {

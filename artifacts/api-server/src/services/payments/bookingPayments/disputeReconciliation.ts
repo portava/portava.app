@@ -97,7 +97,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   more_than_owed: [409, "That is more than is owed. Nothing was written off."],
   not_this_charge: [409, "That charge does not account for this much of the debt. Nothing was written off."],
   take_back_first: [409, "An earlier write-off for that charge covers nothing any more. Take it back first. Nothing was written off."],
-  payment_replaced: [409, "Finance decided that another payment of this booking counts instead of this one. What the Buddy earned with that one pays this debt, so at most the rest of it can be written off. Nothing was written off."],
+  payment_replaced: [409, "Another payment of this booking has its money, or Finance decided that it took the place of this one. What the Buddy earns with that one pays this debt. When that one has gone back as well, record it as one too many first. Nothing was written off."],
   not_owed: [409, "This loss is not waiting to be booked. Nothing was written off."],
   payer_still_has_an_account: [409, "This payer still has an account, so the loss can be booked against it. Nothing was written off."],
 };

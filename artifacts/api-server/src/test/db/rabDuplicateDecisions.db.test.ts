@@ -13,7 +13,7 @@
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import { settleDispute, supabaseDisputeFinance, writeOffDebt } from "../../services/payments/bookingPayments/disputeReconciliation.ts";
@@ -32,10 +32,15 @@ type Json = Record<string, any>;
 const PROPOSAL = readFileSync(new URL("./fixtures/rabDuplicateDecisionsProposal.sql", import.meta.url), "utf8");
 const WHY = "Compared both charges at Stripe";
 
-describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB }, () => {
+// Once on its own, and once with the five proposals of the capture and the price rules that are to be installed with it. Four of
+// those belong to other work and are not on this branch: without them the second round skips, and says so.
+const ALL = ["bookingMaterialChangeProposal", "bookingCaptureOutcomeProposal", "rabDuplicateDecisionsProposal", "rabChangeFinanceProposal", "bookingSupplementaryCaptureProposal", "bookingMaterialChangeFinanceLinkProposal"];
+const at = (name: string) => new URL(`./fixtures/${name}.sql`, import.meta.url), missing = ALL.filter((name) => !existsSync(at(name)));
+
+for (const all of [false, true]) describe(`Finance decides about a booking that was paid twice${all ? ", with the capture and the price rules installed" : ""}`, { skip: !HAVE_DB || (all && missing.length > 0 && `not on this branch: ${missing.join(", ")}`) }, () => {
   let f: FinanceWorld, w: FinanceWorld["w"], sim: StripeSimulator, deps: PaymentSliceDeps, finance: DuplicateFinance, fin: string, fin2: string;
   before(async () => {
-    f = await financeProposalWorld([PROPOSAL]);
+    f = await financeProposalWorld(all ? ALL.map((name) => readFileSync(at(name), "utf8")) : [PROPOSAL]);
     ({ w, sim, deps, fin, fin2 } = f);
     finance = supabaseDuplicateFinance(f.bridge.client);
   });
@@ -45,7 +50,7 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
   /** A Buddy with one paid booking, completed two months ago. */
   const earned = async (name: string) => f.completed(await f.paid(name));
   const again = (b: Earned, more: { tipMinor?: number } = {}) => f.again(b, more), refund = (b: Earned, id: string) => f.refund(b, id), refunded = (b: Earned, id: string, minor?: number) => f.refunded(b, id, minor);
-  const deliver = () => f.deliver(), disputed = (id: string) => f.disputed(id), planning = (back: number, ...payments: string[]) => f.planning(back, payments), payoutOf = (id: string) => f.payoutOf(id);
+  const deliver = () => f.deliver(), disputed = (id: string, minor?: number) => f.disputed(id, minor), planning = (back: number, ...payments: string[]) => f.planning(back, payments), payoutOf = (id: string) => f.payoutOf(id);
   const send = (id: string, by = deps) => f.send(id, by), payoutRow = (id: string) => f.payoutRow(id);
 
   const decide = (paymentId: string, replacesId: string | null = null, over: Json = {}) => resolveDuplicatePayment(deps, finance, { paymentId, replacesId, operatorUserId: fin, reason: WHY, ...over });
@@ -82,7 +87,8 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
 
   // ── one too many ───────────────────────────────────────────────────────────
 
-  it("a payment too many was refunded: the booking waits for Finance, and the Buddy is paid for it once after the decision", async () => {
+  // The capture rules know that the later payment is a second one, so it can only stay in the place of the first (rabChangeFinance.db.test.ts).
+  if (!all) it("a payment too many was refunded: the booking waits for Finance, and the Buddy is paid for it once after the decision", async () => {
     const b = await earned("one_too_many"), late = await again(b);
     assert.deepEqual([await waits(b), await planning(2, b.payment, late.id), await said(late.id), await said(b.payment)], [true, [TWICE, TWICE], [409, "money_not_back"], [409, "money_not_back"]]);
     await refunded(b, late.id);
@@ -181,7 +187,7 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     assert.deepEqual([await planning(2, third.id), (await written(b)).length], [[null], 2]);
   });
 
-  it("of three payments two are too many: what Finance says about one of them ends no older decision about the other, also not where two would stay", async () => {
+  if (!all) it("of three payments two are too many: what Finance says about one of them ends no older decision about the other, also not where two would stay", async () => {
     const b = await earned("three_again"), second = await again(b), stays = await again(b), all = [b.payment, second.id, stays.id];
     await refunded(b, b.payment);
     assert.deepEqual(await said(b.payment), [200, "duplicate_returned"]);
@@ -360,9 +366,9 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
   /** Beside the charges of the next payout: more to pay, or what it keeps back. */
   const balance = async (b: Earned) => w.one<number>("SELECT public.rab_payout_balance($1,'USD',NULL)::int", [await party(b)]);
   const arrives = async (payout: string) => { sim.control.payPayout((await payoutRow(payout))["payout_ref"]); await deliver(); };
-  /** Finance writes off what the Buddy owes for the first payment. */
-  const writtenOff = async (b: Earned, amountMinor = NET): Promise<[number, unknown]> => {
-    const off = await writeOffDebt(supabaseDisputeFinance(f.bridge.client), { partyId: await party(b), currency: "USD", operatorUserId: fin, reason: WHY, paymentId: b.payment, amountMinor, seenMinor: NET });
+  /** Finance writes off what the Buddy owes for the first payment, or for this one. */
+  const writtenOff = async (b: Earned, amountMinor = NET, paymentId = b.payment, seenMinor = NET): Promise<[number, unknown]> => {
+    const off = await writeOffDebt(supabaseDisputeFinance(f.bridge.client), { partyId: await party(b), currency: "USD", operatorUserId: fin, reason: WHY, paymentId, amountMinor, seenMinor });
     return [off.httpStatus, off.body["error"]];
   };
 
@@ -382,7 +388,7 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     const { closes } = await disputed(b.payment);
     await closes("lost", 1);
     const late = await again(b), off = () => writtenOff(b);
-    assert.deepEqual(await off(), [409, "journal_differs"], "nothing is replaced yet, and the books already have what she paid now");
+    assert.deepEqual(await off(), [409, "payment_replaced"], "nothing is replaced yet, but what she paid now may take its place");
     assert.deepEqual(await said(late.id, b.payment), [200, "duplicate_replacement"]);
     assert.deepEqual([await off(), await f.payable(b)], [[409, "payment_replaced"], 0]);
     // The report about that loss is contradicted, so the decision does not stand for now. It can stand again.
@@ -507,6 +513,146 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     const sent = order.includes("same moment") ? await Promise.all(ids.map((id) => send(id))) : [await send(ids[0]!), await send(ids[1]!)];
     assert.deepEqual([sent[1], (await payoutRow(second))["payout_ref"], await payoutOf(late.id), asked(b)], ["requested", null, null, 3], `36.00 for each of the three bookings, and ${came} of the fee: ${JSON.stringify(sent)} ${f.trouble()}`);
     assert.deepEqual([await planning(1, late.id), await balance(b)], [[TWICE], 0]);
+  });
+
+  const ref = (id: string) => w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [id]);
+  /** Finance takes back what write-offs cover nothing any more, all of it. */
+  const takenBack = async (b: Earned, seenMinor: number) => { const r = await w.one<Json>("SELECT public.rab_write_off_debt($1,$2,'USD',NULL,NULL,$3,$4)", [fin, await party(b), seenMinor, WHY]); return r["refused"] ?? r["takenBackMinor"]; };
+  const findings = async (b: Earned, ...payments: string[]) => (await w.all<Json>("SELECT finding, minor::int AS minor FROM public.rab_loss_findings() WHERE record=ANY($1) ORDER BY 1", [[...payments, await party(b)]])).map((x) => [x["finding"], x["minor"]]);
+
+  // 36.00 for each booking. The first payment is paid out and goes back. The second one takes its place and is paid out with
+  // another booking, less that debt. Then the second one goes back as well, and Finance gives up the 36.00 that it took.
+  for (const second of ["refunded by hand", "lost in a dispute"] as const) for (const first of ["the dispute about the first one is won", "the refund by hand of the first one fails"] as const) for (const named of [false, true])
+    it(`both payments of a booking went back, the second one ${second}, and its debt was written off${named ? " after Finance had said that it was one too many" : ""}. Then ${first}: that pays for what was given up, and the Buddy gets nothing twice`, async () => {
+      const { b, settle } = await paidOutThenLost(`given_up_${second.slice(0, 4)}_${first.endsWith("won") ? "won" : "failed"}_${named}`), won = first.endsWith("won");
+      await settle();
+      const { dispute, closes } = won ? await disputed(b.payment) : { dispute: "", closes: async () => {} };
+      const back = won ? "" : sim.control.refundByHand(await ref(b.payment), 4400);
+      if (won) await closes("lost", 1); else await deliver();
+      const late = await again(b), other = await f.completed(await f.another(b));
+      assert.deepEqual([await said(late.id, b.payment), await planning(1, late.id, other.payment)], [[200, "duplicate_replacement"], [null, null]]);
+      const payout = (await payoutOf(late.id))!;
+      assert.deepEqual([await send(payout), (await payoutRow(payout))["amount"]], ["requested", NET]);
+      await arrives(payout);
+      if (second === "refunded by hand") { sim.control.refundByHand(late.ref, 4400); await deliver(); } else await (await disputed(late.id)).closes("lost", 1);
+      if (named) assert.deepEqual(await said(late.id), [200, "duplicate_returned"]);
+      assert.deepEqual([await balance(b), await writtenOff(b, NET, late.id), await balance(b), await f.payable(b)], [-NET, [200, undefined], 0, 0], f.trouble());
+      assert.deepEqual([await waits(b), await findings(b, b.payment, late.id)], [false, []]);
+      if (won) {
+        await closes("won", 2);
+        assert.equal((await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: b.payment, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 })).httpStatus, 200);
+      } else { sim.control.settleRefund(back, "failed"); await deliver(); }
+      // 72.00 left for two bookings. Only the fee that Portava had given back is still theirs.
+      assert.deepEqual([await balance(b), await findings(b, b.payment, late.id)], [800, [["write_off_exceeds_debt", NET]]], f.trouble());
+      if (!named) assert.deepEqual([await standing(b, b.payment, late.id), await said(late.id)], [["reopened", "undecided"], [409, "loss_written_off"]]);
+      assert.deepEqual([await takenBack(b, NET), await balance(b), await f.payable(b)], [NET, 800, 800]);
+      if (!named) assert.deepEqual(await said(late.id), [200, "duplicate_returned"]);
+      assert.deepEqual([await standing(b, b.payment, late.id), await waits(b), await findings(b, b.payment, late.id), await balance(b)], [["undecided", "settled"], false, [], 800]);
+      // And the loss that is none is not written off a second time.
+      assert.equal((await writtenOff(b, 1, late.id))[0], 409);
+    });
+
+  /** Both payments were paid out, 72.00 with another booking, and went back: the first one by these disputes, the second one by a dispute or by hand. */
+  async function bothPaidOut(name: string, amounts: readonly (number | undefined)[]) {
+    const { b, settle } = await paidOutThenLost(name);
+    await settle();
+    const first = [];
+    for (const minor of amounts) first.push(await disputed(b.payment, minor));
+    for (const d of first) await d.closes("lost", 1);
+    const late = await again(b), other = await f.completed(await f.another(b));
+    assert.deepEqual([await said(late.id, b.payment), await planning(1, late.id, other.payment)], [[200, "duplicate_replacement"], [null, null]]);
+    const payout = (await payoutOf(late.id))!;
+    assert.deepEqual([await send(payout), (await payoutRow(payout))["amount"]], ["requested", NET]);
+    await arrives(payout);
+    return { b, late, first };
+  }
+  const wins = async (b: Earned, payment: string, d: Awaited<ReturnType<typeof disputed>>, acceptFeeLossMinor: number) => {
+    await d.closes("won", 2);
+    const r = await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: payment, disputeRef: d.dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor });
+    assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+  };
+
+  it("half of the first payment comes back after the write-off: half of what was given up is taken back, once, and the other half stays given up", async () => {
+    const { b, late, first } = await bothPaidOut("half_comes_back", [2200, 2200]);
+    sim.control.refundByHand(late.ref, 4400);
+    await deliver();
+    assert.deepEqual([await said(late.id), await writtenOff(b, NET, late.id), await balance(b)], [[200, "duplicate_returned"], [200, undefined], 0]);
+    await wins(b, b.payment, first[0]!, 400);
+    const kept = await balance(b), [found] = await findings(b, b.payment, late.id), has = await w.one<number>("SELECT net_minor::int FROM public.rab_charge_position((SELECT p FROM public.rent_buddy_booking_payments p WHERE id=$1))", [b.payment]);
+    assert.deepEqual([kept, found], [0, ["write_off_exceeds_debt", has]], "what it has again pays for as much of what was given up");
+    assert.ok(has > 0 && has < NET, String(has));
+    assert.deepEqual([await takenBack(b, has), await balance(b), await findings(b, b.payment, late.id), await takenBack(b, 0)], [has, 0, [], 0]);
+    await wins(b, b.payment, first[1]!, 400);
+    assert.deepEqual([(await findings(b, b.payment, late.id)), await balance(b)], [[["write_off_exceeds_debt", NET - has]], 800]);
+    assert.deepEqual([await takenBack(b, NET - has), await balance(b), await f.payable(b), await findings(b, b.payment, late.id)], [NET - has, 800, 800, []]);
+  });
+
+  it("the first payment is won back after the write-off and then disputed again: while that is open its money is held, and what was given up stands for so long", async () => {
+    const { b, late, first } = await bothPaidOut("disputed_again", [undefined]);
+    sim.control.refundByHand(late.ref, 4400);
+    await deliver();
+    assert.deepEqual([await said(late.id), await writtenOff(b, NET, late.id)], [[200, "duplicate_returned"], [200, undefined]]);
+    await wins(b, b.payment, first[0]!, 800);
+    const anew = await disputed(b.payment);
+    assert.deepEqual([await balance(b), await findings(b, b.payment, late.id), await takenBack(b, NET)], [0, [], "debt_changed"], "nothing is kept back from other bookings for it");
+    await anew.closes("lost", 1);
+    assert.deepEqual([await balance(b), await findings(b, b.payment, late.id)], [0, []]);
+  });
+
+  it("the first payout comes back from the bank after the write-off, and then the first payment is won back: it is paid out once, less what was given up", async () => {
+    const { b, late, first } = await bothPaidOut("comes_back_late", [undefined]), old = (await payoutOf(b.payment))!;
+    sim.control.refundByHand(late.ref, 4400);
+    await deliver();
+    assert.deepEqual([await said(late.id), await writtenOff(b, NET, late.id), await balance(b)], [[200, "duplicate_returned"], [200, undefined], 0]);
+    sim.control.settlePayout((await payoutRow(old))["payout_ref"], "failed");
+    await deliver();
+    // 36.00 have arrived for two bookings, and Portava had given up the other 36.00.
+    assert.deepEqual([(await payoutRow(old))["state"], await balance(b)], ["failed", NET]);
+    await wins(b, b.payment, first[0]!, 800);
+    assert.deepEqual([await balance(b), await findings(b, b.payment, late.id)], [0, [["write_off_exceeds_debt", NET]]], "the payment itself pays them now");
+    // In a month in which nothing else is paid out.
+    await w.db.query("UPDATE public.rent_buddy_bookings SET completed_at=completed_at-interval '1 month', dispute_window_expires_at=dispute_window_expires_at-interval '1 month' WHERE id=$1", [b.booking]);
+    assert.deepEqual([await planning(3, b.payment), (await payoutRow((await payoutOf(b.payment))!))["amount"]], [[null], NET + 800], f.trouble());
+  });
+
+  it("a part of the second payment went back and was written off, and then the rest went back: Finance can still record that it was one too many, and write off the rest", async () => {
+    const { b, late } = await bothPaidOut("in_two_parts", [undefined]);
+    sim.control.refundByHand(late.ref, 1100);
+    await deliver();
+    const part = -(await balance(b));
+    assert.ok(part > 0 && part < NET, String(part));
+    assert.deepEqual([await writtenOff(b, part, late.id, part), await balance(b)], [[200, undefined], 0]);
+    sim.control.refundByHand(late.ref, 3300);
+    await deliver();
+    assert.deepEqual([await balance(b), await said(late.id), await writtenOff(b, NET - part, late.id, NET - part), await balance(b)], [part - NET, [200, "duplicate_returned"], [200, undefined], 0], f.trouble());
+  });
+
+  it("both disputes are won after Finance had said that the second payment was one too many: one of them is held, and nothing is kept back from other bookings", async () => {
+    const { b, late, first } = await bothPaidOut("both_won", [undefined]), second = await disputed(late.id);
+    await second.closes("lost", 1);
+    assert.deepEqual([await said(late.id), await balance(b)], [[200, "duplicate_returned"], -NET]);
+    await wins(b, b.payment, first[0]!, 800);
+    assert.deepEqual([await balance(b), await waits(b)], [800, false], "the first one pays what the second one took");
+    await wins(b, late.id, second, 800);
+    assert.deepEqual([await standing(b, b.payment, late.id), await waits(b), await balance(b)], [["reopened", "reopened"], true, 800]);
+  });
+
+  it("both payments went back and the debt was written off, and then the traveller pays a third time: that one does not take the place either", async () => {
+    const { b, settle } = await paidOutThenLost("third_time");
+    await settle();
+    await (await disputed(b.payment)).closes("lost", 1);
+    const late = await again(b), other = await f.completed(await f.another(b));
+    assert.deepEqual([await said(late.id, b.payment), await planning(1, late.id, other.payment)], [[200, "duplicate_replacement"], [null, null]]);
+    const payout = (await payoutOf(late.id))!;
+    await send(payout);
+    await arrives(payout);
+    sim.control.refundByHand(late.ref, 4400);
+    await deliver();
+    assert.deepEqual([await said(late.id), await writtenOff(b, NET, late.id)], [[200, "duplicate_returned"], [200, undefined]]);
+    const third = await again(b);
+    assert.deepEqual([await said(third.id, b.payment), await waits(b), await balance(b), await planning(1, third.id)], [[409, "loss_written_off"], true, 0, [TWICE]], "and nothing is kept back from their other bookings meanwhile");
+    await refunded(b, third.id);
+    assert.deepEqual([await said(third.id), await waits(b), await balance(b)], [[200, "duplicate_returned"], false, 0]);
   });
 
   it("Finance wrote that loss off: the second payment is refused as a replacement, because the Buddy would be paid for the booking twice", async () => {
