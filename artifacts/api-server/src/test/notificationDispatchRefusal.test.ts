@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { REFUSED_AUDIENCE } from "../lib/pushRetryQueue.js";
-import type { NotificationRow } from "../services/notifications/types.js";
+import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
 const USER = "00000000-0000-4000-8000-000000000001", SENDER = "00000000-0000-4000-8000-000000000002", NOTICE = "00000000-0000-4000-8000-0000000000aa";
 const CLAIM = { id: "q-1", nonce: "n-1" };
