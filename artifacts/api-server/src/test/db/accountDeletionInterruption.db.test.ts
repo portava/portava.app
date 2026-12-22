@@ -1846,6 +1846,30 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     // If the last one was wrong as well, nothing can bring the account back. Whoever corrects it hears that, and the payment is on their list.
     assert.deepEqual([await corrected(right.entry), await onOperatorsList(id)], [{ corrected: true, owed: 50, leaving: true }, true]);
   });
+  it('an entry that is corrected in the same moment stops the claim and the last step, or its answer says that the account is going', async () => {
+    const s = await subject(), id = await fare(s.user, { seen: 'captured', credit: 'no effect' }), before = await snapshot(s), worker = await take(), [one, two] = await Promise.all([auth.connect(), auth.connect()]); let met = false;
+    const correct = async (entry: unknown) => (await one.query(`SELECT trail_fare_operator_correct('${admin}','${entry}','SYNTHETIC-WRONG') AS said`)).rows[0].said as Row;
+    // While a transaction is open here, only these two connections are used: another case may hold the shared one, and wait for this transaction.
+    const waits = async (sql: string, answered: () => boolean) => { const now = async () => (await two.query(sql)).rows[0].waits as boolean; for (let tries = 0; !answered() && tries < 400 && !await now(); tries++) await new Promise(done => setTimeout(done, 25)); assert.deepEqual([answered(), await now()], [false, true], 'one waits for the other'); };
+    const pause = { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' } as const;
+    try {
+      for (const step of ['authorize_permanent_deletion', 'prepare_auth_deletion']) {
+        const wrong = await sentBack(id, 50), last = step === 'prepare_auth_deletion'; await closeCases(s.user); let answered = false;
+        // For everybody else the entry still stands when the database asks, because the correction is not finished.
+        const correcting = async () => { await one.query('BEGIN'); assert.deepEqual(await correct(wrong.entry), { corrected: true, owed: 50 }); assert.equal((await two.query(`SELECT account_trail_payment_needs_operator('${s.user}') AS needs`)).rows[0].needs, false); };
+        if (!last) await correcting(); const run = execute(worker, s, ...(last ? [pause] : [])); if (last) { await run.paused; await correcting(); run.resume(); }
+        const done = run.result.finally(() => { answered = true; }); await waits(`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%${s.generation}%') AS waits`, () => answered); await one.query('COMMIT');
+        assert.deepEqual((await done)!.steps.filter(each => !each.ok), [{ step, ok: false, error: 'erasure_held:trail_payment_operator' }]); if (!last) assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed');
+      }
+      assert.deepEqual([(await receipt(s)).status, (await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], ['failed', 1, 0]);
+      // The other way round: the identity is being handed over, and the correction comes too late to stop it.
+      const late = await sentBack(id, 50); await closeCases(s.user); const run = execute(worker, s, pause); await run.paused; const pid = (await one.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
+      await two.query('BEGIN'); await two.query(`UPDATE user_deletion_requests SET execution_subject_id=user_id,failure_code='auth_delete_dispatched' WHERE deletion_request_id=$1`, [s.request]);
+      let told = false; const said = correct(late.entry).finally(() => { told = true; }); await waits(`SELECT cardinality(pg_blocking_pids(${pid}))>0 AS waits`, () => told); await two.query('COMMIT');
+      assert.deepEqual(await said, { corrected: true, owed: 50, leaving: true }); assert.equal(await onOperatorsList(id), true); run.resume(); await run.result; met = true;
+    } finally { one.release(!met); two.release(!met); }
+    give(worker);
+  });
   // Only inside transactions: other cases run at the same time. accountRecovery.db.test.ts has the worker with a trigger that is really off.
   it('the question of 4411 has no answer while one of its triggers is missing or off', async () => {
     const s = await subject(), before = await snapshot(s), NAMES = ['refuse_claim_while_operator_needed', 'refuse_identity_deletion_while_operator_needed'], table = 'public.user_deletion_requests';

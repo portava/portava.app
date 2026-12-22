@@ -62,8 +62,12 @@ GRANT EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) TO s
 -- and without a message. Triggers fire in the order of their names, so 4403 speaks first.
 CREATE FUNCTION public.refuse_deletion_while_operator_needed() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
-DECLARE needed boolean:=public.account_trail_payment_needs_operator(NEW.user_id);
+DECLARE needed boolean;
 BEGIN
+  -- Whoever changes a payment locks it first (4395). Here the deletion waits for them, and they wait for it. So an entry that is
+  -- corrected in this moment either stops the deletion, or its answer says that the account is going.
+  PERFORM 1 FROM public.trail_fare_instructions g WHERE g.payer=NEW.user_id ORDER BY g.id FOR SHARE;
+  needed:=public.account_trail_payment_needs_operator(NEW.user_id);
   IF needed IS NULL THEN RAISE EXCEPTION 'trail_payment_operator_unknown' USING HINT='A trigger of 4411 is missing or off.'; END IF;
   IF needed THEN RAISE EXCEPTION 'trail_payment_needs_operator'; END IF;
   RETURN NEW;

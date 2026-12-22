@@ -222,7 +222,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 - An attempt that stops at `confirm_file_names` was claimed, so recovery is closed, as with every stop after the claim. By then the files that were found are gone, and their media records with them. The rows that name any other file are still there.
 - The worker is `2026-12-22.1`. It refuses every deletion on a database without 4411.
 - **4411 needs the 4395 in which an operator can record returned money**, the one with `trail_fare_open_case` and `trail_fare_return_owed`. On an older one it stops with an error that names the function. **The cases in `accountDeletionInterruption.db.test.ts` need the version `60ba92229a0e`**, which works out in one place what still has to go back. On an earlier one some of them fail, so the two are to be integrated together. Neither 4395 nor 4403 is changed here.
-- **Correcting an entry stops a deletion until the moment in which the identity is handed over to be removed.** After that nothing can. 4395 then tells the operator that the account is going (`leaving`), and the payment stays on their list.
+- **Correcting an entry stops a deletion until the moment in which the identity is handed over to be removed.** After that nothing can. 4395 then tells the operator that the account is going (`leaving`), and the payment stays on their list. If both happen in the same moment, one waits for the other: 4395 locks a payment before it changes anything about it, and the guard of 4411 locks the payments of the person before it asks. Without that both could go through, and the operator would not hear that the account is gone. No payment function locks a deletion request, so over one payment the two cannot block each other. **4395 must not start to do that.** The guard takes several payments of one person in the order of their ids. A payment function that changes several of them in another order can meet it halfway, and PostgreSQL then ends one of the two after about a second. Tried on purpose, with the deletion as the one that is ended. At the claim nothing changes and the request stays open. At the last step the attempt counts as failed and the identity stays. Trying again finished the deletion.
 - **A refund that the carrier offers, and that nobody asked for, holds nobody while it is stored nowhere.** 4395 keeps a credit from the moment somebody asks for it, or reads the payment after an operator closed the case or recorded something. From then on it holds. Whether an offer alone should be kept, and hold the payer, is for the owner to decide.
 - A database that has an earlier version of 4411 needs the rollback of that version first. The new one does not replace it by itself.
 - **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, 4395 counts both as owed until somebody says that they are the same money. An operator can say so (`trail_fare_operator_replaced`). The hold then follows the second refund, and it begins again if the operator corrects that.
@@ -697,19 +697,19 @@ The new cases of the interruption suite:
 
 ### Results with money returned by hand
 
-22 December 2026, PostgreSQL 17, one computer, synthetic people only. This branch with a draft of 4395 laid over it that is not published and not reviewed (`1d6ed6f8d2cc`, its rollback `8d638ef0a63d`), in a copy outside the repository. 4403 is as in the release. Nothing ran on hosted CI.
+22 December 2026, PostgreSQL 17, one computer, synthetic people only. The release rehearsal at `79e499bff`, with the 4395 `60ba92229a0e` (its rollback `3d138cca1927`) and the registries that go with it, in a copy outside the repository. That 4395 is not published, and its review is open. 4403 is as in the release. Nothing ran on hosted CI.
 
 | Check | Result |
 |---|---|
-| `accountDeletionInterruption.db.test.ts`, five cases more | 197 pass |
-| `accountRecovery`, one case more, and `accountDeletionRecovery` | 60 and 82 pass |
-| `accountDeletionTargetCheck`, `layoverPressedErasure` and `layoverServiceAuditBoundary` | 21, 8 and 7 pass |
-| The 24 cases of `trailPaymentCancellation.db.test.ts` that this can touch (K16, K42, K43, K47, K48, K50 to K56) | 24 pass |
-| 33 unit files that start a deletion or read its refusals | 677 pass |
+| `accountDeletionInterruption.db.test.ts`, six cases more than on the rehearsal | 212 pass, three times in a row |
+| `accountRecovery` and `accountDeletionRecovery` | 60 and 82 pass |
+| `accountDeletionTargetCheck`, `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 21, 8, 7 and 2 pass |
+| `trailWithdrawalFence.db.test.ts` | 70 pass |
+| 35 unit files that start a deletion, read its refusals or check the registries | 721 pass |
 | 4411, 4403 and 4395 undone and installed again, also after the earlier 4411 | The same schema each time. In the wrong order, each one refuses and changes nothing |
-| 4411 broken on purpose in ten ways | Each is noticed |
+| 4411 broken on purpose in eleven ways | Each is noticed |
 
-Two unit files fail in that copy because of 4395: `deletionCoverage.test.ts` (the two columns above) and `schemaColumnProductionScan.test.ts` (names that production does not have yet).
+`memoryLifecycleLive.test.ts` was started as well. It refuses to run without a live database.
 
 The new cases:
 
@@ -718,6 +718,12 @@ The new cases:
 - An entry is corrected just before the claim, and just before the identity goes. The database stops both. Afterwards the deletion completes, and the entries stay.
 - Each trigger of 4411 off, missing, renamed, bound to another function or on for replicas only. Once with a trigger that is really off, through the administrators' route.
 - 4395 gives an empty answer about a payment.
+- A refused refund whose case was closed, and the same money credited once more: nothing was sent by hand, the later one arrives, an operator says that it is the same money, and takes that back.
+- A credit that nobody asked for, once an operator said that nothing was sent for it. It ends when the payer takes it, or when an operator sends it.
+- A refund that stands for one that was refused, while it is refused itself, and two that would stand for each other.
+- A sum that an operator promised when they closed the case. A part of it, another case that asks for the same, and a promise that is taken back.
+- The payer's bank decides for them after an operator recorded money.
+- An entry is corrected in the same moment as the claim, as the last step, and just after it.
 
 ### The cases with the revised 4395
 
