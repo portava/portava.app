@@ -20,7 +20,7 @@ import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, removeDeletionDependency, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, DOORS, heldPayment, payment, scheduleRunner, type Step, schedules, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Booking = Awaited<ReturnType<Awaited<ReturnType<World["day"]>>["offer"]>>;
@@ -35,7 +35,10 @@ const UNMARK = "ALTER TABLE public.trail_fare_instructions DROP COLUMN capture_c
 const ROLLBACK_EMPTY = ROLLBACK.replace("COMMIT;", `${UNMARK};\nCOMMIT;`);
 /** 4395 extends two definitions of 4385's, so it comes off first (trailPaymentCancellation.db.test.ts). What is left is what 4385 installed. */
 const LATER_ROLLBACK = read("../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql");
-const only4385 = (w: World) => w.db.query(LATER_ROLLBACK);
+async function only4385(w: World) {
+  await removeDeletionDependency(w, PREFLIGHT, LATER_ROLLBACK);
+  return w.db.query(LATER_ROLLBACK);
+}
 const FUNCTIONS = `SELECT md5(string_agg(d, '|' ORDER BY d)) FROM (
   SELECT pg_get_functiondef(p.oid)||pg_get_userbyid(p.proowner)||coalesce(p.proacl::text,'') FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname ~ '^trail_(fare_(instruction|capture)|claim_f|review_action)'
   UNION ALL SELECT pg_get_triggerdef(t.oid) FROM pg_trigger t WHERE t.tgrelid='public.trail_fare_instructions'::regclass AND NOT t.tgisinternal) x(d)`;

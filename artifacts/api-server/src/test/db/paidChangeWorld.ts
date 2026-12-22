@@ -18,6 +18,7 @@
  * Synthetic people and integer minor units throughout. A fixture amount is not
  * a policy: the one refund exists because the desk states it.
  */
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -612,3 +613,18 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     } };
 }
 export type World = Awaited<ReturnType<typeof paidChangeWorld>>;
+
+// The shared template includes 4403. Payment-only templates stop earlier.
+// Exercise the real dependency guard before testing 4395's own rollback rules.
+export async function removeDeletionDependency(w: World, preflight: string, rollback: string) {
+  if (!await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) return false;
+  const probe = "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')";
+  const before = await w.one<boolean>(probe);
+  for (const script of [preflight, rollback]) {
+    try { await assert.rejects(w.db.query(script), /4403 is installed/); }
+    finally { await w.db.query("ROLLBACK"); }
+    assert.equal(await w.one<boolean>(probe), before);
+  }
+  await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
+  return true;
+}

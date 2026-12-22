@@ -22,7 +22,7 @@ import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, removeDeletionDependency, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, cancellations, DOORS, heldPayment, payment, scheduleRunner, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
@@ -31,21 +31,6 @@ const MIGRATION = read("../../migrations/4395_trail_payment_cancellation.sql");
 const ROLLBACK = read("../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql");
 const FENCE_ROLLBACK = read("../../../../../db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql");
 const PREFLIGHT = read("../../../../../docs/qualification/rc-capture-withdrawal/preflight.sql").split("\n").filter((line) => !line.startsWith("\\")).join("\n");
-// The shared template includes 4403. Payment-only templates stop earlier.
-// Exercise the real dependency guard before testing 4395's own rollback rules.
-async function removeDeletionDependency(w: World) {
-  if (!await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) return false;
-  const probe = "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')";
-  const before = await w.one<boolean>(probe);
-  for (const script of [PREFLIGHT, ROLLBACK]) {
-    try { await assert.rejects(w.db.query(script), /4403 is installed/); }
-    finally { await w.db.query("ROLLBACK"); }
-    assert.equal(await w.one<boolean>(probe), before);
-  }
-  await w.db.query(read("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql"));
-  return true;
-}
-
 const FUNCTIONS = `SELECT string_agg(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,''),E'\\n' ORDER BY p.oid::regprocedure::text) FROM pg_proc p
   WHERE p.pronamespace='public'::regnamespace AND (p.proname LIKE 'trail_fare%' OR p.proname LIKE 'trail_review_action%' OR p.proname LIKE 'trail_claim%')`;
 const RELEASED = { state: "canceled", capturable: 0, captured: 0, refunded: 0 }, HELD = { state: "requires_capture", capturable: 1200, captured: 0, refunded: 0 };
@@ -1536,7 +1521,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
   it("K16 4395 comes off before 4385, not while a hold is unreleased, and changes no payment either way", async () => {
     const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
     try {
-      await removeDeletionDependency(w);
+      await removeDeletionDependency(w, PREFLIGHT, ROLLBACK);
       const worker = await w.worker(), functions = () => w.one<string>(FUNCTIONS), installed = await functions();
       const rows = () => w.all("SELECT * FROM public.trail_fare_instructions ORDER BY id");
       const refused = async (sql: string, why: RegExp) => {
@@ -1596,7 +1581,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
   it("K43 4395 does not come off while a withdrawal is paused or a payment waits to be settled; afterwards it does, and what it kept is read again", async () => {
     const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
     try {
-      const hadDeletion = await removeDeletionDependency(w);
+      const hadDeletion = await removeDeletionDependency(w, PREFLIGHT, ROLLBACK);
       const worker = await w.worker(), rows = () => w.all("SELECT * FROM public.trail_fare_instructions ORDER BY id"), functions = () => w.one<string>(FUNCTIONS), installed = await functions();
       const check = () => w.db.query(PREFLIGHT).then(() => "ready", async (e: Error) => { await w.db.query("ROLLBACK"); return e.message; });
       const refused = async (why: RegExp) => {
