@@ -1659,12 +1659,22 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${next}','refund',50,'EUR','${`${next}${next}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
     assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, false], 'the second one arrived'); await wentBack(id, 100, 2); assert.equal(await needsOperator(user), false, 'all of it');
   });
+  it('a refund that was accepted and never confirmed holds on after the case was closed, until its event arrives', async () => {
+    for (const shared of [false, true]) {
+      const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'open', shared }); // A later 4395 keeps the time, and closes such a case after an hour.
+      await unguarded(`DO $$ BEGIN IF EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='trail_fare_credit_requests'::regclass AND attname='asked_at') THEN UPDATE trail_fare_credit_requests SET asked_at=now()-interval '2 hours' WHERE instruction='${id}'; END IF; END $$`);
+      assert.equal(await paymentOpen(user), true, 'accepted'); await closeCases(user);
+      assert.deepEqual([await openCase(id), await paymentOpen(user), await needsOperator(user)], [false, true, false], 'closed, and nobody knows yet whether the money went back');
+      await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
+      assert.deepEqual([await paymentOpen(user), await needsOperator(user)], [false, false], 'the event came');
+    }
+  });
   it('4411 can be undone and installed again without letting go of anybody it held', async () => {
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body('../../migrations/4411_trail_payment_operator_hold.sql'), down = body('../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql');
     const [waiting, closed, unpaid] = [await stranger(), await stranger(), await stranger()], asked = await auth.connect();
     await fare(waiting, { seen: 'captured', shared: true }); await fare(closed, { seen: 'captured', shared: true }); await fare(unpaid, { seen: 'captured', shared: true, credit: 'no effect' }); await closeCases(closed); await closeCases(unpaid);
     const answers = async () => (await asked.query(`SELECT account_trail_payment_needs_operator(u::uuid) AS needs FROM unnest(ARRAY['${waiting}','${closed}','${unpaid}']) WITH ORDINALITY t(u,n) ORDER BY n`)).rows.map(row => row.needs);
-    const guard = async () => (await asked.query(`SELECT md5(prosrc) AS body FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure`)).rows[0].body as string;
+    const guard = async () => (await asked.query(`SELECT string_agg(t.tgname||' '||t.tgenabled::text||' '||md5(p.prosrc),', ' ORDER BY t.tgname) AS body FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid WHERE t.tgrelid='public.user_deletion_requests'::regclass AND NOT t.tgisinternal`)).rows[0].body as string;
     try {
       await asked.query('BEGIN'); const before = [await answers(), await guard()]; assert.deepEqual(before[0], [true, false, true]);
       await asked.query(down); assert.notEqual(await guard(), before[1]); assert.equal((await asked.query(`SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') AS f`)).rows[0].f, null);
@@ -1749,7 +1759,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const rights = (await db.query<Row>(`SELECT t||' '||r||' '||string_agg(p,' ' ORDER BY p) AS key FROM unnest(ARRAY['identity_redaction_requests','account_deletion_files_unconfirmed','account_deletion_receipt_checks']) t, unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
       WHERE has_table_privilege(r,t,p) GROUP BY t,r ORDER BY 1`)).map(row => row.key);
     assert.deepEqual(rights, ['account_deletion_files_unconfirmed service_role DELETE INSERT SELECT', 'account_deletion_receipt_checks service_role SELECT', 'identity_redaction_requests service_role INSERT SELECT']);
-    assert.deepEqual(await db.query<Row>(`SELECT r, p.proname FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('account_trail_payment_open','account_trail_payment_needs_operator','forget_settled_identity_requests','open_account_deletion_receipts','close_account_deletion_receipt','account_deletion_checks_ready','refuse_deletion_while_held','erase_memory_for_user') AND has_function_privilege(r,p.oid,'EXECUTE')`), []);
+    assert.deepEqual(await db.query<Row>(`SELECT r, p.proname FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('account_trail_payment_open','account_trail_payment_needs_operator','forget_settled_identity_requests','open_account_deletion_receipts','close_account_deletion_receipt','account_deletion_checks_ready','refuse_deletion_while_held','refuse_deletion_while_operator_needed','erase_memory_for_user') AND has_function_privilege(r,p.oid,'EXECUTE')`), []);
   });
   it('the columns that need a ruling are those of the live schema, and what is called gone is gone', async () => {
     const read = personColumnsOf(BASELINE_PATH).columns, tables = new Set((await db.query<Row>(`SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`)).map(row => row.relname as string));

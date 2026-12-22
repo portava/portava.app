@@ -48,11 +48,12 @@ WITH retired AS (
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_rules_ready() AS ok',false,true,'')))[1]::text='true' END,false)
     AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_checks_ready()') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_checks_ready() AS ok',false,true,'')))[1]::text='true' END,false)
-    -- 4411: the question itself, asked for nobody, and the guard in the database that asks it as well.
+    -- 4411: the question itself, asked for nobody, and the two triggers that ask it in the database as well.
     AND COALESCE(CASE WHEN to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL THEN false
       ELSE has_function_privilege('service_role',to_regprocedure('public.account_trail_payment_needs_operator(uuid)'),'EXECUTE')
         AND (xpath('/row/ok/text()',query_to_xml('SELECT public.account_trail_payment_needs_operator(''00000000-0000-0000-0000-000000000000'') AS ok',false,true,'')))[1]::text='false' END,false)
-    AND EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refuse_deletion_while_held()') AND strpos(prosrc,'account_trail_payment_needs_operator')>0) AS ready,
+    AND (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid=to_regclass('public.user_deletion_requests')
+      AND tgname IN ('refuse_claim_while_operator_needed','refuse_identity_deletion_while_operator_needed'))=2 AS ready,
     EXISTS(SELECT 1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.profiles') AND confrelid=to_regclass('auth.users')
       AND confdeltype='c' AND convalidated) AS profile_follows,
     -- A trip stays without its owner (2139). Where this key still cascades, the trip

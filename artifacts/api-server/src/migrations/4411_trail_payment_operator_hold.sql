@@ -51,28 +51,29 @@ $fn$;
 REVOKE ALL ON FUNCTION public.account_trail_payment_needs_operator(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) TO service_role;
 
--- 4403's guard with one more question at the end. Its two triggers stay as they are.
-CREATE OR REPLACE FUNCTION public.refuse_deletion_while_held() RETURNS trigger
+-- A guard of its own next to 4403's, on the same two writes. 4403's function is not replaced:
+-- undoing 4403 and applying it again would bring its older text back, without this question
+-- and without a message. Triggers fire in the order of their names, so 4403 speaks first.
+CREATE FUNCTION public.refuse_deletion_while_operator_needed() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 BEGIN
-  IF EXISTS(SELECT 1 FROM public.rent_buddy_bookings b WHERE public.buddy_booking_underway(b.status)
-    AND (b.traveler_id=NEW.user_id OR b.buddy_id IN (SELECT id FROM public.rent_buddy_profiles WHERE user_id=NEW.user_id))) THEN
-    RAISE EXCEPTION 'buddy_booking_underway'; END IF;
-  -- A no-show becomes a dispute when its waiting time ends. The booking says so as
-  -- well, and is all there is when the dispute itself could not be written.
-  IF EXISTS(SELECT 1 FROM public.rent_buddy_bookings b WHERE b.traveler_id=NEW.user_id AND (b.status::text IN ('disputed','no_show_pending')
-    OR EXISTS(SELECT 1 FROM public.rent_buddy_disputes d WHERE d.booking_id=b.id AND d.status::text IN ('open','reviewing')))) THEN
-    RAISE EXCEPTION 'buddy_dispute_open'; END IF;
-  IF public.account_trail_payment_open(NEW.user_id) THEN RAISE EXCEPTION 'trail_payment_open'; END IF;
   IF public.account_trail_payment_needs_operator(NEW.user_id) THEN RAISE EXCEPTION 'trail_payment_needs_operator'; END IF;
   RETURN NEW;
 END;$fn$;
+REVOKE ALL ON FUNCTION public.refuse_deletion_while_operator_needed() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER refuse_claim_while_operator_needed BEFORE UPDATE OF status ON public.user_deletion_requests
+  FOR EACH ROW WHEN (NEW.status='executing' AND OLD.status IS DISTINCT FROM 'executing')
+  EXECUTE FUNCTION public.refuse_deletion_while_operator_needed();
+CREATE TRIGGER refuse_identity_deletion_while_operator_needed BEFORE UPDATE OF execution_subject_id ON public.user_deletion_requests
+  FOR EACH ROW WHEN (NEW.execution_subject_id IS NOT NULL AND OLD.execution_subject_id IS NULL AND NEW.user_id IS NOT NULL)
+  EXECUTE FUNCTION public.refuse_deletion_while_operator_needed();
 
 -- The text of a function is only read when it runs, so it is asked once here.
 DO $$ BEGIN
   IF public.account_trail_payment_needs_operator('00000000-0000-0000-0000-000000000000') IS DISTINCT FROM false
     THEN RAISE EXCEPTION 'the question of 4411 has no answer'; END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid='public.user_deletion_requests'::regclass
-    AND tgfoid='public.refuse_deletion_while_held()'::regprocedure)<>2 THEN RAISE EXCEPTION 'the two guards of 4403 are not in place'; END IF;
+    AND tgfoid IN ('public.refuse_deletion_while_held()'::regprocedure,'public.refuse_deletion_while_operator_needed()'::regprocedure))<>4
+    THEN RAISE EXCEPTION 'the two guards of 4403 and the two of 4411 are not in place'; END IF;
 END $$;
 COMMIT;
