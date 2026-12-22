@@ -740,6 +740,24 @@ describe("the sweeper pushes the offer it makes (47-item check, D33-4)", () => {
   }
 });
 
+describe("the sweeper writes every in-app notice before its first push (47-item check, D33-11)", () => {
+  // Three places, one taken; two lapsed offers free two seats, and W1 and W2 are offered them in one pass.
+  for (const present of [false, true]) {
+    it(`${present ? "PRESENT (locked claim)" : "ABSENT (unlocked claim)"}: at the first push both notices are already stored`, async () => {
+      const d = current = sweepable(await world({ present, max: 3, queue: [[W4, 1, LAPSED], [W3, 2, LAPSED], [W1, 3, null], [W2, 4, null]] }));
+      const noticesAtPush: string[][] = [];
+      _setTestFetch((async (_u: any, init: any) => {
+        noticesAtPush.push(await noticesTo(d));
+        const msgs = JSON.parse(String(init?.body ?? "[]")); pushes.push(msgs);
+        return new Response(JSON.stringify({ data: (msgs as any[]).map(() => ({ status: "ok", id: "t" })) }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as any);
+      const pass = await sweepWith(d.client);
+      assert.equal(pass.promoted, 2, JSON.stringify(counts(pass)));
+      assert.deepEqual(noticesAtPush, [[W1, W2].sort(), [W1, W2].sort()], "the second person's notice used to wait for the first person's push");
+    });
+  }
+});
+
 describe("the sweeper's offer is not announced on the phone for an event that takes nobody or has started (D33-9)", () => {
   // The offer itself and its in-app notice are the waitlist's rule and are not asserted here: only that no push goes out.
   for (const present of [false, true]) for (const [what, set] of [["cancelled", `state = 'cancelled'`], ["completed", `state = 'completed'`], ["draft", `state = 'draft'`], ["open, started an hour ago", `starts_at = now() - interval '1 hour'`]] as const) {

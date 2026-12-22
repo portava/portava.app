@@ -763,6 +763,10 @@ it can: repeated, never lost.
   not the one the caller made (another expiry time), or cannot be read; the
   in-app notice and the event screen still tell them. A change after that
   read and before the provider answers is not seen.
+- D33-11 (47-item check): both sweeper paths write the in-app notice of
+  every person they promoted before the first offer push. A push can hang
+  for many seconds; a restart during the pushes now loses pushes only. The
+  routes promote one person at a time and are unchanged.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see
