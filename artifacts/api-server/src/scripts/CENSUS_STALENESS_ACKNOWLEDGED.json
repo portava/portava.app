@@ -1972,7 +1972,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "c434623f8108d24c1c38845c363bfd9c18587ad5",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "125a3abec9f339b67b3d81f7f93eb0b7863b70e2",
+        "docs/architecture/telegraph-phase0-inventory.md": "89037831ee0b9e463222f50b1bc2930b68322bb6",
         "travel-buddy-standalone/app/messages/[id].tsx": "7d6b97a573849295cb9b68c18dc2bfcfb16e99a4",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "d1dbf5c79b8065a37fa7fc7c4cb76d0647b81f4b",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
@@ -2056,7 +2056,8 @@
       "review20261221ApiTypes": "The messaging test fixture declares block rows and forwards errors when starting the test server. Both account directions remain covered. The availability tests validate the response shape before reading quick status and member data. Visibility checks are unchanged.",
       "review20261221Controls": "Route planning controls identify stop order, generation and route style. Meetup choices, suggestion filters and the chat header expose state without changing thread access or send behavior.",
       "review20261221Nested": "Rich text exposes the role of mentions and hashtags without changing their navigation guards or message handling.",
-      "review20261221Avatar": "Group Chat now labels the sender avatar with the existing sender name or handle. The link destination, message data and permissions are unchanged."
+      "review20261221Avatar": "Group Chat now labels the sender avatar with the existing sender name or handle. The link destination, message data and permissions are unchanged.",
+      "review20261222Inventory": "T296 still has a generated inventory. The rehearsal adds the sent and reply message checks in 4050 Discovery tag consent and moves the Buddy message reference from line 143 to 145. The inventory now covers 68 of 1158 migrations."
     },
     {
       "census": "census-compass.md",
