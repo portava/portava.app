@@ -47,6 +47,9 @@ BEGIN
  RETURN jsonb_build_object('operation',j.operation,'review',j.review,'link',j.link);
 END $claim$;
 
+-- Members approved the coordinator they had. Replacing that person, or taking
+-- the permission away before it ran out, ends every unsent approval of the trip,
+-- also one the booker had not handed over. A plain renewal keeps them.
 CREATE FUNCTION public.roam_end_removed_permission() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $revoke$
 DECLARE j record;
@@ -59,6 +62,16 @@ BEGIN
    AND NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=c.operation)
    ORDER BY c.link,c.operation LOOP
    PERFORM public.roam_end_unsubmitted(j.operation);
+ END LOOP;
+ IF TG_OP='UPDATE' AND OLD.trip=NEW.trip AND OLD.principal=NEW.principal
+    AND OLD.expires_at<=clock_timestamp() THEN RETURN NULL; END IF;
+ -- The paired trigger does the same for its links after it has stopped the pair.
+ FOR j IN SELECT l.id FROM public.roam_trip_links l JOIN public.trip_plan_items s ON s.id=l.stop_id
+   WHERE s.trip_id=OLD.trip AND l.receipt IS NULL AND l.retired_by_request IS NULL
+   AND NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m JOIN public.roam_core_jobs c ON c.operation=m.roam WHERE c.link=l.id)
+   ORDER BY l.id FOR UPDATE OF l LOOP
+   UPDATE public.roam_trip_links SET consented='{}',roster_revision=gen_random_uuid() WHERE id=j.id;
+   PERFORM public.roam_fence_delegation(j.id);
  END LOOP;
  RETURN NULL;
 END $revoke$;

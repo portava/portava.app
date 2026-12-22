@@ -250,3 +250,32 @@ Use these interpretations for the follow-up tests. They describe intended behavi
 - Switching off coordinator permission withdraws consent immediately. Restoring permission requires a new review. The ten-minute pause applies only to temporary unavailability while consent remains valid.
 - Expire queued jobs with no trustworthy original enqueue time when installing the rule. A retry must preserve the original time. A new recovery request starts a new window.
 - Apply the same fifteen-minute limit to standalone and paired Buddy and Roam recoveries. Exercise the exact deadline, retries and installation over existing jobs in both modes. Preserve reconciliation evidence for charges already in flight.
+
+## Coordinator changes end the members' approvals
+
+The owner's wording for fresh approval (2026-12-22): the booker handing over again is enough, and member approvals are kept, unless membership, coordinator identity, permissions, responsibilities or material booking terms changed. Affected members then approve again. The rehearsal ended only the booker's handover when the coordinator changed. The members' stored approvals stayed, so a booker could hand over to a different coordinator without asking them. This corrects answer A and section Q above, which describe the approvals as kept.
+
+| What happens to `roam_trip_coordinators` | Members' approvals on unsent reviews of that trip |
+|---|---|
+| Another person becomes the coordinator | End |
+| The row is removed, also when it is put back unchanged | End |
+| The permission is ended or shortened while it is in force, also when it is given back in full | End |
+| The same coordinator is renewed, before or after the permission ran out | Kept; the booker hands over again |
+| A queued job runs out, or is closed at installation | Kept; the booker hands over again |
+| The request was already sent, or the party is admitted | Untouched |
+
+"Unsent" includes a review the booker had not handed over yet. The review's `roster_revision` moves too, so a handover prepared before the change is refused.
+
+Where: `roam_end_removed_permission` in `bookingRoamExpiryRehearsal.sql` for standalone reviews, `trail_pair_revoke` in `bookingPairedExpiryRehearsal.sql` for paired ones. The paired layer has to be installed for paired reviews to be covered. No function was added, so `bookingRecoveryRollbackProposal.sql` is unchanged and still removes the standalone rule.
+
+Tests: six new ones in `bookingRoamExpiryRehearsal.db.test.ts`, one in `trailRetiredReplacement.db.test.ts`. The existing test of a permission removed and restored exactly as it was now requires every member's new approval; it used to accept the booker's handover alone. Before the SQL changed, that test, four of the six and the paired one failed on the approvals still standing. The other two pin what must be kept.
+
+Local PostgreSQL 17.11 with PostGIS, disposable copies, 873 of 875 migrations from 2093 (3982 needs `vector`, 4026 needs `pg_cron`): 265 tests in 19 files, all passed, none skipped. PostgreSQL 16 was not run locally, because this machine has no PostGIS for it. Nothing is installed on a shared database.
+
+### Still open for this rule
+
+- **Members are not told.** Nobody is notified that their approval ended. `roam_trip_action` returns the coordinator's state to the booker only, so members also cannot see who the coordinator is. A meaningful new approval needs both.
+- **An approval already on its way.** A member's approval that waits behind the change is accepted after it, because an approval names the outing's checkpoint and not the coordinator. One member's late answer can count; the others still have to approve. Closing this needs a coordinator reference in the approval command and the clients.
+- **First coordinator.** Giving a trip its first coordinator, or a new one some time after a removal, does not end approvals given in between. The removal itself does.
+- **Lock order.** The change holds the permission row and then takes the reviews; a handover takes them the other way round. The rehearsal already had this order for queued jobs, and it now covers every unsent review of the trip. PostgreSQL ends one of two sessions that block each other, so whoever changes a permission has to retry. Not tested under load.
+- **Buddy side.** Switching off the Buddy contract ends the pair but keeps the Roam approvals, because the members approved the Roam coordinator, not the Buddy contract.
