@@ -1008,3 +1008,20 @@ describe("Story publication when the 4410 receipt cannot be verified", () => {
     });
   }
 });
+
+describe("Story publication when readiness passed but the RPC is absent", () => {
+  for (const code of ["PGRST202", "42883"]) {
+    it(`allows the legacy insert only without an operation ID on ${code}`, async () => {
+      const { answerPublication, cancelStoryPublication } = await import("../services/stories/storyPublication.js");
+      const service = { rpc: async () => ({ data: null, error: { code } }) };
+      const upload = { bucket: "post-media", path: "owner/upload" };
+      let status = 0;
+      const res = { status(value: number) { status = value; return this; }, json() {} };
+      assert.equal(await answerPublication(res as never, service, "owner", null, upload, {}, "id"), false);
+      assert.equal(status, 0);
+      assert.equal(await answerPublication(res as never, service, "owner", "operation", upload, {}, "id"), true);
+      assert.equal(status, 503);
+      assert.deepEqual(await cancelStoryPublication(service, "owner", "operation", upload), { outcome: "unavailable" });
+    });
+  }
+});

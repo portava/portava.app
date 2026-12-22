@@ -1,7 +1,8 @@
 -- Rollback for 4410_story_publication_receipts.sql.
 --
--- Put the previous API back first. The 4410 API answers 503 to a client that sends an
--- operation once these functions are gone.
+-- Put the previous API back first. Removing the ledger receipt makes the new API
+-- reject publication for all clients once readiness refreshes. While readiness is
+-- cached, a missing RPC can still allow an old client without an operation ID to insert.
 --
 -- The receipts stay. They are the only record that an upload was used or that a person
 -- cancelled it, and Stories are purged. Installing 4410 again adds the Stories published

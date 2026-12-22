@@ -361,8 +361,8 @@ router.post("/stories", asyncHandler(async (req, res) => {
       expires_at:         expiresAt,
       state:              "active",
   };
-  // One upload, one Story: storyPublication.ts answers, unless migration 4410 is not
-  // installed and the app sent no operation. Only then is the former insert used.
+  // Install 4399 and then 4410 before this API. An unverified 4410 blocks all clients.
+  // Only a missing RPC after readiness passes permits the old insert for an app without an operation ID.
   if (await answerPublication(res, sc, user.id, d.operationId ?? null, mediaRef, row, STORY_COLS)) return;
   const { data, error } = await client.from("stories").insert(row).select(STORY_COLS).single();
 

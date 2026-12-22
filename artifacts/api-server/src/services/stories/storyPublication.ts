@@ -63,7 +63,7 @@ const REFUSED = {
   conflict: { error: "story_share_conflict", message: "This upload was already used for a different story." },
 } as const;
 
-/** Publish and answer. False only when 4410 is not installed and the app sent no operation. */
+/** Publish and answer. False only for a missing RPC after the readiness check and a client without an operation ID. */
 export async function answerPublication(res: Response, sc: any, owner: string, operation: string | null, ref: AppStorageRef, story: Record<string, unknown>, columns: string): Promise<boolean> {
   const published = await publishStory(sc, owner, operation, ref, story);
   if (published.outcome === "created" || published.outcome === "repeated") {
