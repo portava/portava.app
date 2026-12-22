@@ -4,8 +4,8 @@ import { moveAccessibilityFocusTo } from '../platform/input-assistance/component
 
 /** Put screen reader focus on a sheet's title once it is on screen. When one
  * Modal replaces another, iOS returns focus to the control behind them both. */
-export function useSheetFocus() {
+export function useSheetFocus(onMove?: () => void) {
   const title = useRef<Text>(null);
-  const onShow = useCallback(() => { moveAccessibilityFocusTo(title.current); }, []);
+  const onShow = useCallback(() => { onMove?.(); moveAccessibilityFocusTo(title.current); }, [onMove]);
   return { title, onShow };
 }

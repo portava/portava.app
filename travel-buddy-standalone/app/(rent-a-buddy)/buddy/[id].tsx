@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
 import { CachedImage } from '../../../src/components/CachedImage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
   Bookmark, Flag, ChevronDown, ChevronUp, MapPin,
@@ -158,6 +158,20 @@ export default function BuddyProfileScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  // A slow block can finish after the traveler has moved on. Replacing the route then would
+  // take them off whatever screen they are using, so wait until they come back here.
+  const inFront = useRef(false);
+  const blockedWhileAway = useRef(false);
+  const leaveAfterBlock = useCallback(() => {
+    if (inFront.current) router.replace('/(rent-a-buddy)/' as any);
+    else blockedWhileAway.current = true;
+  }, []);
+  useFocusEffect(useCallback(() => {
+    inFront.current = true;
+    if (blockedWhileAway.current) leaveAfterBlock();
+    return () => { inFront.current = false; };
+  }, [leaveAfterBlock]));
+
   const toggleSave = async () => {
     if (savingToggle) return;
     setSavingToggle(true);
@@ -195,6 +209,8 @@ export default function BuddyProfileScreen() {
           {/* Nav overlay */}
           <View style={[styles.heroNav, { top: insets.top + space.sm }]}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
             >
@@ -208,6 +224,8 @@ export default function BuddyProfileScreen() {
               iconSize={18}
             />
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={saved ? 'Remove saved Buddy' : 'Save Buddy'}
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={toggleSave}
             >
@@ -216,7 +234,7 @@ export default function BuddyProfileScreen() {
             <UserOverflowMenu
               userId={buddy.userId}
               displayName={buddy.displayName ?? 'Local Buddy'}
-              onBlockSuccess={() => router.replace('/(rent-a-buddy)/' as any)}
+              onBlockSuccess={leaveAfterBlock}
             />
           </View>
 

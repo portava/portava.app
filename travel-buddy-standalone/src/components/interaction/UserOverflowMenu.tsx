@@ -1,6 +1,6 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
+import { View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
 import { MoreVertical } from 'lucide-react-native';
 import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
@@ -13,6 +13,7 @@ import { MuteUserSheet } from './MuteUserSheet.tsx';
 import { RestrictUserSheet } from './RestrictUserSheet.tsx';
 import { ReportUserSheet } from './ReportUserSheet.tsx';
 import { ROW_HANDOFF_MS, useMenuFocusScope } from './MenuFocusScope.tsx';
+import { announceResult, holdAnnouncements, SPEAK_AFTER_FOCUS_MS } from './menuAnnouncements.ts';
 import type { ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
@@ -29,19 +30,17 @@ export interface UserOverflowMenuProps {
   iconSize?: number;
 }
 
-/** With VoiceOver on iOS 26.5 a focus move lands about 0.8 s after it is requested, and
- * cuts off anything already being spoken. */
-const SPEAK_AFTER_FOCUS_MS = 1200;
+/** Longer than any sheet takes to close. */
+const CLOSING_LIMIT_MS = 1000;
 
-/** Queued, so iOS finishes speaking the newly focused element first. */
-function announce(message: string) {
-  try { AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true }); } catch { /* not available */ }
-}
+const currentViewer = () => currentDiscoveryScope().viewer;
 
 export function UserOverflowMenu(props: UserOverflowMenuProps) {
   // A recycled row or another viewer must never inherit a confirmation or report.
-  const epoch = useInputAccountEpoch();
-  return <UserMenuForTarget key={JSON.stringify([epoch, props.userId])} {...props} />;
+  // Key by viewer, not epoch: a confirmed block or mute moves the epoch, which would
+  // discard this menu before it could return focus or announce the result.
+  const viewer = useSyncExternalStore(onDiscoveryScopeChange, currentViewer, currentViewer);
+  return <UserMenuForTarget key={JSON.stringify([viewer ?? null, props.userId])} {...props} />;
 }
 
 function UserMenuForTarget({
@@ -58,12 +57,14 @@ function UserMenuForTarget({
 }: UserOverflowMenuProps) {
   const { blockedIds } = useBlockedIds();
   const isAlreadyBlocked = blockedIds.has(userId);
+  const viewer = useRef(currentViewer()).current;
+  const announce = (message: string) => announceResult(message, viewer);
 
   const afterDismiss = useRef<(() => void) | null>(null);
   function selectAction(open: () => void) {
     if (afterDismiss.current) return;
     setConfirmationFailed(false);
-    if (Platform.OS === 'ios') afterDismiss.current = open;
+    if (Platform.OS === 'ios') { afterDismiss.current = open; closingSince.current = Date.now(); }
     setMenuOpen(false);
     if (Platform.OS !== 'ios') open();
   }
@@ -88,21 +89,39 @@ function UserMenuForTarget({
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
   const closing = useRef(false);
+  const closingSince = useRef(0);
+  const reopen = useRef(false);
   const removing = useRef(false);
   const inFlight = useRef(false);
 
+  /** iOS drops a Modal shown while the last one is closing. Wait for it, but not forever. */
+  function openMenu() {
+    if ((closing.current || afterDismiss.current) && Date.now() - closingSince.current < CLOSING_LIMIT_MS) {
+      reopen.current = closing.current;
+      return;
+    }
+    afterDismiss.current = null;
+    reopen.current = false;
+    scope?.using(userId);
+    setMenuOpen(true);
+  }
   function cancel(close: (open: boolean) => void) {
     focus.request();
     closing.current = Platform.OS === 'ios';
+    closingSince.current = Date.now();
     close(false);
   }
   /** The sheet is off screen: return focus first, since moving it interrupts speech. */
   function settled() {
     closing.current = false;
-    focus.onDismiss();
-    const message = result.current;
+    holdAnnouncements();
+    if (reopen.current) openMenu();
+    else focus.onDismiss();
+    flushResult();
+  }
+  function flushResult() {
+    if (result.current) announce(result.current);
     result.current = null;
-    if (message) setTimeout(() => announce(message), SPEAK_AFTER_FOCUS_MS);
   }
   /** A confirmed change. Focus stays put if the traveler closed the sheet while waiting. */
   function finish(message: string, close: (open: boolean) => void) {
@@ -112,7 +131,7 @@ function UserMenuForTarget({
   }
   useLayoutEffect(() => {
     isOpen.current = anyOpen;
-    if (anyOpen) closing.current = false;
+    if (anyOpen) { closing.current = false; holdAnnouncements(); }
     // iOS settles on the native dismissal event instead.
     else if (Platform.OS !== 'ios') settled();
   }, [anyOpen]);
@@ -129,22 +148,36 @@ function UserMenuForTarget({
     };
   }, [scope, userId, isAlreadyBlocked, focus.opener]);
 
+  // After the row effect, whose cleanup reads these. A screen that goes away takes its sheet
+  // with it, so no dismissal will arrive: a result still in flight is announced directly.
+  const lastFlush = useRef(flushResult);
+  useLayoutEffect(() => { lastFlush.current = flushResult; });
+  useLayoutEffect(() => () => {
+    if (isOpen.current || closing.current) holdAnnouncements();
+    isOpen.current = false;
+    closing.current = false;
+    lastFlush.current();
+  }, []);
+
   const { doBlock, loading: blocking } = useBlockUser();
   const { doMute, doUnmute, loading: muting } = useMuteUser();
   const { doRestrict, doUnrestrict, loading: restricting } = useRestrictUser();
   const { doReport, loading: reporting } = useReportUser();
 
   const busy = blocking || muting || restricting || reporting;
-  async function confirm(request: () => Promise<boolean>, close: () => void, success: () => void) {
+  async function confirm(what: string, request: () => Promise<boolean>, close: () => void, success: () => void) {
     if (inFlight.current) return;
     inFlight.current = true;
     setConfirmationFailed(false);
     try {
-      if (await request()) { close(); success(); }
+      const confirmed = await request();
+      if (currentViewer() !== viewer) return;
+      if (confirmed) { close(); success(); }
       else {
         setConfirmationFailed(true);
         // iOS has no live regions, so the sheet's alert text is not read there.
-        if (Platform.OS === 'ios' || !isOpen.current) announce('Could not confirm the change. Try again.');
+        if (!isOpen.current) announce(`Could not ${what} ${name}. Try again.`);
+        else if (Platform.OS === 'ios') announce('Could not confirm the change. Try again.');
       }
     } finally {
       inFlight.current = false;
@@ -152,26 +185,27 @@ function UserMenuForTarget({
   }
 
   function handleBlock() {
-    void confirm(() => doBlock(userId), () => {
+    void confirm('block', () => doBlock(userId), () => {
       removing.current = true;
       setBlockOpen(false);
       // This component is about to go. Speak after focus has reached another element.
-      setTimeout(() => announce(`${name} blocked`), ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
+      holdAnnouncements(ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
+      announce(`${name} blocked`);
     }, () => onBlockSuccess?.(userId));
   }
 
   function handleMuteToggle() {
-    void confirm(() => isMuted ? doUnmute(userId) : doMute(userId),
+    void confirm(isMuted ? 'unmute' : 'mute', () => isMuted ? doUnmute(userId) : doMute(userId),
       () => finish(`${name} ${isMuted ? 'unmuted' : 'muted'}`, setMuteOpen), () => onMuteSuccess?.(userId, !isMuted));
   }
 
   function handleRestrictToggle() {
-    void confirm(() => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
+    void confirm(isRestricted ? 'unrestrict' : 'restrict', () => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
       () => finish(`${name} ${isRestricted ? 'unrestricted' : 'restricted'}`, setRestrictOpen), () => onRestrictSuccess?.(userId, !isRestricted));
   }
 
   function handleReport(reason: ReportReason, details?: string) {
-    void confirm(() => doReport({ targetUserId: userId, reason, details }),
+    void confirm('report', () => doReport({ targetUserId: userId, reason, details }),
       () => finish('Report sent', setReportOpen), () => onReportSuccess?.(userId));
   }
 
@@ -185,14 +219,14 @@ function UserMenuForTarget({
         accessibilityLabel={`More options for ${displayName.trim() || 'this traveler'}`}
         disabled={busy}
         accessibilityState={{ expanded: menuOpen, busy, disabled: busy }}
-        onPress={() => { afterDismiss.current = null; setMenuOpen(true); }}
+        onPress={openMenu}
         hitSlop={8}
         style={styles.trigger}
       >
         <MoreVertical size={iconSize} color={iconColor ?? color.mute} />
       </Pressable>
 
-      <Modal onDismiss={finishDismiss} visible={menuOpen} transparent animationType="fade" onRequestClose={() => cancel(setMenuOpen)}>
+      <Modal onDismiss={finishDismiss} onShow={() => holdAnnouncements()} visible={menuOpen} transparent animationType="fade" onRequestClose={() => cancel(setMenuOpen)}>
         <Pressable accessible={false} style={styles.backdrop} onPress={() => cancel(setMenuOpen)}>
           <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={() => cancel(setMenuOpen)} style={styles.menu} onPress={(e) => e.stopPropagation()}>
             <Text accessibilityRole="header" style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>

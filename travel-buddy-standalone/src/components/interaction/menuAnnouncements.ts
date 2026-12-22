@@ -1,0 +1,39 @@
+import { AccessibilityInfo } from 'react-native';
+import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+
+/** With VoiceOver on iOS 26.5 a focus move lands about 0.8 s after it is requested, and
+ * cuts off anything already being spoken. */
+export const SPEAK_AFTER_FOCUS_MS = 1200;
+
+let waiting: { message: string; viewer: string | undefined }[] = [];
+let hold: ReturnType<typeof setTimeout> | null = null;
+
+/** Shared by every menu: the next one opened is as able to interrupt a result as the last. */
+function flush() {
+  hold = null;
+  const { viewer } = currentDiscoveryScope();
+  const ready = waiting.filter(item => item.viewer === viewer);
+  waiting = [];
+  for (const { message } of ready) {
+    // Queued, so iOS finishes speaking the newly focused element first.
+    try { AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true }); } catch { /* not available */ }
+  }
+}
+
+/** Focus is about to move. Hold every result until it has landed. */
+export function holdAnnouncements(ms = SPEAK_AFTER_FOCUS_MS) {
+  if (hold) clearTimeout(hold);
+  hold = setTimeout(flush, ms);
+}
+
+/** Say `message` now, or as soon as focus has settled. Another account never hears it. */
+export function announceResult(message: string, viewer: string | undefined) {
+  waiting.push({ message, viewer });
+  if (!hold) flush();
+}
+
+export function _resetMenuAnnouncementsForTests() {
+  if (hold) clearTimeout(hold);
+  hold = null;
+  waiting = [];
+}
