@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (55 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (56 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -342,7 +342,10 @@ Added with the price rules of decision 6:
     the coordinator, so every one of them was attested at 40.00. With the refusal above, none of
     their price increases would be taken. The suite's bookings are now confirmed by the traveller
     themselves (`rab_quote_action`, `confirm`), which leaves no standing operation; one test uses
-    coordinated bookings and a Trail link on purpose.
+    coordinated bookings and a Trail link on purpose, and one repeats the central cases on
+    coordinated bookings at prices up to the attested amount (decline, deadline, cancellation in an
+    imposed and in a handed-back window, the traveller's own request, the start, an accepted
+    increase below the attested amount).
 
 ## 4. Expected outcomes for the payment owners
 
@@ -392,7 +395,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 55 of 55 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 56 of 56 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary

@@ -1199,6 +1199,55 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([declined.state, declined.refund_scope], ["declined", "full"]);
   });
 
+  it("on a coordinated booking the central rules hold as on any other, at prices up to what its payer attested", async () => {
+    const paid = async () => {
+      const k = await c.confirmed({ coordinated: true });
+      assert.equal(await k.a.charge(`paid-${k.op}`), "charged");
+      return k;
+    };
+    // Imposed terms at the attested price hold the start, and a decline cancels with a full basis.
+    const d = await paid();
+    assert.equal((await c.change(d.a, "buddy", 4000, `terms-${d.op}`)).state, "open");
+    assert.equal(await c.blocked(d.a), "reconfirmation_open");
+    const declined = await c.answer(d.a, d.traveller, "decline");
+    assert.deepEqual([declined.state, declined.refund_scope, declined.refund_reason, (await c.booking(d.a)).status], ["declined", "full", "provider_cancelled", "cancelled_by_traveler"]);
+    // Left unanswered, they cancel at the deadline.
+    const e = await paid();
+    assert.equal((await c.change(e.a, "platform", 4000, `terms-${e.op}`)).state, "open");
+    await c.leaves(e.a, 0);
+    assert.equal(await c.sweep(), 1);
+    const expired = await c.record(e.a);
+    assert.deepEqual([expired.outcome, expired.scope, expired.cause, (await c.booking(e.a)).status], ["expired", "full", "reconfirmation_expired", "cancelled_by_traveler"]);
+    assert.deepEqual((await c.basis(e.a)).map((b) => b.reason), ["service_unavailable"]);
+    // The traveller's ordinary cancellation while they are open declines them.
+    const x = await paid();
+    assert.equal((await c.change(x.a, "buddy", 4000, `terms-${x.op}`)).state, "open");
+    assert.equal(await x.a.cancel(), 1);
+    assert.deepEqual([(await c.record(x.a)).outcome, (await c.record(x.a)).scope, (await c.record(x.a)).cause], ["declined", "full", "material_change_declined"]);
+    // The traveller's own request at a lower price is theirs to drop: the booking stands, on its original policy.
+    const own = await paid();
+    assert.equal((await c.change(own.a, "traveller", 3800, `ask-${own.op}`)).initiator, "traveller");
+    assert.equal(await c.blocked(own.a), "reconfirmation_open");
+    const dropped = await c.answer(own.a, own.traveller, "decline");
+    assert.deepEqual([dropped.state, dropped.refund_scope, (await c.booking(own.a)).status, await c.blocked(own.a)], ["restored", "original_policy", "scheduled", null]);
+    // A window that is imposed and handed back, below the attested 40: the price goes to 35 first, the traveller asks for 37,
+    // the Buddy sets 39 and comes back to 37. The traveller's cancellation keeps the full basis.
+    const h = await paid();
+    assert.equal((await c.change(h.a, "buddy", 3500, `down-${h.op}`, { other: false })).state, "applied");
+    assert.equal((await c.change(h.a, "traveller", 3700, `ask-${h.op}`, { other: false })).initiator, "traveller");
+    assert.equal((await c.change(h.a, "buddy", 3900, `over-${h.op}`, { other: false })).initiator, "buddy");
+    assert.equal((await c.change(h.a, "buddy", 3700, `back-${h.op}`, { other: false })).initiator, "traveller");
+    assert.equal(await h.a.cancel(), 1);
+    const kept = await c.record(h.a);
+    assert.deepEqual([kept.outcome, kept.scope, kept.initiator, kept.after], ["declined", "full", "traveller", "cancelled_by_traveler"]);
+    // A higher price within the attested amount is accepted like any other: from 35 to 38.
+    const up = await paid();
+    assert.equal((await c.change(up.a, "buddy", 3500, `down-${up.op}`, { other: false })).state, "applied");
+    assert.equal((await c.accepts(up.a, up.traveller, 3800, `up-${up.op}`)).state, "accepted");
+    // The start then waits for Finance's answer on the higher price, as on any other booking.
+    assert.deepEqual([(await c.figures(up.a)).force, await c.blocked(up.a)], [3800, "finance_answer_required"]);
+  });
+
   it("the platform cannot go below a price the Buddy set or agreed to in the open window without the Buddy", async () => {
     // 40 agreed. The traveller asks for more hours at 60, and the Buddy agrees.
     const { a, op, traveller } = await c.paidForty();
