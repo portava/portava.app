@@ -1166,11 +1166,11 @@ export const GUARDS: readonly GuardEntry[] = [
   {
     checker: "src/scripts/checkLayoverStoredReplay.ts",
     responsibility:
-      "The current Layover engine replays a frozen synthetic cohort offline, refuses invalid evidence and emits anonymized reports. Historical rows require a separate owner export.",
+      "Offline Layover replay compares the previous and candidate engines and uses repeatable --replay-engine arguments for historical rows. It rejects invalid evidence and emits anonymized reports. Owner exports require separate authorization.",
     reach: {
       kind: "test-control",
       test: "src/test/layoverStoredCohort.test.ts",
-      seams: ["--candidate-engine", "--previous-engine"],
+      seams: ["--candidate-engine", "--previous-engine", "--replay-engine"],
     },
   },
 ];
