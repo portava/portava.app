@@ -1,8 +1,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { NativeModules } from 'react-native';
-import { redactCrashBreadcrumb, redactCrashEvent } from '../crashInputPrivacy.ts';
-import { sentryRelease } from '../sentryRelease.ts';
+import { redactCrashEvent } from '../crashInputPrivacy.ts';
+import { jsOnlySentry } from '../jsOnlySentry.ts';
 
 /** The object app/_layout.tsx really passes to Sentry.init, as in a release build. */
 function layoutOptions(): Record<string, unknown> {
@@ -11,9 +11,7 @@ function layoutOptions(): Record<string, unknown> {
   const literal = source.slice(start, source.indexOf('\n});', start) + 2);
   const names = {
     sentryDsnFor: () => 'https://synthetic@example.invalid/1',
-    redactCrashBreadcrumb, redactCrashEvent, sentryRelease, __DEV__: false,
-    Constants: {expoConfig:{version:'1.2.3', ios:{bundleIdentifier:'com.example.app'}}, platform:{ios:{buildNumber:'45'}}},
-    Platform: {OS:'ios'},
+    redactCrashEvent, jsOnlySentry, __DEV__: false,
   };
   return new Function(...Object.keys(names), `return ${literal}`)(...Object.values(names));
 }
@@ -22,7 +20,7 @@ const native = {
   initNativeSdk: jest.fn(async (_options: Record<string, unknown>) => true),
   captureEnvelope: jest.fn(async () => true),
   addBreadcrumb: jest.fn(), setUser: jest.fn(), setContext: jest.fn(), setExtra: jest.fn(), setTag: jest.fn(),
-  fetchNativeRelease: jest.fn(async () => ({id:'native', version:'0', build:'0'})),
+  fetchNativeRelease: jest.fn(async () => ({id:'com.example.app', version:'1.2.3', build:'45'})),
   fetchNativeDeviceContexts: jest.fn(async () => ({})), fetchModules: jest.fn(async () => '{}'),
   closeNativeSdk: jest.fn(async () => {}),
 };
@@ -87,9 +85,12 @@ it('the app never starts native crash or breadcrumb collection', async () => {
   core.captureException(new TypeError('PRIVATE_NOTE'));
   await core.getClient()!.flush(2000);
   await settle();
-  for (const call of Object.values(native)) expect(call).not.toHaveBeenCalled();
+  // Reading the installed version is the only native call.
+  const called = Object.entries(native).filter(([, call]) => call.mock.calls.length > 0).map(([name]) => name);
+  expect(called).toEqual(['fetchNativeRelease']);
 
-  // JavaScript crash reports still leave, redacted, with a usable version.
+  // JavaScript crash reports still leave, redacted, under the name the source
+  // map upload gives this build: id@version+build, with the build as dist.
   const bodies = (globalThis.fetch as jest.Mock).mock.calls.map(call => Buffer.from(call[1].body).toString());
   expect(bodies).toHaveLength(1);
   expect(bodies[0]).not.toContain('PRIVATE_');
@@ -98,12 +99,17 @@ it('the app never starts native crash or breadcrumb collection', async () => {
   expect(event).toMatchObject({release:'com.example.app@1.2.3+45', dist:'45'});
 });
 
-it('names the version on each platform and never guesses a build number', () => {
-  const expoConfig = {version:'1.2.3', ios:{bundleIdentifier:'com.example.ios', buildNumber:'7'}, android:{package:'com.example.android', versionCode:2}};
-  expect(sentryRelease({expoConfig, platform:{ios:{buildNumber:'45'}}}, 'ios')).toEqual({release:'com.example.ios@1.2.3+45', dist:'45'});
-  // The configured numbers can be older than the installed build, so they are not used.
-  expect(sentryRelease({expoConfig, platform:{ios:{buildNumber:null}}}, 'ios')).toEqual({release:'com.example.ios@1.2.3'});
-  expect(sentryRelease({expoConfig, platform:{}}, 'android')).toEqual({release:'com.example.android@1.2.3'});
-  expect(sentryRelease({expoConfig:null}, 'ios')).toEqual({});
-  expect(sentryRelease({expoConfig}, 'web')).toEqual({});
+it('a report is still sent when the installed version cannot be read', async () => {
+  native.fetchNativeRelease.mockRejectedValueOnce(new Error('unavailable'));
+  const event = {type:undefined, exception:{values:[{type:'Error'}]}};
+  await expect(jsOnlySentry.integrations[0]!.processEvent(event)).resolves.toBe(event);
+  expect(event).not.toHaveProperty('release');
+});
+
+it('an upload to Sentry is not recorded as app activity, and other requests are redacted', () => {
+  const xhr = (url: string) => jsOnlySentry.beforeBreadcrumb({category:'xhr', type:'http', data:{url, method:'POST', status_code:200}});
+  expect(xhr('https://example.invalid/api/1/envelope/?sentry_version=7&sentry_key=synthetic')).toBeNull();
+  const kept = xhr('https://example.invalid/api/places?q=PRIVATE_PLACE');
+  expect(kept).toMatchObject({category:'xhr'});
+  expect(JSON.stringify(kept)).not.toContain('PRIVATE_');
 });
