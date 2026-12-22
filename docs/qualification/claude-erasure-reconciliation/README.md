@@ -18,7 +18,7 @@ While the identity provider **refuses** to erase its copy, or cannot be asked, t
 
 ### The off switch
 
-The owner decided on 22 December 2026 to build it. Until then no setting kept deletion off. Only a missing migration did, so once 4402 and 4403 are installed, one command of an administrator would have deleted an account for good.
+The owner decided on 22 December 2026 to build it. Until then no setting kept deletion off. The server of this release was held only by missing migrations: once 4402 and 4403 are installed, one command of an administrator would have deleted an account for good. A server from `main` is not even held by those, see below.
 
 - **Name and place:** `ACCOUNT_DELETION_ENABLED` in the environment of the API server. Each server that reaches the database has its own.
 - **On:** exactly `true`. Not set, empty, `TRUE`, `1` or `true` with a space are all off. A change counts from the next start of the server.
@@ -27,7 +27,9 @@ The owner decided on 22 December 2026 to build it. Until then no setting kept de
 
 It is not a feature flag. Those are turned on in the app, sometimes many at once, by the same administrators who may delete an account. The retired flag `account_deletion_worker_enabled` is still read by nothing.
 
-**It does not cover** a server that runs an older version, and it is not a guard in the database: whoever holds the service key can still call the claim there. Until every server has this version, no administrator may start a deletion. It stops the start of an attempt, not one that is running: a server that is stopped in the middle leaves a claim that nothing can release (decision 1).
+**It does not cover a server that runs an older version, and some of those can delete an account today.** `main` at `9cb623a50` and PR 827 at `6417cb3cc` ask one question, `account_deletion_terminal_ready()` without an argument, and claim with protocol 1. Both come from 4043, and no later migration takes them away. On a disposable PostgreSQL 17.11 with every migration of `389aad9e6`, the question was answered yes and that claim was accepted (22 December 2026, in a transaction that was rolled back). The guards of 4402 and 4403 on the claim still hold whom they hold. The code that then erases is the old one, without the repairs on this page.
+
+It is not a guard in the database either: whoever holds the service key can still call the claim there. As long as a server without the switch can run, no administrator may start a deletion. It stops the start of an attempt, not one that is running: a server that is stopped in the middle leaves a claim that nothing can release (decision 1).
 
 ### Two decisions of the owner
 
@@ -442,7 +444,10 @@ This was measured in a [run in GitHub Actions](https://github.com/portava/portav
 
 ## Rollback
 
-Turn [the switch](#the-off-switch) off on every server and restart them, once no attempt is running. Then open the report of every unfinished request before anything is reverted. The report goes with the code, and so does the switch: from then on nothing keeps deletion off but a missing migration, so no administrator may start one.
+1. From now on no administrator starts a deletion.
+2. Wait until [no attempt is running](#is-an-attempt-still-running). Turning the switch off needs a restart, and a restart cuts off a running attempt.
+3. Turn [the switch](#the-off-switch) off on every server and restart them.
+4. Open the report of every unfinished request before anything is reverted. The report goes with the code, and so does the switch. From then on step 1 is all that keeps deletion off: a version from `main` needs no migration after 4043.
 
 - To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
@@ -455,6 +460,23 @@ There are three schema changes. [The rollback of 4403](../../../db/rollback/2026
 - It overwrites a marked version with its own and gives no warning, so the mark is lost. This was checked by running the older worker on a marked receipt. Find them first: `SELECT deletion_request_id FROM user_deletion_requests WHERE worker_version LIKE '%+%'`.
 - It leaves copies of photos in Storage, and can finish with messages still stored.
 - It can ask the identity vendor a second time, or remove the last record that names the vendor's copy.
+
+### Is an attempt still running?
+
+`executing` does not say. An attempt gives no sign of life, `execution_lease_expires_at` is always `infinity`, and `execution_started_at` is when the first attempt began. When the attempt that holds the claim began is in its audit row. Read only:
+
+```sql
+SELECT r.deletion_request_id, a.created_at AS this_attempt_started, r.execution_subject_id IS NOT NULL AS identity_deletion_prepared
+FROM public.user_deletion_requests r
+LEFT JOIN public.moderation_actions a ON a.action_type = 'account_permanent_deletion_authorized' AND a.metadata->>'execution_token' = r.execution_token::text
+WHERE r.status = 'executing' ORDER BY a.created_at NULLS FIRST;
+```
+
+- **It was interrupted** if every server process that reaches this database started after `this_attempt_started`. An attempt lives in the process that claimed it, and nothing takes it up again. Allow some minutes for clocks that differ.
+- **It may be running** in every other case. It has ended once the request is no longer `executing`, or once the administrator who started it was told how it ended. If the administrator lost the connection, it goes on without them. No time is known after which it must have ended.
+- **`this_attempt_started` is empty** once the profile is gone, because the audit row goes with it. If `identity_deletion_prepared` is true as well, only the result is still open. "Check deletion result" confirms it and erases nothing.
+
+Stopping a server cuts off a running attempt at once. There is no orderly shutdown that waits for it, and the claim then stays, see decision 1.
 
 ## Commands and results
 
