@@ -225,6 +225,7 @@
       "review20261015": "The bounded correction pass at 324ed0dd2b61371afc6f20a5a843f89406b57cc8 is recorded in census-discovery sections 128\u2013129 and docs/verification/discovery-completion-20261015.md. buildDiscoveryLedger.ts and compliance-ledger.json now copy the canonical 188 requirements and primary operational blockers rather than the stale 187-row snapshot; they do not independently promote verdicts. discoveryLocalMomentum.test.ts supplies the explicit empty protected-zone policy for existing positive fixtures, preserving their measured-empty premise after the producer became fail-closed. No activation, collection, legal-retention or observation gate is waived. DC-26 moves W to C on separately reviewed 41-file CI-ledger and workflow evidence. DV-75 subsequently moves W to C after explicit owner approval and separate API verification of main-only ruleset 25205817 requiring all three verdict checks with no bypass actors. The ledger freshness test records that accepted row as C/NONE. No source repair alone moves another row.",
       "review20261218PlanningRegistration": "Compared the package script with e61305295. Only the read-only Trail planner funding test was added. Discovery selection, serving and measurement code are unchanged by this registration.",
       "review20261218MobileControls": "Search now exposes separate repeat and remove controls and names the query and history actions. Existing dispatchers, result sources and impression logic are unchanged. All 40 mounted search tests passed.",
+      "review20261222DiscoveryCounts": "A category link keeps the existing filter object when the destination sort already matches. The test confirms one count request. The destination, ranking inputs and displayed filters stay the same.",
       "review20261222Notices": "The API test command registers notificationReviewRepairs. The Discovery product, routes and ranking inputs are unchanged.",
       "files": [
         "artifacts/api-server/src/scripts/buildDiscoveryLedger.ts",
@@ -984,7 +985,7 @@
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
         "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "a68169b182e5ed2404bfc939d68e33988e483d5e",
-        "travel-buddy-standalone/app/(tabs)/discovery.tsx": "9d570598fe9a84feb82e867de2275fd6162c5d70",
+        "travel-buddy-standalone/app/(tabs)/discovery.tsx": "7ba143b4f3179ebd04b6b1312f9f6ae49cf4a33a",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "537f2c09cc8fcd2398e3272759c2fd16b1e6fd18",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/lib/discoveryRecommendationId.ts": "f7d60f2c659e641a7f4361b96af4da4de75197fa",
