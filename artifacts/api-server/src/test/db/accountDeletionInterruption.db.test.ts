@@ -1,3 +1,4 @@
+import { pr827Root } from './replayHistory.js';
 /** Account deletion interrupted by real process death, then replayed.
  *
  * Each worker is its own process with its own database sessions. It is killed
@@ -847,6 +848,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
         OR EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.conrelid AND k.contype='c' AND a.attnum=ANY(k.conkey))
         OR EXISTS(SELECT 1 FROM pg_index i WHERE i.indrelid=c.conrelid AND i.indisunique AND i.indnullsnotdistinct AND a.attnum=ANY(i.indkey))) ORDER BY 1`);
     const reviewed: Record<string, string> = {
+      ...(pr827Root ? {
+        'profiles <- rent_buddy_package_itineraries.author_user_id': '4087 verify_tour_revision_author clears author_revision before the paired check on SET NULL. Tombstoning also clears both.',
+      } : {}),
       'layover_sessions <- layover_events.session_id': 'the rule lets a live event have no session',
       'trip_transport_segments <- layover_sessions.arrival_segment_id': 'empty is allowed', 'trip_transport_segments <- layover_sessions.departure_segment_id': 'empty is allowed',
       'memory_episodes <- memory_episodes.merged_into_id': 'both rows are one person\'s and go in one statement',
@@ -884,6 +888,10 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       SELECT t.tgrelid::regclass::text||'.'||t.tgname AS key FROM pg_trigger t JOIN gone ON gone.rel=t.tgrelid JOIN pg_proc p ON p.oid=t.tgfoid
       WHERE NOT t.tgisinternal AND t.tgtype&8=8 AND p.prosrc ~* 'raise\\s+exception' ORDER BY 1`);
     const reviewed: Record<string, string> = {
+      ...(pr827Root ? {
+        'buddy_booking_events.protect_traveler_completion_audit': '4072 refuses direct service_role changes. The Auth deletion cascade runs under the database owner of the parent, outside that role.',
+        'rent_buddy_package_itineraries.rent_buddy_sync_landmark_photos': '4045 DELETE schedules expiry and returns OLD before the photo validation for inserts and updates.',
+      } : {}),
       'collection_items.collection_gem_bookmark_bridge': 'raises only for a write that disagrees', 'hidden_gem_saves.hidden_gem_bookmark_bridge': 'raises only for a write that disagrees',
       'collections.enforce_default_collection_no_delete': 'release_default_collection',
       'creator_attributions.ca_erasure_policy_undecided': 'the ledger_records hold', 'creator_earning_entries.cee_erasure_policy_undecided': 'the ledger_records hold',

@@ -1,3 +1,4 @@
+import { pr827Root } from '../db/replayHistory.js';
 /** Every column of the schema whose name or type lets it hold the name of a file,
  * and that the deletion does not collect, with the reason. Only columns in rows
  * that go with an account, or that lose their owner with it. Rows with no link to
@@ -83,6 +84,11 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     feature_flag_audit_log.new_metadata feature_flag_audit_log.old_metadata`],
 ];
 const SINGLE: Readonly<Record<string, string>> = {
+  ...(pr827Root ? {
+    'ranking_debug_incidents.approval_ref': '4054 operator approval ticket identifier, never a storage object',
+    'rent_buddy_bookings.booking_rate_terms': '4076 pins a rate edition ID, timestamp and basis points using the database trigger',
+    'rent_buddy_package_itineraries.stops': '4045 uses photoId UUIDs. The landmark photo table tracks ownership and expiry separately from these references.',
+  } : {}),
   'airport_curated_facts.source_url': 'a link to another site',
   'buddy_booking_events.metadata': 'a copy of the change that was asked for',
   'circles.cover_image_url': 'the circle stays, and whether its cover goes is decision 5',

@@ -154,3 +154,11 @@ test("fixture reset never retries an unrelated error, failed rollback or uncerta
     assert.deepEqual(log, ["BEGIN", failure === "COMMIT" ? "COMMIT" : "ROLLBACK"]);
   }
 });
+
+test("a historical Memory replay repins only when both kernel changes are present", () => {
+  const order = ["4036_origin.sql", "4042_conflicts.sql", "4067_participants.sql", "4096_repin.sql"];
+  assert.deepEqual([...pressedMigrationOmissions(order, [])], []);
+  assert.deepEqual(pressedMigrationOmissions(order, ["4036"]).get("4096_repin.sql"), ["4042_conflicts.sql"]);
+  assert.deepEqual(pressedMigrationOmissions(order, ["4067"]).get("4096_repin.sql"), ["4067_participants.sql"]);
+  assert.equal(pressedMigrationOmissions(order, ["4036"]).has("4067_participants.sql"), false);
+});
