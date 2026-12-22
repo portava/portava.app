@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
-import type { PressedDb } from '../db/pressedLayoverDb.js'; import { storedKey } from './storageAddress.js';
+import type { PressedDb } from '../db/pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js';
 
 export type Row = Record<string, any>;
 /** stop-before: the process dies before the call. stop-after: it dies once the
@@ -89,7 +89,7 @@ export function interruptionHarness(db: PressedDb, admin: string) {
       list: async () => ({ data: [], error: null }),
       info: (given: string) => through<any>('storage.info', async () => objects.has(`${bucket}/${storedKey(given)}`)
         ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: storedKey(given), size: 100 }, error: null }
-        : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }, () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })),
+        : { data: null, error: OBJECT_MISSING }, () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })),
       // Removing an absent key succeeds with an empty list, as the provider does.
       remove: (paths: string[]) => through<any>('storage.remove', async () => ({ data: paths.filter(path => {
         removals.push(`${bucket}/${path}`); return objects.delete(`${bucket}/${path}`);

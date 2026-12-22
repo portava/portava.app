@@ -881,7 +881,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  if (receipt && inherited.includes('storage-unconfirmed')) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
+  if (receipt) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -1893,10 +1893,13 @@ async function releaseKeptProfileShares(sc: any, userId: string): Promise<void> 
 
 /** Objects that may remain are named only by rows deleted in later steps. Most of
  * those deletes write no receipt, so store the caveat first. The existing 4376
- * owner writes the stamp; repeating it erases only what arrived since. */
+ * owner writes the stamp; repeating it erases only what arrived since. An attempt
+ * may have stored a name and stopped before the stamp, so a name that is settled now
+ * is let go under a clean receipt too. */
 async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], deletedCounts: Record<string, number>, targets: FileTargets): Promise<boolean> {
-  if (!readReceiptStamp(receipt.p_worker).caveats.includes('storage-unconfirmed')) return true;
-  return step(steps, 'record_storage_outcome', async () => { await keepUnconfirmedFiles(sc, receipt.p_request, targets); deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
+  const marked = readReceiptStamp(receipt.p_worker).caveats.includes('storage-unconfirmed');
+  if (!marked && targets.recalled.length === 0) return true;
+  return step(steps, 'record_storage_outcome', async () => { await keepUnconfirmedFiles(sc, receipt.p_request, targets); if (marked) deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
 }
 
 /** The claim's reply was lost or malformed. If the claim committed, the request
@@ -1991,7 +1994,8 @@ function heldOrReply<T extends { error?: any }>(reply: T): T { const held = held
 
 /** Files an earlier attempt could not confirm removed. Their rows are gone, so only
  * this list still names them. They are tried again by the rule for a name that no row
- * gives: not if a record or a post of somebody else has it now. */
+ * gives: not if a record or a post of somebody else has it now. Such a name stays in
+ * the list, so the receipt has to lead there. */
 async function collectUnconfirmedFiles(sc: any, userId: string, requestId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
   await pagedCollectStep(steps, warnings, { name: 'collect_unconfirmed_paths', subject: 'earlier unconfirmed', noun: 'paths' }, async readAll => {
     const named = new Map<string, string[]>(); let found = 0;
@@ -2000,6 +2004,8 @@ async function collectUnconfirmedFiles(sc: any, userId: string, requestId: strin
     for (const [bucket, paths] of named) {
       const { free, kept } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, paths.filter(path => whoseFile(path, userId) === 'theirs'), userId);
       for (const path of [...free, ...kept]) { targets.push({ bucket, path }); targets.recalled.push({ bucket, path }); found += 1; }
+      const passed = paths.length - free.length - kept.length;
+      if (passed > 0) warnings.push(`${passed} file name(s) from an earlier attempt are not tried again, because somebody else names them now — those objects may remain in storage`);
     }
     return found;
   });
@@ -2010,7 +2016,7 @@ async function collectUnconfirmedFiles(sc: any, userId: string, requestId: strin
 async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: FileTargets): Promise<void> {
   const same = (a: { bucket: string; path: string }) => (b: { bucket: string; path: string }) => a.bucket === b.bucket && a.path === b.path;
   for (let at = 0; at < inDoubt.length; at += IN_LIST_CHUNK) must(await sc.from('account_deletion_files_unconfirmed')
-    .upsert(inDoubt.slice(at, at + IN_LIST_CHUNK).map(file => ({ deletion_request_id: requestId, ...file })), { onConflict: 'deletion_request_id,bucket,path', ignoreDuplicates: true }), 'keep the names of files in doubt');
+    .upsert(inDoubt.slice(at, at + IN_LIST_CHUNK).map(({ bucket, path }) => ({ deletion_request_id: requestId, bucket, path })), { onConflict: 'deletion_request_id,bucket,path', ignoreDuplicates: true }), 'keep the names of files in doubt');
   for (const { bucket, path } of recalled.filter(file => !inDoubt.some(same(file)))) must(await sc.from('account_deletion_files_unconfirmed')
     .delete().eq('deletion_request_id', requestId).eq('bucket', bucket).eq('path', path), 'let go of a name that is gone');
 }

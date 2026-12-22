@@ -66,7 +66,7 @@ const session = expect.objectContaining({ owner: expect.objectContaining({ownerI
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
-  receipts.mockResolvedValue({ ok: true, data: [] });
+  receipts.mockResolvedValue({ ok: true, data: { rows: [], more: false } });
   mockContext = operator;
   setDiscoveryViewerFromSession(operator.userId);
   seedObservedOwnerSession(operator.userId, 'initial');
@@ -214,10 +214,10 @@ describe('Account deletions', () => {
     const receipt = { id: REQ.recovery_generation, generation: REQ.recovery_generation, completedAt: '2026-10-02T00:00:00Z', marks: ['storage-unconfirmed'], fileCount: 0, files: [] };
     const row = { ...REQ, id: 'receipt-1', deletion_request_id: 'receipt-1', user_id: null, status: 'executing', can_reconcile: true };
     for (const action of ['run', 'check'] as const) {
-      receipts.mockReset().mockResolvedValueOnce({ ok: true, data: [] }).mockResolvedValue({ ok: true, data: [receipt] });
+      receipts.mockReset().mockResolvedValueOnce({ ok: true, data: { rows: [], more: false } }).mockResolvedValue({ ok: true, data: { rows: [receipt], more: false } });
       m.listDeletionRequests.mockResolvedValue({ ok: true, data: [action === 'run' ? REQ : row] });
       m.executeDeletionRequest.mockResolvedValue({ ok: true, data: { ok: true, userId: REQ.user_id, deletionRequestId: REQ.id, generation: REQ.recovery_generation, stepCount: 0, executedAt: '2026-10-02T00:00:00Z', steps: [], warnings: [], marks: ['storage-unconfirmed'], clean: false } });
-      m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true, clean: false } });
+      m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { completed: true, clean: false, marks: ['storage-unconfirmed'] } });
       const view = await render(<AdminDeletionRequestsScreen />), id = action === 'run' ? 'u-del' : 'receipt-1';
       await fireEvent.changeText(await screen.findByTestId('deletion-reason-' + id), 'Synthetic review');
       expect(screen.queryByTestId('deletion-receipts')).toBeNull();
@@ -229,8 +229,14 @@ describe('Account deletions', () => {
       await view.unmount();
     }
   });
+  it('sends nobody to a list that cannot name what is open', () => {
+    const { leftOpenText } = jest.requireActual<typeof svc>('../../../src/services/adminConsole');
+    for (const marks of [['outcomes-not-recorded', 'storage-unconfirmed'], ['storage-unconfirmed'], ['something-new']]) expect(leftOpenText(marks)).toBe('The account is permanently deleted, but not everything was confirmed. Look under “Finished, still to check”.');
+    expect(leftOpenText(['outcomes-not-recorded'])).toMatch(/older version.*no list can show it/);
+    for (const unread of [null, undefined, 'x']) expect(leftOpenText(unread)).toMatch(/could not be read\. Look under/);
+  });
   it('shows the list of finished deletions even when nobody waits or the queue failed', async () => {
-    receipts.mockResolvedValue({ ok: true, data: [{ id: REQ.recovery_generation, generation: REQ.recovery_generation, completedAt: '2026-10-02T00:00:00Z', marks: ['storage-unconfirmed'], fileCount: 0, files: [] }] });
+    receipts.mockResolvedValue({ ok: true, data: { rows: [{ id: REQ.recovery_generation, generation: REQ.recovery_generation, completedAt: '2026-10-02T00:00:00Z', marks: ['storage-unconfirmed'], fileCount: 0, files: [] }], more: false } });
     for (const queue of [{ ok: true as const, data: [] }, { ok: false as const, error: 'HTTP 503' }]) {
       m.listDeletionRequests.mockResolvedValue(queue);
       const view = await render(<AdminDeletionRequestsScreen />);

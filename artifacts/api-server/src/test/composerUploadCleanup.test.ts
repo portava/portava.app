@@ -1,9 +1,10 @@
+import { OBJECT_MISSING } from './helpers/storageAddress.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanupCancelledComposerUploads } from '../services/media/CancelledComposerUploadCleanup.js';
 import { eraseAccountComposerUploads } from '../services/accountDeletion/composerUploads.js';
 import { cleanComposerUpload } from '../routes/composerUploads.js';
-import { removeObjects } from '../lib/media/objectRemoval.js';
+import { provesObjectMissing, removeObjects } from '../lib/media/objectRemoval.js';
 type Row = Record<string, any>;
 function fixture(rows: Row[]) {
     const tables: Record<string, Row[]> = { composer_upload_intents: rows, posts: [] };
@@ -72,24 +73,37 @@ test('account erasure retains operational records on byte failure, then deletes 
 });
 
 /** Storage that removes only `removes`, and answers a question about a file by `states`. */
-function passesOver(removes: (name: string) => boolean, states: (name: string) => object, refuse: (sent: string[]) => unknown = () => null) {
+function passesOver(removes: (name: string) => boolean, states: (name: string) => object, refuse: (sent: string[]) => unknown = () => null, shown: (id: string) => unknown = id => ({ data: { id, public: false }, error: null })) {
     const asked: string[] = [], sent: string[][] = [];
     const bucket = {
         remove: async (paths: string[]) => { sent.push(paths); const error = refuse(paths); return error ? { data: null, error } : { data: paths.filter(removes).map(name => ({ name })), error: null }; },
         info: async (name: string) => { asked.push(name); return states(name); },
     };
-    return { client: { storage: { from: () => bucket } } as any, asked, sent };
+    const looks: string[] = [];
+    return { client: { storage: { getBucket: async (id: string) => { looks.push(id); return shown(id); }, from: () => bucket } } as any, asked, sent, looks };
 }
-const MISSING = { data: null, error: { status: 404, statusCode: 'NoSuchKey' } };
+const MISSING = { data: null, error: OBJECT_MISSING };
 test('only a file that Storage names, or says is missing, counts as gone', async () => {
-    const states: Record<string, object> = { there: { data: { id: 'x' }, error: null }, missing: MISSING, proxy: { data: null, error: { status: 404 } }, bucket: { data: null, error: { status: 404, statusCode: 'NoSuchBucket' } }, denied: { data: null, error: { status: 403, statusCode: 'AccessDenied' } } };
+    const states: Record<string, object> = { there: { data: { id: 'x' }, error: null }, missing: MISSING, proxy: { data: null, error: { status: 404 } }, http404: { data: null, error: { status: 404, statusCode: '404', message: 'Object not found' } }, bucket: { data: null, error: { ...OBJECT_MISSING, message: 'Bucket not found' } }, reworded: { data: null, error: { ...OBJECT_MISSING, message: 'not found' } }, denied: { data: null, error: { status: 403, statusCode: 'AccessDenied' } } };
     const storage = passesOver(name => name === 'removed', name => { if (name === 'silent') throw new Error('timeout'); return states[name]!; });
-    assert.deepEqual(await removeObjects(storage.client, 'post-media', ['removed', ...Object.keys(states), 'silent']), { removed: 1, inDoubt: ['there', 'proxy', 'bucket', 'denied', 'silent'], refused: null });
+    assert.deepEqual(await removeObjects(storage.client, 'post-media', ['removed', ...Object.keys(states), 'silent']), { removed: 1, inDoubt: ['there', 'proxy', 'http404', 'bucket', 'reworded', 'denied', 'silent'], refused: null });
     assert.ok(!storage.asked.includes('removed'), 'what was named needs no question');
     for (const answer of [null, undefined, {}, [null], ['removed']]) {
         const odd = { storage: { from: () => ({ remove: async () => ({ data: answer, error: null }), info: async () => ({ data: { id: 'x' }, error: null }) }) } } as any;
         assert.deepEqual(await removeObjects(odd, 'post-media', ['removed']), { removed: 0, inDoubt: ['removed'], refused: null }, JSON.stringify(answer));
     }
+});
+test('a file counts as missing only to a client that is shown the bucket', async () => {
+    // Storage tells a client that may not see a private file the same as one that asks for a file that is not there.
+    const other = { data: { id: 'another-bucket' }, error: null }, hidden = { data: null, error: { ...OBJECT_MISSING, message: 'Bucket not found' } };
+    for (const [answer, gone] of [[undefined, true], [hidden, false], [other, false], [{ data: null, error: null }, false], [{ data: { id: 'post-media' }, error: { status: 503 } }, false], ['throws', false]] as Array<[any, boolean]>) {
+        const storage = passesOver(() => false, () => MISSING, undefined, answer === undefined ? undefined : () => { if (answer === 'throws') throw new Error('timeout'); return answer; });
+        const { inDoubt } = await removeObjects(storage.client, 'post-media', ['a', 'b', 'c']);
+        assert.deepEqual([inDoubt, storage.looks], [gone ? [] : ['a', 'b', 'c'], ['post-media']], JSON.stringify(answer));
+    }
+    const present = passesOver(() => false, () => ({ data: { id: 'x' }, error: null })); await removeObjects(present.client, 'post-media', ['a']); assert.deepEqual(present.looks, [], 'nobody claims that it is missing');
+    const real = { status: 400, statusCode: '404', message: 'Object not found' }, sees = (id: unknown) => ({ storage: { getBucket: async () => ({ data: id ? { id } : null, error: id ? null : real }) } });
+    assert.deepEqual([await provesObjectMissing(sees('post-media'), 'post-media', real), await provesObjectMissing(sees(null), 'post-media', real), await provesObjectMissing(sees('post-media'), 'post-media', { status: 503 })], [true, false, false]);
 });
 test('every name is tried after a refusal, and an outage is not asked about file by file', async () => {
     const names = Array.from({ length: 250 }, (_, index) => `f${index}`), first = { message: 'first' };

@@ -36,7 +36,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
   const writes: Array<[string, Row]> = [];
   const broken = { message: 'synthetic outage', code: '08006' };
   const from = (table: string) => {
-    const tests: Array<(row: Row) => boolean> = []; let inserted: Row | undefined, kept: Row[] | undefined, order = '', descending = false, limit = Infinity, single = false;
+    const tests: Array<(row: Row) => boolean> = []; let inserted: Row | undefined, kept: Row[] | undefined, limit = Infinity, from = 0, single = false, counted = false; const orders: Array<[column: string, ascending: boolean]> = [];
     const run = () => {
       options.onRead?.(table);
       if (options.fail?.includes(table)) return { data: null, error: broken };
@@ -52,20 +52,22 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
         return { data: null, error: options.lose?.includes(table) ? broken : null };
       }
       let found = held.filter(row => tests.every(test => test(row)));
-      if (order) found = [...found].sort((a, b) => (a[order] < b[order] ? -1 : 1) * (descending ? -1 : 1));
-      found = found.slice(0, limit).map(row => structuredClone(row));
+      for (const [column, ascending] of orders.toReversed()) found = found.toSorted((a, b) => (a[column] < b[column] ? -1 : a[column] > b[column] ? 1 : 0) * (ascending ? 1 : -1));
+      if (counted) return { data: null, count: found.length, error: null };
+      found = found.slice(from, from + limit).map(row => structuredClone(row));
       return { data: single ? found[0] ?? null : found, error: null };
     };
     const query: any = {
       upsert: (list: Row[], { ignoreDuplicates }: { ignoreDuplicates: boolean }) => { assert.equal(ignoreDuplicates, true); kept = structuredClone(list); return query; },
-      select: () => query, insert: (row: Row) => { inserted = structuredClone(row); return query; },
+      select: (_columns: string, more?: { count?: string; head?: boolean }) => { counted = more?.count === 'exact' && more.head === true; return query; }, insert: (row: Row) => { inserted = structuredClone(row); return query; },
       eq: (column: string, value: unknown) => { tests.push(row => row[column] === value); return query; },
       neq: (column: string, value: unknown) => { tests.push(row => row[column] !== value); return query; },
       not: (column: string, _is: 'is', value: unknown) => { tests.push(row => (row[column] ?? null) !== value); return query; },
       is: (column: string, value: unknown) => { tests.push(row => (row[column] ?? null) === value); return query; },
       gt: (column: string, value: any) => { tests.push(row => row[column] > value); return query; },
       in: (column: string, values: unknown[]) => { tests.push(row => values.includes(row[column])); return query; },
-      order: (column: string, { ascending }: { ascending: boolean }) => { order = column; descending = !ascending; return query; },
+      order: (column: string, { ascending }: { ascending: boolean }) => { orders.push([column, ascending]); return query; },
+      range: (first: number, last: number) => { from = first; limit = last - first + 1; return query; },
       limit: (count: number) => { limit = count; return query; },
       maybeSingle: () => { single = true; return query; },
       then: (done: any, failed: any) => Promise.resolve().then(run).then(done, failed),
@@ -660,33 +662,61 @@ describe('finished deletions that still need a look', () => {
   it('answers unavailable instead of an empty list', async () => {
     const row = { deletion_request_id: REQUEST, generation: GENERATION, completed_at: '2026-12-02', worker_version: `${KEEPS}+storage-unconfirmed`, file_count: 1, files: [{ bucket: 'post-media', path: 'a.jpg', kept_for: 'other' }] };
     const list = (data: unknown) => openReceipts(store({}, { rpc: { open_account_deletion_receipts: data } }).client, 50);
-    assert.deepEqual(await list([row]), [{ id: REQUEST, generation: GENERATION, completedAt: '2026-12-02', marks: ['storage-unconfirmed'], fileCount: 1, files: [{ bucket: 'post-media', path: 'a.jpg' }] }]);
-    assert.deepEqual([await list([]), await list(null), await list([{ ...row, files: null }]), await openReceipts(store({}).client, 50)], [[], null, null, null]);
+    assert.deepEqual(await list([row]), { receipts: [{ id: REQUEST, generation: GENERATION, completedAt: '2026-12-02', marks: ['storage-unconfirmed'], fileCount: 1, files: [{ bucket: 'post-media', path: 'a.jpg' }] }], more: false });
+    assert.deepEqual([await list([]), await list(null), await list([{ ...row, files: null }]), await openReceipts(store({}).client, 50)], [{ receipts: [], more: false }, null, null, null]);
+  });
+  const kept = (count: number): Row[] => Array.from({ length: count }, (_, index) => ({ deletion_request_id: REQUEST, bucket: index % 2 ? 'avatars' : 'post-media', path: `${USER}/${String(index).padStart(5, '0')}.jpg` }));
+  const named = ({ bucket, path }: Row) => `${bucket}/${path}`;
+  it('shows every kept name, also those the database holds back, and says when others are waiting', async () => {
+    const files = kept(1251), sorted = files.map(named).sort(), first = files.toSorted((a, b) => (named(a) < named(b) ? -1 : 1)).slice(0, 100);
+    const row = { deletion_request_id: REQUEST, generation: GENERATION, completed_at: '2026-12-02', worker_version: `${KEEPS}+storage-unconfirmed`, file_count: files.length, files: first };
+    const db = store({ account_deletion_files_unconfirmed: [...files, { ...files[0]!, deletion_request_id: TOKEN }] }, { rpc: { open_account_deletion_receipts: [row, row, row] } });
+    const found = (await openReceipts(db.client, 2))!;
+    assert.deepEqual([found.more, found.receipts.length, found.receipts[0]!.files.map(named)], [true, 2, sorted], 'each name once, in one order');
+    assert.equal((await openReceipts(db.client, 3))!.more, false);
+    for (const options of [{ fail: ['account_deletion_files_unconfirmed'] }, {}]) assert.equal(await openReceipts(store({}, { ...options, rpc: { open_account_deletion_receipts: [row] } }).client, 2), null, 'a list that is short of names is no list');
+  });
+  it('does not close over a name that was not shown', async () => {
+    const calls: string[] = [], close = async (files: number, options: Parameters<typeof store>[1] = {}) => {
+      const db = store({ account_deletion_files_unconfirmed: kept(151) }, { rpc: { close_account_deletion_receipt: { ok: true, alreadyClosed: false } }, ...options }).client, { rpc } = db;
+      db.rpc = (name: string, args: Row) => { calls.push(name); return rpc(name, args); };
+      return closeReceipt(db, REQUEST, { actorId: ADMIN, generation: GENERATION, reason: 'looked', files });
+    };
+    const refused = await close(100); assert.equal(refused.kind, 'refused'); assert.match(JSON.stringify(refused), /More file names are kept than were shown/);
+    assert.deepEqual(await close(151, { fail: ['account_deletion_files_unconfirmed'] }), { kind: 'unavailable' }); assert.deepEqual(calls, [], 'the database was not asked to close anything');
+    assert.deepEqual([await close(151), await close(152)], Array(2).fill({ kind: 'closed', alreadyClosed: false }));
   });
   it('closes with a reason, and repeats only refusals it knows', async () => {
-    const close = (data: unknown) => closeReceipt(store({}, { rpc: { close_account_deletion_receipt: data } }).client, REQUEST, { actorId: ADMIN, generation: GENERATION, reason: 'looked' });
+    const close = (data: unknown) => closeReceipt(store({}, { rpc: { close_account_deletion_receipt: data } }).client, REQUEST, { actorId: ADMIN, generation: GENERATION, reason: 'looked', files: 0 });
     assert.deepEqual([await close({ ok: true, alreadyClosed: false }), await close({ ok: true, alreadyClosed: true })], [{ kind: 'closed', alreadyClosed: false }, { kind: 'closed', alreadyClosed: true }]);
     for (const error of ['admin_reconciliation_required', 'deletion_changed', 'deletion_not_finished']) assert.equal((await close({ ok: false, error })).kind, 'refused', error);
-    for (const answer of [null, { ok: true }, { ok: false, error: 'toString' }, { ok: false, error: 'internal detail' }]) assert.deepEqual(await close(answer), { kind: 'unavailable' }, JSON.stringify(answer));
+    for (const answer of [null, { ok: true }, { ok: false, error: 'toString' }, { ok: false, error: 'internal detail' }]) assert.deepEqual(await close(answer), { kind: 'unconfirmed' }, JSON.stringify(answer));
+    const lost = store({}).client; assert.equal((await closeReceipt(lost, REQUEST, { actorId: ADMIN, generation: GENERATION, reason: 'looked', files: 0 })).kind, 'unconfirmed', 'it may be closed');
+    lost.rpc = async () => { throw new Error('timeout'); }; assert.equal((await closeReceipt(lost, REQUEST, { actorId: ADMIN, generation: GENERATION, reason: 'looked', files: 0 })).kind, 'unconfirmed');
   });
   it('asks an administrator for a reason before anything is closed, and lists them to nobody else', async () => {
     const calls: Array<[string, Row]> = [], rows = world(claimed);
     const app = express(); app.use(express.json()); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {}, debug() {} }; next(); }); app.use(router);
     const server = http.createServer(app); await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
-    const send = async (path: string, body?: object) => {
-      const db = store(rows, { rpc: { close_account_deletion_receipt: { ok: true, alreadyClosed: false }, open_account_deletion_receipts: [] } }), rpc = db.client.rpc;
+    const works = { close_account_deletion_receipt: { ok: true, alreadyClosed: false }, open_account_deletion_receipts: [] };
+    const send = async (path: string, body?: object, answers: Record<string, unknown> = works, fail: string[] = []) => {
+      const db = store(rows, { rpc: answers, fail }), rpc = db.client.rpc;
       db.client.rpc = (name: string, args: Row) => { calls.push([name, args]); return rpc(name, args); }; _setTestClient(db.client, true); _setTestServiceClient(db.client);
       const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/admin/deletion-receipts${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
       return { status: response.status, body: await response.json() as any, cache: response.headers.get('cache-control') };
     };
     try {
-      for (const body of [{ generation: GENERATION }, { generation: GENERATION, reason: '  ' }, { generation: GENERATION, reason: 'ok' }, { reason: 'Looked in Storage' }]) assert.equal((await send(`/${REQUEST}/close`, body)).status, 400, JSON.stringify(body));
+      for (const body of [{ generation: GENERATION }, { generation: GENERATION, reason: '  ' }, { generation: GENERATION, reason: 'ok', files: 0 }, { reason: 'Looked in Storage', files: 0 }, { generation: GENERATION, reason: 'Looked in Storage' }, { generation: GENERATION, reason: 'Looked in Storage', files: -1 }]) assert.equal((await send(`/${REQUEST}/close`, body)).status, 400, JSON.stringify(body));
       assert.deepEqual(calls, [], 'nothing was asked of the database');
-      assert.deepEqual((await send(`/${REQUEST}/close`, { generation: GENERATION, reason: ' Looked in Storage ', id: USER })).body, { ok: true, closed: true, alreadyClosed: false, deletionRequestId: REQUEST, generation: GENERATION });
+      assert.deepEqual((await send(`/${REQUEST}/close`, { generation: GENERATION, reason: ' Looked in Storage ', files: 0, id: USER })).body, { ok: true, closed: true, alreadyClosed: false, deletionRequestId: REQUEST, generation: GENERATION });
       assert.deepEqual(calls.splice(0), [['close_account_deletion_receipt', { p_actor: ADMIN, p_request: REQUEST, p_generation: GENERATION, p_reason: 'Looked in Storage' }]]);
-      const listed = await send(''); assert.deepEqual([listed.status, listed.body, listed.cache], [200, { receipts: [] }, 'private, no-store']); calls.length = 0;
+      const listed = await send(''); assert.deepEqual([listed.status, listed.body, listed.cache], [200, { receipts: [], more: false }, 'private, no-store']); calls.length = 0;
+      // What failed before anything was asked is a 503. A reply that says nothing is a 500, which the app shows as unconfirmed.
+      const reviewed = { generation: GENERATION, reason: 'Looked in Storage', files: 0 };
+      assert.deepEqual([(await send('', undefined, {})).status, (await send(`/${REQUEST}/close`, reviewed, works, ['account_deletion_files_unconfirmed'])).status, (await send(`/${REQUEST}/close`, reviewed, {})).status,
+        (await send(`/${REQUEST}/close`, reviewed, { close_account_deletion_receipt: { ok: false, error: 'deletion_changed' } })).status], [503, 503, 500, 409]); calls.length = 0;
       rows.profiles[1]!.role = 'user';
-      assert.deepEqual([(await send('')).status, (await send(`/${REQUEST}/close`, { generation: GENERATION, reason: 'Looked in Storage' })).status, calls], [403, 403, []]);
+      assert.deepEqual([(await send('')).status, (await send(`/${REQUEST}/close`, reviewed)).status, calls], [403, 403, []]);
     } finally { server.close(); }
   });
 });

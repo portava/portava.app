@@ -66,7 +66,7 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
       const name = parts.slice(5).join('/');
       return objects.has(`${parts[4]}/${name}`)
         ? { status: 200, body: { id: '00000000-0000-4000-8000-000000000001', version: 'synthetic', bucket_id: parts[4], name, size: 100 } }
-        : { status: 404, body: { statusCode: 'NoSuchKey', error: 'not_found', message: 'Object not found' } };
+        : { status: 400, body: { statusCode: '404', error: 'not_found', message: 'Object not found', code: 'NoSuchKey' } };
     }
     if (method === 'POST' && path.startsWith('/storage/v1/object/') && parts.length > 4) {
       const target = parts.slice(3).join('/'); record({ kind: 'storage.put', target, applied: true, worker });

@@ -16,7 +16,7 @@ import {_clearMediaAccessCache} from '../../lib/mediaAccess.js';
 import { _setTestClient } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
-import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { storedKey } from '../helpers/storageAddress.js';
+import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 
 describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, admin: string, adminToken: string, server: Server, base: string;
@@ -44,15 +44,15 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   const state = (user: string) => db.query(`SELECT status,requested_at,recovery_generation,execution_started_at,execution_token FROM user_deletion_requests WHERE user_id='${user}'`);
 
   async function withMediaDelivery(run:(signed:string[])=>Promise<void>){
-    const from=db.client.storage.from,signed:string[]=[];_clearMediaAccessCache();
+    const from=db.client.storage.from,getBucket=db.client.storage.getBucket,signed:string[]=[];_clearMediaAccessCache();db.client.storage.getBucket=(async(id:string)=>({data:{id,public:false},error:null})) as any;
     const previousUrl=process.env.SUPABASE_URL;process.env.SUPABASE_URL='https://synthetic-recovery-storage.example.test';
     const restoreDelivery=installMediaDeliveryFixture(read=>signed.push(`${read.bucket}/${read.path}`));
     db.client.storage.from=((bucket:string)=>({...from.call(db.client.storage,bucket),
       createSignedUrl:async()=>{throw new Error('Provider signing must be retired');},
-      info:async()=>({data:null,error:{status:404,statusCode:'NoSuchKey',message:'Synthetic erased object'}}),
+      info:async()=>({data:null,error:OBJECT_MISSING}),
       remove:async()=>({data:[],error:null}),
     })) as typeof from;
-    try{await run(signed);}finally{restoreDelivery();if(previousUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=previousUrl;db.client.storage.from=from;_clearMediaAccessCache();}
+    try{await run(signed);}finally{restoreDelivery();if(previousUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=previousUrl;db.client.storage.from=from;db.client.storage.getBucket=getBucket;_clearMediaAccessCache();}
   }
   const mediaStatus=async(token:string,bucket:string,path:string)=>(await fetch(`${base}/media/file/${bucket}/${path}?viewer=${db.tokens[token]}`,{headers:{authorization:`Bearer ${token}`},redirect:'manual'})).status;
   it('account deletion stops new byte delivery before and after canonical media erasure, including a warm avatar cache',async()=>{
@@ -750,7 +750,7 @@ it('preserves content-only cleanup without claiming a permanent deletion or losi
       if (property === 'storage') return { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
         list: async () => ({ data: [], error: null }),
         info: async (given: string) => { const path = storedKey(given); return objects.has(path) ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null }
-          : { data: null, error: { status: 404, statusCode: 'NoSuchKey' } }; },
+          : { data: null, error: OBJECT_MISSING }; },
         remove: async (paths: string[]) => { for (const path of paths) { removals.push(path); objects.delete(path); } return { data: [], error: null }; },
       }) };
       return Reflect.get(target, property);
