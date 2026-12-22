@@ -350,7 +350,7 @@ test("rollback-no-write-fallback-and-reapply",async () => {
   const rollback = read(new URL("./reviewed.down.sql",import.meta.url));
   const snapshot = () => sql("select md5(jsonb_agg(to_jsonb(m) order by m.id)::text) from compass_memories m;");
   const before = await snapshot();
-  await sql(rollback);
+  await sql("SET rumazi.compass_disposable_replay = 'on';\n" + rollback);
   assert.equal(await sql("select to_regprocedure('"+procedure+"') is null;"),"t");
   assert.ok((await teach()).status>=500);
   assert.equal(await snapshot(),before);
