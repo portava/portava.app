@@ -4920,8 +4920,8 @@ No row of this census grades either route. This correction is recorded here beca
 **What changed, with no migration.** The resolver marks a read that failed for that column
 (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:556#export function isFeeScheduleSchemaAbsent(`). Both routes
 now answer `503 degraded_unavailable` and state the reason
-(`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2410#return feeSchedule.schemaAbsent ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED)`,
-`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3049#isFeeScheduleSchemaAbsent(feeErr) ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED_ADMIN)`).
+(`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2414#return feeSchedule.schemaAbsent ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED)`,
+`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3053#isFeeScheduleSchemaAbsent(feeErr) ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED_ADMIN)`).
 No rate is invented and nothing is written. Any other read failure is still a 500. Both route edits are line-neutral,
 so no citation into the route file moves. Both answers clear when 3601 is applied. Two other readers of the column
 are behind `rent_buddy_enabled` = FALSE and are unchanged: the dashboard summary in `routes/rentABuddy.ts` and the

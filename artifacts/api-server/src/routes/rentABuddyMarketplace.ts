@@ -2021,7 +2021,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  const svc = sc() ?? auth.client;
+  const svc = sc();
+  if (!svc) return sendError(res, "degraded_unavailable", "Booking add-ons are temporarily unavailable.");
   if (!await requireRentBuddyEnabled(svc, res)) return;
 
   const { bookingId } = req.params;
@@ -2051,6 +2052,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
     p_booking: bookingId, p_traveler: user.id, p_addons: [...new Set(ids.data)],
   });
   if (error) {
+    if (["SCHEMA_MISSING", "SCHEMA_UNKNOWN", "PGRST202", "42883"].includes(error.code)) {
+      return sendError(res, "degraded_unavailable", "Booking add-ons are temporarily unavailable.");
+    }
     const refusal = bookingChangeRefusal(error, "addons");
     if (refusal) return res.status(409).json(refusal);
     if (error.code === "P0001" && error.message === "booking_addons_invalid")

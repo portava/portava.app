@@ -156,6 +156,14 @@ describe("atomic add-on checkout", () => {
       _setTestServiceClient(null);
     }
   }
+  for (const code of ["SCHEMA_MISSING", "SCHEMA_UNKNOWN", "PGRST202", "42883"]) {
+    it(`refuses unavailable add-ons without reporting a sale (${code})`, async () => {
+      const result = await attach({ error: { code, message: "private" } });
+      assert.equal(result.status, 503);
+      assert.deepEqual(result.events, []);
+      assert.doesNotMatch(JSON.stringify(result.body), /private/);
+    });
+  }
   it("returns only committed prices and emits once for new items", async () => {
     const data = { ok: true, newTotal: 55.25, addonsAdded: 1, depositUsd: 0, cashBalanceDue: 55.25 };
     const result = await attach({ data: { ...data, addedUsd: 15.25 } });
