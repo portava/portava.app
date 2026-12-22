@@ -14,8 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { addressIsGone, isExpoPushAddress, pushEvidence, retryClassFor, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js";
-import { noticeAudienceAllowed } from "./noticeAudience.js";
+import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js"; import { noticeAudienceAllowed } from "./noticeAudience.js";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
@@ -463,7 +462,7 @@ export class NotificationRouter {
           // N18, and N17 rest: the claim also goes when the recipient's account is erased, and the notice with it; and the
           // claim this one gave way to may have been ended for a dismissal or a check-in. Then nothing is sent.
           let stopped: string | null;
-          try { stopped = await firstDispatch.alertStopped(notification.id); }
+          try { stopped = await firstDispatch.alertStopped(notification.id, audienceChecked); } // N38: the account state only where the first dispatch asked it
           catch { claim.settled = true; await this.claimAgain(firstDispatch, notification); throw new UnconfirmedPushRetry("The notice of a lost safety push claim could not be read"); }
           if (stopped) {
             claim.settled = true;
@@ -778,12 +777,25 @@ export class NotificationRouter {
       const had = await this.db.from('notification_delivery_attempts').select('id').eq('notification_id', notification.id).eq('channel', 'push').eq('status', 'suppressed').eq('error_message', reason).limit(1);
       if (!had.error && Array.isArray(had.data) && had.data.length > 0) return true;
     } catch { /* written again */ }
-    if (await this.logAttemptReturnId(notification.id, notification.userId, 'push', 'suppressed', reason) !== null) return true;
-    // N32: the insert may have been stored with its reply lost. Read once more before saying "not stored".
-    try {
-      const again = await this.db.from('notification_delivery_attempts').select('id').eq('notification_id', notification.id).eq('channel', 'push').eq('status', 'suppressed').eq('error_message', reason).limit(1);
-      return !again.error && Array.isArray(again.data) && again.data.length > 0;
-    } catch { return false; }
+    return this.decisionStored(notification.id, notification.userId, 'suppressed', reason);
+  }
+
+  /**
+   * Writes the record of a decision not to push, and answers whether it is KNOWN to be stored. An insert with no
+   * answer may be stored all the same (N32, N39): it is read back. Read and not there: written once more (N40), and
+   * read back again. A read that fails answers "not known", and nothing is written twice on a guess.
+   */
+  private async decisionStored(notificationId: string, userId: string, status: 'failed' | 'suppressed', reason: string | undefined): Promise<boolean> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (await this.logAttemptReturnId(notificationId, userId, 'push', status, reason) !== null) return true;
+      try {
+        const base = this.db.from('notification_delivery_attempts').select('id').eq('notification_id', notificationId).eq('channel', 'push').eq('status', status);
+        const there = await (reason === undefined ? base.is('error_message', null) : base.eq('error_message', reason)).limit(1);
+        if (there.error || !Array.isArray(there.data)) return false;
+        if (there.data.length > 0) return true;
+      } catch { return false; }
+    }
+    return false;
   }
 
   /**
@@ -792,8 +804,10 @@ export class NotificationRouter {
    * Not stored: the claim is kept for a worker, which decides again, and the dispatch says so.
    */
   private async recordDecision(notification: NotificationRow, userId: string, claim: PushClaim | undefined, status: 'failed' | 'suppressed', reason?: string): Promise<void> {
-    const stored = await this.logAttemptReturnId(notification.id, userId, 'push', status, reason);
-    if (stored === null && claim?.started && !claim.settled) { claim.settled = true; throw new UnconfirmedPushRetry("A decision not to push could not be recorded"); }
+    // With no claim of its own nothing depends on the record: written once, as before, and never twice.
+    if (!claim?.started || claim.settled) { await this.logAttempt(notification.id, userId, 'push', status, reason); return; }
+    const stored = await this.decisionStored(notification.id, userId, status, reason);
+    if (!stored) { claim.settled = true; throw new UnconfirmedPushRetry("A decision not to push could not be recorded"); }
   }
 
   /**
