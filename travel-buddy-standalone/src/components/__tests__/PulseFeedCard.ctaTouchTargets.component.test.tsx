@@ -369,3 +369,21 @@ describe('PulseFeedCard CompassCard — CTA button handler wiring', () => {
     });
   });
 });
+
+describe('PulseFeedCard — text buttons are announced as buttons', () => {
+  const post = (extra: object) => ({ id: 'post-1', type: 'post', city: 'Tokyo', placeName: 'Shibuya Crossing', timeAgo: '1h ago',
+    tags: [], author: AUTHOR, caption: 'Rain', ...extra }) as unknown as PulseFeedItem;
+  it.each([
+    ['text post', post({}), ['Wrong place?']],
+    ['photo post', post({ mediaUrl: 'https://example.com/p.jpg' }), ['Wrong place?']],
+    ['question', post({ id: 'q', type: 'question', title: 'Best ramen?' }), ['Answer']],
+    ['plan', makePlanItem(), ['Add to Plan', 'Join Plan']],
+    ['itinerary', makeItineraryItem(), ['Use this plan']],
+    ['circle', makeCircleItem(), ['See Circle']],
+    ['compass', makeCompassItem(), ['View Details', 'Add to Plan']],
+    ['place', post({ id: 'pl', type: 'place_card', title: 'Senso-ji', placeId: 'p1' }), ['See Place Details →']],
+  ])('%s', async (_, item, names) => {
+    await render(<PulseFeedCard item={item} />);
+    for (const name of names) expect(screen.getByRole('button', { name })).toBeTruthy();
+  });
+});

@@ -13,9 +13,9 @@
  * "Report" routes to the existing moderation endpoint (reportContent) AND
  * logs the action to the Compass feedback endpoint.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, AccessibilityInfo,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
@@ -26,12 +26,16 @@ import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import { reportGem } from '../../services/hiddenGems.ts';
 import { reportContent } from '../../services/reports.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
+import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
 import type { CompassFeedbackAction } from '../../services/compass.ts';
 
 // Post action row icon-spacing spec: 20-21px icons with a 44x44 minimum
 // touch target via hitSlop. See src/components/PostActionRow.tsx.
 const MORE_ICON_SIZE = 20;
 const MORE_HIT_PAD = 12;
+const focusReturn = { onSchedule: holdForWindowReturn };
 
 interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
@@ -49,7 +53,8 @@ interface Props {
   topic?:           string;
   targetUserId?:    string;
   sectionName?:     string;
-  onWhyPress?:      () => void;
+  /** Receives the More options button, for the Why sheet to return focus to. */
+  onWhyPress?:      (opener: RefObject<View | null>) => void;
   onDismiss?:       () => void;
   onRestore?:       () => void;
   onTagShowMore?:   () => void;
@@ -97,14 +102,8 @@ const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
 function FeedbackToast({ message, onHide }: { message: string; onHide: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
   // The toast is drawn, not focusable: say the same outcome to a screen reader.
-  // An announcement must never break the feedback itself.
-  useEffect(() => {
-    try {
-      AccessibilityInfo.announceForAccessibility(message);
-    } catch {
-      // best effort
-    }
-  }, [message]);
+  // It waits for focus to return to the button, which would cut it off.
+  useEffect(() => { announceResult(message, currentDiscoveryScope().viewer); }, [message]);
   useEffect(() => {
     Animated.sequence([
       Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
@@ -164,6 +163,12 @@ export function CompassFeedbackMenu({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const { sendFeedback } = useCompassFeedback(session);
   const pending = useRef(false);
+  const focus = useMenuFocusReturn(open, focusReturn);
+  const close = () => {
+    holdAnnouncements();
+    focus.request();
+    setOpen(false);
+  };
   const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const visibleActions = ACTIONS.filter(
@@ -172,13 +177,13 @@ export function CompassFeedbackMenu({
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
     if (!available()) return;
-    setOpen(false);
-
     if (key === 'why') {
-      onWhyPress?.();
+      setOpen(false);
+      onWhyPress?.(focus.opener);
       return;
     }
 
+    close();
     const actionDef = visibleActions.find((a) => a.key === key);
     pending.current = true;
     if (actionDef?.dismisses) onDismiss?.();
@@ -234,6 +239,7 @@ export function CompassFeedbackMenu({
   return (
     <>
       <Pressable
+        ref={focus.opener}
         onPress={() => { if (available()) setOpen(true); }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
@@ -246,14 +252,15 @@ export function CompassFeedbackMenu({
         visible={open}
         transparent
         animationType={Platform.OS === 'android' ? 'fade' : 'slide'}
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={close}
+        onDismiss={() => { holdAnnouncements(); focus.onDismiss(); }}
       >
         {/* The iOS escape gesture closes the menu like system back does. */}
         <Pressable
           accessible={false}
           style={styles.backdrop}
-          onPress={() => setOpen(false)}
-          onAccessibilityEscape={() => setOpen(false)}
+          onPress={close}
+          onAccessibilityEscape={close}
         >
           <View style={styles.sheet}>
             <View style={styles.handle} />
@@ -272,7 +279,7 @@ export function CompassFeedbackMenu({
                 </Text>
               </Pressable>
             ))}
-            <Pressable accessibilityRole="button" style={styles.cancel} onPress={() => setOpen(false)}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

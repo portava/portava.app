@@ -1,6 +1,6 @@
 import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.tsx';
 import { Maximize2 } from 'lucide-react-native';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, Share, useWindowDimensions } from 'react-native';
 import { CachedImage, withStorageParams } from './CachedImage.tsx';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
@@ -39,7 +39,7 @@ import { MediaStampOverlay } from './StampOverlayBadge.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx'; import { FeedAutoplayVideo, type FeedAutoplayVideoHandle } from './media/FeedAutoplayVideo.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
-import { PostTakeover } from './PostTakeover.tsx';
+import { PostTakeover } from './PostTakeover.tsx'; import { OpenPostStop } from './cards/OpenPostStop.tsx';
 import { PostSharePreview, postShareTarget } from './PostReferenceCard.tsx';
 import { PostCard as SharedPostCard } from './cards/PostCard.tsx';
 import { FeaturedBadge } from './FeaturedBadge.tsx';
@@ -228,7 +228,7 @@ function FitBadge() {
 }
 
 /* ── Traveler Post ── */
-function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null; /** The feed picked this card to play its video (lib/media/feedAutoplay.ts). */ autoplayVideo?: boolean }) {
+function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null; /** The feed picked this card to play its video (lib/media/feedAutoplay.ts). */ autoplayVideo?: boolean }) {
   const { width } = useWindowDimensions();
   const chipVariant = resolveLocationChipVariant(item.locationVisibility, item.neighborhood);
   const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;
@@ -353,10 +353,13 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
         <View style={s.postFooter}>
           {share && <PostSharePreview target={share} />}
           {item.caption && !share?.legacyPostId ? (
-            <TranslatedContent entityType="post" entityId={item.id} field="content" original={item.caption} style={s.caption} numberOfLines={8}>
-              <RichText content={item.caption} tags={item.spanTags} hashtagUsages={item.spanHashtags} style={s.caption} numberOfLines={8} />
-            </TranslatedContent>
-          ) : null}
+            <View>
+              <OpenPostStop label={item.caption} onOpen={() => setPhotoOpen(true)} />
+              <TranslatedContent entityType="post" entityId={item.id} field="content" original={item.caption} style={s.caption} numberOfLines={8}>
+                <RichText content={item.caption} tags={item.spanTags} hashtagUsages={item.spanHashtags} style={s.caption} numberOfLines={8} />
+              </TranslatedContent>
+            </View>
+          ) : <OpenPostStop label="Open post" onOpen={() => setPhotoOpen(true)} />}
           {item.updatedAt && item.updatedAt > item.createdAt ? (
             <Text style={s.editedLabel}>Edited</Text>
           ) : null}
@@ -371,7 +374,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                 muted
               />
               {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={s.wrongPlaceBtn}
                   onPress={() => setWrongPlaceOpen(true)}
                   hitSlop={8}
@@ -413,7 +416,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                     recommendationId={item.id}
                     itemType={item.type}
                     category={item.type}
-                    onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+                    onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                     onDismiss={dismiss}
                   />
                 ),
@@ -523,7 +526,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             />
             {/* "Wrong place?" — only shown to non-authors when post has a location */}
             {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.wrongPlaceBtn}
                 onPress={() => setWrongPlaceOpen(true)}
                 hitSlop={8}
@@ -565,7 +568,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                   recommendationId={item.id}
                   itemType={item.type}
                   category={item.type}
-                  onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+                  onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                   onDismiss={dismiss}
                 />
               ),
@@ -587,7 +590,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
 
 
 /* ── Question — delegates to SharedPostCard ── */
-function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void }) {
+function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void }) {
   const [dismissed, setDismissed] = useState(false);
   // dismiss = local-only hide (Compass feedback / hide-from-feed)
   const dismiss = () => setDismissed(true);
@@ -613,12 +616,12 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
           <View style={s.actions}>
             <View style={s.action}><HelpCircle size={POST_ACTION_ICON_SIZE} color={color.mute} /><Text style={s.actionText}>{formatCompactCount(item.replyCount ?? 0)} answers</Text></View>
             <View style={{ flex: 1 }} />
-            <Pressable style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>Answer</Text></Pressable>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>Answer</Text></Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -640,7 +643,7 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
 }
 
 /* ── Open Plan — delegates to SharedPostCard ── */
-function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void }) {
+function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -669,7 +672,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
           <View style={s.actions}>
             <Text style={s.going}>{formatCompactCount(item.attendeeCount ?? 0)} going</Text>
             <View style={{ flex: 1 }} />
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [s.outlineBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               testID="plan-card-add-to-plan-btn"
@@ -677,14 +680,14 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
             >
               <Text style={s.outlineText}>Add to Plan</Text>
             </Pressable>
-            <Pressable style={s.solidBtn} hitSlop={8} testID="plan-card-join-plan-btn" onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}>
+            <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="plan-card-join-plan-btn" onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}>
               <Text style={s.solidText}>Join Plan</Text>
             </Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -695,7 +698,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
 }
 
 /* ── Hidden Gem Share — delegates to SharedPostCard ── */
-function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null }) {
+function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -740,7 +743,7 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
             recommendationId={item.id}
             itemType={item.type}
             category={item.type}
-            onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+            onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
             onDismiss={dismiss}
           />
         </View>
@@ -750,7 +753,7 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
 }
 
 /* ── Itinerary / Plan Idea — delegates to SharedPostCard ── */
-function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null }) {
+function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -784,7 +787,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
             </View>
           ) : null}
           <View style={s.actions}>
-            <Pressable style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? 'Itinerary', city: item.city, category: 'Itinerary' })}>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? 'Itinerary', city: item.city, category: 'Itinerary' })}>
               <Text style={s.outlineText}>Use this plan</Text>
             </Pressable>
             <View style={{ flex: 1 }} />
@@ -793,7 +796,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -833,14 +836,14 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
           ))}
         </View>
         <View style={{ flex: 1 }} />
-        <Pressable style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>See Circle</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>See Circle</Text></Pressable>
       </View>
     </View>
   );
 }
 
 /* ── Compass Suggestion (stub-real: only with explicit reason) ── */
-function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: (id: string) => void }) {
+function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: OnWhyPress }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
@@ -858,14 +861,14 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: (
       {item.reason ? <View style={s.reasonRow}><Info size={13} color={color.deep} /><Text style={s.reason}>{item.reason}</Text></View> : null}
       {item.isProvisional ? <Text style={s.prov}>Based on starter city notes — provisional</Text> : null}
       <View style={s.actions}>
-        <Pressable style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
         <View style={{ flex: 1 }} />
-        <Pressable style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: 'Compass' })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>Add to Plan</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: 'Compass' })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>Add to Plan</Text></Pressable>
         <CompassFeedbackMenu
           recommendationId={item.id}
           itemType={item.type}
           category={item.type}
-          onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+          onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
           onDismiss={() => setDismissed(true)}
         />
       </View>
@@ -940,7 +943,7 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
           ))}
         </View>
       ) : null}
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={plc.exploreBtn}
         onPress={() => router.push({
           pathname: '/(tabs)/discovery' as any,
@@ -958,13 +961,16 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
   );
 }
 
+type OnWhyPress = (id: string, opener: RefObject<View | null>) => void;
+
 /* ── Unified renderer: switch on type ── */
 export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onDeleteSuccess?: () => void; sessionId?: string | null; /** Play this card's video in place, muted (only a post card with a video has one). */ autoplayVideo?: boolean }) {
   const [openedPost, setOpenedPost] = useState<string | null>(null);
   const [whyId, setWhyId] = useState<string | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
 
-  const handleWhyPress = (id: string) => { setWhyId(id); setWhyOpen(true); };
+  const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const handleWhyPress: OnWhyPress = (id, opener) => { whyOpener.current = opener; setWhyId(id); setWhyOpen(true); };
   // Clear both flags together on close — leaving a stale whyId behind (even
   // though the next press overwrites it) risks a brief flash of the previous
   // recommendation's content if the sheet is ever remounted with visible=true
@@ -1003,6 +1009,7 @@ export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo 
         visible={whyOpen}
         recommendationId={whyId}
         onClose={handleWhyClose}
+        returnFocusRef={whyOpener.current}
       />
     </>
   );

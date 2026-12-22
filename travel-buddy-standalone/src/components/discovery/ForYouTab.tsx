@@ -7,7 +7,7 @@
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, RefreshControl, Pressable,
   TextInput, Modal, Platform,
@@ -137,7 +137,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
-  const [explaining, setExplaining] = useState<ForYouItem | null>(null);
+  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
   const detail = current(selected)?.place ?? null;
   const shareItem = current(sharing);
@@ -433,7 +433,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
                     category={item.item.category}
-                    onWhyPress={() => setExplaining(item)}
+                    onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     onDismiss={() => mark(item, 'dismiss')}
                     onRestore={() => mark(item, 'restore')}
                     onTagShowMore={() => mark(item, 'more')}
@@ -593,7 +593,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
       {/* "Why am I seeing this?" sheet — Compass explanations */}
       <CompassWhySheet
-        key={whyId}
+        returnFocusRef={whyOpener.current}
         session={page.session}
         visible={whyId !== null}
         recommendationId={whyId}

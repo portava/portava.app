@@ -1,4 +1,4 @@
-import { Platform, type View } from 'react-native';
+import { AppState, Platform, type View } from 'react-native';
 import { renderHook } from '@testing-library/react-native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { useMenuFocusReturn } from '../useMenuFocusReturn.ts';
@@ -55,17 +55,64 @@ it('leaves focus to a subsequent dialog and ignores a stale dismissal or a remov
   expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
 });
 
-it.each(['android', 'web'] as const)('returns focus on %s without a UIKit event', async os => {
-  Platform.OS = os;
+it('returns focus on web at once', async () => {
+  Platform.OS = 'web';
   const hook = await mount();
   const opener = host();
   hook.result.current.opener.current = opener;
   hook.result.current.request();
   await hook.rerender(false);
-  if (os === 'web') {
-    expect(opener.focus).toHaveBeenCalledTimes(1);
+  expect(opener.focus).toHaveBeenCalledTimes(1);
+  expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+});
+
+describe('on Android', () => {
+  beforeEach(() => { Platform.OS = 'android'; jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const closed = async (hook: Awaited<ReturnType<typeof mount>>) => {
+    const opener = host();
+    hook.result.current.opener.current = opener;
+    hook.result.current.request();
+    await hook.rerender(false);
+    return opener;
+  };
+
+  it('waits until the window has focus again, for every native menu', async () => {
+    const listen = jest.mocked(AppState.addEventListener).mockClear();
+    const hook = await mount();
+    const opener = await closed(hook);
+    jest.advanceTimersByTime(700);
+    const windowFocused = listen.mock.calls.find(([event]) => event === 'focus')?.[1] as (() => void) | undefined;
+    windowFocused?.();
+    jest.advanceTimersByTime(1799);
     expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
-  } else {
+    jest.advanceTimersByTime(1);
+    expect(moveAccessibilityFocusTo).toHaveBeenCalledTimes(1);
     expect(moveAccessibilityFocusTo).toHaveBeenCalledWith(opener);
-  }
+  });
+
+  it('returns at once, and only once, when an overlay reports its own dismissal', async () => {
+    const hook = await mount();
+    const opener = await closed(hook);
+    hook.result.current.onDismiss();
+    expect(moveAccessibilityFocusTo).toHaveBeenCalledWith(opener);
+    jest.advanceTimersByTime(5000);
+    expect(moveAccessibilityFocusTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives way when any other menu opens first', async () => {
+    const hook = await mount();
+    await closed(hook);
+    await mount();
+    jest.advanceTimersByTime(5000);
+    expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+  });
+
+  it('does nothing once its screen has gone', async () => {
+    const hook = await mount();
+    await closed(hook);
+    await hook.unmount();
+    jest.advanceTimersByTime(5000);
+    expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+  });
 });

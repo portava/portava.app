@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Platform, type View } from 'react-native';
+import { afterWindowReturns } from '../../hooks/androidWindowReturn.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
-import { holdAnnouncements } from './menuAnnouncements.ts';
+import { holdAnnouncements, holdForWindowReturn } from './menuAnnouncements.ts';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 
 /** Time for a sheet removed together with its row to leave the screen. A removed
- * Modal cannot report its dismissal, so there is no event to wait for. */
+ * Modal cannot report its dismissal, so there is no event to wait for. Android reports
+ * its window instead. */
 export const ROW_HANDOFF_MS = 600;
 
 interface Row { opener: RefObject<View | null>; isOpen: () => boolean; cancelReturn: () => void }
@@ -25,8 +27,8 @@ export function MenuFocusScope({ order, fallback, children }: {
   const latest = useRef({ order, fallback });
   // Passive on purpose: a leaving row still has to find its place in the previous order.
   useEffect(() => { latest.current = { order, fallback }; });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const cancelMove = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cancelMove.current?.(); }, []);
 
   const scope = useMemo<Scope>(() => {
     const rows = new Map<string, Row>();
@@ -45,16 +47,21 @@ export function MenuFocusScope({ order, fallback, children }: {
         const ids = latest.current.order;
         const at = ids.indexOf(id);
         const nearest = [id, ...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => {
-          timer.current = null;
+        cancelMove.current?.();
+        const move = () => {
+          cancelMove.current = null;
           // The traveler has since used another menu, or another screen covers the list.
           if (last !== id || !onScreen() || [...rows.values()].some(row => row.isOpen())) return;
           const target = nearest.map(next => rows.get(next)?.opener.current).find(Boolean) ?? latest.current.fallback.current;
           holdAnnouncements();
           if (Platform.OS === 'web') (target as { focus?: () => void } | null)?.focus?.();
           else moveAccessibilityFocusTo(target);
-        }, ROW_HANDOFF_MS);
+        };
+        if (Platform.OS === 'android') cancelMove.current = afterWindowReturns(move, holdForWindowReturn);
+        else {
+          const timer = setTimeout(move, ROW_HANDOFF_MS);
+          cancelMove.current = () => clearTimeout(timer);
+        }
       },
     };
   }, [onScreen]);

@@ -1,4 +1,5 @@
 import { AccessibilityInfo } from 'react-native';
+import { ANDROID_RETURN_MS } from '../../hooks/androidWindowReturn.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 
 /** With VoiceOver on iOS 26.5 a focus move lands about 0.8 s after it is requested, and
@@ -31,6 +32,9 @@ export function holdAnnouncements(ms = SPEAK_AFTER_FOCUS_MS) {
   holdUntil = until;
   hold = setTimeout(flush, ms);
 }
+
+/** Android is waiting for its window before moving focus. Hold results through both. */
+export const holdForWindowReturn = () => holdAnnouncements(ANDROID_RETURN_MS + SPEAK_AFTER_FOCUS_MS);
 
 /** Say `message` now, or as soon as focus has settled. Another account never hears it. */
 export function announceResult(message: string, viewer: string | undefined) {

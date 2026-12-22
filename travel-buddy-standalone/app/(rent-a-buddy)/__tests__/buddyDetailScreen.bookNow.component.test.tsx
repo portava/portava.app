@@ -202,7 +202,7 @@ describe('buddy/[id].tsx — after a block', () => {
     await shown();
     await blocked();
     expect(router.replace).toHaveBeenCalledTimes(1);
-    expect(router.replace).toHaveBeenCalledWith('/(rent-a-buddy)/');
+    expect(router.replace).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/', params: { afterBlock: '1' } });
   });
 
   it('does not replace another screen when the block finishes after leaving', async () => {

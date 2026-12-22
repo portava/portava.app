@@ -19,7 +19,7 @@
  */
 
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — spreading requireActual pulls in native
@@ -174,6 +174,13 @@ jest.mock('../interaction/UserIdentityLink.tsx', () => ({
 // require native module setup.
 jest.mock('../FeaturedBadge.tsx', () => ({ FeaturedBadge: () => null }));
 
+let mockTakeovers = 0;
+// NOTE: intentional stub — the full-screen post loads media and comments.
+jest.mock('../PostTakeover.tsx', () => ({ PostTakeover: () => {
+  require('react').useEffect(() => { mockTakeovers += 1; }, []);
+  return null;
+} }));
+
 // ── services ───────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — postEngagement makes real Supabase calls.
 jest.mock('../../services/postEngagement.ts', () => ({ deletePost: jest.fn() }));
@@ -269,5 +276,19 @@ describe('PulseFeedCard PostCard — no-media renders as compact text card', () 
     // The compact text layout must now be in its place.
     expect(screen.getByTestId('overflow-menu-btn')).toBeTruthy();
     expect(screen.getByTestId('post-caption')).toBeTruthy();
+  });
+
+  it.each([
+    ['its caption', 'A lovely sunrise over the bay.', 'A lovely sunrise over the bay.'],
+    ['a plain name when it has no caption', null, 'Open post'],
+  ])('offers a button named with %s that opens the post once', async (_, caption, name) => {
+    mockTakeovers = 0;
+    jest.useFakeTimers();
+    await render(<PulseFeedCard item={makePostItem({ caption } as never)} />);
+    const open = screen.getByRole('button', { name });
+    await fireEvent(open, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(mockTakeovers).toBe(1);
+    jest.useRealTimers();
   });
 });

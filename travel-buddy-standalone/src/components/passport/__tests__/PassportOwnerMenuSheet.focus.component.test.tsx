@@ -33,12 +33,13 @@ function Host() {
     onEditProfile={jest.fn()} onSwitchTab={tab => { onSwitchTab(tab); setVisible(false); }} />;
 }
 async function dismissed() {
-  if (Platform.OS !== 'ios') return;
   expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+  // Android waits for its window to settle; iOS reports the dismissal.
+  if (Platform.OS !== 'ios') { await act(async () => { jest.advanceTimersByTime(5000); }); return; }
   await act(async () => { const { onDismiss } = mockModal.mock.lastCall![0]; onDismiss?.(); onDismiss?.(); });
 }
-beforeEach(() => { jest.clearAllMocks(); });
-afterEach(async () => { await cleanup(); Platform.OS = native; });
+beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
+afterEach(async () => { await cleanup(); Platform.OS = native; jest.useRealTimers(); });
 
 const exits: [string, () => Promise<unknown> | unknown][] = [
   ['close button', () => fireEvent.press(screen.getByRole('button', { name: 'Close menu' }))],

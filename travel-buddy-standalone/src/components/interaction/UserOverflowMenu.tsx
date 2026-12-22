@@ -13,16 +13,11 @@ import { MuteUserSheet } from './MuteUserSheet.tsx';
 import { RestrictUserSheet } from './RestrictUserSheet.tsx';
 import { ReportUserSheet } from './ReportUserSheet.tsx';
 import { ROW_HANDOFF_MS, useMenuFocusScope } from './MenuFocusScope.tsx';
-import { announceResult, holdAnnouncements, SPEAK_AFTER_FOCUS_MS } from './menuAnnouncements.ts';
+import { announceResult, holdAnnouncements, holdForWindowReturn, SPEAK_AFTER_FOCUS_MS } from './menuAnnouncements.ts';
 import type { ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
-// Allow TalkBack to finish restoring the activity window before targeting the opener.
-const ANDROID_RETURN_MS = 1800;
-const androidReturn = {
-  delayMs: ANDROID_RETURN_MS,
-  onSchedule: () => holdAnnouncements(ANDROID_RETURN_MS + SPEAK_AFTER_FOCUS_MS),
-};
+const focusReturn = { onSchedule: holdForWindowReturn };
 
 export interface UserOverflowMenuProps {
   userId: string;
@@ -91,7 +86,7 @@ function UserMenuForTarget({
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
-  const focus = useMenuFocusReturn(anyOpen, androidReturn);
+  const focus = useMenuFocusReturn(anyOpen, focusReturn);
   const name = displayName.trim() || 'This traveler';
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
@@ -197,7 +192,8 @@ function UserMenuForTarget({
       removing.current = true;
       setBlockOpen(false);
       // This component is about to go. Speak after focus has reached another element.
-      holdAnnouncements(ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
+      if (Platform.OS === 'android') holdForWindowReturn();
+      else holdAnnouncements(ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
       announce(`${name} blocked`);
     }, () => onBlockSuccess?.(userId));
   }

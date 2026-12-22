@@ -14,6 +14,7 @@
  */
 import React from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
+import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { CompassWhySheet } from '../CompassWhySheet.tsx';
 import { fetchCompassWhy } from '../../../services/compass.ts';
@@ -21,6 +22,11 @@ import { fetchCompassWhy } from '../../../services/compass.ts';
 jest.mock('../../../services/compass.ts', () => ({
   ...jest.requireActual('../../../services/compass.ts'),
   fetchCompassWhy: jest.fn(),
+}));
+// NOTE: replace only the native focus bridge.
+jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../../platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
 }));
 const why = jest.mocked(fetchCompassWhy);
 const TOKEN = 'synthetic-recommendation-token-0003';
@@ -91,5 +97,28 @@ describe('CompassWhySheet — closing', () => {
     expect(await screen.findByText('Based on your travel preferences and recent activity.')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns focus to its opener once, and only when the traveler closed it', async () => {
+    why.mockResolvedValue({ ok: true, explanation: 'Synthetic: matches your saved places', factors: [] } as never);
+    const focus = jest.mocked(moveAccessibilityFocusTo);
+    const opener = { current: {} as never };
+    const sheet = (visible: boolean) => <CompassWhySheet visible={visible} recommendationId={TOKEN} onClose={() => {}} returnFocusRef={opener} />;
+    const view = await render(sheet(true));
+    const dismissed = () => (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+    let report = dismissed();
+    await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
+    await view.rerender(sheet(false));
+    await act(async () => { report?.(); report?.(); });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith(opener.current);
+
+    // Leaving the screen closes the sheet too, and the next screen owns focus.
+    focus.mockClear();
+    await view.rerender(sheet(true));
+    report = dismissed();
+    await view.rerender(sheet(false));
+    await act(async () => { report?.(); });
+    expect(focus).not.toHaveBeenCalled();
   });
 });
