@@ -2651,6 +2651,43 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   }
   const october = () => { w.clock.now = new Date("2026-10-03T12:00:00.000Z"); };
 
+  /** The database keeps these charges out of every payout, as it does when a review was opened after the planner had looked. */
+  function keepsOut(...ids: string[]): void {
+    const { store } = w.deps;
+    w.deps = { ...w.deps, store: { ...store, movePaymentToPayout: async (held, payoutId, updatedAt) => (payoutId !== null && ids.includes(held.id) ? { ok: false, conflict: false, detail: "write refused" } : store.movePaymentToPayout(held, payoutId, updatedAt)) } };
+  }
+  /** Another Buddy with a paid booking. Their charge comes after those of the first one. */
+  async function otherBuddy(): Promise<string> {
+    const onboarded = await startRecipientOnboarding(w.deps, { userId: "other-buddy", country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+    const recipientRef = String(onboarded.body["recipientRef"]);
+    w.fake.control.setRecipientOnboarding(recipientRef, "verified"); await deliverAll(w);
+    w.store.payments.set("theirs", { ...charge(), id: "theirs", bookingId: anotherBooking("booking-3"), idempotencyKey: "theirs", intentRef: "pi_theirs", recipientRef, recipientPartyId: partyIdFor("other-buddy") });
+    return "theirs";
+  }
+
+  it("the database keeps one charge out of the payout: the Buddy's other charge and every other Buddy are planned, and no plan is left half-way", async () => {
+    for (const interrupted of [false, true]) for (const nth of [0, 1]) {
+      w = world();
+      const both = [await finalisedPayment(), secondCharge()], kept = both[nth]!, second = both[1 - nth]!, theirs = await otherBuddy();
+      october();
+      if (interrupted) { w.store.failNext("movePaymentToPayout"); assert.equal((await planMonthlyPayouts(w.deps, POLICY, "2026-09")).httpStatus, 503); }
+      const without = w.deps;
+      keepsOut(kept);
+      for (let run = 0; run < 3; run++) {
+        const plan = await planMonthlyPayouts(w.deps, POLICY, "2026-09");
+        assert.deepEqual([plan.httpStatus, plan.body["ineligible"]], [200, run === 0 ? [{ paymentId: kept, reason: "held_by_the_database" }] : []], `run ${run}`);
+        assert.deepEqual(rows(plan.body["report"]).map((l) => [l.result, l.reason, l.amountMinor]), run === 0 ? [["planned", null, 3600], ["planned", null, 3600]] : [["skipped", "already_planned", 3600]], `run ${run}: the month is planned, and a charge that was kept out waits for the next one`);
+        const live = [...w.store.payouts.values()].filter((p) => p.state === "planned");
+        assert.deepEqual(live.map((p) => p.bookingPaymentIds).sort(), [[second], [theirs]].sort());
+        assert.deepEqual([tied()[kept], live.map((p) => p.id).sort()], [null, [tied()[second], tied()[theirs]].sort()]);
+      }
+      const mine = tied()[second]!;
+      assert.deepEqual(await runOnce(mine), { payoutId: mine, result: "requested" });
+      w.deps = without; w.clock.now = new Date("2026-11-03T12:00:00.000Z");
+      assert.deepEqual(rows((await planMonthlyPayouts(w.deps, POLICY, "2026-10")).body["report"]).map((l) => [l.result, l.amountMinor]), [["planned", 3600]], "nothing holds it any more");
+    }
+  });
+
   it("a charge planned and sent in another month in between stays in that payout, and the new one cannot be sent", async () => {
     const paymentId = await finalisedPayment();
     october();

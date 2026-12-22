@@ -1381,6 +1381,21 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     } finally { deps = before; }
   });
 
+  it("a review is opened on a booking while its Buddy's payout is being planned: that charge stays out, and the Buddy's other charge and the next Buddy are planned", async () => {
+    const b = await earned("review_meanwhile"), other = await booked(b), next = await earned("review_next"), { store } = deps;
+    let opened = false;
+    const meanwhile = { ...deps, store: { ...store, movePaymentToPayout: async (...args: Parameters<typeof store.movePaymentToPayout>) => {
+      if (args[0].id === b.payment && !opened) { opened = true; await w.db.query("INSERT INTO public.rab_internal_holds(booking_id) VALUES($1)", [b.booking]); }
+      return store.movePaymentToPayout(...args);
+    } } };
+    const r = await planMonthlyPayouts(meanwhile, { minimumByCurrency: { USD: 100 } }, month(1));
+    assert.deepEqual([opened, r.httpStatus, (r.body["ineligible"] as Json[]).find((i) => i["paymentId"] === b.payment)?.["reason"]], [true, 200, "held_by_the_database"], JSON.stringify(r.body));
+    const theirs = await heldBy(other), others = await heldBy(next);
+    assert.deepEqual([await heldBy(b), (await row(theirs!))["amount"], (await row(others!))["amount"]], [null, NET, NET]);
+    assert.deepEqual([(await send(theirs!))["result"], (await send(others!))["result"], await paidOut(b)], ["requested", "requested", [[NET, "pending"]]]);
+    assert.deepEqual(await planning(1, b.payment), ["segment_settlement_review"], "and the next run sees the review itself");
+  });
+
   it("a payment that goes through late after the plan: nothing of its booking leaves, and one given back by hand is still for Finance to decide", async () => {
     const b = await earned("late_after_plan"), other = await booked(b), late = await stillOpen(b), payout = await plan(b);
     assert.deepEqual((await row(payout))["amount"], 2 * NET);

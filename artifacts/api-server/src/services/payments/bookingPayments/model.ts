@@ -44,6 +44,8 @@ export const readOk = <T>(value: T): Read<T> => ({ ok: true, value });
 export const readFail = <T>(detail: string): Read<T> => ({ ok: false, detail });
 export const writeOk: Write = Object.freeze({ ok: true }) as Write;
 export const writeFail = (detail: string, conflict = false): Write => ({ ok: false, conflict, detail });
+/** `detail` when a rule of the database turned the write down. Asking again gives the same answer until something changes. */
+export const WRITE_REFUSED = "write refused";
 
 /** Booking statuses from which a traveller may pay: the buddy accepted and the service has not begun. */
 export const PAYABLE_BOOKING_STATUSES: readonly string[] = ["confirmed", "scheduled"];

@@ -20,6 +20,7 @@ import {
   readFail,
   readOk,
   writeFail,
+  WRITE_REFUSED,
   writeOk,
   type BookingForPayment,
   type BookingPaymentRecord,
@@ -398,7 +399,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const { data, error } = await q;
       if (error) {
         const dbError = error as {code?: string; message?: string};
-        if (dbError.code === "P0001" && NAMED_REFUSALS.has(dbError.message)) return writeFail(dbError.message!);
+        if (dbError.code === "P0001") return writeFail(NAMED_REFUSALS.has(dbError.message) ? dbError.message! : WRITE_REFUSED);
         return writeFail("write failed", isUnique(dbError));
       }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);

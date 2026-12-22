@@ -48,7 +48,7 @@ import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome 
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
 import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
-import type { BookingForPayment, BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
+import { WRITE_REFUSED, type BookingForPayment, type BookingPaymentRecord, type MonthlyPayoutRecord, type MonthlyPayoutState, type RefundRecord, type Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
 import { refundHold } from "./refundAttempts.js";
 import { returnLossFee, returnRefundFeesOwed } from "./webhookProcessor.js";
@@ -89,6 +89,7 @@ export type IneligibleReason =
   | "refund_pending"
   | "refund_failed"
   | "booking_paid_twice"
+  | "held_by_the_database"
   | "settled_in_other_currency"
   | "booking_unreadable";
 
@@ -340,7 +341,24 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (!groups.has(key)) groups.set(key, []);
   }
   const report: PlanReportLine[] = [];
-  for (const [key, items] of groups) {
+  // A Buddy comes a second time when the database kept a charge of theirs out, for example for a review that was opened
+  // just now. It stays out, their other charges are planned without it, and nobody else's plan waits for it.
+  const queue = [...groups];
+  const withoutIt = async (key: string, items: readonly BookingPaymentRecord[], out: BookingPaymentRecord, payoutId: string): Promise<boolean> => {
+    if (await settlePlan(deps, payoutId) === "unsettled") return false;
+    const fresh = await deps.store.listUnpaidSucceededPayments(out.recipientPartyId); // the plan that was taken back let the others go
+    if (!fresh.ok) return false;
+    const rest: BookingPaymentRecord[] = [];
+    for (const p of fresh.value.filter((f) => f.id !== out.id && items.some((x) => x.id === f.id))) {
+      const amount = await available(deps, p);
+      if (amount === null) return false;
+      if (amount > 0) { amounts.set(p.id, amount); rest.push(p); }
+    }
+    ineligible.push({ paymentId: out.id, reason: "held_by_the_database" });
+    queue.push([key, rest]);
+    return true;
+  };
+  for (const [key, items] of queue) {
     const [recipientPartyId, recipientRef, currency, provider] = key.split("\u0000") as [string, string, string, string];
     const balance = await deps.store.payoutBalance(recipientPartyId, currency, null);
     if (!balance.ok) return refusal(503, "degraded_unavailable", "Balance unreadable.", { report });
@@ -366,10 +384,14 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
       // An earlier run may have stopped before it had marked every payment it planned: finish it, or take it back.
       // A payment that is in this payout by now is as it should be; one that is anywhere else, settlePlan sees.
       const { id, state, bookingPaymentIds } = existing.value;
+      let out: BookingPaymentRecord | null = null;
       for (const p of items.filter((x) => state === "planned" && bookingPaymentIds.includes(x.id))) {
         const u = await deps.store.movePaymentToPayout(p, id, stampAfter(p.updatedAt, now));
-        if (!u.ok && !u.conflict) return UNMARKED(report);
+        if (u.ok || u.conflict) continue;
+        if (u.detail !== WRITE_REFUSED) return UNMARKED(report);
+        out = p; break;
       }
+      if (out) { if (!await withoutIt(key, items, out, id)) return UNMARKED(report); continue; }
       const plan = state === "planned" ? await settlePlan(deps, id) : "stands";
       if (plan === "unsettled") return UNMARKED(report);
       report.push({ ...base, result: "skipped", reason: plan === "stands" ? `already_${state}` : "charges_changed", payoutId: id });
@@ -413,11 +435,15 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     // Another run recorded this month for this Buddy first. It is that run's plan, and the other Buddies are still to do.
     if (!w.ok) { report.push({ ...base, result: "skipped", reason: "planned_by_another_run", payoutId: existing.value?.id ?? null }); continue; }
     if (!carryReason) {
+      let out: BookingPaymentRecord | null = null;
       for (const p of items) {
         const u = await deps.store.movePaymentToPayout(p, rec.id, stampAfter(p.updatedAt, now));
-        if (!u.ok && !u.conflict) return UNMARKED(report);
-        // Not as this run read it. Another run of this month may have put it here, or it has changed: settlePlan sees which.
+        // A conflict: not as this run read it. Another run of this month may have put it here, or it has changed. settlePlan sees which.
+        if (u.ok || u.conflict) continue;
+        if (u.detail !== WRITE_REFUSED) return UNMARKED(report);
+        out = p; break;
       }
+      if (out) { if (!await withoutIt(key, items, out, rec.id)) return UNMARKED(report); continue; }
       const plan = await settlePlan(deps, rec.id);
       if (plan === "unsettled") return UNMARKED(report);
       if (plan === "taken_back") { report.push({ ...base, result: "skipped", reason: "charges_changed", payoutId: rec.id }); continue; }
