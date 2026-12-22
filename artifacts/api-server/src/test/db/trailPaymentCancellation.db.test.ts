@@ -1763,12 +1763,22 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     for (const who of ["the sweep", "the payer"] as const) {
       const f = await fareOf({ shares: { ben: 1200 } }), id = f.ids.ben!; await f.hold("ben"); assert.deepEqual(await f.act("ben", "capture"), { state: "captured" });
       w.loseReply("refundPayment", "before"); await assert.rejects(asksBack(f, "ben", 1200, await w.worker()), WorkerGone); await triesAgain(id);
-      const { arrived, release } = w.stall("refundPayment"), late = who === "the sweep" ? worker.call("tick") : asksFor(f, "ben", worker); await arrived;
-      const now = await f.listed("ben");
-      assert.deepEqual([who, now.refund_waiting, now.refund_unanswered, await other.call("closeCase", w.id.admin, id, "CASE-110"), await refusal(id)], [who, true, true, { error: "refund_waiting" }, null]);
-      await stopped(id);
-      assert.deepEqual([(await f.listed("ben")).refund_waiting, await other.call("closeCase", w.id.admin, id, "CASE-110"), (await byHand(f, "ben", 1200, "CASE-110")).owed, await f.listed("ben")], [false, { closed: true }, 0, null]);
-      release(); await late;
+      // A long run makes unrelated refunds due again. Hold only this payment's command.
+      const key = await w.one<string>("SELECT command_key FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]);
+      assert.ok(key);
+      const held = w.stall("refundPayment", key);
+      const late = who === "the sweep" ? worker.call("tick") : asksFor(f, "ben", worker);
+      try {
+        await held.arrived;
+        const now = await f.listed("ben");
+        assert.deepEqual([who, now.refund_waiting, now.refund_unanswered, await other.call("closeCase", w.id.admin, id, "CASE-110"), await refusal(id)], [who, true, true, { error: "refund_waiting" }, null]);
+        await stopped(id);
+        assert.deepEqual([(await f.listed("ben")).refund_waiting, await other.call("closeCase", w.id.admin, id, "CASE-110"), (await byHand(f, "ben", 1200, "CASE-110")).owed, await f.listed("ben")], [false, { closed: true }, 0, null]);
+      } finally {
+        held.cancel();
+        held.release();
+        await late;
+      }
       const after = await f.listed("ben");
       assert.deepEqual([who, after?.refund_after_close, after?.refund_accepted, after?.case_open, await refusal(id)], [who, true, false, true, "closed:CASE-110"], "it is on its way although the money went back by hand");
       await w.deliver(other); assert.deepEqual([(await w.standing(id))!.refunded, (await f.listed("ben"))?.returned_twice], [1200, true]);

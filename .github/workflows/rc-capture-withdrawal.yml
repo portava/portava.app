@@ -59,7 +59,7 @@ jobs:
   fence:
     name: before, after and mixed on PostgreSQL 16
     runs-on: ubuntu-24.04
-    timeout-minutes: 120 # Run 51142458685 reached 60 minutes before the mixed worker and generated schedules.
+    timeout-minutes: 180 # Run 51160401968 needed 109 minutes before the added credit and reversal cases.
     steps:
       - uses: actions/checkout@v4
         with:

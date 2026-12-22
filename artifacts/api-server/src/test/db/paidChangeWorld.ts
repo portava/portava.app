@@ -195,7 +195,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   const operations: Array<{ method: string; key: string; intent: string | null; outcome: string }> = [];
   const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment", "returnPlatformFee"]);
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
-  let stalled: { method: string; arrived: () => void; released: Promise<Release> } | null = null;
+  let stalled: { method: string; key?: string; arrived: () => void; released: Promise<Release> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
   /** The processor answers this instead of doing it. `distort` changes what it says about something it did. */
   let refused: { method: string; answer: any } | null = null;
@@ -213,7 +213,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     }
     const interrupt = lost?.method === method ? lost : null;
     if (interrupt) lost = null;
-    const wait = stalled?.method === method ? stalled : null;
+    const wait = stalled?.method === method && (stalled.key === undefined || stalled.key === args[0]?.idempotencyKey) ? stalled : null;
     let how: Release = "answer";
     if (wait) { stalled = null; wait.arrived(); how = await wait.released; }
     if (interrupt?.when === "before" || how === "never sent") { child.kill("SIGKILL"); return null; }
@@ -608,11 +608,11 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     distort: (f: typeof distorted) => { distorted = f; },
     refuse: (r: typeof refused) => { refused = r; },
     /**
-     * The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left.
+     * The next `method` matching the optional idempotency key leaves the worker but reaches the processor only after `release()`. `arrived` says it has left.
      * `release` may also end the worker: before the request reached the processor, or after it took effect. `cancel`
      * gives up waiting for a request that never came.
      */
-    stall(method: string) {
+    stall(method: string, key?: string) {
       let arrived!: () => void, release!: (how?: Release) => void;
       // Nothing may come: the call can be refused before it is made. That has to fail here and say so, not wait for the end of the run.
       const left = new Promise<void>((r, never) => {
@@ -620,7 +620,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
         arrived = () => { clearTimeout(limit); r(); };
       });
       left.catch(() => {});
-      const mine = { method, arrived, released: new Promise<Release>((r) => { release = (how = "answer") => r(how); }) };
+      const mine = { method, key, arrived, released: new Promise<Release>((r) => { release = (how = "answer") => r(how); }) };
       stalled = mine;
       return { arrived: left, release, cancel: () => { if (stalled === mine) stalled = null; arrived(); } };
     },
