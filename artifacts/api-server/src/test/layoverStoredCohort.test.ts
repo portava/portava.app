@@ -37,6 +37,7 @@ import {
   ENGINE_RUN_FORMAT,
   type CohortRow,
   type CohortProvenance,
+  type FrozenCohort,
   type EngineRun,
 } from "../services/layover/replay/layoverStoredCohort.js";
 import { canonicalJson } from "../services/layover/replay/layoverDecisionGolden.js";
@@ -1114,6 +1115,7 @@ export const replayStoredComputations = (rows: any[]) => {
         crossed: { before: { ...b.before, lastServedAt: mid }, after: { ...b.after, firstServedAt: prior } }, touching: { before: { ...b.before, lastServedAt: mid } },
         dayOnly: { after: { ...b.after, firstServedAt: "2026-10-10" } }, noSuchDay: { before: { ...b.before, lastServedAt: "2026-02-30T00:00:00Z" } },
         noBuild: { before: { ...b.before, sources: [] } }, unknownBuild: { before: { ...b.before, sources: ["0".repeat(64)] } }, mixedBuilds: { before: { ...b.before, sources: [listed(1)[0], listed(2)[0]] } },
+        reversed: { before: { ...b.before, sources: b.after.sources }, after: { ...b.after, sources: b.before.sources } },
         sameRules: { after: { ...b.after, sources: b.before.sources } }, otherPair: { feasibilityVersion: "2026.10.04-1" },
       })) assert.ok(boundaryProblems(boundary(over)).length > 0, name);
       assert.ok(boundaryProblems(null).length > 0);
@@ -1188,7 +1190,7 @@ export const replayStoredComputations = (rows: any[]) => {
       const HALF = "this cohort is one part of a split: eligibility needs both parts, through `combine`";
       const audit = (name: string, side: "before" | "after", change: (a: any) => void = () => {}) => {
         const n = split[side].counts.rows;
-        const a = { command: "check:layover-stored-replay", audience: "restricted", complete: true, exit: { code: 0 }, certification: { eligible: false, blockedBy: [HALF] }, coverage: { rows: n, matched: n, mismatched: 0, unreplayed: 0 },
+        const a = { part: side, command: "check:layover-stored-replay", audience: "restricted", complete: true, exit: { code: 0 }, certification: { eligible: false, blockedBy: [HALF] }, coverage: { rows: n, matched: n, mismatched: 0, unreplayed: 0 },
           engines: { supplied: [{ role: "candidate", sourceSha256: "c".repeat(64) }] }, restricted: { cohortSha256: split[side].cohortSha256, deploymentRecordSha256: sha256(stableJson(b)) } };
         change(a);
         mkdirSync(path.join(dir, name)); writeFileSync(path.join(dir, name, "audit.json"), JSON.stringify(a));
@@ -1205,6 +1207,8 @@ export const replayStoredComputations = (rows: any[]) => {
         [before, after, 0],
         [baseline, compared("after", "a"), 0],
         [baseline, compared("after", "b"), 1],
+        [before, audit("wrongside", "after", (a) => { a.part = "before"; }), 2],
+        [before, audit("nohalf", "after", (a) => { a.certification.blockedBy = []; }), 2],
         [before, audit("duplicate", "after", (a) => { a.engines.supplied.push(a.engines.supplied[0]); }), 1],
         [before, audit("failed", "after", (a) => { a.exit.code = 1; }), 1],
         [before, audit("mismatch", "after", (a) => { a.coverage.matched -= 1; a.coverage.mismatched = 1; }), 1],
