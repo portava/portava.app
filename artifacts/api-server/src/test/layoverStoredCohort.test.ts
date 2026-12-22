@@ -1189,18 +1189,26 @@ export const replayStoredComputations = (rows: any[]) => {
       const audit = (name: string, side: "before" | "after", change: (a: any) => void = () => {}) => {
         const n = split[side].counts.rows;
         const a = { command: "check:layover-stored-replay", audience: "restricted", complete: true, exit: { code: 0 }, certification: { eligible: false, blockedBy: [HALF] }, coverage: { rows: n, matched: n, mismatched: 0, unreplayed: 0 },
-          engines: { supplied: [{ role: "candidate", sourceSha256: "c" }] }, restricted: { cohortSha256: split[side].cohortSha256, deploymentRecordSha256: sha256(stableJson(b)) } };
+          engines: { supplied: [{ role: "candidate", sourceSha256: "c".repeat(64) }] }, restricted: { cohortSha256: split[side].cohortSha256, deploymentRecordSha256: sha256(stableJson(b)) } };
         change(a);
         mkdirSync(path.join(dir, name)); writeFileSync(path.join(dir, name, "audit.json"), JSON.stringify(a));
         return path.join(dir, name);
       };
       const before = audit("before", "before"), after = audit("after", "after");
       const combine = (x: string, y: string) => run(["combine", "--export", file, "--expect-rows", String(owned.counts.rows), "--expect-sha256", owned.cohortSha256, "--deployment-record", record, "--before-audit", x, "--after-audit", y], { dir });
+      const compared = (side: "before" | "after", digest: string) => audit(side + digest, side, (a) => {
+        a.comparison = {};
+        a.engines.supplied.push({ role: "previous", sourceSha256: digest.repeat(64) });
+      });
+      const baseline = compared("before", "a");
       const cases: Array<[string, string, number]> = [
         [before, after, 0],
+        [baseline, compared("after", "a"), 0],
+        [baseline, compared("after", "b"), 1],
+        [before, audit("duplicate", "after", (a) => { a.engines.supplied.push(a.engines.supplied[0]); }), 1],
         [before, audit("failed", "after", (a) => { a.exit.code = 1; }), 1],
         [before, audit("mismatch", "after", (a) => { a.coverage.matched -= 1; a.coverage.mismatched = 1; }), 1],
-        [before, audit("othertool", "after", (a) => { a.engines.supplied[0].sourceSha256 = "d"; }), 1],
+        [before, audit("othertool", "after", (a) => { a.engines.supplied[0].sourceSha256 = "d".repeat(64); }), 1],
         [before, audit("onecompared", "after", (a) => { a.comparison = {}; }), 1],
         [before, before, 2],
         [before, audit("stopped", "after", (a) => { a.complete = false; }), 2],

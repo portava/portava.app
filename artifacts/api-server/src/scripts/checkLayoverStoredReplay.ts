@@ -147,6 +147,7 @@ const reportDir = directory("--report");
 let auditDir = directory("--audit-report");
 /** Every finding, in the order it was found. The exit line names the first; none is lost. */
 const findings: string[] = [];
+const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const flag = (why: string) => { if (!findings.includes(why)) findings.push(why); };
 
 function writeReport(dir: string, name: string, text: string, body: unknown): void {
@@ -455,7 +456,7 @@ if (SPLITTING || COMBINING) {
   }
   say();
   say("COMBINED RESULT (both parts, or neither)");
-  const candidates = new Set<unknown>(), compared = new Set<boolean>();
+  const candidates = new Set<string>(), previous = new Set<string>(), compared = new Set<boolean>();
   for (const side of SIDES) {
     const dir = arg(`--${side}-audit`);
     if (!dir) finish(2, "combine needs --before-audit and --after-audit");
@@ -471,10 +472,26 @@ if (SPLITTING || COMBINING) {
     say(`  ${side} the boundary: ${c.matched} of ${part.counts.rows} row(s) matched — ${ok ? "passed" : "DID NOT PASS"}`);
     if (!ok) flag(`the part ${side} the boundary did not pass on its own`);
     for (const why of audit.certification.blockedBy) if (why !== HALF) block(String(why));
-    candidates.add(audit.engines?.supplied?.find((e: any) => e?.role === "candidate")?.sourceSha256);
-    compared.add(audit.comparison !== undefined);
+    // Both halves must use the same comparison baseline as well as the same candidate.
+    const supplied: unknown[] = Array.isArray(audit.engines?.supplied) ? audit.engines.supplied : [];
+    const comparing = audit.comparison !== undefined;
+    compared.add(comparing);
+    for (const role of ["candidate", "previous"] as const) {
+      const entries = supplied.filter(isObject).filter((e) => e.role === role);
+      if (role === "previous" && !comparing) {
+        if (entries.length) flag("a previous engine was supplied without a comparison");
+        continue;
+      }
+      const digest = entries[0]?.sourceSha256;
+      if (entries.length !== 1 || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+        flag(`the part ${side} the boundary has no unique ${role} source`);
+        continue;
+      }
+      (role === "candidate" ? candidates : previous).add(digest);
+    }
   }
-  if (candidates.size !== 1 || candidates.has(undefined) || candidates.has(null)) flag("the two parts were not checked with one candidate engine");
+  if (candidates.size !== 1) flag("the two parts were not checked with one candidate engine");
+  if (compared.has(true) && previous.size !== 1) flag("the two parts were not compared with one previous engine");
   if (compared.size !== 1) flag("only one part was compared with a previous engine");
   if (findings.length) finish(1, findings[0]!);
   finish(0, "both parts passed on their own and account for every original row");
@@ -526,7 +543,6 @@ async function inPairs<T, R>(items: readonly T[], run: (item: T, i: number) => P
   return out;
 }
 
-const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isVersion = (v: unknown) => typeof v === "string" && VERSION.test(v);
 
