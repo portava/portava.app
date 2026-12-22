@@ -17,8 +17,8 @@ CREATE TABLE public.roam_approval_cycles(
  -- Members whose approval ended and who have not approved again.
  ended uuid[] NOT NULL,
  changed_at timestamptz NOT NULL);
--- The coordinator a member was shown when they approved, NULL for none. An approval from before this
--- layer has no row and keeps counting. Only the row of somebody whose approval stands means anything.
+-- The coordinator a member was shown when they approved, NULL for none. Only the row of
+-- somebody whose approval stands on an unsent review means anything.
 CREATE TABLE public.roam_approvals_shown(
  link uuid REFERENCES public.roam_trip_links ON DELETE CASCADE,
  person uuid,
@@ -75,12 +75,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $who$
   WHERE (b.blocker_id=c.principal AND b.blocked_id=ANY(l.people)) OR (b.blocked_id=c.principal AND b.blocker_id=ANY(l.people)));
 $who$;
 
--- What a member approves: the cycle and the coordinator on the screen. Without a cycle and with a
--- coordinator it is NULL, which is also what an app that knows no cycles sends.
+-- What a member approves: the cycle and the coordinator on the screen. Every unsent review has one, so
+-- only an app that knows no cycles sends none.
 CREATE FUNCTION public.roam_approval_token(l public.roam_trip_links) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $token$
- SELECT CASE WHEN l.receipt IS NULL AND (c.cycle IS NOT NULL OR w.id IS NULL)
-  THEN md5(coalesce(c.cycle,l.id)::text||coalesce(w.id,'none'))::uuid END
+ SELECT CASE WHEN l.receipt IS NULL THEN md5(coalesce(c.cycle,l.id)::text||coalesce(w.id,'none'))::uuid END
  FROM (SELECT public.roam_review_coordinator(l)->>'id' AS id) w LEFT JOIN public.roam_approval_cycles c ON c.link=l.id;
 $token$;
 
@@ -132,7 +131,8 @@ CREATE TRIGGER aa_roam_coordinator_turn AFTER INSERT OR UPDATE OR DELETE ON publ
 
 -- Sorts after them, because the paired trigger locks its pairs before their reviews. An appointment is
 -- a change: whoever approved while the trip had no coordinator, or an earlier one, did not approve this
--- one. An expired permission that is extended ends only the approvals of those who were shown nobody.
+-- one. An expired permission that is extended ends only the approvals of those who were shown nobody, and
+-- gives the review a cycle, so that an app that shows no coordinator can no longer approve it.
 CREATE FUNCTION public.roam_coordinator_cycle() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cycle$
 DECLARE l public.roam_trip_links; appointed boolean:=TG_OP='INSERT' OR NEW.trip<>OLD.trip;
@@ -145,6 +145,7 @@ BEGIN
    PERFORM public.roam_fence_delegation(l.id);
   ELSE
    PERFORM public.roam_settle_shown(l);
+   INSERT INTO public.roam_approval_cycles VALUES(l.id,gen_random_uuid(),'{}',clock_timestamp()) ON CONFLICT DO NOTHING;
   END IF;
  END LOOP;
  RETURN NULL;
@@ -152,19 +153,34 @@ END $cycle$;
 CREATE TRIGGER zz_roam_coordinator_cycle AFTER INSERT OR UPDATE ON public.roam_trip_coordinators
  FOR EACH ROW EXECUTE FUNCTION public.roam_coordinator_cycle();
 
--- A review that was replaced, retired or has lost its stop cannot be approved. Its notice goes too.
+-- A review that was replaced or retired, or whose stop was removed or edited, cannot be approved. Its
+-- notice goes too, also while the ending is only recorded in roam_review_endings.
 CREATE FUNCTION public.roam_dismiss_ended_notice() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $dismiss$
+DECLARE l public.roam_trip_links;
 BEGIN
- UPDATE public.notifications SET dismissed_at=clock_timestamp() WHERE id IN (SELECT n.id FROM public.notifications n
-  WHERE n.user_id=ANY(OLD.people) AND n.event_type='roam.approval_ended' AND n.metadata->>'reviewId'=OLD.id::text AND n.dismissed_at IS NULL
-  FOR NO KEY UPDATE SKIP LOCKED);
+ FOR l IN
+  SELECT * FROM public.roam_trip_links k WHERE TG_TABLE_NAME='trip_plan_items' AND k.stop_id=(to_jsonb(NEW)->>'id')::uuid
+   AND k.receipt IS NULL AND k.retired_by_request IS NULL
+   AND (k.stop_version<>(to_jsonb(NEW)->>'version')::bigint OR to_jsonb(NEW)->>'removed_at' IS NOT NULL)
+  UNION ALL SELECT * FROM public.roam_trip_links k WHERE TG_TABLE_NAME='roam_review_endings' AND k.id=(to_jsonb(NEW)->>'review')::uuid
+  UNION ALL SELECT (jsonb_populate_record(NULL::public.roam_trip_links,to_jsonb(OLD))).* WHERE TG_TABLE_NAME='roam_trip_links'
+ LOOP
+  UPDATE public.notifications SET dismissed_at=clock_timestamp() WHERE id IN (SELECT n.id FROM public.notifications n
+   WHERE n.user_id=ANY(l.people) AND n.event_type='roam.approval_ended' AND n.metadata->>'reviewId'=l.id::text AND n.dismissed_at IS NULL
+   FOR NO KEY UPDATE SKIP LOCKED);
+ END LOOP;
  RETURN NULL;
 END $dismiss$;
 CREATE TRIGGER roam_dismiss_retired_notice AFTER UPDATE OF retired_by_request,stop_id ON public.roam_trip_links
  FOR EACH ROW WHEN ((OLD.retired_by_request IS NULL AND NEW.retired_by_request IS NOT NULL) OR (OLD.stop_id IS NOT NULL AND NEW.stop_id IS NULL))
  EXECUTE FUNCTION public.roam_dismiss_ended_notice();
 CREATE TRIGGER roam_dismiss_deleted_notice AFTER DELETE ON public.roam_trip_links
+ FOR EACH ROW EXECUTE FUNCTION public.roam_dismiss_ended_notice();
+CREATE TRIGGER roam_dismiss_stop_notice AFTER UPDATE ON public.trip_plan_items
+ FOR EACH ROW WHEN ((OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL) OR OLD.version<>NEW.version)
+ EXECUTE FUNCTION public.roam_dismiss_ended_notice();
+CREATE TRIGGER roam_dismiss_recorded_notice AFTER INSERT ON public.roam_review_endings
  FOR EACH ROW EXECUTE FUNCTION public.roam_dismiss_ended_notice();
 REVOKE ALL ON FUNCTION public.roam_end_approvals(uuid,uuid[]),public.roam_approval_given(uuid,uuid),
  public.roam_review_coordinator(public.roam_trip_links),public.roam_approval_token(public.roam_trip_links),
@@ -213,10 +229,11 @@ BEGIN
    $a$ IF op='undelegate' AND actor=l.booker THEN$a$,
    $b$ l:=public.roam_settle_shown(l);
  IF op='undelegate' AND actor=l.booker THEN$b$),
-  -- Again with the permission locked: a block can go between that look and this one.
+  -- Again with the permission locked: a block can go between that look and this one. A request that was
+  -- sent keeps its approvals, whoever the coordinator is.
   (9,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
    $a$  IF scope_review IS DISTINCT FROM args->>'scope' OR $a$,
-   $b$  IF EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
+   $b$  IF l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
     AND a.coordinator IS DISTINCT FROM grant_row.principal) THEN RETURN '{"error":"party_review_required"}'; END IF;
   IF scope_review IS DISTINCT FROM args->>'scope' OR $b$)
  ) v(n,fn,required,a,b) ORDER BY n LOOP
@@ -227,4 +244,10 @@ BEGIN
   EXECUTE replace(src,e.a,e.b);
  END LOOP;
 END $patch$;
+
+-- Approvals that stand now were given for whoever can be seen now, or for nobody. Who was really shown
+-- was never recorded, so an approval that cannot be tied to a coordinator does not count for a later one.
+INSERT INTO public.roam_approvals_shown(link,person,coordinator)
+SELECT l.id,x,(public.roam_review_coordinator(l)->>'id')::uuid FROM public.roam_trip_links l CROSS JOIN LATERAL (SELECT DISTINCT unnest(l.consented)) p(x)
+WHERE l.receipt IS NULL AND l.retired_by_request IS NULL;
 COMMIT;
