@@ -142,7 +142,9 @@ the four co-host cases for admitted and unsent parties are in Codex's Roam suite
    owner function, which is pinned.
 2. **Nobody is told.** A moved meeting writes a `meeting_point` activity for the party and the hosts.
    A change of co-hosts writes nothing, so a party can run out of time without having been asked.
-   This needs a topic, wording and the clients. It should block release of the co-host rule.
+   This needs a topic, wording and the clients. **Decided by the owner on 2026-12-22: this blocks
+   release of the reconfirmation rule. An admitted party must have a meaningful chance to answer
+   before its time runs out.** Not built yet; who builds it is being agreed with Codex.
 3. **A booker whose job is closed for review is not told either.** None of the rehearsals writes a
    notification. Decided by the owner on 2026-12-22; still to be built.
 4. **The same link cannot ask again after its reconfirmation ran out** (`review_selection_again`). A
