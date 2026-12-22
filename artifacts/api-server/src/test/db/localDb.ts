@@ -40,16 +40,16 @@ export function currentDatabaseUrl(): string {
 }
 
 /** One psql invocation over stdin. `single` wraps the script in one transaction (-1). */
-export function psql(script: string, opts: { single?: boolean } = {}): PsqlResult {
+export function psql(script: string, opts: { single?: boolean; timeoutMs?: number } = {}): PsqlResult {
   if (!HAVE_DB) throw new Error("localDb: LOCAL_DB_URL is not set");
   const args = ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", currentDatabaseUrl()];
   if (opts.single) args.splice(1, 0, "-1");
-  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: 60_000 });
-  return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: opts.timeoutMs ?? 60_000 });
+  return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr || r.error?.message || "" };
 }
 
 /** Run a script; throw with psql's stderr on failure. Returns stdout lines. */
-export function exec(script: string, opts: { single?: boolean } = {}): string[] {
+export function exec(script: string, opts: { single?: boolean; timeoutMs?: number } = {}): string[] {
   const r = psql(script, opts);
   if (r.status !== 0) throw new Error(`psql exited ${r.status}:\n${r.stderr.trim()}\n--- script ---\n${script}`);
   return r.stdout.split("\n").filter((l) => l.length > 0);

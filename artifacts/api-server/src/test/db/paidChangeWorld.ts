@@ -137,10 +137,12 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
-  const admin = (sql: string) => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(name)); } };
+  const admin = (sql: string, timeoutMs = 60_000) => { useDatabase(urlFor("postgres")); try { exec(sql, { timeoutMs }); } finally { useDatabase(urlFor(name)); } };
   // A template cannot be copied while another suite is connected to it. Those connections are short.
   for (let n = 0; ; n++) {
-    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`); break; }
+    // Copying a full template on a busy disk can outlast an ordinary query.
+    // Match the booking fixtures without extending timeouts for test SQL.
+    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`, 180_000); break; }
     catch (e) { if (n === 100 || !/being accessed by other users/.test(String(e))) throw e; await new Promise((r) => setTimeout(r, 100)); }
   }
   const db = new pg.Client({ connectionString: urlFor(name) });
