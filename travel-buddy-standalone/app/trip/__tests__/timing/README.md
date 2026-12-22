@@ -60,8 +60,7 @@ The likely cause of the original regression is the first of these: its four slow
 ## Not settled
 
 - Phones. Hermes has no JIT, so the no-JIT runs are the nearest stand-in, but only a release build on a device gives frame times.
-- The six-screen mixed run was not repeated. The mixed set here runs Trip Detail before booking.
-- p95 for cold opens.
+- The six-screen run and 200 cold opens per version were later done in a simulator: see [simulator/](simulator/README.md). The p95 for cold opens is still inconclusive there.
 - Other work was running on the machine: 1-minute load was mostly 6 to 15 on 14 cores, with a peak of 22. Arms alternate, so both share it.
 - The run ended in round 30, when `903004044` sent the second readiness request its old 100 ms timer allows. Round 30 is left out of every set and kept in the raw file.
 
