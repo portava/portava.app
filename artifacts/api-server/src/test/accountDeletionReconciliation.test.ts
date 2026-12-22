@@ -458,6 +458,18 @@ describe('deletion report', () => {
   const fence = { media_event_erasure_fences: [{ user_id: USER }] };
   const noProfile = { profiles: [{ id: ADMIN, role: 'admin' }] };
 
+  it('says of a request that could go on that this server has deletion switched off', async () => {
+    const failed = { status: 'failed', retry_count: 1, worker_version: VERSION };
+    try {
+      for (const value of ['', 'false', 'TRUE']) {
+        process.env.ACCOUNT_DELETION_ENABLED = value;
+        for (const row of [{}, failed]) { const found = await read(world(row)); assert.equal(found.nextAction, 'review_and_execute'); assert.match(found.decisionNeeded!, /switched off on this server.*Whoever runs the server decides that, not the app/, value); }
+        for (const row of [{ status: 'cancelled' }, claimed]) assert.doesNotMatch((await read(world(row))).decisionNeeded ?? '', /switched off/, 'no attempt would start there anyway');
+      }
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = 'true'; }
+    assert.equal((await read(world())).decisionNeeded, null);
+  });
+
   it('names each phase, the next safe action and whether a decision is owed', async () => {
     const cases: Array<[string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean]> = [
       ['pending', world(), {}, 'review_and_execute', false],

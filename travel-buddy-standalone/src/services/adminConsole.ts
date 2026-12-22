@@ -404,8 +404,9 @@ function validDeletionRow(row: DeletionRequest): boolean {
     && (row.execution_started_at === null || validTime(row.execution_started_at));
 }
 
-export async function listDeletionRequests(session: DeletionSession): Promise<AdminApiResult<DeletionRequest[]>> {
-  const r = await adminGet<{ requests?: DeletionRequest[]; total?: number }>('/api/admin/deletion-requests', { session });
+/** `switchedOff`: the server says that it deletes nobody. A server that does not say so may delete. */
+export async function listDeletionRequests(session: DeletionSession): Promise<AdminApiResult<DeletionRequest[]> & { switchedOff?: boolean }> {
+  const r = await adminGet<{ requests?: DeletionRequest[]; total?: number; deletion_enabled?: boolean }>('/api/admin/deletion-requests', { session });
   if (!r.ok) return r;
   const rows = r.data?.requests;
   const ids = new Set<string>(), generations = new Set<string>(), users = new Set<string>();
@@ -419,7 +420,7 @@ export async function listDeletionRequests(session: DeletionSession): Promise<Ad
   })) {
     return { ok: false, error: 'The queue could not be verified. Refresh before reviewing a deletion.' };
   }
-  return { ok: true, data: rows };
+  return { ok: true, data: rows, ...(r.data.deletion_enabled === false && { switchedOff: true }) };
 }
 
 // Content cleanup also has optional, best-effort steps. Only the mandatory

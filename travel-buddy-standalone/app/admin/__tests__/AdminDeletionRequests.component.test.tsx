@@ -120,6 +120,28 @@ describe('Account deletions', () => {
     await screen.findByText(/Action not completed: Permanent deletion has started/); expect(screen.getByTestId('deletion-u-del')).toBeTruthy();
   });
 
+  it('says that permanent deletion is switched off, takes its button away and leaves recovery', async () => {
+    m.recoverDeletionRequest.mockResolvedValue({ ok: true, data: { recovered: true, accountStatus: 'active' } });
+    m.executeDeletionRequest.mockResolvedValue({ ok: false, error: 'Synthetic refusal' });
+    for (const switchedOff of [undefined, true]) {
+      m.listDeletionRequests.mockResolvedValue({ ok: true, data: [REQ, { ...REQ, id: 'u-two', user_id: 'u-two' }], switchedOff });
+      const view = await render(<AdminDeletionRequestsScreen />);
+      await fireEvent.changeText(await screen.findByTestId('deletion-reason-u-del'), 'Synthetic review');
+      alertSpy.mockClear(); await fireEvent.press(screen.getByTestId('deletion-run-u-del'));
+      if (!switchedOff) await screen.findByText(/Synthetic refusal/);
+      expect(alertSpy).toHaveBeenCalledTimes(switchedOff ? 0 : 1);
+      expect(screen.queryAllByText(/Permanent deletion is switched off on this server/)).toHaveLength(switchedOff ? 1 : 0);
+      if (switchedOff) {
+        await fireEvent.press(screen.getByTestId('deletion-recover-u-del')); await screen.findByTestId('deletion-recovered');
+        expect(screen.getByTestId('deletion-switched-off')).toBeTruthy(); // It stays after a row has gone.
+        await fireEvent.changeText(screen.getByTestId('deletion-reason-u-two'), 'Synthetic review');
+        await fireEvent.press(screen.getByTestId('deletion-run-u-two')); expect(alertSpy).not.toHaveBeenCalled();
+      }
+      await view.unmount();
+    }
+    expect(m.executeDeletionRequest).toHaveBeenCalledTimes(1); // By the list that did not say so.
+  });
+
   it('an executing or unverified deletion cannot be presented as recoverable', async () => {
     for (const row of [{ ...REQ, status: 'executing', execution_started_at: '2026-11-16T12:00:00Z' }, { ...REQ, recovery_verified: false }]) {
       m.listDeletionRequests.mockResolvedValue({ ok: true, data: [row] });

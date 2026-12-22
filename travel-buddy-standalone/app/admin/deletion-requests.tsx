@@ -26,7 +26,7 @@ import {
   adminStyles as a,
 } from '../../src/components/admin/AdminConsoleParts';
 
-type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[] };
+type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[]; switchedOff?: boolean };
 
 function day(iso: string | null): string {
   if (!iso) return 'unknown';
@@ -80,7 +80,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const r = await listDeletionRequests({ owner, isCurrent: () => current(version) });
     if (!current(version)) return;
     setRefreshing(false);
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data, switchedOff: r.switchedOff } : { state: 'error', message: r.error });
   }, [owner, current]);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -163,7 +163,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
       if ('steps' in r.data) setResult(r.data);
       else if ('completed' in r.data) setRecoveredNotice(r.data.clean ? 'Permanent deletion was verified.' : leftOpenText(r.data.marks));
       else setRecoveredNotice(r.data.accountStatus === 'active' ? 'Profile recovered. Existing moderation restrictions still apply.' : 'Profile recovered to its previous deactivated state.');
-      setData(d => d.state === 'ready' ? { state: 'ready', rows: d.rows.filter(x => x !== row) } : d);
+      setData(d => d.state === 'ready' ? { ...d, rows: d.rows.filter(x => x !== row) } : d);
       setReasons(old => ({ ...old, [row.id]: '' }));
     } finally {
       submitting.current = false;
@@ -192,6 +192,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         <View style={a.card} testID="deletion-retention-policy">
           <Text style={a.meta}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
           <Text style={a.meta}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>
+          {data.state === 'ready' && data.switchedOff && <Text style={a.notice} testID="deletion-switched-off">Permanent deletion is switched off on this server. You can still recover a profile, read the evidence and check a result.</Text>}
         </View>
         {recoveredNotice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="deletion-recovered">{recoveredNotice}</Text>}
 
@@ -251,7 +252,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
               }} testID={`deletion-reason-${r.id}`} />
               <View style={a.row}>
                 <AdminButton label="Recover profile" disabled={disabled || !canRecover} testID={`deletion-recover-${r.id}`} onPress={() => void submit('recover', r)} />
-                <AdminButton label="Permanently delete" tone="danger" disabled={disabled || !r.user_id || r.status === 'executing'} testID={`deletion-run-${r.id}`}
+                <AdminButton label="Permanently delete" tone="danger" disabled={disabled || data.switchedOff || !r.user_id || r.status === 'executing'} testID={`deletion-run-${r.id}`}
                   onPress={() => confirmRun(r)} />
                 {r.can_reconcile && <AdminButton label="Check deletion result" disabled={disabled || !r.deletion_request_id} testID={`deletion-reconcile-${r.id}`} onPress={() => void submit('reconcile', r)} />}
               </View>

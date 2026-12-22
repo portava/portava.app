@@ -349,5 +349,10 @@ describe('reviewed deletion receipts', () => {
     const anonymous = [row,other].map(r=>({...r,status:'executing',can_reconcile:true,user_id:null}));
     respond(200,{requests:anonymous});
     expect(await api.listDeletionRequests(session())).toEqual({ok:true,data:anonymous});
+    // Only a server that says so has deletion switched off. An older one says nothing, and may delete.
+    for (const [said, off] of [[false,true],[true,undefined],[undefined,undefined],['false',undefined],[null,undefined]]) {
+      respond(200,{requests:anonymous,deletion_enabled:said});
+      expect(await api.listDeletionRequests(session())).toEqual({ok:true,data:anonymous,switchedOff:off});
+    }
   });
 });

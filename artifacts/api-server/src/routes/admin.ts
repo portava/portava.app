@@ -34,7 +34,7 @@ import {
 import { logger } from "../lib/logger";
 import { clearReminderDedup } from "../server/trips/projectionWorkers/tripReminderScheduler";
 import { invalidateCompassHomeCache } from "./compassHome.js";
-import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js"; import { receiptMarks } from "../services/accountDeletion/openReceipts.js";
+import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js"; import { receiptMarks } from "../services/accountDeletion/openReceipts.js"; import { accountDeletionEnabled } from "../services/accountDeletion/deletionSwitch.js";
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
@@ -2557,7 +2557,7 @@ router.get("/admin/deletion-requests", async (req, res) => {
     ...r, id: r.deletion_request_id, can_reconcile: r.status === "executing" && !!execution_subject_id,
   }));
   void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
-  res.json({ requests: rows, total: rows.length });
+  res.json({ requests: rows, total: rows.length, deletion_enabled: accountDeletionEnabled() });
 });
 
 const accountRecoveryCommand = z.object({ generation: z.string().uuid(), reason: z.string().trim().min(3).max(1000) });
