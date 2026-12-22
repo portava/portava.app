@@ -28,8 +28,8 @@
  *   finalised       its dispute window has CLOSED (`dispute_window_expires_at`
  *                   in the past). Unknown is not closed.
  *   settled         only the net after lost and open disputes, with no pending refund
- *   paid_once       no other payment of its booking took money, or that went back in full
- *                   by refunds recorded here
+ *   paid_once       no other payment of its booking took money, or Finance decided that it
+ *                   counts for nothing and all of it is gone (duplicateDecisions.ts)
  *   same_currency   it settled in the currency it was charged in. A converted
  *                   settlement needs reconciliation by a person: no conversion
  *                   rate is invented here.
@@ -45,11 +45,12 @@
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
 import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
-import { failedStillCounted, refundOwedMinor } from "./refundAttempts.js";
+import { refundHold } from "./refundAttempts.js";
 import { returnLossFee, returnRefundFeesOwed } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -159,38 +160,24 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
 }
 
 /**
- * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
- * was asked for, is on its way, or is confirmed and not booked. Money that went back by hand can make up for one of ours in
- * that total, so the total that the provider stated beside the refund counts as well, until the charge is read later than
- * that (refund_not_booked in sql/rab-dispute-payout-reconciliation.sql is the same rule). `refund_failed`: one failed at the
- * bank, so its money is back with the Buddy and still owed to the traveller, or the provider still counts it as returned.
- * Only somebody can end that: by asking for the refund again, or by a Finance decision not to.
- */
-function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
-  if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
-  const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
-  const read = Date.parse(p.lastSnapshot?.updatedAt ?? "");
-  const stated = refunds.some(({ state, lastSnapshot: s }) => state === "succeeded" && (s?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(s!.chargeReadAt ?? s!.updatedAt)));
-  if (confirmed > p.amountRefundedMinor || stated) return "refund_pending";
-  return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
-}
-
-/**
  * A booking is paid once. When another payment of it took money as well, usually an earlier attempt that went through late,
- * nothing here can tell which of them is one too many. So neither is paid out until the other went back in full by refunds
- * that are recorded here, with who asked for them and what the provider answered. Money that went back in another way, by
- * hand or by a lost dispute, does not end this by itself: Finance has to decide it, and nothing records such a decision yet.
+ * nothing here can tell which of them is one too many. So neither is paid out until Finance decided it, however the money
+ * went back: a refund alone does not settle it (duplicateDecisions.ts).
  * sql/rab-dispute-payout-reconciliation.sql names these bookings (booking_paid_twice, second_payment_unresolved).
  */
 async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | "unreadable" | null> {
   const all = await deps.store.listPaymentsForBooking(p.bookingId);
   if (!all.ok) return "unreadable";
-  for (const other of all.value) {
-    if (other.id === p.id || other.amountCapturedMinor === 0) continue;
-    const refunds = await deps.store.listRefundsForPayment(other.id);
-    if (!refunds.ok) return "unreadable";
-    const back = refunds.value.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? other.amountCapturedMinor : 0), 0);
-    if (back < other.amountCapturedMinor || refundHold(other, refunds.value)) return "booking_paid_twice";
+  const others = all.value.filter((o) => o.id !== p.id && o.amountCapturedMinor > 0);
+  if (others.length > 0) {
+    const decisions = deps.duplicates ? await deps.duplicates.forBooking(p.bookingId) : { ok: true as const, value: [] };
+    if (!decisions.ok) return "unreadable";
+    for (const other of others) {
+      const refunds = await deps.store.listRefundsForPayment(other.id);
+      if (!refunds.ok) return "unreadable";
+      const standing = await duplicateStanding(deps.store, other, all.value, refunds.value, decisions.value);
+      if (standing !== "settled") return standing === "unreadable" ? standing : "booking_paid_twice";
+    }
   }
   return null;
 }

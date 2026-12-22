@@ -67,11 +67,11 @@
 --   booking_paid_twice          more than one payment of a booking that stands holds the traveller's money, usually because an
 --                               earlier attempt went through late. One of them is too many, by this much: a booking is paid
 --                               once. `record` is the booking, and the payments are named beside it. Support gives one back.
---                               Until that is booked, none of them enters a payout (bookingPaidTwice in payouts.ts).
---   second_payment_unresolved   the booking holds the traveller's money by another payment, and this one took money as well. It is
---                               gone, and no refund recorded here explains this much of it: it went back by hand, or by a lost
---                               dispute. The other payment stays out of payouts until Finance has decided. Nothing here can
---                               record that decision yet, so the line stays.
+--                               None of them enters a payout until Finance has decided about it (bookingPaidTwice in payouts.ts).
+--   second_payment_unresolved   the booking holds the traveller's money by another payment, and this one took this much as well. It
+--                               is gone: by a refund recorded here, by hand, or by a lost dispute. That alone settles nothing. The
+--                               other payment stays out of payouts until Finance has decided. Nothing here can record that
+--                               decision yet, so the line stays.
 --   refund_not_sent             a refund recorded over an hour ago that no worker has sent
 --   refund_outcome_unknown      a refund recorded over an hour ago that was sent, and no answer was recorded. It may have left.
 --   refund_no_final_report      a refund the provider took, and nothing heard for over 7 days
@@ -199,10 +199,9 @@ SELECT 'payment', 'booking_paid_twice', b.id::text, string_agg(p.intent_ref, ','
  WHERE p.state IN ('succeeded', 'partially_refunded', 'disputed') AND p.amount_captured_minor > p.amount_refunded_minor AND NOT (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired'))
  GROUP BY b.id, p.currency HAVING count(*) > 1
 UNION ALL
-SELECT 'payment', 'second_payment_unresolved', o.id::text, o.intent_ref, o.currency, (o.amount_captured_minor - r.minor)::bigint, o.updated_at
-  FROM public.rent_buddy_booking_payments o JOIN public.rent_buddy_bookings b ON b.id = o.booking_id CROSS JOIN LATERAL (
-    SELECT coalesce(sum(coalesce(f.amount_minor, o.amount_captured_minor)), 0) AS minor FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = o.id AND f.state = 'succeeded') r
- WHERE o.amount_captured_minor > r.minor AND NOT (o.state IN ('succeeded', 'partially_refunded', 'disputed') AND o.amount_captured_minor > o.amount_refunded_minor)
+SELECT 'payment', 'second_payment_unresolved', o.id::text, o.intent_ref, o.currency, o.amount_captured_minor::bigint, o.updated_at
+  FROM public.rent_buddy_booking_payments o JOIN public.rent_buddy_bookings b ON b.id = o.booking_id
+ WHERE o.amount_captured_minor > 0 AND NOT (o.state IN ('succeeded', 'partially_refunded', 'disputed') AND o.amount_captured_minor > o.amount_refunded_minor)
    AND NOT (b.status::text LIKE 'cancelled%' OR b.status::text IN ('declined', 'expired'))
    AND EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id = o.booking_id AND p.id <> o.id
      AND p.state IN ('succeeded', 'partially_refunded', 'disputed') AND p.amount_captured_minor > p.amount_refunded_minor)

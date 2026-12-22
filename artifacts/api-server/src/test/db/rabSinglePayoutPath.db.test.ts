@@ -1296,7 +1296,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
   }
   const paidOut = async (b: Earned) => (await atStripe(b.recipient)).map((x) => [x["amount"], x["status"]]);
 
-  it("a booking paid twice: neither payment is paid out until one went back by a recorded refund, and the Buddy is paid for it once", async () => {
+  it("a booking paid twice: neither payment is paid out until one went back and Finance decided it, and the Buddy is paid for it once", async () => {
     const b = await earned("paid_twice"), other = await booked(b), late = await stillOpen(b);
     await late.goesThrough();
     assert.deepEqual(await planning(2, b.payment, late.id, other.payment), ["booking_paid_twice", "booking_paid_twice", null]);
@@ -1305,12 +1305,80 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     const back = await requestBookingRefund(deps, { bookingId: b.booking, paymentId: late.id, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400 });
     assert.ok(back.httpStatus < 300, JSON.stringify(back.body));
     await deliver();
-    assert.deepEqual([await planning(1, b.payment, late.id), await named(b.booking), await named(late.id)], [[null, null], [], []]);
+    assert.deepEqual([await planning(1, b.payment, late.id), await named(b.booking), await named(late.id), await heldBy(b)], [["booking_paid_twice", null], [], ["second_payment_unresolved"], null], "the refund alone settles nothing");
+    // The decision has no table yet: this is what Finance would have written.
+    const before = deps;
+    deps = { ...before, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: late.id, outcome: "returned", replacesId: null, lost: [] }] : [] }) } };
+    assert.deepEqual(await planning(1, b.payment, late.id), [null, null]);
     const once = (await heldBy(b))!;
     assert.deepEqual([(await row(once))["amount"], (await send(once))["result"]], [NET, "requested"]);
+    deps = before;
     for (const p of [others, once]) sim.control.payPayout((await row(p))["payout_ref"]);
     await deliver();
     assert.deepEqual([await paidOut(b), (await books({ ...b, payout: once })).payable], [[[NET, "paid"], [NET, "paid"]], 0], "two bookings, two payouts, and nothing is left");
+  });
+
+  /** The payer disputes the payment. `closes`: Stripe closes the dispute, and says so. */
+  async function disputed(payment: string): Promise<{ dispute: string; closes: (status: "lost" | "won", after: number) => Promise<void> }> {
+    const dispute = sim.control.openDispute(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [payment]));
+    const deliveries = sim.control.deliveries(), opened = deliveries.map((d) => JSON.parse(d.rawBody) as Json).find((e) => e["type"] === "charge.dispute.created")!;
+    for (const d of deliveries) assert.equal((await hear(d)).httpStatus, 200);
+    return { dispute, closes: async (status, after) => {
+      sim.control.changeDispute(dispute, { status });
+      const event = { ...opened, id: `evt_${dispute}_${status}`, type: "charge.dispute.closed", created: opened["created"] + after, data: { object: { ...opened["data"].object, status } } };
+      assert.equal((await hear(sim.control.sign(JSON.stringify(event), "connect"))).httpStatus, 200);
+    } };
+  }
+  /** Finance approved `second` in the place of a payment that was lost in this dispute. The decision has no table yet: this is what would be written, with the dispute as the database has it. */
+  async function approve(b: Earned, second: string, dispute: string): Promise<void> {
+    const read = await deps.store.readDisputeEvidence(b.payment); assert.ok(read.ok);
+    const lost = Object.entries(read.value).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : []));
+    assert.deepEqual(lost.map((l) => [l.disputeRef, l.amountMinor]), [[dispute, 4400]]);
+    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: second, outcome: "replacement", replacesId: b.payment, lost }] : [] }) } };
+  }
+
+  it("a payment lost in a dispute and paid again: the second one is paid out once Finance approved it in its place, and the case is Finance's again when the dispute turns", async () => {
+    const b = await earned("lost_and_paid_again"), late = await stillOpen(b), before = deps;
+    const { dispute, closes } = await disputed(b.payment);
+    await closes("lost", 1);
+    await late.goesThrough();
+    const records = () => w.all<Json>("SELECT id, state, amount_captured_minor::int AS took, amount_refunded_minor::int AS back FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no", [b.booking]);
+    const BOTH = [{ id: b.payment, state: "reversed", took: 4400, back: 0 }, { id: late.id, state: "succeeded", took: 4400, back: 0 }];
+    assert.deepEqual([await planning(2, late.id), await records(), await named(b.payment)], [["booking_paid_twice"], BOTH, ["second_payment_unresolved"]], "the lost dispute alone settles nothing");
+    try {
+      await approve(b, late.id, dispute);
+      assert.deepEqual(await planning(2, late.id), [null]);
+      const payout = await w.one<string>("SELECT payout_id FROM public.rent_buddy_booking_payments WHERE id=$1", [late.id]);
+      assert.deepEqual([(await row(payout))["amount"], await heldBy(b), await records()], [NET, null, BOTH], "the Buddy is paid once, and both payments are as they were");
+      // Stripe says something else now. The payout that was planned does not leave, and nothing goes back by itself.
+      await closes("won", 2);
+      assert.deepEqual([(await send(payout))["result"], await planning(1, late.id), await records()], ["booking_paid_twice", ["booking_paid_twice"], BOTH]);
+      const settled = await settleDispute(deps, supabaseDisputeFinance(bridge.client), { paymentId: b.payment, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 });
+      assert.deepEqual([settled.httpStatus, settled.body["outcome"]], [200, "won"], JSON.stringify(settled.body));
+      assert.deepEqual([await planning(1, b.payment, late.id), (await records()).map((r) => [r["state"], r["back"]]), await named(b.booking), await paidOut(b)],
+        [["booking_paid_twice", "booking_paid_twice"], [["succeeded", 0], ["succeeded", 0]], ["booking_paid_twice"], []], "both have money now: Finance decides again");
+    } finally { deps = before; }
+  });
+
+  it("the first payment was paid out before it was lost, and the second one is approved in its place: the loss comes off, so the Buddy is paid for the booking once", async () => {
+    const b = await earned("paid_out_then_lost"), late = await stillOpen(b), before = deps, payout = await plan(b);
+    assert.equal((await send(payout))["result"], "requested");
+    sim.control.payPayout((await row(payout))["payout_ref"]);
+    await deliver();
+    const { dispute, closes } = await disputed(b.payment);
+    await closes("lost", 1);
+    await late.goesThrough();
+    try {
+      await approve(b, late.id, dispute);
+      assert.deepEqual([await planning(1, late.id), await paidOut(b), (await books({ ...b, payout })).payable], [[null], [[NET, "paid"]], 0], "what the second payment earned makes the loss good, and nothing is left to pay");
+      const other = await booked(b);
+      assert.deepEqual(await planning(1, late.id, other.payment), [null, null]);
+      const next = (await heldBy(other))!;
+      assert.deepEqual([(await row(next))["amount"], (await send(next))["result"]], [NET, "requested"], "the Buddy's next booking is paid in full");
+      sim.control.payPayout((await row(next))["payout_ref"]);
+      await deliver();
+      assert.deepEqual([await paidOut(b), (await books({ ...b, payout: next })).payable], [[[NET, "paid"], [NET, "paid"]], 0], "two bookings, two payouts");
+    } finally { deps = before; }
   });
 
   it("a payment that goes through late after the plan: nothing of its booking leaves, and one given back by hand is still for Finance to decide", async () => {

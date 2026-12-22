@@ -20,6 +20,8 @@
  *
  * Run: node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts
  */
+import { settledEvidence } from "../services/payments/bookingPayments/disputeEvidence.js";
+import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
@@ -1755,6 +1757,12 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     w.store.refunds.set("back", { id: "back", bookingPaymentId: "late", provider: "fake", idempotencyKey: "rab-refund:late:full", refundRef: "re_late", state: "succeeded", reason: "support_decision", amountMinor: null, currency: "USD",
       refundPlatformFee: true, requestedByRole: "admin", requestedByPartyId: null, lastSnapshot: null, createdAt: at, updatedAt: at, ...over });
   }
+  /** A dispute of the other payment was lost, about this much, and Portava gave its fee back. `later`: what a later report says that does not fit. */
+  function lostAgain(amountMinor: number, later: "won" | null = null): void {
+    const facts = { amountMinor, currency: "USD", updatedAt: w.clock.now.toISOString() };
+    paidAgain({ state: "reversed", platformFeeRefundedMinor: charge().platformFeeCollectedMinor });
+    w.store.disputeEvidence.set("late", { dp_late: { accepted: { state: "lost", ...facts }, reconcile: later && { state: later, ...facts, reason: "outcome_changed" } } });
+  }
   const BOTH = (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "booking_paid_twice" }];
   const planAugust = async () => { const { body } = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08"); return { planned: rows(body["report"]).map((l) => [l.result, l.amountMinor, l.paymentCount]), waits: body["ineligible"] as unknown }; };
 
@@ -1777,11 +1785,160 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     });
   }
 
-  it("a booking is paid once: when the other payment went back in full by a refund recorded here, the Buddy is paid for the booking", async () => {
+  /** What Finance decided about the second payments of the booking, each time with the lost disputes as they stand now. */
+  const decided = (...list: Array<[paymentId: string, outcome: "returned" | "replacement", replacesId?: string]>) => {
+    const value = list.map(([paymentId, outcome, replacesId], n): DuplicateDecision => ({
+      id: `d${n}`, paymentId, outcome, replacesId: replacesId ?? null,
+      lost: Object.entries(w.store.disputeEvidence.get(replacesId ?? paymentId) ?? {}).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : [])),
+    }));
+    w.deps = { ...w.deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id !== BOOKING ? [] : value }) } };
+  };
+
+  for (const [how, happen] of [
+    ["by a refund recorded here", () => { paidAgain(allBack()); itsRefund(); }], ["by hand", () => paidAgain(allBack())], ["by a lost dispute", () => lostAgain(4400)],
+    ["by a refund of a part and a lost dispute about the rest", () => { lostAgain(3300); w.store.payments.set("late", { ...w.store.payments.get("late")!, amountRefundedMinor: 1100 }); itsRefund({ amountMinor: 1100 }); }],
+  ] as const) {
+    it(`a booking is paid once: the other payment went back in full ${how}. That settles nothing, and Finance's decision does`, async () => {
+      const first = await finalisedPayment(), waits = async () => ((await planAugust()).waits as Array<{ paymentId: string; reason: string }>).filter((x) => x.paymentId === first).map((x) => x.reason);
+      happen();
+      assert.deepEqual(await waits(), ["booking_paid_twice"]);
+      for (const about of [[first, "returned"], ["late", "replacement", first], ["another", "returned"]] as const) {
+        decided([...about] as [string, "returned" | "replacement", string?]);
+        assert.deepEqual(await waits(), ["booking_paid_twice"], `a decision about something else: ${about.join()}`);
+      }
+      decided(["late", "returned"]);
+      assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+      assert.deepEqual([w.store.payments.get(first)!.payoutId !== null, w.store.payments.get("late")!.payoutId], [true, null]);
+    });
+  }
+
+  it("a booking is paid once: Finance decided that the second payment takes the place of the first, and the Buddy is paid by the second", async () => {
     const first = await finalisedPayment();
-    paidAgain(allBack()); itsRefund();
+    paidAgain();
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() }); itsRefund({ bookingPaymentId: first, idempotencyKey: `rab-refund:${first}:full` });
+    for (const about of [null, "another"]) {
+      if (about) decided(["late", "replacement", about]);
+      assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: "late", reason: "booking_paid_twice" }] }, about ? "approved in the place of another payment" : "nothing was decided");
+    }
+    decided(["late", "replacement", first]);
     assert.deepEqual(await planAugust(), { planned: [["planned", 3600, 1]], waits: [] });
-    assert.deepEqual([w.store.payments.get(first)!.payoutId !== null, w.store.payments.get("late")!.payoutId], [true, null]);
+    assert.deepEqual([w.store.payments.get(first)!.payoutId, w.store.payments.get("late")!.payoutId !== null], [null, true]);
+  });
+
+  it("a decision holds only while the money is gone: not before all of it is back, and not after a refund failed at the bank", async () => {
+    const first = await finalisedPayment(), wait = [{ paymentId: first, reason: "booking_paid_twice" }];
+    for (const [what, happen] of [
+      ["nothing went back", () => paidAgain()], ["a part went back", () => { paidAgain({ state: "partially_refunded", amountRefundedMinor: 4399 }); itsRefund({ amountMinor: 4399 }); }],
+      ["the refund failed, and the provider's total says so", () => { paidAgain(); itsRefund({ state: "failed" }); }], ["the refund failed, and the provider still counts it", () => { paidAgain(allBack()); itsRefund({ state: "failed" }); }],
+      ["a dispute was lost, about a part of it", () => lostAgain(4399)], ["a later report contradicts the lost dispute", () => lostAgain(4400, "won")], ["it is reversed, and nothing says how much was lost", () => paidAgain({ state: "reversed" })],
+      ["another refund of it is on its way", () => { paidAgain(allBack()); itsRefund({ state: "pending" }); }],
+    ] as const) {
+      happen(); decided(["late", "returned"]);
+      const got = await planAugust();
+      assert.deepEqual([got.planned, (got.waits as typeof wait).filter((x) => x.paymentId === first)], [[], wait], what);
+      w.store.payments.delete("late"); w.store.refunds.delete("back"); w.store.disputeEvidence.delete("late");
+    }
+  });
+
+  /** The first payment was lost in a dispute, and the second one is there. Returns the first one's id. */
+  async function firstLost(amountMinor = 4400): Promise<string> {
+    const first = await finalisedPayment(), of = w.store.payments.get(first)!;
+    paidAgain();
+    w.store.payments.set(first, { ...of, state: "reversed", platformFeeRefundedMinor: of.platformFeeCollectedMinor });
+    w.store.disputeEvidence.set(first, { dp_first: { accepted: { state: "lost", amountMinor, currency: "USD", updatedAt: w.clock.now.toISOString() }, reconcile: null } });
+    return first;
+  }
+  const secondWaits = async () => ((await planAugust()).waits as Array<{ paymentId: string; reason: string }>).find((x) => x.paymentId === "late")?.reason ?? null;
+
+  it("the first payment was lost in a dispute: the second one waits until Finance approves it as the replacement of that payment, and both stay on record", async () => {
+    const first = await firstLost(), before = structuredClone([w.store.payments.get(first), w.store.disputeEvidence.get(first)]);
+    for (const [what, ...list] of [
+      ["nothing was decided"], ["it takes the place of another payment", ["late", "replacement", "another"]], ["another payment takes the place of the first", ["another", "replacement", first]],
+      ["the first takes the place of itself", [first, "replacement", first]], ["the first takes the place of the second", [first, "replacement", "late"]],
+    ] as ReadonlyArray<[string, ...Parameters<typeof decided>]>) {
+      decided(...list);
+      assert.deepEqual([(await planAugust()).planned, await secondWaits()], [[], "booking_paid_twice"], what);
+    }
+    decided(["late", "replacement", first]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]], "the Buddy is paid once");
+    assert.ok(w.store.payments.get("late")!.payoutId, "by the second payment");
+    assert.deepEqual([[w.store.payments.get(first), w.store.disputeEvidence.get(first)], w.store.payments.get("late")!.amountCapturedMinor, w.store.refunds.size], [before, 4400, 0], "nothing was changed or refunded");
+  });
+
+  for (const [what, turn] of [
+    ["a later report says that it was won", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!; w.store.disputeEvidence.set(first, { dp_first: { ...e, reconcile: { ...e.accepted!, state: "won", reason: "outcome_changed" } } }); }],
+    ["Finance recorded that it was won", (first: string) => { won(first); }],
+    ["it was won, and then the money was refunded", (first: string) => { won(first); w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() }); }],
+    ["it was won, and lost again later", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!; w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, updatedAt: new Date(Date.parse(e.updatedAt) + 60_000).toISOString() }, reconcile: null } }); }],
+    ["the bank changed the amount", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!; w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, amountMinor: 4399 }, reconcile: null } }); }],
+    ["another dispute of the payment is unclear", (first: string) => { const e = w.store.disputeEvidence.get(first)!; w.store.disputeEvidence.set(first, { ...e, dp_other: { accepted: null, reconcile: { ...e["dp_first"]!.accepted!, reason: "exceeds_charge" } } }); }],
+  ] as const) {
+    it(`Finance approved a replacement for a payment lost in a dispute, and then ${what}: the case is Finance's again, also when the payout was planned`, async () => {
+      const first = await firstLost();
+      decided(["late", "replacement", first]);
+      await planAugust();
+      const payoutId = w.store.payments.get("late")!.payoutId!, paidOut = w.fake.control.balances().paidOut;
+      assert.ok(payoutId);
+      turn(first);
+      assert.deepEqual([await runOnce(payoutId), w.fake.control.balances().paidOut], [{ payoutId, result: "booking_paid_twice" }, paidOut]);
+      const got = await planAugust();
+      assert.deepEqual([got.planned, await secondWaits(), w.store.payments.get(first)!.payoutId], [[], "booking_paid_twice", null], "neither payment is paid out");
+    });
+  }
+  function won(first: string): void {
+    const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!;
+    w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, state: "won" }, reconcile: null } });
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, state: "succeeded", platformFeeRefundedMinor: 0 });
+  }
+
+  it("the case that came back to Finance is settled by a new decision about what is so now, and by nothing else", async () => {
+    const first = await firstLost();
+    decided(["late", "replacement", first]);
+    won(first); w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() });
+    assert.equal(await secondWaits(), "booking_paid_twice", "the money is gone again, and the old decision was about the dispute");
+    decided(["late", "replacement", first]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("a report contradicted the loss, and Finance confirmed with Stripe that it was lost all the same: nothing was reversed, so the approval counts again", async () => {
+    const first = await firstLost(), was = w.store.disputeEvidence.get(first)!, { accepted } = was["dp_first"]!, at = new Date(Date.parse(accepted!.updatedAt) + 60_000).toISOString();
+    decided(["late", "replacement", first]);
+    w.store.disputeEvidence.set(first, { dp_first: { accepted, reconcile: { ...accepted!, state: "won", updatedAt: at, reason: "outcome_changed" } } });
+    assert.equal(await secondWaits(), "booking_paid_twice");
+    w.store.disputeEvidence.set(first, settledEvidence(w.store.disputeEvidence.get(first)!, "dp_first", { ...accepted!, updatedAt: at }));
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("a decision about a refund says nothing about a dispute that was lost later, and one dispute does not count twice", async () => {
+    const first = await firstLost(2200), of = w.store.payments.get(first)!, lost = { disputeRef: "dp_first", amountMinor: 2200, updatedAt: w.clock.now.toISOString() };
+    const by = (list: DuplicateDecision["lost"]) => { w.deps = { ...w.deps, duplicates: { forBooking: async () => ({ ok: true, value: [{ id: "d", paymentId: "late", outcome: "replacement", replacesId: first, lost: list }] }) } }; };
+    by([lost, lost]);
+    assert.equal(await secondWaits(), "booking_paid_twice", "half of the money, named twice");
+    w.store.payments.set(first, { ...of, amountRefundedMinor: 2200 });
+    by([]);
+    assert.equal(await secondWaits(), "booking_paid_twice", "the decision does not name the dispute");
+    by([lost]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("the second payment was paid out before the dispute turned: the first one is not paid out beside it", async () => {
+    const first = await firstLost();
+    decided(["late", "replacement", first]);
+    await planAugust();
+    const payoutId = w.store.payments.get("late")!.payoutId!;
+    assert.equal(((await runOnce(payoutId)) as { result: string }).result, "requested");
+    won(first);
+    const got = await planAugust();
+    assert.deepEqual([got.planned, (got.waits as Array<{ paymentId: string }>).filter((x) => x.paymentId === first)], [[], [{ paymentId: first, reason: "booking_paid_twice" }]]);
+  });
+
+  it("three payments: each of the two that went back needs its own decision", async () => {
+    const first = await finalisedPayment();
+    paidAgain(allBack()); w.store.payments.set("later", { ...w.store.payments.get("late")!, id: "later", idempotencyKey: "later", intentRef: "pi_later", attemptNo: 3 });
+    decided(["late", "returned"]);
+    assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: first, reason: "booking_paid_twice" }] });
+    decided(["late", "returned"], ["later", "returned"]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
   });
 
   it("an attempt that took no money does not keep its booking waiting, and other bookings do not wait for one that was paid twice", async () => {
@@ -1796,13 +1953,18 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   });
 
   it("a booking whose other payments cannot be read is not planned", async () => {
-    for (const read of ["listPaymentsForBooking", "listRefundsForPayment"] as const) {
-      const first = charge() ? charge().id : await finalisedPayment();
-      paidAgain(allBack()); itsRefund();
+    const first = await finalisedPayment(), before = w.deps;
+    paidAgain(allBack()); itsRefund();
+    w.deps = { ...before, duplicates: { forBooking: async () => ({ ok: false, detail: "scripted" }) } };
+    assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: first, reason: "booking_unreadable" }] }, "Finance's decisions");
+    w.deps = before; decided(["late", "returned"]);
+    for (const read of ["listPaymentsForBooking", "listRefundsForPayment", "readDisputeEvidence"] as const) {
+      if (read === "readDisputeEvidence") { w.store.refunds.delete("back"); lostAgain(4400); decided(["late", "returned"]); }
       const { store } = w.deps, deps = w.deps;
       // The refunds of the payment itself can be read, and those of the other one cannot.
-      w.deps = { ...deps, store: { ...store, [read]: async (id: string) => (read === "listPaymentsForBooking" || id === "late" ? { ok: false, detail: "scripted" } : store.listRefundsForPayment(id)) } };
-      assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: first, reason: "booking_unreadable" }] }, read);
+      w.deps = { ...deps, store: { ...store, [read]: async (id: string) => (read === "listPaymentsForBooking" || id === "late" ? { ok: false, detail: "scripted" } : store[read](id)) } };
+      const got = await planAugust();
+      assert.deepEqual([got.planned, (got.waits as Array<{ paymentId: string }>).filter((x) => x.paymentId === first)], [[], [{ paymentId: first, reason: "booking_unreadable" }]], read);
       w.deps = deps;
     }
   });
