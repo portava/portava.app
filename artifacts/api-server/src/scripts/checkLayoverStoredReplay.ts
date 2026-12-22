@@ -612,7 +612,11 @@ const engines: Engine[] = await inPairs(asked, async ({ role, root }, i) => {
   if (d.replayKind !== "native" && d.replayKind !== "adapter") finish(2, `engine ${pairOf(d.engineVersion, d.feasibilityVersion)} cannot replay stored rows: it has no stored replay and no ledger to compare with`);
   const source = (await engineSource(sourcesOnDisk(root)))?.digest ?? null;
   const e = { role, root, engineVersion: d.engineVersion as string, feasibilityVersion: d.feasibilityVersion as string, replayKind: d.replayKind as Engine["replayKind"], source };
-  return { ...e, treatment: root === THIS_TREE ? "this_tree" as const : treatmentOf({ ...e, replay: e.replayKind }) };
+  // A review of an older adapter cannot certify a subsequent implementation.
+  const adapterSha256 = e.replayKind === "adapter"
+    ? sha256(readFileSync(path.join(THIS_TREE, "src/services/layover/replay/layoverLegacyReplayAdapter.ts"), "utf8"))
+    : undefined;
+  return { ...e, treatment: root === THIS_TREE ? "this_tree" as const : treatmentOf({ ...e, replay: e.replayKind, ...(adapterSha256 ? { adapterSha256 } : {}) }) };
 });
 // The order of the options is not evidence: historical engines are taken in version order, and two that answer for
 // the same rows are refused, because choosing between them would be choosing the result.

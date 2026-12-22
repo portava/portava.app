@@ -1319,8 +1319,17 @@ export const replayStoredComputations = (rows: any[]) => {
     it("counts a listed native source and a reviewed adapter, and nothing else", () => {
       const native = HISTORICAL_ENGINES.find((e) => e.replay === "native")!, adapted = HISTORICAL_ENGINES.find((e) => e.replay === "adapter")!;
       assert.equal(treatmentOf(native), "native");
-      assert.equal(treatmentOf(adapted), "adapter_unreviewed");
-      assert.equal(treatmentOf(adapted, [{ ...adapted, independentReview: { reviewer: "someone else", evidence: "a record" } }]), "verified_adapter");
+      const reviewed = HISTORICAL_ENGINES.filter(e => e.replay === "adapter" && e.independentReview);
+      assert.equal(reviewed.length, 11);
+      const adapterSha256 = sha256(readFileSync(path.join(API_DIR, "src/services/layover/replay/layoverLegacyReplayAdapter.ts"), "utf8"));
+      for (const entry of reviewed) {
+        assert.equal(treatmentOf({ ...entry, adapterSha256 }), "verified_adapter");
+        assert.equal(treatmentOf(entry), "adapter_unreviewed");
+        assert.equal(treatmentOf({ ...entry, adapterSha256: "0".repeat(64) }), "adapter_unreviewed");
+        const evidence = readFileSync(path.resolve(API_DIR, "../..", entry.independentReview!.evidence), "utf8");
+        assert.ok(evidence.split("\n").some(line => line.includes(entry.commit) && line.includes(entry.source)));
+      }
+      assert.equal(treatmentOf({ ...adapted, adapterSha256 }, [{ ...adapted, independentReview: null }]), "adapter_unreviewed");
       assert.equal(treatmentOf({ ...native, source: null }), "unverified_source");
       assert.equal(treatmentOf({ ...native, replay: "adapter" }), "unverified_source", "a tree that lost its native replay");
       assert.equal(treatmentOf({ ...native, feasibilityVersion: V1[1] }), "unverified_source");
