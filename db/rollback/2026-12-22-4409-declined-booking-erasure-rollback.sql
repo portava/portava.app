@@ -119,5 +119,9 @@ DROP FUNCTION public.memory_copy_people(text,jsonb);
 
 DO $$ BEGIN
   IF public.account_deletion_checks_ready() IS DISTINCT FROM true THEN RAISE EXCEPTION 'the checks of 4403 are not in place'; END IF;
+  -- With its receipt left behind, the migration runner would never bring it back.
+  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+    DELETE FROM public.schema_migration_ledger WHERE filename='4409_declined_booking_erasure.sql';
+  END IF;
 END $$;
 COMMIT;
