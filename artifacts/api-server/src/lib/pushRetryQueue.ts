@@ -1560,9 +1560,14 @@ export class PushRetryQueue {
     if (rival && rival.early !== "true") { await drop(OTHER_DISPATCH_HAS_IT); return; }
     // A dispatch can record delivery and remove its claim while we read.
     if (await this.noticeOutcome(noticeId, item.id, item.user_id) !== null) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    // N14: an alert its recipient dismissed, or that no longer holds, ends as that, not as "too old" with an alarm.
+    const tooOld = async (): Promise<void> => {
+      const why = await h.deliberateStop();
+      if (why.stop) await h.end("failed", item.attempt_count, why.stop); else await h.tooOld();
+    };
     if (expired) {
       if (!rival) throw new RetryCheckUnreadable("push retry: the expired claim is no longer visible");
-      if (rival.id === item.id) { await h.tooOld(); return; }
+      if (rival.id === item.id) { await tooOld(); return; }
     }
     if (rival) {
       // Independent tests of 2026-12-22, N3: claims that give way used to be kept, every one of them, and a long fault
@@ -1575,7 +1580,7 @@ export class PushRetryQueue {
       if (!waiting.error && Array.isArray(waiting.data) && waiting.data.length > 0) { await drop(SPARE_CLAIM); return; }
       await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM, { payload: { ...(item.payload as Record<string, unknown>), waited: true } }); return;
     }
-    if (!useful(nowMs)) { await h.tooOld(); return; }
+    if (!useful(nowMs)) { await tooOld(); return; }
     const checked = await h.deliberateStop();
     if (checked.stop) { await h.end("failed", item.attempt_count, checked.stop); return; }
     if (this.stopping()) { await h.putBack(0, 0, EARLY_CLAIM); return; }
@@ -1597,9 +1602,41 @@ export class PushRetryQueue {
    * wins (accepted, reported, decided, other). Throws RetryCheckUnreadable when it cannot be read.
    * Interim attempts can fill a whole page: the entire history is read before the answer is null.
    */
-  /** Whether the push of this notice has a recorded outcome, apart from the given queue row. Unreadable throws. */
-  async hasOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<boolean> {
+  /**
+   * Whether somebody else answers for the push of this notice: it has a recorded outcome, or another live row of the
+   * queue (queued or in processing) besides `exceptRowId`. `early: false` leaves other EARLY claims out: those only
+   * wait, and a worker that holds one must not give way to them here (R3). Unreadable throws.
+   */
+  async answeredElsewhere(noticeId: string, exceptRowId: string, userId: string, early = true): Promise<boolean> {
+    let rows = this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
+      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`);
+    if (!early) rows = rows.or("payload->>early.is.null,payload->>early.neq.true");
+    const other = await rows.limit(1);
+    if (other.error || !Array.isArray(other.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
+    if (other.data.length > 0) return true;
     return await this.noticeOutcome(noticeId, exceptRowId, userId) !== null;
+  }
+
+  /**
+   * The one rule for a dispatch that did not send (review of 010a4601c: N8, N10, N11): it ends its claim only if
+   * somebody else answers for the push. Otherwise the claim stays, and a worker looks at it. Unreadable: it stays.
+   */
+  async endUnsentDispatch(mine: StartedDispatch, noticeId: string, userId: string): Promise<boolean> {
+    let elsewhere = false;
+    try { elsewhere = await this.answeredElsewhere(noticeId, mine.id, userId); } catch { /* kept */ }
+    if (!elsewhere) { logger.warn({ id: mine.id, notificationId: noticeId }, "push retry: a dispatch that sent nothing keeps its claim: the notice has no push outcome and no other claim"); return false; }
+    await this.endFirstDispatch(mine);
+    return true;
+  }
+
+  /**
+   * A dispatch found its claim no longer its own ("lost"). True: a worker has the row, or somebody else answers for
+   * the push. False: the row is gone and nobody does, so the dispatch must not assume that a worker sends. Unreadable throws.
+   */
+  async lostClaimIsHeld(mine: StartedDispatch, noticeId: string, userId: string): Promise<boolean> {
+    const row = await this.db.from("push_retry_queue").select("id").eq("id", mine.id).in("status", ["queued", "processing"]).limit(1);
+    if (row.error || !Array.isArray(row.data)) throw new RetryCheckUnreadable("push retry: a lost claim is unreadable");
+    return row.data.length > 0 || await this.answeredElsewhere(noticeId, mine.id, userId);
   }
 
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {

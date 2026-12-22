@@ -45,11 +45,8 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
         await router.recordPushRefused(notice, !allowed ? "refused at dispatch: the recipient may no longer get it" : "refused at dispatch: blocked by the privacy guard");
         return false;
       }
-      // Review of 40bc4882e, N8: a worker that carries out a stalled dispatch under that dispatch's claim can be refused
-      // because the dispatch woke up and started the handoff itself, and then left the push to this worker. Ending the
-      // claim here lost the alert. Thrown instead: the claim stays, and the next look sends, or drops it for an outcome,
-      // a started claim, a deliberate stop or its age.
-      if (!claimed && claimIn) throw new Error("The start was refused under a claim a worker holds; the claim is looked at again");
+      // Refused: somebody else started it, or the notice is dismissed, expired or already attempted. Whether this
+      // dispatch's claim may end is the router's rule (route(): only with a push outcome or another live claim; N8).
       if (!claimed) return false;
       started = true;
       notice.title = safe.title;
@@ -119,7 +116,8 @@ export async function carryOutDispatch(db: SupabaseClient, notice: NotificationR
   if (handed?.started_at && nowMs - Date.parse(handed.started_at) < HANDOFF_LIVE_MS) throw new Error("The handoff of an early claim was started moments ago; its dispatch may be running");
   // N4, rest: with no handoff row the two-minute check above has nothing to read. A dispatch that finished and removed
   // its handoff since the worker's look has recorded its outcome: read it once more, as late as possible.
-  if (!handed && await new PushRetryQueue(db).hasOutcome(notice.id, claim.id, notice.userId)) { await new PushRetryQueue(db).endFirstDispatch(claim); return; }
+  // Also a dispatch that ended in a queued retry: its row is live and not an early claim.
+  if (!handed && await new PushRetryQueue(db).answeredElsewhere(notice.id, claim.id, notice.userId, false)) { await new PushRetryQueue(db).endFirstDispatch(claim); return; }
   await new NotificationRouter(db).resumePush(notice, claim, handed ? context : null);
   if (handed) {
     const { error } = await db.from("notification_dispatch_pending").delete().eq("notification_id", notice.id).not("started_at", "is", null);

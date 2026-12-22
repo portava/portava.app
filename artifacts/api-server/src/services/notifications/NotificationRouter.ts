@@ -103,7 +103,10 @@ export class NotificationRouter {
     // The claim comes first (review of 2026-12-19): a safety notice that will be pushed holds a claimed row of the retry queue before anything is read. See PushRetryQueue.startEarlyClaim.
     const given = claimIn ?? takePushClaim(notification);
     const claim: PushClaim = { started: given ?? await this.claimFirst(notification), settled: false };
-    try { await this.routeUnderClaim(notification, beforeDispatch, claim, pushOnly); }
+    // Whether the start check said no: nothing was sent, and nothing may have been recorded.
+    let unsent = false;
+    const before = beforeDispatch && (async (): Promise<boolean> => { const go = await beforeDispatch(); unsent = !go; return go; });
+    try { await this.routeUnderClaim(notification, before, claim, pushOnly); }
     catch (err) {
       // Independent tests of 2026-12-22, N3: a dispatch that could not start used to leave its claim behind at every
       // recovery pass, twelve a minute for each waiting alert. The notice still waits in the handoff table, and ONE claim
@@ -112,7 +115,13 @@ export class NotificationRouter {
       throw err;
     }
     // Reached only when nothing threw: the push was decided against, or its outcome is recorded. A claim turned into the retry, or lost to a worker, is `settled` and stays.
-    if (claim.started && !claim.settled) await new PushRetryQueue(this.db).endFirstDispatch(claim.started);
+    if (!claim.started || claim.settled) return;
+    // Review of 010a4601c (N8, N10, N11): a dispatch that did not send ends its claim only if the notice has a recorded
+    // push outcome or another live claim. Three orders ended it with neither, and the alert was lost without a trace:
+    // a worker refused at the start because the stalled dispatch woke up and then left the push to that worker; a
+    // worker told to stop before its start call; and a dispatch refused by a recovery pass that held no claim and died.
+    if (unsent) await new PushRetryQueue(this.db).endUnsentDispatch(claim.started, notification.id, userId);
+    else await new PushRetryQueue(this.db).endFirstDispatch(claim.started);
   }
 
   /** Only the push of a notice whose dispatch died under an early claim (PushRetryQueue.resumeEarlyClaim). `context`: the /send handoff's, whose text check is made again. */
@@ -429,14 +438,25 @@ export class NotificationRouter {
       if (safetyPush && !deferred && claim.started) {
         // The early claim becomes the started claim. Lost: stale recovery gave it to a worker, which carries this dispatch out; this one sends nothing.
         const held = await firstDispatch.upgradeEarlyClaim(claim.started, claimFields);
-        if (held === "lost") { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push was taken over before the provider was asked; the worker that has it sends'); return; }
+        // "Lost" does not prove that a worker has it: the row may be gone (review of 010a4601c). Then, with no other claim
+        // and no outcome, this dispatch sends under a new started claim. Unreadable: as for no acknowledgement below.
+        let taken = false;
+        if (held === "lost") {
+          let heldElsewhere: boolean;
+          try { heldElsewhere = await firstDispatch.lostClaimIsHeld(claim.started, notification.id, userId); }
+          catch { claim.settled = true; throw new UnconfirmedPushRetry("A lost safety push claim could not be read"); }
+          if (heldElsewhere) { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push was taken over before the provider was asked; the worker that has it sends'); return; }
+          logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and nobody else has the push; this dispatch sends under a new claim');
+          taken = true;
+        }
         // No acknowledgement might mean stale recovery owns the row now.
         // Leave its claim intact for the worker. A send here could duplicate it.
         if (held === "unknown") {
           claim.settled = true;
           throw new UnconfirmedPushRetry("Safety push claim renewal was not confirmed");
         }
-        started = claim.started;
+        started = taken ? await firstDispatch.startFirstDispatch(claimFields) : claim.started;
+        if (taken) claim.settled = true; // the early row is gone; there is nothing of it to end
       } else if (safetyPush && !deferred) started = await firstDispatch.startFirstDispatch(claimFields);
       // A deferred push stores its retry as its own row, as before; route() then removes the early claim. A worker that finds both drops the claim.
       if (started) claim.settled = true; // from here the existing code ends it, or turns it into the retry
