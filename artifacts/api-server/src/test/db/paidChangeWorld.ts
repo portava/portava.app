@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
@@ -612,3 +612,12 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     } };
 }
 export type World = Awaited<ReturnType<typeof paidChangeWorld>>;
+
+/** Full-chain CI installs 4403, while the capture workflow starts at 4395.
+ * Only remove the dependent deletion checks in clones testing a 4395 rollback. */
+export async function prepare4395Rollback(w: World) {
+  if (await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) {
+    const file = new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url);
+    await w.db.query(readFileSync(file, "utf8"));
+  }
+}

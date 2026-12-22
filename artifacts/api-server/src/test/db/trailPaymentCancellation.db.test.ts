@@ -22,7 +22,7 @@ import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, prepare4395Rollback, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, cancellations, DOORS, heldPayment, payment, scheduleRunner, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
@@ -1521,6 +1521,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
   it("K16 4395 comes off before 4385, not while a hold is unreleased, and changes no payment either way", async () => {
     const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
     try {
+      await prepare4395Rollback(w);
       const worker = await w.worker(), functions = () => w.one<string>(FUNCTIONS), installed = await functions();
       const rows = () => w.all("SELECT * FROM public.trail_fare_instructions ORDER BY id");
       const refused = async (sql: string, why: RegExp) => {
@@ -1624,6 +1625,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
   it("K43 4395 does not come off while a withdrawal is paused or a payment waits to be settled; afterwards it does, and what it kept is read again", async () => {
     const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
     try {
+      await prepare4395Rollback(w);
       const worker = await w.worker(), rows = () => w.all("SELECT * FROM public.trail_fare_instructions ORDER BY id"), functions = () => w.one<string>(FUNCTIONS), installed = await functions();
       const check = () => w.db.query(PREFLIGHT).then(() => "ready", async (e: Error) => { await w.db.query("ROLLBACK"); return e.message; });
       const refused = async (why: RegExp) => {
