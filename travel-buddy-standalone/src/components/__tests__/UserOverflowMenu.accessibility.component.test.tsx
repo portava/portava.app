@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
@@ -225,7 +225,7 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     // Neither platform should focus the opener under the closing dialog.
     expect(focus).not.toHaveBeenCalled();
     if (os === 'android') {
-      await act(async () => { jest.advanceTimersByTime(800); });
+      await act(async () => { jest.advanceTimersByTime(1800); });
     }
     await settle();
     await settle();
@@ -289,6 +289,31 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     expect(announce.mock.calls).toEqual([[said, { queue: true }]]);
     expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]);
   });
+
+  if (os === 'android') {
+    it('waits for TalkBack window restoration before returning focus and speaking', async () => {
+      announce.mockClear();
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet('Mute');
+      const listen = jest.mocked(AppState.addEventListener).mockClear();
+      await submit('Mute');
+      const windowFocused = listen.mock.calls.find(([event]) => event === 'focus')?.[1] as () => void;
+      await later(700);
+      await act(async () => { windowFocused(); });
+      await later(1799);
+      expect(focus).not.toHaveBeenCalled();
+      await later(1);
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(focus.mock.calls[0][0].props.accessibilityLabel).toBe('More options for Mai');
+      await later(1199);
+      expect(spoken()).toEqual([]);
+      await later(1);
+      expect(spoken()).toEqual(['Mai muted']);
+      await act(async () => { windowFocused(); });
+      await later(3000);
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+  }
 
   it('announces a result that arrives after the sheet was closed without moving focus again', async () => {
     announce.mockClear();
@@ -398,7 +423,7 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     await act(async () => { shownModal().props.onShow?.(); });
     await later(900);
     expect(spoken()).toEqual([]);
-    await later(1000);
+    await later(1200);
     expect(spoken()).toEqual(['Mai muted']);
   });
 
