@@ -1,8 +1,8 @@
-import { offerApplication } from "./offerApplication.ts";
+import { offerApplication } from "./offerApplication.ts"; import { forgetFiling, readFiling, rememberFiling, type LastFiling } from "./lastFiling.ts"; import { useSession } from "../../context/SessionContext.tsx"; import { currentDiscoveryScope, viewerKeyForUser } from "../../services/discoveryViewerScope.ts";
 import { usePrivateSurfaceKey } from "../../hooks/usePrivateSurfaceKey.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { VenueChoice } from "./PublicHosting.tsx";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
 import {
@@ -51,7 +51,7 @@ export function AssistancePanel() {
 }
 function ViewerOffers() {
   const { run, busy, message } = useAction();
-  const [filed, setFiled] = useState<Pick<RecoveryCard, "token" | "party"> | null>(null);
+  const { filed, file, over } = useLastFiling();
   const [prefs, setPrefs] = useState<Record<AssistanceLane, boolean> | null>(
       null,
     ),
@@ -172,7 +172,7 @@ function ViewerOffers() {
             run={() =>
               void run(async () => {
                 setCards([]);
-                setFiled({ token: c.token, party: c.party });
+                file({ token: c.token, party: c.party });
                 return offerApplication("file", c.token, c.party);
               }, "Submitting application…")
             }
@@ -182,7 +182,7 @@ function ViewerOffers() {
       {filed && <Button
         label="Check application status"
         disabled={busy}
-        run={() => void run(() => offerApplication("status", filed.token, filed.party), "Checking application status…")}
+        run={() => void run(() => offerApplication("status", filed.token, filed.party, () => over(filed)), "Checking application status…")}
       />}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     </View>
@@ -388,4 +388,32 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     </View>
   );
+}
+
+/** The last filing of the signed-in account, kept on this device. */
+function useLastFiling() {
+  const { userId } = useSession();
+  const viewer = currentDiscoveryScope().viewer;
+  // The session can change a moment before the account id on screen does.
+  const owner = userId && (viewer === undefined || viewer === viewerKeyForUser(userId)) ? userId : null;
+  const [last, setLast] = useState<{ owner: string; filing: LastFiling } | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    let live = true;
+    void readFiling(owner).then((filing) => {
+      if (live && filing) setLast((now) => (now?.owner === owner ? now : { owner, filing }));
+    });
+    return () => { live = false; };
+  }, [owner]);
+  return {
+    filed: owner && last?.owner === owner ? last.filing : null,
+    file(filing: LastFiling) {
+      if (!owner) return;
+      setLast({ owner, filing });
+      // Started before the request leaves, so a lost reply still leaves a receipt.
+      void rememberFiling(owner, filing);
+    },
+    /** The answer stays on screen; the next visit starts without it. */
+    over(filing: LastFiling) { if (owner) void forgetFiling(owner, filing.token); },
+  };
 }

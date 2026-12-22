@@ -37,7 +37,7 @@ const mockSession: { userId: string | null } = { userId: 'viewer-a' };
 jest.mock('../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockSession.userId }) }));
 
 import { useMapEntities } from '../useMapEntities.ts';
-import { mapCache } from '../../features/map/cache/mapCache.ts';
+import { mapCache, MAP_CACHE_INDEX_KEY } from '../../features/map/cache/mapCache.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { placeObject } from '../../__fixtures__/mapEntities.ts';
 import { blockUser } from '../../services/blocks.ts';
@@ -68,10 +68,11 @@ function deferred<T>() {
 }
 const settle = () => act(async () => { for (let i = 0; i < 60; i += 1) await Promise.resolve(); });
 
+let view_: typeof VIEW = VIEW;
 const painted: string[][] = [];
 let latest: ReturnType<typeof useMapEntities>;
 function Objects() {
-  latest = useMapEntities(VIEW);
+  latest = useMapEntities(view_);
   painted.push(latest.objects.map((o) => o.id));
   return null;
 }
@@ -111,6 +112,7 @@ beforeEach(async () => {
   await act(async () => { _resetDiscoveryViewerScopeForTests(); });
   await signIn('viewer-a');
   painted.length = 0;
+  view_ = VIEW;
 });
 afterEach(() => { globalThis.fetch = realFetch; _resetTestSupabase(); });
 
@@ -270,5 +272,105 @@ describe('mounted map', () => {
     await signIn('viewer-a'); await settle();
     expect(ids(view)).toContain(HOSTED.id);
     expect(await stored(HOSTED.id)).toHaveLength(1);
+  });
+});
+
+describe('when nothing answers', () => {
+  const noAnswer = () => { fetchMapProjection.mockReset(); fetchMapProjection.mockResolvedValue({ ok: false, error: 'network' }); };
+  // Without the screen's key, so only the hook itself stands between the two.
+  async function shownUnkeyed() {
+    fetchMapProjection.mockResolvedValueOnce(answer([HOSTED]));
+    const view = await render(<Objects />); await settle();
+    expect(latest.objects.map((o) => o.id)).toEqual([HOSTED.id]);
+    noAnswer();
+    return view;
+  }
+
+  it('the same viewer keeps what the map showed (positive control)', async () => {
+    await shownUnkeyed();
+    await act(async () => { latest.refresh(); }); await settle();
+    expect(latest.objects.map((o) => o.id)).toEqual([HOSTED.id]);
+    expect(latest.error).not.toBeNull();
+  });
+
+  it('another account is not left with the previous one\'s objects', async () => {
+    const view = await shownUnkeyed();
+    await signIn('viewer-b');
+    await view.rerender(<Objects />); await settle();
+    expect(latest.objects).toEqual([]);
+    expect(latest.entities).toEqual([]);
+  });
+
+  it('a block is not undone by a refresh that failed', async () => {
+    await shownUnkeyed();
+    await act(async () => { invalidateDiscoveryCaches(); latest.refresh(); }); await settle();
+    expect(latest.objects).toEqual([]);
+  });
+});
+
+describe('an item withdrawn from one saved area', () => {
+  const AREA_B = { ...VIEW, lat: 16.1 };
+  const areaCopies = async () => (await stored(HOSTED.id)).filter((k) => k.includes(':place_intel:'));
+  async function openArea(area: typeof VIEW, reply?: unknown) {
+    view_ = area;
+    if (reply) fetchMapProjection.mockResolvedValueOnce(reply);
+    const view = await mount(); await settle(); await view.unmount(); await settle();
+  }
+  async function bothAreasSaved() {
+    await openArea(VIEW, answer([HOSTED]));
+    await openArea(AREA_B, answer([HOSTED, OTHER]));
+    expect(await areaCopies()).toHaveLength(2);
+  }
+  const offlineInB = async () => {
+    await relaunch('viewer-a'); goOffline(); view_ = AREA_B;
+    const view = await mount(); await settle();
+    return ids(view);
+  };
+
+  it.each([['nothing left', []], ['something else there', [OTHER]]])(
+    'leaves the other saved areas too (%s)', async (_name, left) => {
+      await bothAreasSaved();
+      await openArea(VIEW, answer(left as MapObject[]));
+      expect(await areaCopies()).toEqual([]);
+      expect(await offlineInB()).toEqual([OTHER.id]);
+      expect(painted.flat()).not.toContain(HOSTED.id);
+    });
+
+  it('updates the byte budget when another area loses an item', async () => {
+    await bothAreasSaved();
+    await openArea(VIEW, answer([]));
+    const [key] = (await stored(OTHER.id)).filter(k => k.includes(':place_intel:'));
+    const index = JSON.parse((await AsyncStorage.getItem(MAP_CACHE_INDEX_KEY))!);
+    const bytes = index.rows.find((r: { key: string }) => r.key === key).bytes;
+    expect(bytes).toBe((await AsyncStorage.getItem(key!))!.length);
+  });
+
+  it('keeps the age of the area it was taken out of', async () => {
+    await bothAreasSaved();
+    const [before] = (await AsyncStorage.multiGet(await stored(OTHER.id))).filter(([k]) => k.includes(':place_intel:'));
+    await openArea(VIEW, answer([]));
+    expect(JSON.parse((await AsyncStorage.getItem(before![0]))!).cachedAt).toBe(JSON.parse(before![1]!).cachedAt);
+  });
+
+  it.each([
+    ['the layer could not be read', answer([], ['gems'])],
+    ['the answer was cut short', { ok: true, data: { ...answer([]).data, nextCursor: 'more' } }],
+    ['nothing answered', { ok: false, error: 'network' }],
+  ])('removes nothing when %s (control)', async (_name, reply) => {
+    await bothAreasSaved();
+    await openArea(VIEW, reply);
+    expect(await offlineInB()).toContain(HOSTED.id);
+  });
+
+  it('does not touch another account\'s saved areas', async () => {
+    await signIn('viewer-b');
+    await openArea(AREA_B, answer([HOSTED]));
+    await signIn('viewer-a');
+    await openArea(VIEW, answer([HOSTED]));
+    await openArea(AREA_B, answer([HOSTED, OTHER]));
+    await openArea(VIEW, answer([]));
+    const left = await areaCopies();
+    expect(left).toHaveLength(1);
+    expect(left[0]).toContain('viewer-b');
   });
 });

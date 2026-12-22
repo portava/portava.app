@@ -47,7 +47,7 @@ import {
 } from '../../src/components/map/MapFilterSheet.tsx';
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
-import { TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
+import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
 import { MapCarousel } from '../../src/components/map/MapCarousel.tsx';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
@@ -1136,7 +1136,7 @@ function FullScreenMapScreenInner() {
     liveEnrichment,
     staleness,
     source: entitiesSource,
-    stage: entitiesStage,
+    stage: entitiesStage, error: entitiesError, unreadLayers, refresh: refreshEntities,
   } = useMapEntities({
     enabledLayers: mode === 'passport' ? [] : enabledLayers,
     city: mode === 'passport' ? null : title,
@@ -1189,7 +1189,7 @@ function FullScreenMapScreenInner() {
   // — gateway or rollback — has actually arrived.
   const projectedPlacesActive = placesWanted && entitiesSource === 'gateway';
   const gatewayVerdictPending =
-    placesWanted && entitiesSource !== 'gateway' && entitiesStage === 'cached_geography';
+    placesWanted && entitiesSource !== 'gateway' && entitiesStage === 'cached_geography' && !entitiesError; // a load nothing answered has no verdict to wait for
 
   // Fetch discovery places when the caller requests the "places" entity layer
   // and a destination city name is available (passed as the `title` param from
@@ -2946,7 +2946,7 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}
+      ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
 
       {/* ── §31 "N more" ────────────────────────────────────────────────────
           Objects hidden by collision. Rendered because the alternative is a
@@ -3723,3 +3723,24 @@ function mapTopControlsBottom(safeAreaTop: number): number {
  *  and the legend button 14pt below it, the travelers button 58pt below it (s.travelersBtn), avatar.s36 tall — the
  *  lowest of them. They are always rendered, so the notices always clear them. */
 const DISCOVERY_TRAVELERS_BTN_TOP = 58;
+
+/** A layer that was not read must not look like a layer with nothing in it. */
+function MapUnreadNotice({ failed, layers, onRetry, top }: {
+  failed: boolean;
+  layers: readonly ToggleableEntityType[] | undefined;
+  onRetry: () => void;
+  top: number;
+}) {
+  if (!failed && !layers?.length) return null;
+  return (
+    <View style={[s.cityBanner, { top }]} testID="map-unread-notice" accessibilityLiveRegion="polite">
+      <AlertTriangle size={12} color="#fff" />
+      <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>
+        {failed ? 'The map could not be updated.' : `Not loaded: ${layers!.map((l) => MAP_LAYER_CONFIG[l].label).join(', ')}.`}
+      </Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Try loading the map again" onPress={onRetry} hitSlop={16}>
+        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}

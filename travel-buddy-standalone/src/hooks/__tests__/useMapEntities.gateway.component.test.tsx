@@ -20,7 +20,7 @@
  * projector was reading under a name the DTO does not have), and a fixture
  * copied from the client would have hidden exactly that.
  */
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useMapEntities } from '../useMapEntities.ts';
 import type { MapObject } from '../../types/mapObjects.ts';
 import { placeObject, PLACE_ID } from '../../__fixtures__/mapEntities.ts';
@@ -55,11 +55,16 @@ jest.mock('../../services/events.ts', () => ({ listEvents: jest.fn() }));
 // NOTE: exhaustive by design — the hook uses only `listGems` from here.
 jest.mock('../../services/hiddenGems.ts', () => ({ listGems: jest.fn() }));
 
+const mockSession: { userId: string | null } = { userId: null };
+// NOTE: exhaustive by design — the hook uses only `useSession().userId`; no account unless a case signs one in.
+jest.mock('../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockSession.userId }) }));
+
 // NOTE: exhaustive by design — only `mapCache.read`/`.write`/
 // `.purgeSupersededVersions` are used, and the
 // real cache reaches for AsyncStorage on import.
 jest.mock('../../features/map/cache/mapCache.ts', () => ({
   mapCache: {
+    forgetWithdrawnItems: jest.fn(async () => {}),
     read: jest.fn(),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),
@@ -504,5 +509,89 @@ describe('§16 relevant places', () => {
     const { result } = await load(['events'], { places: true });
     expect(result.current.source).toBe('legacy');
     expect(result.current.objects.some((o) => o.kind === 'place')).toBe(false);
+  });
+});
+
+describe('a load that nothing answered is not an empty map', () => {
+  const EVENT_OBJ = placeObject({ id: 'event:e1', kind: 'event', title: 'Night market' });
+  const LAYERS: any[] = ['events', 'gems'];
+  const viewport = (props: { lat: number; layers?: any[] }) => useMapEntities({ ...CENTER, enabledLayers: props.layers ?? LAYERS, lat: props.lat });
+  const settle = () => act(async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); });
+  const goDark = (gateway: unknown) => {
+    fetchMapProjection.mockResolvedValue(gateway);
+    listEvents.mockResolvedValue({ ok: false });
+    listGems.mockRejectedValue(new Error('offline'));
+  };
+  beforeEach(() => { mockSession.userId = 'viewer-a'; });
+  afterEach(() => { mockSession.userId = null; });
+  const UNREACHABLE = { ok: false as const, error: 'network' };
+  async function shown() {
+    fetchMapProjection.mockResolvedValue(envelope([EVENT_OBJ], ['events', 'gems']));
+    const hook = await renderHook(viewport, { initialProps: { lat: CENTER.lat } });
+    await settle();
+    expect(hook.result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
+    return hook;
+  }
+
+  it.each([['unreachable', UNREACHABLE], ['switched off', DISABLED]])(
+    'keeps this viewport when the gateway is %s and every reader failed, and says so', async (_name, gateway) => {
+      const { result } = await shown();
+      goDark(gateway);
+      await act(async () => { result.current.refresh(); }); await settle();
+      expect(result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
+      expect(result.current.entities.map((e) => e.id)).toHaveLength(1);
+      expect(result.current.unreadLayers).toEqual(LAYERS);
+      expect(result.current.error).not.toBeNull();
+      expect(mapCache.write).toHaveBeenCalledTimes(1);
+      expect((mapCache as any).remove).not.toHaveBeenCalled();
+
+      // The next real answer is believed, an empty one included.
+      fetchMapProjection.mockResolvedValue(envelope([], ['events', 'gems']));
+      await act(async () => { result.current.refresh(); }); await settle();
+      expect(result.current.objects).toEqual([]);
+      expect(result.current.unreadLayers).toEqual([]);
+      expect(result.current.error).toBeNull();
+    });
+
+  it('keeps the saved copy of this viewport, still labelled as saved', async () => {
+    const staleness = { label: 'Last updated 14m ago' };
+    mapCache.read.mockResolvedValue({ objects: [EVENT_OBJ], staleness });
+    goDark(UNREACHABLE);
+    const { result } = await renderHook(viewport, { initialProps: { lat: CENTER.lat } });
+    await settle();
+    expect(result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
+    expect(result.current.staleness).toEqual(staleness);
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('does not show one viewport\'s objects for another', async () => {
+    const { result, rerender } = await shown();
+    goDark(UNREACHABLE);
+    await rerender({ lat: 48.85 }); await settle();
+    expect(result.current.objects).toEqual([]);
+    expect(result.current.entities).toEqual([]);
+    expect(result.current.unreadLayers).toEqual(LAYERS);
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it('one reader that answered is an answer (control)', async () => {
+    const { result } = await shown();
+    goDark(UNREACHABLE);
+    listEvents.mockResolvedValue({ ok: true, data: { events: [] } });
+    await act(async () => { result.current.refresh(); }); await settle();
+    expect(result.current.objects).toEqual([]);
+    expect(result.current.unreadLayers).toEqual(['gems']);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('switching every layer off clears the failure with the map', async () => {
+    const { result, rerender } = await shown();
+    goDark(UNREACHABLE);
+    await act(async () => { result.current.refresh(); }); await settle();
+    await rerender({ lat: CENTER.lat, layers: [] }); await settle();
+    expect(result.current.objects).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.unreadLayers).toEqual([]);
   });
 });

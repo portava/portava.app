@@ -61,6 +61,7 @@ jest.mock('../../services/hiddenGems.ts', () => ({ listGems: jest.fn() }));
 // AsyncStorage on import.
 jest.mock('../../features/map/cache/mapCache.ts', () => ({
   mapCache: {
+    forgetWithdrawnItems: jest.fn(async () => {}),
     read: jest.fn().mockResolvedValue(null),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),

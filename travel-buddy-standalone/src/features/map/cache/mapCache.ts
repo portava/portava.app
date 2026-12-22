@@ -1047,6 +1047,53 @@ export class MapCache {
     return removed;
   }
 
+  /** Remove a withdrawal across this account's saved areas before replacing this scope. */
+  forgetWithdrawnItems(input: {
+    accountId: string;
+    scope: string;
+    kinds: ReadonlySet<MapObjectKind>;
+    answer: readonly MapObject[];
+  }): Promise<void> {
+    const prefix = cacheKey('place_intel', `account:${input.accountId}|`);
+    const here = cacheKey('place_intel', input.scope);
+    if (!input.accountId || !here.startsWith(prefix) || !input.kinds.size) return Promise.resolve();
+    const run = this.inOrder(async () => {
+      const load = async (key: string): Promise<MapCacheEntry | null> => {
+        const raw = await this.storage.getItem(key);
+        if (!raw) return null;
+        const entry = JSON.parse(raw) as MapCacheEntry;
+        return entry?.version === MAP_CACHE_VERSION && entry.cacheClass === 'place_intel'
+          && Array.isArray(entry.objects) ? entry : null;
+      };
+      const index = await this.loadIndex();
+      const rows = new Map(index.rows.map(row => [row.key, row]));
+      const keys = new Set([...rows.keys(), ...((await this.storage.getAllKeys?.().catch(() => [])) ?? [])]);
+      const present = new Set(input.answer.map(o => o.id));
+      const gone = new Set((await load(here))?.objects
+        .filter(o => input.kinds.has(o.kind) && !present.has(o.id)).map(o => o.id));
+      if (!gone.size) return;
+      for (const key of keys) {
+        if (!key.startsWith(prefix) || key === here) continue;
+        try {
+          const entry = await load(key);
+          if (!entry) continue;
+          const objects = entry.objects.filter(o => !input.kinds.has(o.kind) || !gone.has(o.id));
+          if (objects.length === entry.objects.length) continue;
+          const serialized = JSON.stringify({ ...entry, objects });
+          await this.storage.setItem(key, serialized);
+          const row = rows.get(key);
+          if (row) row.bytes = serialized.length;
+        } catch {
+          // A stale area that cannot be rewritten must not restore the withdrawn item.
+          await this.storage.removeItem(key).then(() => rows.delete(key)).catch(() => {});
+        }
+      }
+      await this.saveIndex({ version: MAP_CACHE_VERSION, rows: [...rows.values()] });
+    });
+    this.purging = run.catch(() => {});
+    return run;
+  }
+
 }
 
 // ── App-bound singleton ───────────────────────────────────────────────────────

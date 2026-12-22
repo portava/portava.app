@@ -1,3 +1,6 @@
+import React from 'react';
+import { AppState } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useCompassFeed } from '../compass/useCompassFeed.ts';
 import {
@@ -148,4 +151,54 @@ it.each([59_999,60_000,-1])('bounds same-session reuse at an age of %i milliseco
     expect(again.result.current.data?.sections[0].items[0].id).toBe('verified');
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   } finally { time.mockRestore(); }
+});
+
+describe('returning to the app',()=>{
+  const appState=(...states:string[])=>act(async()=>{
+    for(const state of states) for(const [event,listener] of [...listen.mock.calls]) if(event==='change') (listener as (s:string)=>void)(state);
+  });
+  let listen:jest.SpyInstance; let clock:jest.SpyInstance; let now:number;
+  beforeEach(()=>{
+    now=Date.now();
+    listen=jest.spyOn(AppState,'addEventListener').mockReturnValue({remove:jest.fn()} as never);
+    clock=jest.spyOn(Date,'now').mockImplementation(()=>now);
+  });
+  afterEach(()=>{listen.mockRestore();clock.mockRestore();});
+  const empty=()=>new Response(JSON.stringify({sections:[],fallback:false,compassEnabled:true,nextCursor:null}));
+  const withdrawn=[['a withdrawal',empty],['a refusal',()=>new Response('{}',{status:503})]] as const;
+  it.each(withdrawn)('reads once and removes the card after %s',async(_name,answer)=>{
+    const view=await mount();
+    expect(view.result.current.data?.sections[0].items[0].id).toBe('fresh');
+    globalThis.fetch=jest.fn(async()=>answer());
+    now+=61_000;
+    await appState('inactive','background','inactive','active','active');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(view.result.current.data?.sections??[]).toEqual([]);
+    await view.unmount();
+  });
+  it('does not read for a short absence or a system dialog (control)',async()=>{
+    const view=await mount();
+    globalThis.fetch=jest.fn(async()=>empty());
+    now+=59_000;
+    await appState('background','active');
+    now+=61_000;
+    await appState('inactive','active');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+  it('leaves a covered screen until it is focused again',async()=>{
+    let focused=true; const focus=new Set<()=>void>();
+    const navigation={isFocused:()=>focused,addListener:(_event:string,run:()=>void)=>{focus.add(run);return()=>focus.delete(run);}};
+    const view=await renderHook(()=>useCompassFeed(initial),{wrapper:({children}:{children:React.ReactNode})=>
+      <NavigationContext.Provider value={navigation as never}>{children}</NavigationContext.Provider>});
+    globalThis.fetch=jest.fn(async()=>empty());
+    focused=false; now+=61_000;
+    await appState('background','active');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    focused=true;
+    await act(async()=>{for(const run of focus) run();});
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(view.result.current.data?.sections).toEqual([]);
+    await view.unmount();
+  });
 });

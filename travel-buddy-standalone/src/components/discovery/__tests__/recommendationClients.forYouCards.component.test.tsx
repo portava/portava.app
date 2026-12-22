@@ -11,6 +11,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const mockRead = jest.fn();
@@ -99,6 +100,8 @@ jest.mock('../../DiscoveryWall', () => ({ HiddenGemsSection: Null, TravelerPicks
 import { ForYouTab } from '../ForYouTab.tsx';
 import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 
+const EVENT_ID = '00000000-0000-4000-8000-00000000000e';
+const GEM_ID = '00000000-0000-4000-8000-000000000006';
 const exposure = (letter: string) => letter.repeat(22);
 const row = (id: string, recommendationId: string) => ({
   id, name: id, recommendationId, category: 'food', type: null, description: null, distanceKm: null, lat: 1, lng: 1, tags: [],
@@ -148,6 +151,22 @@ it.each(['card', 'sheet'])('a Compass %s add claims no Discovery exposure, even 
   }
   expect(onAddToPlan.mock.calls[0]![0]).toEqual(expect.objectContaining({ id: 'noodles', rankSurface: null }));
   expect(onAddToPlan.mock.calls[0]![0].recommendationId ?? null).toBeNull();
+  await view.unmount();
+});
+
+it.each([
+  ['event', { id: EVENT_ID, type: 'event' }, '/event/' + EVENT_ID],
+  ['hidden gem', { id: 'gem:' + GEM_ID, type: 'hidden_gem', data: { id: GEM_ID } }, '/gems/' + GEM_ID],
+  ['place (control)', { id: 'place:' + GEM_ID, type: 'place' }, null],
+] as const)('a Compass %s card opens its own page', async (_name, item, route) => {
+  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+  mockFeed.mockReturnValue({ compassEnabled: true, refresh: jest.fn(), data: { sections: [{ name: 'for_you',
+    items: [{ category: 'food', title: 'Pick', ...item }] }], safeItems: [] } });
+  const { view } = await mount();
+  await fireEvent.press(await screen.findByText('card:Pick'));
+  expect(push.mock.calls).toEqual(route ? [[route]] : []);
+  expect(Boolean(screen.queryByTestId('sheet-add'))).toBe(!route);
+  push.mockRestore();
   await view.unmount();
 });
 

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { getLivePulseItems, type LivePulseItem } from '../../services/livePulse.ts';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { getLivePulseItems, isLivePulseDismissed, livePulseItemKey, type LivePulseItem } from '../../services/livePulse.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { useLivePulse } from '../useLivePulse.ts';
 
 jest.mock('../../services/livePulse.ts', () => ({
@@ -159,4 +159,32 @@ it('requires the reviewed row when two dismissible cards share an id', async () 
   expect(view.result.current.items).toEqual([two, three]);
   await act(async () => { view.result.current.refresh(); });
   expect(view.result.current.items).toEqual([two, three]);
+});
+
+it('keeps a dismissed card hidden after an unrelated access change, and forgets it for another viewer', async () => {
+  setDiscoveryViewerFromSession('first');
+  const gem: LivePulseItem = { ...card('gem'), item_type: 'hidden_gem' };
+  fetchItems.mockResolvedValue(batch('serve', gem, card('plan')));
+  const view = await renderHook(() => useLivePulse());
+  try {
+    await act(async () => { view.result.current.dismiss(gem.id); });
+    expect(view.result.current.items.map(item => item.id)).toEqual(['plan']);
+    // An unfollow, mute, block or "Not interested" elsewhere: same account.
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(fetchItems).toHaveBeenCalledTimes(2);
+    expect(view.result.current.items.map(item => item.id)).toEqual(['plan']);
+    expect(isLivePulseDismissed(livePulseItemKey(gem))).toBe(true);
+    // Control: the next account starts with nothing dismissed.
+    await act(async () => { setDiscoveryViewerFromSession('second'); });
+    expect(isLivePulseDismissed(livePulseItemKey(gem))).toBe(false);
+    expect(view.result.current.items.map(item => item.id)).toEqual(['gem', 'plan']);
+    // Signing out and back in is an account change too.
+    await act(async () => { view.result.current.dismiss(gem.id); });
+    await act(async () => { setDiscoveryViewerFromSession(null); });
+    await act(async () => { setDiscoveryViewerFromSession('second'); });
+    expect(isLivePulseDismissed(livePulseItemKey(gem))).toBe(false);
+  } finally {
+    await view.unmount();
+    setDiscoveryViewerFromSession(null);
+  }
 });

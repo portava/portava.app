@@ -27,7 +27,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * so the hook is a controlled source and its call arguments are read back.
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
 import { placeObject, PLACE_ID } from '../../../src/__fixtures__/mapEntities.ts';
@@ -471,5 +471,45 @@ describe('legacy places — a refusal is not a zero-results map', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(screen.getByTestId('places-error').props.children).toBe('');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// A map that did not load is not an empty map
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('layers that were not read', () => {
+  const refresh = jest.fn();
+  const answers = (over: object) => {
+    hookAnswers({ source: 'legacy', stage: 'canonical' });
+    const base = mockUseMapEntities.getMockImplementation()!();
+    mockUseMapEntities.mockImplementation(() => ({ ...base, refresh, ...over }));
+  };
+
+  it('says that nothing answered, and tries again on request', async () => {
+    answers({ error: 'TypeError: internal', unreadLayers: ['events', 'gems'] });
+    await mount();
+    expect(await screen.findByText('The map could not be updated.')).toBeTruthy();
+    expect(screen.queryByText(/internal/)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try loading the map again' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the layers that are missing from an answer', async () => {
+    answers({ source: 'gateway', unreadLayers: ['events', 'gems'] });
+    await mount();
+    expect(await screen.findByText('Not loaded: Events, Hidden Gems.')).toBeTruthy();
+  });
+
+  it('releases the legacy places when the first load got no verdict', async () => {
+    answers({ stage: 'cached_geography', error: 'x', unreadLayers: ['events'] });
+    await mount();
+    await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1));
+  });
+
+  it('says nothing when every layer was read (control)', async () => {
+    answers({});
+    await mount();
+    expect(screen.queryByTestId('map-unread-notice')).toBeNull();
   });
 });

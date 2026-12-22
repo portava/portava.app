@@ -259,4 +259,51 @@ describe('local reminder ownership and device queue', () => {
     };
     assert.deepEqual(await repo.loadReminders(storage), []);
   });
+
+  for (const enabled of [false, true]) {
+    it('schedules a reminder saved without permission once permission is given, never prompting, layout=' + enabled, async () => {
+      layout(enabled);
+      const { storage, alerts, notifier } = device();
+      const allowed = notifier.scheduleAt;
+      const prompts: unknown[] = [];
+      const refused: repo.NotifierLike['scheduleAt'] = async (_date, _content, allowPrompt) => { prompts.push(allowPrompt); return null; };
+      notifier.scheduleAt = refused;
+      const row = await repo.createReminder(input, storage);
+      const done = await repo.createReminder({ ...input, title: 'Done' }, storage);
+      await repo.completeReminder(done.id, storage);
+      const past = await repo.createReminder({ ...input, title: 'Past', remindAt: new Date(Date.now() - 1000).toISOString() }, storage);
+      assert.equal(row.notificationId, null);
+      prompts.length = 0;
+      // Still denied: nothing is scheduled or lost, and nobody is asked.
+      assert.equal(await repo.reconcileReminderNotifications('alice', storage), false);
+      assert.deepEqual([...prompts], [false]);
+      assert.equal(alerts.size, 0);
+      assert.deepEqual(await repo.getReminder(row.id, storage), row);
+
+      notifier.scheduleAt = async (...args) => { prompts.push(args[2]); return allowed(...args); };
+      login('bob');
+      await repo.reconcileReminderNotifications('bob', storage);
+      assert.equal(alerts.size, 0, 'another account schedules nothing');
+      login('alice');
+      await Promise.all([repo.reconcileReminderNotifications('alice', storage), repo.reconcileReminderNotifications('alice', storage)]);
+      assert.equal(await repo.reconcileReminderNotifications('alice', storage), true);
+      const saved = await repo.getReminder(row.id, storage);
+      assert.ok(saved?.notificationId);
+      assert.deepEqual([...alerts], [[saved.notificationId, row.id]]);
+      assert.deepEqual(prompts, [false, false]);
+      assert.equal((await repo.getReminder(done.id, storage))?.notificationId, null);
+      assert.equal((await repo.getReminder(past.id, storage))?.notificationId, null);
+    });
+  }
+
+  it('keeps one alert when the saved identifier was lost after scheduling', async () => {
+    const { storage, alerts, disk } = device();
+    const row = await repo.createReminder(input, storage);
+    // The process ended between the native schedule and the disk write.
+    disk.set(shared, JSON.stringify(JSON.parse(disk.get(shared)!).map((r: object) => ({ ...r, notificationId: null }))));
+    assert.equal(alerts.size, 1);
+    assert.equal(await repo.reconcileReminderNotifications('alice', storage), true);
+    const saved = await repo.getReminder(row.id, storage);
+    assert.deepEqual([...alerts], [[saved?.notificationId, row.id]]);
+  });
 });

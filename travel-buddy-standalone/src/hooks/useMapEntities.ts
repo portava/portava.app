@@ -657,7 +657,7 @@ export function useMapEntities(opts: {
   // so once any viewport had loaded, a seed for a DIFFERENT scope the user had
   // since panned or signed in to was suppressed forever — the map blanked on
   // every subsequent camera change instead of showing cached geography (§33).
-  const loadedScopeRef = useRef<string | null>(null);
+  const loadedScopeRef = useRef<string | null>(null); /** What the objects on screen belong to: the viewport (account included) and the access they were served under. */ const paintedRef = useRef<{ scope: string; access: ReturnType<typeof currentDiscoveryScope> } | null>(null);
   // One-shot, fire-and-forget: erase entries written under a SUPERSEDED cache
   // version. Bumping MAP_CACHE_VERSION already makes them unreachable, but
   // every device that has used the map is still holding v1 `place_intel`
@@ -679,7 +679,7 @@ export function useMapEntities(opts: {
       if (cancelled || !isCurrentDiscoveryScope(seedScope) || !cached || cached.objects.length === 0) return;
       // A later network result always wins; a cache seed must never clobber it.
       if (loadedScopeRef.current === cacheScope) return;
-      setObjects(cached.objects as MapObject[]);
+      setObjects(cached.objects as MapObject[]); paintedRef.current = { scope: cacheScope, access: seedScope };
       setEntities(mapObjectsToEntities(cached.objects as MapObject[]));
       setStaleness(cached.staleness);
       setStage((prev) => advanceStage(prev, 'cached_geography'));
@@ -709,7 +709,7 @@ export function useMapEntities(opts: {
       setEntities([]);
       // No layer is enabled, so no layer went unread. Leaving a stale list here
       // would keep warning about a layer the user has since switched off.
-      setUnreadLayers([]);
+      setUnreadLayers([]); setError(null); paintedRef.current = null; loadedScopeRef.current = null;
       return;
     }
 
@@ -733,7 +733,7 @@ export function useMapEntities(opts: {
 
     if (!hasLoaded.current) setLoading(true);
 
-    const now = Date.now();
+    const now = Date.now(); /** No transport answered. That is not an empty map: this viewport's own objects stay, anything else goes. */ const showNoAnswer = () => { const painted = paintedRef.current; if (cacheScope === null || painted?.scope !== cacheScope || !isCurrentDiscoveryScope(painted.access)) { setObjects([]); setEntities([]); setStaleness(null); setLiveEnrichment(null); setSource('legacy'); paintedRef.current = null; loadedScopeRef.current = null; } setUnreadLayers(enabledLayers); setError('The map could not be updated.'); };
 
     // Which kinds the gateway is asked for. Every enabled layer contributes
     // exactly one — the map is total — and a layer the viewer has switched OFF
@@ -767,7 +767,7 @@ export function useMapEntities(opts: {
       // ── 1. Try the gateway ────────────────────────────────────────────────
       let gatewayObjects: MapObject[] | null = null;
       let gatewaySources: string[] = [];
-      let enrichment: UseMapEntitiesResult['liveEnrichment'] = null;
+      let enrichment: UseMapEntitiesResult['liveEnrichment'] = null; let gatewayFailed = false; let cutShort = false;
 
       if (wantedKinds.length > 0 && effectiveLat != null && effectiveLng != null) {
         const res = await fetchMapProjection({
@@ -782,13 +782,13 @@ export function useMapEntities(opts: {
         // A newer fetch superseded this one while the gateway was answering (or
         // it was aborted, which returns `ok:false`): discard silently. Falling
         // through would run the legacy path for a viewport the user has left.
-        if (!current()) return;
+        if (!current()) return; gatewayFailed = !res.ok;
         // `enabled: false` means the flag is off — fall back, do NOT treat it
         // as an empty world.
         if (res.ok && res.data.enabled) {
           gatewayObjects = res.data.objects;
           gatewaySources = res.data.sources;
-          enrichment = res.data.liveEnrichment;
+          enrichment = res.data.liveEnrichment; cutShort = res.data.nextCursor != null;
         }
       }
 
@@ -846,7 +846,7 @@ export function useMapEntities(opts: {
       // A settle superseded this fetch while the legacy transports were in
       // flight — discard so the newer viewport's answer is the one that paints.
       if (!current()) return;
-      const merged = (gatewayObjects ?? []).concat(...perLayer);
+      const merged = (gatewayObjects ?? []).concat(...perLayer); if (!usedGateway && settled.every((r) => r.objects === null) && (gatewayFailed || settled.length > 0)) { showNoAnswer(); return; }
 
       // §31: one ranking over the whole stream, so a gateway object and a
       // per-layer object compete on the same ladder rather than by arrival order.
@@ -861,7 +861,7 @@ export function useMapEntities(opts: {
       setLiveEnrichment(enrichment);
       setError(null);
       hasLoaded.current = true;
-      loadedScopeRef.current = cacheScope;
+      loadedScopeRef.current = cacheScope; paintedRef.current = cacheScope === null ? null : { scope: cacheScope, access: requestScope };
 
       // Network data is current, so the cache banner must go away.
       setStaleness(null);
@@ -892,6 +892,15 @@ export function useMapEntities(opts: {
       // shared fallback key — is what this change exists to prevent, so the
       // write is simply skipped.
       const cacheable = merged.filter(isPlaceIntelCacheSafe);
+      if (cacheScope !== null && userId && !cutShort) {
+        const answered = enabledLayers.filter(layer => isAccessLayer(layer) && (usedGateway
+          ? !unread.includes(layer)
+          : settled.some(r => r.layer === layer && r.objects !== null)));
+        void mapCache.forgetWithdrawnItems({
+          accountId: userId, scope: cacheScope, answer: merged,
+          kinds: new Set(answered.map(layer => GATEWAY_KIND_FOR_LAYER[layer])),
+        }).catch(() => {});
+      }
       const accessLayersAnswered = usedGateway
         ? enabledLayers.some((l) => isAccessLayer(l) && !unread.includes(l))
         : settled.some((r) => isAccessLayer(r.layer) && r.objects !== null);
@@ -906,7 +915,7 @@ export function useMapEntities(opts: {
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
       // (an abort included) is not the user's current view.
-      if (current() && !hasLoaded.current) setError(err?.message ?? 'Failed to load map entities');
+      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(err?.message ?? 'Failed to load map entities'); }
     } finally {
       // Only the newest fetch owns the loading flag — a superseded fetch's
       // finally must not clear the spinner an in-flight newer fetch still needs.

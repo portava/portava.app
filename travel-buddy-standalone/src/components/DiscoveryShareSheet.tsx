@@ -41,7 +41,7 @@ import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/disc
 
 export interface DiscoverySharePayload {
   sourceId: string;
-  sourceType: 'hidden_gem' | 'traveler_pick' | 'for_you' | 'place';
+  sourceType: 'hidden_gem' | 'traveler_pick' | 'for_you' | 'place' | 'event' | 'trip' | 'post';
   title: string;
   category: string;
   city: string;

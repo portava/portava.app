@@ -121,7 +121,7 @@ export function clearDismissedItems(): void {
   _dismissed.clear();
 }
 
-onDiscoveryScopeChange(clearDismissedItems);
+onDiscoveryScopeChange(forgetDismissedByOthers);
 
 // ── API call ──────────────────────────────────────────────────────────────────
 
@@ -166,4 +166,14 @@ export async function getLivePulseItems(
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'Network error' };
   }
+}
+
+let _dismissedBy = currentDiscoveryScope().viewer;
+
+/** A block, unfollow or "Not interested" also moves the scope; only another viewer empties the store. */
+function forgetDismissedByOthers(): void {
+  const { viewer } = currentDiscoveryScope();
+  if (viewer === _dismissedBy) return;
+  _dismissedBy = viewer;
+  clearDismissedItems();
 }

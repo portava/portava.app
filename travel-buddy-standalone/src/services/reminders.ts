@@ -342,7 +342,7 @@ export async function reconcileReminderNotifications(userId: string | null, stor
       const { entries } = await readOwned(storage, owner);
       for (const entry of entries.values()) {
         const { row } = entry;
-        if (row.status === 'upcoming' && row.notificationId && Date.parse(row.remindAt) > Date.now()) {
+        if (row.status === 'upcoming' && Date.parse(row.remindAt) > Date.now()) { // a null notificationId was saved without permission; it may be allowed now
           wanted.set(row.id, entry);
         }
       }
@@ -359,7 +359,7 @@ export async function reconcileReminderNotifications(userId: string | null, stor
     let complete = true;
     for (const { bucket, row } of wanted.values()) {
       if (!current()) return false;
-      if (remaining.get(row.notificationId!) === row.id) continue;
+      if (row.notificationId && remaining.get(row.notificationId) === row.id) continue;
       const fresh = await schedule(notifier, row, false);
       if (!fresh) { complete = false; continue; }
       try {

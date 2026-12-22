@@ -53,7 +53,7 @@ import {
 } from '../../services/mediaInteractions.ts';
 import { muteUser } from '../../services/mutes.ts';
 import { unfollowUser } from '../../services/follows.ts';
-import { blockUser } from '../../services/blocks.ts';
+import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -180,7 +180,7 @@ export function MediaMoreMenu({
         {
           text: 'Mute',
           onPress: async () => {
-            await muteUser(creatorId, ['posts']);
+            await accepted('Could not mute', () => muteUser(creatorId, ['posts']));
           },
         },
       ],
@@ -197,7 +197,7 @@ export function MediaMoreMenu({
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unfollow',
-          onPress: async () => { await unfollowUser(creatorId); },
+          onPress: async () => { await accepted('Could not unfollow', () => unfollowUser(creatorId)); },
         },
       ],
     );
@@ -215,8 +215,8 @@ export function MediaMoreMenu({
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
-            await blockUser(creatorId);
-            if (mediaId) onItemRemoved?.(mediaId);
+            const blocked = await accepted('Could not block', () => blockUser(creatorId));
+            if (blocked && mediaId) onItemRemoved?.(mediaId);
           },
         },
       ],
@@ -504,3 +504,11 @@ const s = StyleSheet.create({
     marginVertical: space.xs,
   },
 });
+
+/** These services resolve `ok: false` instead of throwing. A refusal is said, never treated as done. */
+async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>): Promise<boolean> {
+  const result = await action().catch(() => null);
+  if (result?.ok) return true;
+  Alert.alert(refusal, errorCopy(result?.message ?? result?.error, 'Nothing was changed. Please try again.'));
+  return false;
+}

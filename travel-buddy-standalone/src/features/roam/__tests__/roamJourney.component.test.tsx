@@ -798,6 +798,97 @@ describe("Checking a filed offer without applying again", () => {
     expect(screen.getByText("Approved for 2 places.")).toBeTruthy();
     expect(assistance).toHaveBeenLastCalledWith({action:"status",token:shown.token});
   });
+  describe("the last filing survives leaving the panel", () => {
+    const secure = require("expo-secure-store") as { _reset(): void };
+    beforeEach(() => { secure._reset(); });
+    it("a previous result arriving during a new filing cannot erase the newer receipt", async () => {
+      const { rememberFiling, forgetFiling, readFiling } = require("../lastFiling.ts") as typeof import("../lastFiling.ts");
+      const newer = { token: "new", party: 2 };
+      await rememberFiling("traveller", { token: "previous", party: 1 });
+      await Promise.all([forgetFiling("traveller", "previous"), rememberFiling("traveller", newer)]);
+      expect(await readFiling("traveller")).toEqual(newer);
+      expect(await readFiling("other")).toBeNull();
+    });
+    const filingLost = () => jest.mocked(assistance).mockResolvedValueOnce({early:true,last:true})
+      .mockResolvedValueOnce({denials:[{source:"s",denial:"d",party:2,meeting:"Arch",venue:"v"}]})
+      .mockResolvedValueOnce({cards:[shown]}).mockRejectedValueOnce(new Error("lost"));
+    const file = async () => {
+      await tap("Review backup and last-call offers");
+      await tap("Check early backup for 2");
+      await tap("Apply for 2 places");
+    };
+    const appState = (value: string) => act(async () => {
+      for (const [event, listener] of [...jest.mocked(AppState.addEventListener).mock.calls])
+        if (event === "change") (listener as (s: string) => void)(value);
+    });
+    it("keeps the status check after the app was in the background", async () => {
+      filingLost();
+      await render(<LivePlans />);
+      await file();
+      await appState("background");
+      await appState("active");
+      jest.mocked(assistance).mockResolvedValueOnce({...result,outcome:"filed",current:"filed"});
+      await tap("Check application status");
+      expect(assistance).toHaveBeenLastCalledWith({action:"status",token:shown.token});
+      expect(screen.getByText("Backup application received for 2 places.")).toBeTruthy();
+    });
+    it("keeps it after a new mount, still bound to the party that was filed", async () => {
+      filingLost();
+      await render(<LivePlans />);
+      await file();
+      await screen.unmount();
+      await render(<LivePlans />);
+      jest.mocked(assistance).mockResolvedValueOnce({...result,party:3});
+      await tap("Check application status");
+      expect(screen.getByText("This application could not be verified.")).toBeTruthy();
+      expect(jest.mocked(assistance).mock.calls.filter(([body]) => (body as any).action === "file")).toHaveLength(1);
+    });
+    it("belongs to one account", async () => {
+      filingLost();
+      await render(<LivePlans />);
+      await file();
+      mockUser = "someone-else";
+      await screen.rerender(<LivePlans />);
+      expect(screen.queryByText("Check application status")).toBeNull();
+      await screen.unmount();
+      await render(<LivePlans />);
+      expect(screen.queryByText("Check application status")).toBeNull();
+      await screen.unmount();
+      mockUser = "me";
+      await render(<LivePlans />);
+      expect(screen.getByText("Check application status")).toBeTruthy();
+    });
+    it("is forgotten once the application is over, and kept while it could not be verified", async () => {
+      filingLost();
+      await render(<LivePlans />);
+      await file();
+      jest.mocked(assistance).mockResolvedValueOnce({...result,token:"different"});
+      await tap("Check application status");
+      await screen.unmount();
+      await render(<LivePlans />);
+      jest.mocked(assistance).mockResolvedValueOnce({...result,outcome:"filed",current:"declined"});
+      await tap("Check application status");
+      await screen.unmount();
+      await render(<LivePlans />);
+      expect(screen.queryByText("Check application status")).toBeNull();
+    });
+  });
+  it.each([
+    ["declined", "The host did not select this application."],
+    ["unavailable", "These places are no longer available."],
+  ])("says what a %s backup application means", async (current, message) => {
+    jest.mocked(assistance).mockResolvedValueOnce({early:true,last:true})
+      .mockResolvedValueOnce({denials:[{source:"s",denial:"d",party:2,meeting:"Arch",venue:"v"}]})
+      .mockResolvedValueOnce({cards:[shown]}).mockResolvedValueOnce({...result,outcome:"filed",current:"filed"})
+      .mockResolvedValueOnce({token:shown.token,party:2,outcome:"filed",current});
+    await render(<AssistancePanel />);
+    await tap("Review backup and last-call offers");
+    await tap("Check early backup for 2");
+    await tap("Apply for 2 places");
+    await tap("Check application status");
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText("This application could not be verified.")).toBeNull();
+  });
 });
 
 describe("A party after someone withdrew", () => {

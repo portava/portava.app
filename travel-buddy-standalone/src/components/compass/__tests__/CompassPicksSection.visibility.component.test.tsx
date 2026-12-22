@@ -47,6 +47,8 @@ function page(items: Array<typeof event>=[event,gem],enabled=true) {
     data:{sections:[{name:'compass_picks',total:items.length,items}],nextCursor:null,fallback:!enabled}};
   jest.mocked(useCompassFeed).mockReturnValue(scope);
 }
+// NOTE: The mounted-feed case below needs a signed-in account; the other cases never read it.
+jest.mock('../../../context/SessionContext.tsx', () => ({useSession:()=>({userId:'alice',isAuthed:true})}));
 const rail=()=> <CompassPicksSection city="Paris" enabled/>;
 beforeEach(()=>{
   jest.useFakeTimers();
@@ -224,4 +226,26 @@ it.each([true,false])('uses the real place ID and waits for a moderation receipt
   }));
   expect(Boolean(view.queryByText('Night market'))).toBe(!accepted);
   expect(analytics).toHaveBeenCalledTimes(accepted?1:0);
+});
+
+it('drops a pick withdrawn while the app was in the background',async()=>{
+  jest.mocked(useCompassFeed).mockImplementation(jest.requireActual('../../../hooks/compass/useCompassFeed.ts').useCompassFeed);
+  const listen=jest.spyOn(AppState,'addEventListener').mockReturnValue({remove:jest.fn()} as never);
+  try {
+    const answer=(...items:object[])=>({ok:true,status:200,json:async()=>({fallback:false,compassEnabled:true,nextCursor:null,
+      sections:[{name:'compass_picks',total:items.length,items}]})});
+    const reads=()=>post.mock.calls.filter(([path])=>path.startsWith('/api/compass/feed/section/compass_picks'));
+    post.mockResolvedValue(answer(event) as never);
+    const view=await render(rail());
+    expect(view.getByText('Night market')).toBeTruthy();
+    expect(reads()).toHaveLength(1);
+    post.mockResolvedValue(answer() as never);
+    jest.setSystemTime(Date.now()+61_000);
+    await act(async()=>{
+      for(const state of ['background','active']) for(const [kind,run] of [...listen.mock.calls]) if(kind==='change') (run as (s:string)=>void)(state);
+    });
+    expect(reads()).toHaveLength(2);
+    expect(view.queryByText('Night market')).toBeNull();
+    await view.unmount();
+  } finally { listen.mockRestore(); }
 });

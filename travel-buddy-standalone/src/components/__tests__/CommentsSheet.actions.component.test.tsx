@@ -23,6 +23,7 @@ import {
   likeComment,
   unlikeComment,
 } from '../../services/postEngagement.ts';
+import { blockUser } from '../../services/blocks.ts';
 
 const mockReadComments = jest.fn();
 const mockReadReplies = jest.fn();
@@ -267,6 +268,22 @@ describe.each(['sheet', 'section'] as const)('comment and reply actions in the %
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete).toHaveBeenCalledWith(POST_ID, 'synthetic-c-alice');
     expect(screen.getByText('My own comment body')).toBeTruthy();
+  });
+
+  it.each([
+    ['refused', async () => ({ ok: false, error: 'You are offline.' }), ['Could not block', 'You are offline.']],
+    ['thrown', async () => { throw new Error('TypeError: x'); }, ['Could not block', 'Nothing was changed. Please try again.']],
+    ['confirmed (control)', async () => ({ ok: true }), null],
+  ] as const)('a %s block of a comment author is reported as it is', async (_name, answer, said) => {
+    jest.mocked(blockUser).mockImplementation(answer as typeof blockUser);
+    await mount(surface);
+    await fireEvent(screen.getByText('Alice comment body'), 'longPress');
+    alertButton(0, 'Block author').onPress!();
+    const confirm = alertButton(1, 'Block');
+    jest.mocked(Alert.alert).mockClear();
+    await act(async () => { await confirm.onPress!(); });
+    expect(blockUser).toHaveBeenCalledWith('synthetic-alice');
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual(said ? [said] : []);
   });
 
   it('editing a reply opens the intended reply and Cancel saves nothing', async () => {

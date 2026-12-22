@@ -44,7 +44,7 @@ import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishl
 import { toggleSave } from '../services/discoveryBookmarks.ts'; import { saveDiscoveryCardViaTelegraph } from '../services/discoveryCardSave.ts';
 import { useOpenSharedObject } from '../features/telegraph/sharedContext/ConversationContext.tsx';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
-import { legacySourceTypeToObjectType, normalizeLegacySourceId, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
+import { legacySourceTypeToObjectType, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
 import { legacyCardMode, offeredCardActions, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
 import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts';
 
@@ -70,13 +70,13 @@ export interface DiscoveryCardPayload {
   blurb?: string;
   imageUrl?: string;
   priceLevel?: string;
-  caption?: string;
+  caption?: string; /** the server kept only the reference and the caption */ withheld?: boolean;
 }
 
 function parsePayload(body: string): DiscoveryCardPayload | null {
   try {
     const parsed = JSON.parse(body) as Partial<DiscoveryCardPayload>;
-    if (typeof parsed.title !== 'string' || typeof parsed.category !== 'string') return null;
+    if (parsed.withheld === true) return { ...parsed, title: '', category: '' } as DiscoveryCardPayload; if (typeof parsed.title !== 'string' || typeof parsed.category !== 'string') return null;
     return parsed as DiscoveryCardPayload;
   } catch {
     return null;
@@ -126,7 +126,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
         </Text>
       </View>
     );
-  }
+  } if (serverCard?.state === 'withheld' || (payload?.withheld && mode === 'legacy')) return <WithheldCard caption={payload?.caption} mine={mine} />;
 
   if (!payload) {
     return (
@@ -180,13 +180,13 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   const shownImage = messageTreeMediaOrNull(projection ? projection.imageUrl : payload.imageUrl); // census T446: storage or nothing
   const shownBlurb = projection ? null : payload.blurb;
   const shownPrice = projection ? null : payload.priceLevel;
-  const chipLabel = projection ? objectKindLabel(projection.objectType) : payload.category;
-  const accentHue = CATEGORY_COLORS[payload.category.toLowerCase()] ?? CATEGORY_COLORS.place; const accentColor = accentHue === 'operational' ? palette.operational : accentHue;
+  const chipLabel = projection ? objectKindLabel(projection.objectType) : payload.category; const category = payload.category || projection?.objectType.toLowerCase() || 'place';
+  const accentHue = CATEGORY_COLORS[category.toLowerCase()] ?? CATEGORY_COLORS.place; const accentColor = accentHue === 'operational' ? palette.operational : accentHue;
 
   const addPayload: AddToTripPayload = {
     id:       payload.sourceId,
     name:     shownTitle,
-    category: payload.category,
+    category,
     lat:      null,
     lng:      null,
   };
@@ -231,12 +231,12 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload); if (viaTelegraph.kind === 'saved') { Alert.alert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { Alert.alert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { Alert.alert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { Alert.alert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
               try {
                 const res = await toggleSave({
                   id: payload.sourceId,
                   name: shownTitle,
-                  category: payload.category,
+                  category,
                   type: payload.sourceType ?? null,
                   address: payload.city ?? null,
                   savedAt: Date.now(),
@@ -409,3 +409,14 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   divider: { width: StyleSheet.hairlineWidth, height: 14, backgroundColor: p.haze },
   dividerMine: { backgroundColor: p.sentText + '33' },
 });
+
+/** The server names no source for this card: the sender's own words, and that nothing can be shown. */
+function WithheldCard({ caption, mine }: { caption?: string; mine: boolean }) {
+  const { palette, styles: card } = useTelegraphTheme(makeCardStyles);
+  return (
+    <View style={[card.wrap, mine && card.wrapMine]} testID="discovery-card-withheld">
+      {caption ? <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>"{caption}"</Text> : null}
+      <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{SHARED_CARD_UNVERIFIABLE_COPY}</Text>
+    </View>
+  );
+}

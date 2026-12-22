@@ -13,7 +13,7 @@ import {
   TextInput, Modal, Platform,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Sparkles, Info, Navigation, X } from 'lucide-react-native';
 import { TelegraphSendIcon } from '../icons/TelegraphSendIcon.tsx';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
@@ -31,7 +31,7 @@ import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassDestinationId } from '../../hooks/compass/useCompassCards.ts';
-import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
+import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
 import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
@@ -344,7 +344,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             // for save/bookmark calls — the prefix only exists for map rendering.
             const id = p.id.startsWith('comm/') ? p.id.slice(5) : p.id;
             const match = id === p.id ? items.find(item => item.place.id === id) : undefined;
-            setDetail(match ?? { kind: 'osm', place: id === p.id ? p : { ...p, id } });
+            if (!match || !openOwnPage(match)) setDetail(match ?? { kind: 'osm', place: id === p.id ? p : { ...p, id } });
           }}
           fallbackLat={lat}
           fallbackLng={lng}
@@ -444,7 +444,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               <PlaceCard
                 place={item.place}
                 rankSurface={rankSurfaceFor(item)}
-                onPress={() => { if (canAct()) setDetail(item); }}
+                onPress={() => { if (canAct() && !openOwnPage(item)) setDetail(item); }}
                 onAddToPlan={() => canAct() && onAddToPlan({
                   id:       item.place.id,
                   name:     item.place.name,
@@ -652,8 +652,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 function buildSharePayload(item: ForYouItem): DiscoverySharePayload {
   if (item.kind === 'compass') {
     return {
-      sourceId: item.item.id,
-      sourceType: 'for_you',
+      sourceId: item.item.id, // the served id, unless the pick names its own object below
+      sourceType: 'for_you', ...sharedObject(item.item),
       title: item.item.title ?? item.item.type,
       category: item.item.category ?? 'for_you',
       city: (item.item.data?.city as string) ?? '',
@@ -831,4 +831,25 @@ export default ForYouTab;
  *  place; a corrected Compass item may reuse an ID, so it is hidden by response. */
 function markKey(row: ForYouItem): ForYouItem | string {
   return row.kind === 'osm' ? row.place.id : row;
+}
+
+/** An event or a gem has its own page; the place sheet cannot show or save one. */
+function openOwnPage(item: ForYouItem): boolean {
+  if (item.kind !== 'compass' || !['event', 'hidden_gem'].includes(item.item.type)) return false;
+  const route = compassMapRoute(item.item);
+  if (route) router.push(route as Parameters<typeof router.push>[0]);
+  return !!route;
+}
+
+const SHARED_AS_THEMSELVES = ['event', 'hidden_gem', 'trip', 'post'] as const;
+
+/**
+ * The chat resolves a card by its type and database id, so a pick that has both
+ * is sent as that object. Not a place: its id is a discovery_places id, and the
+ * chat reads places from another table.
+ */
+function sharedObject({ id, type }: { id: string; type: string }): Pick<DiscoverySharePayload, 'sourceId' | 'sourceType'> | null {
+  const sourceId = compassDestinationId({ id, type });
+  const sourceType = SHARED_AS_THEMSELVES.find((kind) => kind === type);
+  return sourceType && normalizeLegacySourceId(sourceId) ? { sourceId, sourceType } : null;
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useContext, useRef, useMemo } from 'react'; import { AppState } from 'react-native'; import { NavigationContext } from '@react-navigation/native';
 import {
   fetchCompassSection,
   getCachedFeed,
@@ -127,7 +127,7 @@ export function useCompassFeed({
   // another request, and receiving data must not change this callback's identity.
   const refreshIfStale = useCallback(() => {
     if (Date.now() - lastRequestedAt.current >= 60_000) void load(true);
-  }, [load]);
+  }, [load]); useRefreshOnReturn(refreshIfStale);
 
   return {
     owner: scope?.owner ?? null,
@@ -143,4 +143,25 @@ export function useCompassFeed({
     refresh,
     refreshIfStale,
   };
+}
+
+/**
+ * A pick can be withdrawn while the app or the screen is away, so coming back
+ * asks again. 'inactive' alone (a system dialog, Control Centre) is not leaving,
+ * and a screen under another one waits until it is focused.
+ */
+function useRefreshOnReturn(refreshIfStale: () => void) {
+  // The context, not a hook that requires it: sections also render outside a screen.
+  const navigation = useContext(NavigationContext);
+  useEffect(() => {
+    let away = false;
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'background') away = true;
+      if (state !== 'active' || !away) return;
+      away = false;
+      if (navigation?.isFocused() ?? true) refreshIfStale();
+    });
+    const unfocus = navigation?.addListener('focus', refreshIfStale);
+    return () => { app?.remove(); unfocus?.(); };
+  }, [navigation, refreshIfStale]);
 }
