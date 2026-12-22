@@ -27,7 +27,7 @@
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
 import { logger } from '../../lib/logger.js';
-import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
+import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js'; import { ACCOUNT_DELETION_SETTING, DELETION_SWITCHED_OFF } from './deletionSwitch.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
@@ -266,7 +266,7 @@ const NOTHING_NOW = 'This attempt erased nothing. An earlier attempt may already
 export const RECOVERY_CLOSED = 'It had already claimed the request, so the account can no longer be recovered.';
 const CONTENT_GONE = 'This attempt already erased content, so the account can no longer be recovered. The sign-in identity is still there, with everything that is only removed together with it.';
 const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
-const REFUSALS: Record<string, string> = {
+const REFUSALS: Record<string, string> = { [DELETION_SWITCHED_OFF]: `Permanent deletion is switched off on this server, for every account. It cannot be turned on in the app: whoever runs the server does that with the setting ${ACCOUNT_DELETION_SETTING}. A deletion that had already started stays as it is until then.`,
   [RULES_UNAVAILABLE]: 'Permanent deletion is not available on this database. The current deletion rules are not installed there, or could not be checked. Trying again helps only once they are.',
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',

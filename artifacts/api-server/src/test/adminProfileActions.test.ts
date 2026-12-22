@@ -524,6 +524,21 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.deepEqual([status, body.error, body.warnings], [500, "db_error", []]); assert.doesNotMatch(body.message, /no longer be recovered/);
   });
+  it("is refused with the reason while the off switch is off, and changes nothing", async () => {
+    const updates: any[] = [], requests: Record<string, unknown>[] = [{ id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), status: "pending" }];
+    setClient([], updates, { deletionRequests: requests });
+    const before = structuredClone(requests), review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
+    try {
+      for (const value of ["", "false", "TRUE"]) {
+        process.env.ACCOUNT_DELETION_ENABLED = value;
+        const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
+        assert.deepEqual([status, body.error, body.warnings, updates, requests], [409, "conflict", [], [], before], value);
+        assert.match(body.message, /switched off on this server.*ACCOUNT_DELETION_ENABLED.*This attempt erased nothing/); assert.doesNotMatch(body.message, /no longer be recovered/);
+        assert.equal((await req("GET", "/admin/deletion-requests")).status, 200, "the list still opens");
+      }
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = "true"; }
+    assert.equal((await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review)).status, 200, "the same request goes through once it is on");
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

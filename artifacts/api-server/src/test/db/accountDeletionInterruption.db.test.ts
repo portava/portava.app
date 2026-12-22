@@ -38,7 +38,7 @@ import { REVIEWED_FILE_COLUMNS } from '../helpers/accountFileColumns.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
-import type { Stop } from '../helpers/erasureWorker.js';
+import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITCHED_OFF } from '../../services/accountDeletion/deletionSwitch.js'; process.env.ACCOUNT_DELETION_ENABLED = 'true';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 
 /** A stopped case fails by name instead of holding the whole job. */
@@ -1606,5 +1606,24 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       for (const [kind, part] of [['storage.remove', s.user], ['auth.delete', s.user], ['vendor.redact', s.redaction]] as const)
         assert.deepEqual(again.requests(kind, part), providers.requests(kind, part));
     } finally { await again.close(); }
+  });
+  it('the off switch refuses every attempt and changes nothing, also where every question is answered with yes', async () => {
+    const off = await pool.start(), [fresh, failed, sent, regretted] = [await subject(), await subject(), await subject(), await subject()], allow = (value: string | null) => off.run('allowDeletion', [value]).result;
+    for (const [question, args] of [['account_deletion_terminal_ready', { p_protocol: 4 }], ['account_deletion_rules_ready', {}], ['account_deletion_checks_ready', {}]] as const) assert.equal(await off.run('rpc', [question, args]).result, true, question);
+    await failOnce(failed, LATER_STEP); await interrupt(sent, { call: 'auth.delete', at: 'after' });
+    for (const value of [null, '', 'false', 'TRUE', '1', ' true']) {
+      await allow(value);
+      for (const [told, s] of [['never started', fresh], ['failed once', failed], ['waits for its result', sent]] as const) {
+        const before = await snapshot(s), outcome = (await execute(off, s).result)!;
+        assert.deepEqual([outcome.ok, outcome.steps.map(({ error }) => error), await snapshot(s)], [false, [DELETION_SWITCHED_OFF], before], `${told}, ${JSON.stringify(value)}`);
+      }
+    }
+    // What erases nothing goes on: the report, a recovery, and confirming a result.
+    assert.equal((await off.run<DeletionReconciliationResult>('report', [fresh.request, fresh.generation]).result)!.kind, 'ok');
+    assert.equal((await off.run('rpc', ['recover_deleted_account', { p_actor: regretted.user, p_user: regretted.user, p_generation: regretted.generation, p_reason: 'Synthetic change of mind' }]).result).ok, true);
+    assert.equal((await off.run<ReconciliationOutcome>('reconcile', [sent.request, sent.opts]).result)!.ok, true); await assertComplete(sent);
+    // On again, both go on where they were.
+    await allow('true'); for (const s of [fresh, failed]) { assert.equal((await execute(off, s).result)!.ok, true); assert.equal((await receipt(s)).status, 'completed'); assertNothingRepeated(s); }
+    await assertComplete(fresh); give(off);
   });
 });

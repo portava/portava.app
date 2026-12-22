@@ -33,7 +33,7 @@ import { buildDeletionGraph } from "../lib/deletion/graph.js";
 import { deletionGraph } from "../lib/deletion/index.js";
 import type { DeletionGraphNode } from "../lib/deletion/types.js";
 import { buildDeletionPlan, orderTables, formatPlan } from "../services/accountDeletion/DeletionPlanner.js";
-import { UNSET_POLICY, type DeletionPolicy } from "../services/accountDeletion/policy.js";
+import { UNSET_POLICY, type DeletionPolicy } from "../services/accountDeletion/policy.js"; import { DELETION_SWITCHED_OFF } from "../services/accountDeletion/deletionSwitch.js";
 import { executePlannedDeletion, planRefusals } from "../services/accountDeletion/DeletionExecutor.js";
 import { dryRunDeletion, formatDryRun } from "../services/accountDeletion/DeletionDryRun.js";
 import { verifyDeletion } from "../services/accountDeletion/verification.js";
@@ -244,6 +244,14 @@ describe("the executor REFUSES an unresolved plan and writes nothing", () => {
     assert.equal(called, 0);
     assert.deepEqual(res.blockingTables.map((b) => b.table), ["fx_note_scores"]);
     assert.match(res.refusalReasons.join(" "), /NO DECIDED FATE/);
+  });
+
+  it("hands a complete plan to the deletion service, which refuses it while the off switch is off", async () => {
+    const calls: string[] = [];
+    const sc = new Proxy({}, { get: (_, name) => (name === "then" ? undefined : () => { calls.push(String(name)); throw new Error("nothing may be called"); }) });
+    process.env.ACCOUNT_DELETION_ENABLED = "false";
+    const res = await executePlannedDeletion(sc, { userId: USER, policy: fullFixturePolicy(), graph: fixtureGraph(), actorId: null, contentOnly: true, skipVerification: true });
+    assert.deepEqual([res.refused, res.ok, res.outcome?.steps.map((step) => step.error), calls], [false, false, [DELETION_SWITCHED_OFF], []]);
   });
 
   it("still refuses when the single undecided table has a confident candidate class", async () => {

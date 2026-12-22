@@ -480,8 +480,8 @@ export { LAYOVER_AUDIT_RETENTION_DAYS } from "../../lib/layoverEventPseudonymisa
  * independent best-effort outcomes.
  */
 export async function executeAccountDeletion(sc: any, userId: string, opts: ExecuteOptions): Promise<DeletionOutcome> {
+  const refused = (error: string): DeletionOutcome => ({ ok: false, userId, executedAt: new Date().toISOString(), steps: [{ step: 'authorize_permanent_deletion', ok: false, error }], warnings: [], deletedCounts: {}, tombstonedCounts: {} }); if (!accountDeletionEnabled()) return refused(DELETION_SWITCHED_OFF);
   if (opts.contentOnly) return executeAccountDeletionSteps(sc, userId, opts);
-  const refused = (error: string): DeletionOutcome => ({ ok: false, userId, executedAt: new Date().toISOString(), steps: [{ step: 'authorize_permanent_deletion', ok: false, error }], warnings: [], deletedCounts: {}, tombstonedCounts: {} });
   // No scheduler or stale client can begin erasure without an explicit admin
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
@@ -1817,7 +1817,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
 import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
-import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
+import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js'; import { accountDeletionEnabled, DELETION_SWITCHED_OFF } from './deletionSwitch.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
 

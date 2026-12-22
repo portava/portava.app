@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { executeAccountDeletion, reconcileAccountDeletion, DELETION_WORKER_VERSION } from '../../services/accountDeletion/AccountDeletionService.js';
 import { processDueDeletions } from '../../lib/accountDeletionScheduler.js';
 import { interruptionHarness, nth, type Fault, type Mode, type Row } from '../helpers/accountDeletionInterruption.js';
-import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; process.env.ACCOUNT_DELETION_ENABLED = 'true';
 
 describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string;

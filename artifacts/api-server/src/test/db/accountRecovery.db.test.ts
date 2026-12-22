@@ -16,7 +16,7 @@ import {_clearMediaAccessCache} from '../../lib/mediaAccess.js';
 import { _setTestClient } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
-import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
+import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js'; process.env.ACCOUNT_DELETION_ENABLED = 'true';
 
 describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, admin: string, adminToken: string, server: Server, base: string;

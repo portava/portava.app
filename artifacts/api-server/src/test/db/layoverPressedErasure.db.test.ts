@@ -21,7 +21,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { PRESSED_SKIP_REASON, PRESS_ARM, applyPress, openForPress, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { productionBaseFlags, startPressedLayoverApp, startSession, type PressedApp } from "./pressedLayoverApp.js";
-import { executeAccountDeletion } from "../../services/accountDeletion/AccountDeletionService.js";
+import { executeAccountDeletion } from "../../services/accountDeletion/AccountDeletionService.js"; process.env.ACCOUNT_DELETION_ENABLED = "true";
 import { runLayoverPostSessionPseudonymisation } from "../../lib/layoverEventPseudonymisation.js";
 import { runLayoverAuditRetentionSweep } from "../../lib/layoverAuditRetentionScheduler.js";
 
