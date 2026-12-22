@@ -465,7 +465,9 @@ if (SPLITTING || COMBINING) {
     const part = split[side];
     // Bound to this original and this record: the part's digest is recomputed here, never taken from the caller.
     if (audit?.command !== json.command || audit.audience !== "restricted" || audit.complete !== true || audit.restricted?.cohortSha256 !== part.cohortSha256
-      || audit.restricted?.deploymentRecordSha256 !== restricted.deploymentRecordSha256 || !Array.isArray(audit.certification?.blockedBy) || !audit.coverage) {
+      || audit.restricted?.deploymentRecordSha256 !== restricted.deploymentRecordSha256 || audit.part !== side
+      || !Array.isArray(audit.certification?.blockedBy) || !audit.certification.blockedBy.includes(HALF)
+      || !Array.isArray(audit.engines?.supplied) || !audit.coverage) {
       finish(2, `the audit report for the part ${side} the boundary is not a finished replay of that part under this record`);
     }
     const c = audit.coverage, ok = audit.exit?.code === 0 && c.rows === part.counts.rows && c.matched === c.rows && c.unreplayed === 0 && c.mismatched === 0;

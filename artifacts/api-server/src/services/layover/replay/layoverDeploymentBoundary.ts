@@ -60,7 +60,7 @@ export function boundaryProblems(v: unknown, register: readonly HistoricalEngine
     return sets.size === 1 && !sets.has(undefined) ? [...sets][0]! : null;
   });
   if (ruleSets.includes(null)) problems.push("a side does not name registered builds of one rule set");
-  else if (ruleSets[0] === ruleSets[1]) problems.push("both sides name the same rule set");
+  else if (ruleSets[0] !== 1 || ruleSets[1] !== 2) problems.push("the deployment must move from rule set 1 to rule set 2");
   return problems;
 }
 
