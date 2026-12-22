@@ -168,8 +168,8 @@ Roam. I found no price, currency, fee or amount column on `roam_occurrences`, `r
 - New test (meant to pass today): those five tables have no such column. It fails if one is added, as a reminder that a change to it must then end the approvals.
 - Writes to an outing after publication, from the owner's function text: the host's move (meeting place and meet-until; moves the checkpoint, so approvals end), cancel, start, waitlist on or off, admissions open or closed, and a co-host added or removed. Only the move changes the checkpoint.
 - **Decided by the owner (2026-12-22): a co-host added or removed is a material booking term.** Today it does not end an approval: the invitation is accepted in `roam_host_invites` (4248) and the removal is the host's `revoke_cohost` command (4234), and neither moves the checkpoint or touches the party's approvals.
-- **Missing:** both writes have to end the approvals of every review of that outing whose request was not sent, as the host's move does. Moving the checkpoint is the form that already exists; it also closes pending co-host invitations, which name a checkpoint. What happens to a party that is already admitted when the hosts change (the move puts it into `reconfirm` for the outing's reconfirmation time) is for Codex and the owner to settle; the tests here cover only a request that was not sent.
-- New tests (in the pending file, fail by design): "a co-host who joins after the party approved ends that approval" and "a co-host the host removes after the party approved ends that approval". Each expects that the earlier job makes no request, that the booker cannot hand over on the earlier approval, and that everybody's new approval then gives one request.
+- **Missing:** both writes have to end the approvals of every review of that outing whose request was not sent, as the host's move does. Moving the checkpoint is the form that already exists; it also closes pending co-host invitations, which name a checkpoint. **Also decided by the owner (2026-12-22): a party that is already admitted confirms again**, as after a moved meeting, where the party goes to `reconfirm` with the outing's own reconfirmation time (`reconfirm_seconds`), not the 600 seconds of a late withdrawal. Today an admitted party stays `approved` when the hosts change.
+- New tests (in the pending file, fail by design): "a co-host who joins after the party approved ends that approval" and "a co-host the host removes after the party approved ends that approval". Each expects that the earlier job makes no request, that the booker cannot hand over on the earlier approval, and that everybody's new approval then gives one request. Two more for an admitted party: "a co-host who joins after the party was admitted makes the party confirm again" and the same for a removal. They expect the party in `reconfirm` with a limit no later than the outing's reconfirmation time. How the party then confirms (after a move it is everybody's approval of the new checkpoint and the booker's `accept_move`) is left to the migration and is not asserted.
 - **For Codex:** if a paid Roam outing is ever introduced, or a paired recovery carries the Buddy price next to a Roam request, the price has to enter the Roam review digest or move the checkpoint. The paired review (`trail_reviewed_job`, `trail_mixed_matches`) was not read for this.
 
 ### Q. Revocation ends the authorization for good
@@ -191,7 +191,7 @@ Two new files, both under `artifacts/api-server/src/test/db/`, and one helper. N
 | File | State today | Content |
 |---|---|---|
 | `bookingDecisions.db.test.ts` | meant to pass | 11 tests: what the decisions say to keep, decision 6, follow-up answers A, B (Roam) and C, and the price decision P |
-| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 14 tests: the decided outcomes that need Codex's migration, including follow-up answer B and the co-host decision |
+| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 16 tests: the decided outcomes that need Codex's migration, including follow-up answer B and the co-host decision |
 | `bookingDecisionsWorld.ts` | helper | Ages a row, and builds the Buddy and Roam fixtures the two files share |
 
 The failing file is kept on its own branch so that this branch stays mergeable. Each of its tests first asserts its own setup and then one decided outcome, whose message starts with `DECISION n`. A hosted run in which only those messages fail is the "before" record. They are not evidence that anything is deployed.
@@ -222,7 +222,7 @@ Why each of the twelve failed, from the job log. Every one failed at its decided
 | decision 5: a second captured attempt | `DECISION 5: a second captured attempt was stored for one checkout` |
 | decision 5: two captures at once | `DECISION 5: two captures at once were both stored (["charged","charged"])` |
 
-The two tests for the price decision (P) and the two for the co-host decision were added after these runs. Their results are in the `CI` runs of the later commits and are not recorded here.
+The two tests for the price decision (P) and the four for the co-host decision were added after these runs. Their results are in the `CI` runs of the later commits and are not recorded here.
 
 ## What these results are not
 
