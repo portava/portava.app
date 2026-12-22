@@ -585,7 +585,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       if (!res?.ok && revision === loadRevision.current) {
         // A lost acknowledgement might hide a committed write. Roll back the
         // optimistic display, then read the owner before offering another write.
-        setIsSaved(isSaved);
+        setIsSaved(isSaved); if (res) Alert.alert('Saved events', res.message ?? 'Could not confirm the change. Check whether this event is saved.');
         await load();
       }
     } finally {

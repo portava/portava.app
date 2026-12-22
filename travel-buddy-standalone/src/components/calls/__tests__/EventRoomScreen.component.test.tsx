@@ -102,6 +102,18 @@ test('non-moderator gets no moderation sheet on long-press', async () => {
   }
 });
 
+test('host: an unconfirmed removal can be repeated, and nobody else is offered it', async () => {
+  const moderation = { promote: jest.fn(), demote: jest.fn(), mute: jest.fn(), remove: jest.fn(), endRoom: jest.fn() };
+  const gone = participant('lst-9', 'listener');
+  const view = await render(<EventRoomScreen {...baseProps} myRole="host" myUserId="host-1" handRaised={false} moderation={moderation} removalsToRetry={[gone, participant('lst-8', 'listener')]} />);
+  await fireEvent.press(view.getByLabelText('Disconnect Name lst-9 again'));
+  expect(moderation.remove).toHaveBeenCalledWith('lst-9');
+  await fireEvent.press(view.getByLabelText('Disconnect Name lst-8 again'));
+  expect(moderation.remove).toHaveBeenCalledWith('lst-8');
+  await view.rerender(<EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-2" handRaised={false} removalsToRetry={[gone, participant('lst-8', 'listener')]} />);
+  expect(view.queryByLabelText('Disconnect Name lst-9 again')).toBeNull();
+});
+
 // NOTE: kept last — the Alert-driven moderation flow corrupts later renders
 // in this file under React 19 + RNTL scheduling.
 test('host: speakers/listeners sections, hand indicator, End room + moderation sheet', async () => {

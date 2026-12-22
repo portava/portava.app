@@ -57,7 +57,7 @@ export function CallSurface() {
       : `Call with ${peerName}`;
   const canModerate = state.myRole === 'host' || state.myRole === 'cohost';
   const moderate = (uid: string, action: 'speaker' | 'listener' | 'mute' | 'remove') => {
-    const target = state.participants.find(p => p.userId === uid);
+    const target = state.participants.find(p => p.userId === uid) ?? (action === 'remove' ? state.removalsToRetry?.find(p => p.userId === uid) : undefined);
     if (target) void actions.moderateParticipant(target, action);
   };
 
@@ -101,7 +101,7 @@ export function CallSurface() {
         onToggleHand={() => { void actions.setHandRaised(!state.handRaised); }}
         onHangUp={() => { void actions.hangUp(); }}
         onMinimize={() => actions.setMinimized(true)}
-        roomPending={state.roomPending}
+        roomPending={state.roomPending} removalsToRetry={state.removalsToRetry}
         moderation={canModerate && state.session ? {
           promote: uid => moderate(uid, 'speaker'),
           demote: uid => moderate(uid, 'listener'),

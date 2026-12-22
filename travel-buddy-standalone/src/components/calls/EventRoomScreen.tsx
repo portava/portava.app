@@ -41,7 +41,7 @@ export function EventRoomScreen({
   visible, phase, elapsedSec, participants, activeSpeakerIds,
   myRole, myUserId, handRaised, micMuted, speakerOn,
   onToggleMute, onToggleSpeaker, onToggleHand, onHangUp, onMinimize,
-  moderation, roomPending = false,
+  moderation, roomPending = false, removalsToRetry = [],
 }: {
   visible: boolean;
   phase: CallPhase;
@@ -62,6 +62,7 @@ export function EventRoomScreen({
   /** Present only for hosts/co-hosts — drives the moderation sheet. */
   moderation?: EventRoomModeration;
   roomPending?: boolean;
+  removalsToRetry?: CallParticipantDto[];
 }) {
   const statusLine =
     phase === 'connecting' ? 'Connecting…'
@@ -162,6 +163,10 @@ export function EventRoomScreen({
           </View>
         ) : null}
 
+        {canModerate && removalsToRetry.map(row => (
+          <RetryRemoval key={row.userId} person={participantLabel(row)} busy={roomPending}
+            disabled={waiting} onPress={() => moderation!.remove(row.userId)} />
+        ))}
         {canModerate ? (
           <Pressable
             style={s.endRoomBtn}
@@ -237,3 +242,13 @@ const s = StyleSheet.create({
   endRoomBtn: { alignSelf: 'center', marginBottom: 8, paddingVertical: 8, paddingHorizontal: 16 },
   endRoomText: { fontSize: 14, fontWeight: '700', color: '#F87171' },
 });
+
+/** The server refuses the removed person already. This repeats only the disconnection it could not confirm. */
+function RetryRemoval({ person, busy, disabled, onPress }: { person: string; busy: boolean; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable style={s.endRoomBtn} disabled={disabled} accessibilityState={{ busy, disabled }} onPress={onPress}
+      accessibilityRole="button" accessibilityLabel={`Disconnect ${person} again`}>
+      <Text style={s.endRoomText}>{`${person} may still be connected. Disconnect again`}</Text>
+    </Pressable>
+  );
+}

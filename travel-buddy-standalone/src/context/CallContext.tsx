@@ -98,6 +98,8 @@ export interface CallState {
   /** Event rooms: whether my own hand is raised. */
   handRaised: boolean;
   roomPending: boolean;
+  /** Removed participants whose media disconnects remain unconfirmed. */
+  removalsToRetry: CallParticipantDto[];
 }
 
 export interface CallActions {
@@ -155,7 +157,7 @@ const INITIAL: CallState = {
   phase: 'idle', session: null, incoming: null, peer: null, minimized: false,
   micMuted: false, cameraOn: false, speakerOn: false, elapsedSec: 0, error: null,
   participants: [], participantCount: 0, activeSpeakerIds: [],
-  myRole: null, handRaised: false, roomPending: false,
+  myRole: null, handRaised: false, roomPending: false, removalsToRetry: [],
 };
 
 /** Poll cadence for the group participant list while in a crew room. */
@@ -200,6 +202,7 @@ export function CallProvider({
   const roomControl = useRef<MessagingOwnerRequest | null>(null);
   const handRevision = useRef(0);
   const latest = useRef(state);
+  const roleChanged = useRef<CallActions['noteRoleChanged'] | null>(null);
   React.useLayoutEffect(() => { latest.current = state; }, [state]);
   const begin = useCallback(() => {
     if (!mounted.current || attempt.current || incoming.current) return null;
@@ -268,9 +271,11 @@ export function CallProvider({
     if (res.data.session.status !== 'active' || res.data.session.endedAt) { teardown(); return; }
     const joined = res.data.participants.filter((p) => p.status === 'joined');
     const me = joined.find(p => p.userId === owner.ownerId);
+    const heldRole = latest.current.myRole;
     patch({ participants: joined, participantCount: joined.length,
       ...(res.data.session.contextType === 'event' && handAtRead === handRevision.current && roomControl.current !== owner
         ? { handRaised: me?.role === 'listener' && !!me.handRaisedAt } : {}) });
+    if (res.data.session.contextType === 'event' && me && heldRole && me.role !== heldRole) roleChanged.current?.(callId, owner.ownerId, me.role); // the realtime event was missed
   }, [patch, teardown]);
 
   /** Start the periodic roster poll for a group room. */
@@ -455,7 +460,9 @@ export function CallProvider({
     moderateParticipant(target, action) {
       return runControl(true, async (callId, owner) => {
         const uid = target.userId;
-        const row = latest.current.participants.find(p => p.userId === uid);
+        const pending = latest.current.removalsToRetry;
+        const unconfirmed = action === 'remove' ? pending.find(p => p.userId === uid) : undefined;
+        const row = latest.current.participants.find(p => p.userId === uid) ?? unconfirmed;
         if (!row || uid === owner.ownerId || row.status !== 'joined' || row.joinedAt !== target.joinedAt ||
             row.role !== target.role || !['listener','speaker','participant'].includes(row.role)) {
           patch({ error: 'The room has changed. Check the current participant list.' });
@@ -465,6 +472,11 @@ export function CallProvider({
           : action === 'remove' ? await removeParticipant(callId, uid)
           : await setParticipantRole(callId, uid, action);
         if (attempt.current !== owner || !owner.isCurrent()) return;
+        if (action === 'remove' && reply.error === 'media_unconfirmed' && !unconfirmed) {
+          patch({ removalsToRetry: [...pending, row] });
+        } else if (unconfirmed && (reply.data?.ok === true || reply.error === 'context_not_found')) {
+          patch({ removalsToRetry: pending.filter(p => p.userId !== uid) });
+        }
         if (!reply.ok || reply.data?.ok !== true ||
             ((action === 'speaker' || action === 'listener') && (!('role' in reply.data) || reply.data.role !== action))) {
           const message = reply.error !== 'media_unconfirmed' ? 'Could not confirm the change. Check the participant list.'
@@ -652,6 +664,7 @@ export function CallProvider({
       if (ok && attempt.current === owner) patch({ minimized: true });
     },
   }), [runControl, roomAttempt, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
+  React.useLayoutEffect(() => { roleChanged.current = actions.noteRoleChanged; }, [actions]);
 
   return (
     <StateCtx.Provider value={state}>

@@ -343,3 +343,65 @@ it('refuses a malformed connection ID without falling back to a legacy leave', a
   expect(bridge.connect).not.toHaveBeenCalled();
   expect(api.leaveCall).not.toHaveBeenCalled();
 });
+
+it('leaves the speaker grant when the roster shows a demotion whose event was missed', async () => {
+  const { bridge, join, result } = await setup();
+  const me = {userId:'me', role:'speaker', status:'joined', name:null, handle:null, avatarUrl:null, joinedAt:'now', leftAt:null};
+  api.joinCall.mockResolvedValueOnce(ok({...grant, role:'speaker', canPublishAudio:true}));
+  api.getCall.mockResolvedValue(ok({session, participants:[me]}));
+  await act(async () => { await join(); });
+  await act(async () => { result.current.actions.noteRoomUpdated('e'); });
+  expect(api.joinCall).toHaveBeenCalledTimes(1);
+  api.getCall.mockResolvedValue(ok({session, participants:[{...me, role:'listener'}]}));
+  await act(async () => { result.current.actions.noteRoomUpdated('e'); });
+  expect(bridge.disconnect).toHaveBeenCalledTimes(1);
+  expect(api.joinCall).toHaveBeenCalledTimes(2);
+  expect(result.current.state.myRole).toBe('listener');
+  bridge.setMicEnabled.mockClear();
+  await act(async () => { await result.current.actions.toggleMute(); });
+  expect(bridge.setMicEnabled).not.toHaveBeenCalledWith(true);
+  // The roster and the new grant agree, so the next read changes nothing.
+  await act(async () => { result.current.actions.noteRoomUpdated('e'); });
+  expect(api.joinCall).toHaveBeenCalledTimes(2);
+});
+
+it('offers an unconfirmed removal again after the person has left the roster', async () => {
+  const { join, result } = await setup();
+  const row = {userId:'p', role:'listener', status:'joined', name:'Pat', handle:null, avatarUrl:null, joinedAt:'now', leftAt:null};
+  api.joinCall.mockResolvedValue(ok({...grant, role:'host', canPublishAudio:true}));
+  api.getCall.mockResolvedValue(ok({session, participants:[row]}));
+  await act(async () => { await join(); });
+  api.removeParticipant.mockResolvedValueOnce({ok:false, data:null, error:'media_unconfirmed'}).mockResolvedValueOnce(ok({ok:true}));
+  api.getCall.mockResolvedValue(ok({session, participants:[{...row, status:'removed'}]}));
+  await act(async () => { await result.current.actions.moderateParticipant(row, 'remove'); });
+  expect(result.current.state.participants).toEqual([]);
+  expect(result.current.state.removalsToRetry).toEqual([row]);
+  // Only the removal can be repeated for somebody who is no longer in the room.
+  await act(async () => { await result.current.actions.moderateParticipant(row, 'speaker'); });
+  expect(api.setParticipantRole).not.toHaveBeenCalled();
+  await act(async () => { await result.current.actions.moderateParticipant(row, 'remove'); });
+  expect(api.removeParticipant).toHaveBeenCalledTimes(2);
+  expect(result.current.state.removalsToRetry).toEqual([]);
+});
+
+it('keeps both disconnect retries when two people leave before media confirms', async () => {
+  const { join, result } = await setup();
+  const pat = { userId: 'p', role: 'listener', status: 'joined', name: 'Pat', handle: null,
+    avatarUrl: null, joinedAt: 'now', leftAt: null } as const;
+  const sam = { ...pat, userId: 's', name: 'Sam' };
+  api.joinCall.mockResolvedValue(ok({ ...grant, role: 'host', canPublishAudio: true }));
+  api.getCall.mockResolvedValue(ok({ session, participants: [pat, sam] }));
+  await act(async () => { await join(); });
+  const uncertain = { ok: false, data: null, error: 'media_unconfirmed' };
+  api.removeParticipant.mockResolvedValueOnce(uncertain).mockResolvedValueOnce(uncertain)
+    .mockResolvedValueOnce(ok({ ok: true })).mockResolvedValueOnce(ok({ ok: true }));
+  const remove = (row: typeof pat | typeof sam) =>
+    act(async () => { await result.current.actions.moderateParticipant(row, 'remove'); });
+  api.getCall.mockResolvedValue(ok({ session, participants: [sam] }));
+  await remove(pat);
+  api.getCall.mockResolvedValue(ok({ session, participants: [] }));
+  await remove(sam);
+  await remove(pat);
+  await remove(sam);
+  expect(api.removeParticipant.mock.calls.map((args: unknown[]) => args[1])).toEqual(['p', 's', 'p', 's']);
+});
