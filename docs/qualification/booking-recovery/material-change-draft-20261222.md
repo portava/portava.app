@@ -97,7 +97,7 @@ Rules, each tested:
 | A no-show reported while an imposed change is open or ran out | refused, and no report is stored |
 | The Buddy answers the traveller's own request with a price up to the one the traveller asked for last | the request stays the traveller's. Left unanswered it restores the booking |
 | The Buddy goes above the traveller's price and comes back to it, with nothing else changed | the window is handed back to the traveller. Left unanswered it restores the booking |
-| The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the cancellation goes through; the record is `needs_review`, not a full basis and not the original policy (finding 40). Its reason names the party that had imposed, not the one that took the terms back |
+| The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the traveller keeps the full refund (owner, 2026-12-22): outcome `declined`, basis `full`, cause `material_change_declined`. The record's initiator is `traveller`, and its reason names the party that had imposed, not the one that took the terms back |
 | The same, after that window has run out | the window had restored the booking, found by the sweep or not: `restored`, original policy |
 | A traveller's step in an imposed window, and the window is later handed back | that step is not the price the traveller asked for. The asked price is stored with the window and moves only with a traveller's step in a window that was theirs |
 | The platform names the Buddy's agreement on a step that did not need it | checked and stored; the platform cannot go below that price alone afterwards |
@@ -313,19 +313,20 @@ Added with the price rules of decision 6:
     price in these records could then differ from the booking again. That is a decision for whoever
     takes it out of use, not a step this draft recommends.
 
-40. **A cancellation from an out-of-date screen is only half closed.** While a window is imposed, the
-    traveller's ordinary cancellation counts as declining, with a full basis. If the Buddy then takes
-    the imposition back and the traveller cancels from a screen that still shows it, the cancellation
-    would count as the traveller's own, on the original policy. The trigger cannot know what the
-    screen showed and cannot refuse a cancellation. So it stores `needs_review` for a window that was
-    handed back, and a person decides. The booking is cancelled all the same. To keep the booking,
-    the cancellation route has to send the change and the step its screen showed and ask
-    `rab_material_change_cancellation_check` first; that is a change to the route, and the two are not
-    one transaction. The same question covers a window that ended meanwhile without cancelling.
-41. **Does full-refund eligibility survive when an imposition is taken back?** The owner decided that
-    a change imposed after the traveller's own request restores it. Not decided: whether it stays
-    once the Buddy has gone back to what the traveller asked for. The draft sends that case to a
-    person (finding 40) and decides nothing.
+40. **A cancellation from an out-of-date screen.** Decided by the owner on 2026-12-22 for the open
+    window: a traveller keeps the full refund when imposed terms are taken back. From the step at
+    which terms were first imposed until the window ends, the traveller's ordinary cancellation
+    declines what was imposed, with a full basis, whichever screen it came from. Two cases are left,
+    and both need the cancellation route: a screen from before anything was imposed, which showed a
+    cancellation on the original policy, and a window that has ended meanwhile without cancelling
+    the booking (the Buddy went back to the price in force, or the handed-back window ran out), where
+    the full basis the screen showed is gone. For those the route has to send the change and the
+    step its screen showed and ask `rab_material_change_cancellation_check` before it cancels, in one
+    transaction with the cancellation. That is a change to the route and is not made here.
+41. **How long the full refund is kept.** The draft keeps it until that window ends: by an answer, by
+    its deadline, or because the terms are back at the ones in force. After that the booking stands
+    on its original terms and a cancellation follows its original policy. Whether it should last
+    longer is not decided.
 
 ## 4. Expected outcomes for the payment owners
 
@@ -495,3 +496,10 @@ After the review of that commit, four low points:
 | The review record named the party that took the terms back, not the one that imposed them | the imposing party is stored at the hand-back (`handed_back_from`) |
 | A handed-back window that had run out gave `needs_review` before the sweep and `restored` after it | `restored` in both cases |
 | A Buddy's agreement named with a platform step that did not need it was not stored | stored whenever it is named, and it has to be this Buddy's |
+
+After the owner's decision of 2026-12-22 that the traveller keeps the full refund when imposed terms are taken back:
+
+| Before | Now |
+| --- | --- |
+| The traveller's cancellation in a handed-back window was recorded as `needs_review` | `declined`, basis `full`, with the party that had imposed as the reason. The record's initiator is `traveller` |
+| `rab_material_change_cancellation_check` refused a screen from before the window last changed hands | it refuses a screen from before terms were first imposed (new column `imposed_from_step`), and a window that has ended. A hand-back alone changes nothing |

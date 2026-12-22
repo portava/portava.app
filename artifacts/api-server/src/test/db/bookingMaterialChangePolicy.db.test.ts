@@ -1054,30 +1054,33 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.answer(plain.a, plain.traveller, "decline", r.service, null)).state, "declined");
   });
 
-  it("a cancellation from a screen that showed the window before it was handed back is decided by nobody silently", async () => {
+  it("a traveller who cancels after imposed terms were taken back keeps the full basis until that window ends", async () => {
     const check = (a: Appointment, change: string | null, seen: number | null) =>
       r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
     // 40 paid. The traveller asks for 60, the Buddy sets 65: a cancellation now counts as declining, with a full basis.
-    const { a, op } = await c.paidForty();
+    const { a, op, traveller } = await c.paidForty();
     const asked = await c.change(a, "traveller", 6000, `ask-${op}`, { other: false });
     assert.equal((await c.change(a, "buddy", 6500, `over-${op}`, { other: false })).initiator, "buddy");
     assert.equal(await check(a, asked.change as string, 2), null);
     // The Buddy sets 60 again and the window goes back to the traveller. The traveller's screen still shows step 2.
     assert.equal((await c.change(a, "buddy", 6000, `back-${op}`, { other: false })).initiator, "traveller");
-    // Asked first, the route is told that the screen is out of date, and that the screen at step 3 is not.
-    assert.deepEqual([await check(a, asked.change as string, 2), await check(a, asked.change as string, null), await check(a, asked.change as string, 3)], ["terms_changed", "terms_changed", null]);
-    // Not asked, the cancellation goes through: this draft cannot refuse it. The record then decides for neither side.
+    // A cancellation means the same on that screen and on the one at step 3: the full basis stays. Only a screen from before
+    // anything was imposed is out of date, since it showed a cancellation on the original policy.
+    assert.deepEqual([await check(a, asked.change as string, 2), await check(a, asked.change as string, 3), await check(a, asked.change as string, 1), await check(a, asked.change as string, null)],
+      [null, null, "terms_changed", "terms_changed"]);
+    // The cancellation declines what was imposed, with a full basis (owner, 2026-12-22), and the window was the traveller's again.
+    assert.equal((await c.record(a)).initiator, "traveller");
     assert.equal(await a.cancel(), 1);
     const done = await c.record(a);
-    assert.deepEqual([done.outcome, done.scope, done.cause, done.after], ["needs_review", "review", "material_change_declined", "cancelled_by_traveler"]);
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "provider_cancelled"]]);
+    assert.deepEqual([done.outcome, done.scope, done.cause, done.after, done.by === traveller], ["declined", "full", "material_change_declined", "cancelled_by_traveler", true]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.reason]), [["declined", "full", "provider_cancelled"]]);
     // The reason names the party that had imposed, not the one that took the terms back: here the platform imposed and the Buddy came back.
     const other = await c.paidForty();
     assert.equal((await c.change(other.a, "traveller", 6000, `ask-${other.op}`, { other: false })).state, "open");
     assert.equal((await c.change(other.a, "platform", 6500, `over-${other.op}`, { other: false })).initiator, "platform");
     assert.equal((await c.change(other.a, "buddy", 6000, `back-${other.op}`, { other: false })).initiator, "traveller");
     assert.equal(await other.a.cancel(), 1);
-    assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "service_unavailable"]]);
+    assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["declined", "full", "service_unavailable"]]);
     // A handed-back window that has run out has restored the booking, found by the sweep or not: the cancellation after it is an ordinary one.
     const late = await c.paidForty();
     assert.equal((await c.change(late.a, "traveller", 6000, `ask-${late.op}`, { other: false })).state, "open");
