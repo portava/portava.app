@@ -6,8 +6,13 @@
 -- while records exist, revoke their EXECUTE from service_role instead; the records stay readable.
 --
 -- It touches no booking, payment, refund, journal or report row, and it restores no booking that a
--- declined or expired change cancelled. Pause the expiry sweep before running it, and run it as one
--- transaction.
+-- declined or expired change cancelled. Pause the expiry sweep before running it.
+--
+-- It is its own transaction, so a refusal stops everything also when the file is fed to plain psql.
+-- It waits at most ten seconds for its locks. A lock timeout or a deadlock means nothing was changed:
+-- run it again.
+BEGIN;
+SET LOCAL lock_timeout='10s';
 LOCK TABLE public.rab_material_changes,public.rab_material_change_steps IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 BEGIN
@@ -18,9 +23,10 @@ END $guard$;
 DROP VIEW public.rab_material_change_refund_basis;
 DROP FUNCTION public.rab_material_change_expire_due();
 DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text,uuid,integer);
-DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text);
+DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid);
 DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);
 DROP FUNCTION public.rab_material_change_state(uuid);
 DROP TABLE public.rab_material_change_steps;
 DROP TABLE public.rab_material_changes;
 DROP FUNCTION public.rab_material_change_fixed();
+COMMIT;

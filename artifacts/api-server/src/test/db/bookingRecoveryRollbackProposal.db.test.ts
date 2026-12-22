@@ -6,6 +6,7 @@
  * The Buddy and Roam rehearsals include the full co-host change.
  * The steps share one database and run in order. A step that fails leaves the later ones meaningless.
  */
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -44,7 +45,10 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     assert.ok(start >= 0 && end > start);
     await w.root.all(sql.slice(start, end));
   };
-  const rollback = () => w.root.all(fixture("bookingRecoveryRollbackProposal"));
+  /** The script is its own transaction; after a refusal the session has to leave the failed one. */
+  const rollback = async () => {
+    try { await w.root.all(fixture("bookingRecoveryRollbackProposal")); } catch (e) { await w.root.all("ROLLBACK"); throw e; }
+  };
   /** Which of the forward change's objects exist, and the claim function's text and grants. */
   const installed = () => w.root.one<Json>(`SELECT jsonb_build_object(
     'functions', (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('roam_review_changed_hosts','roam_close_expired_review',
@@ -120,6 +124,10 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     await r.killedAt(leased, "roam_core_claim", "after");
     assert.deepEqual((await leased.durable()).jobs.map((j) => [j.state, j.leased]), [["queued", true]]);
     await assert.rejects(rollback(), REFUSED);
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    // Fed to plain psql, which goes on after an error, the refusal still stops everything: the script is its own transaction.
+    const plain = spawnSync("psql", ["-X", "-q", "-At", w.url], { input: fixture("bookingRecoveryRollbackProposal"), encoding: "utf8", timeout: 60_000 });
+    assert.match(plain.stderr, /booking_recovery_rollback_refused/);
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
     // The worker is gone for good and its lease runs out. The job it held is still queued.
     await leased.leaseDue();
