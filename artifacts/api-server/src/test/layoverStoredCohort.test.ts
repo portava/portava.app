@@ -12,11 +12,11 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   COHORT_COLUMNS,
@@ -506,4 +506,229 @@ describe("offline stored replay evidence", () => {
     const drift = { ...body, clock: { ...body.clock, lastComputedAt: "2027-01-01T00:00:00Z" } };
     assert.ok(verifyFrozenCohort({ ...drift, cohortSha256: sha256(canonicalJson(drift)) }).some(p => p.includes("clock")));
   });
+});
+
+/**
+ * The command itself, over synthetic evidence and stand-in engine trees. A
+ * stand-in re-exports THIS tree's engine and changes only what a case names, so
+ * the engine under test is never edited.
+ */
+describe("offline stored replay — refusals, changed outcomes and stale reviews", () => {
+  const API_DIR = path.resolve(HERE, "../..");
+  const marker = "private-example-664";
+  const NEXT_ENGINE = "2099.01.01-1";
+  const DST = cohortRows(COHORT_SESSIONS.filter((s) => /^S(08|09|10)/.test(s.key)).map((s) => s.key));
+  const two = ROWS.slice(0, 2);
+  const handleOf = (r: CohortRow) => `row:${sha256(`${r.session_id}#${r.snapshot_id}`).slice(0, 12)}`;
+  const frozenOf = (rows: readonly CohortRow[], over: Partial<CohortProvenance> = {}) => freezeCohort(rows, provenance(rows, { label: marker, ...over }));
+
+  function inDir<T>(fn: (dir: string) => T): T {
+    const dir = mkdtempSync(path.join(tmpdir(), "layover-cli-case-"));
+    try { return fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  /** Runs the command, reads its report, and holds every case to the privacy rule. */
+  function cli(dir: string, args: string[], env: Record<string, string> = {}) {
+    const report = path.join(dir, "report");
+    rmSync(report, { recursive: true, force: true });
+    const r = spawnSync(process.execPath, ["--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report],
+      { cwd: API_DIR, encoding: "utf8", env: { ...process.env, TMPDIR: dir, TSX_DISABLE_CACHE: "1", ...env } });
+    assert.ok(existsSync(path.join(report, "report.json")), `no report was written: ${r.stderr}`);
+    const text = readFileSync(path.join(report, "report.txt"), "utf8"), json = readFileSync(path.join(report, "report.json"), "utf8");
+    const all = [r.stdout, r.stderr, text, json].join("\n");
+    for (const id of [marker, dir, ...[...ROWS, ...DST].flatMap((x) => [x.user_id, x.session_id, x.snapshot_id])]) {
+      assert.ok(!all.includes(id), "a raw identifier, label or path reached the output");
+    }
+    assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("layover-stored-replay-")), [], "temporary facts were left behind");
+    return { status: r.status, text, json: JSON.parse(json) };
+  }
+  function evidence(dir: string, frozen: unknown, name = "frozen.json") {
+    const file = path.join(dir, name);
+    writeFileSync(file, typeof frozen === "string" ? frozen : stableJson(frozen));
+    return file;
+  }
+  /** A stand-in engine tree. `decision` and `replay` are statements over `d` / `s`. */
+  function engine(dir: string, name: string, o: { version?: string; decision?: string; replay?: string } = {}) {
+    const root = path.join(dir, name), at = path.join(root, "src/services/airport");
+    mkdirSync(at, { recursive: true });
+    writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
+    const real = (f: string) => JSON.stringify(pathToFileURL(path.join(API_DIR, "src/services/airport", f)).href);
+    const version = JSON.stringify(o.version ?? LAYOVER_ENGINE_VERSION);
+    writeFileSync(path.join(at, "LayoverSafetyEngine.ts"), `export const LAYOVER_ENGINE_VERSION = ${version};\n`);
+    writeFileSync(path.join(at, "LayoverFeasibility.ts"), `import * as real from ${real("LayoverFeasibility.ts")};
+export const LAYOVER_FEASIBILITY_VERSION = real.LAYOVER_FEASIBILITY_VERSION;
+export const certifyFeasibility = real.certifyFeasibility;
+export const feasibilityInputs = (...a: any[]) => ({ ...(real.feasibilityInputs as any)(...a), engineVersion: ${version} });\n`);
+    writeFileSync(path.join(at, "layoverLedger.ts"), `import * as real from ${real("layoverLedger.ts")};
+export const LAYOVER_LEDGER_VERSION = real.LAYOVER_LEDGER_VERSION;
+export const decisionRecordFor = (key: string, record: any) => { const d: any = structuredClone(real.decisionRecordFor(key, record)); d.engineVersion = ${version}; ${o.decision ?? ""}; return d; };\n`);
+    writeFileSync(path.join(at, "layoverReplay.ts"), `import * as real from ${real("layoverReplay.ts")};
+export const replayStoredComputations = (rows: any[]) => {
+  const mine = ${version} === ${JSON.stringify(LAYOVER_ENGINE_VERSION)};
+  const s: any = real.replayStoredComputations(mine ? rows : rows.map((r) => ({ ...r, engine_version: "other" })));
+  ${o.replay ?? ""}; return s; };\n`);
+    return root;
+  }
+  const first = (statement: string) => `if (key === ${JSON.stringify(`${two[0]!.session_id}#${two[0]!.snapshot_id}`)}) { ${statement} }`;
+  const LATER = (min: number) => first(`d.result.hardReturnTime = new Date(Date.parse(d.result.hardReturnTime) + ${min} * 60000).toISOString()`);
+
+  it("KNOWN-GOOD CONTROL: agreeing engines pass; one deliberately later deadline is a finding", () => inDir((dir) => {
+    const file = evidence(dir, frozenOf(two));
+    const compare = (candidate: string) => cli(dir, ["--export", file, "--expect-rows", "2", "--previous-engine", API_DIR, "--candidate-engine", candidate, "--require-replay-all"]);
+    const good = compare(engine(dir, "same", { version: NEXT_ENGINE }));
+    assert.equal(good.status, 0, good.text);
+    assert.equal(good.json.comparison.comparable, 2);
+    assert.deepEqual(good.json.comparison.changes, []);
+    const changed = compare(engine(dir, "later", { version: NEXT_ENGINE, decision: LATER(20) }));
+    assert.equal(changed.status, 1);
+    assert.match(changed.text, /deadline LATER by 20 min.*NOT REVIEWED/);
+    assert.deepEqual(changed.json.comparison.changes.map((c: any) => [c.row, c.laterDeadlineMin, c.reviewed]), [[handleOf(two[0]!), 20, false]]);
+  }));
+
+  it("a review covers only the exact outcome reviewed; a stale, unbound or unknown one is a finding", () => inDir((dir) => {
+    const file = evidence(dir, frozenOf(two));
+    const run = (candidate: string, list: unknown) => cli(dir, ["--export", file, "--previous-engine", API_DIR, "--candidate-engine", candidate, "--accept", evidence(dir, list, "accept.json")]);
+    const later20 = engine(dir, "later20", { version: NEXT_ENGINE, decision: LATER(20) });
+    const row = handleOf(two[0]!), reason = "synthetic review of this case";
+    const unbound = run(later20, [{ row, reason }]);
+    assert.equal(unbound.status, 1, "a review that names no outcome cannot be told from a stale one");
+    const outcome = unbound.json.comparison.changes[0].outcomeSha256;
+    assert.match(outcome, /^[0-9a-f]{64}$/);
+    const reviewed = run(later20, [{ row, outcome, reason }]);
+    assert.equal(reviewed.status, 0, reviewed.text);
+    assert.equal(reviewed.json.comparison.acceptances.applied, 1);
+
+    const later45 = run(engine(dir, "later45", { version: NEXT_ENGINE, decision: LATER(45) }), [{ row, outcome, reason }]);
+    assert.equal(later45.status, 1, "a review of +20 min must not cover +45 min");
+    assert.equal(later45.json.comparison.acceptances.stale, 1);
+    assert.equal(later45.json.comparison.changes[0].reviewed, false);
+    const newer = run(engine(dir, "newer", { version: "2099.01.02-1", decision: LATER(20) }), [{ row, outcome, reason }]);
+    assert.equal(newer.status, 1, "a review of one engine must not cover the next");
+    const gone = run(engine(dir, "gone", { version: NEXT_ENGINE }), [{ row, outcome, reason }]);
+    assert.equal(gone.status, 1, "a review of a change that no longer happens is stale");
+    assert.equal(gone.json.comparison.acceptances.stale, 1);
+    const unknown = run(later20, [{ row, outcome, reason }, { row: marker, outcome, reason }]);
+    assert.equal(unknown.status, 1);
+    assert.equal(run(later20, [{ row, outcome, reason }, { row, outcome, reason }]).status, 2, "two reviews of one row");
+    assert.equal(cli(dir, ["--export", file, "--accept", path.join(dir, "accept.json")]).status, 2, "a review with nothing to compare");
+  }));
+
+  it("an engine whose output is not a decision is a failure, never an unremarkable change", () => inDir((dir) => {
+    const file = evidence(dir, frozenOf(two));
+    for (const [name, decision] of Object.entries({
+      instant: first('d.result.hardReturnTime = "not an instant"'),
+      verdict: first('d.result.verdict = "maybe"'),
+      minutes: first("d.result.usableMinutes = null"),
+      result: first("delete d.result"),
+      rules: first("d.rulesApplied = null"),
+      version: first('d.engineVersion = "someone-else"'),
+    })) {
+      const r = cli(dir, ["--export", file, "--previous-engine", API_DIR, "--candidate-engine", engine(dir, name, { version: NEXT_ENGINE, decision })]);
+      assert.equal(r.status, 1, `${name}: ${r.text}`);
+      assert.deepEqual(r.json.comparison.failed, [{ row: handleOf(two[0]!), engine: "candidate", error: "incompatible decision output" }], name);
+      assert.equal(r.json.comparison.comparable, 1, `${name}: the other row is still compared`);
+    }
+  }));
+
+  it("an engine whose replay summary is malformed or contradicts its rows is refused with a report", () => inDir((dir) => {
+    const file = evidence(dir, frozenOf(two));
+    for (const [name, replay] of Object.entries({
+      missing: "return undefined",
+      hidden: 's.results[0] = { ...s.results[0], status: "mismatch", mismatchedFields: ["verdict"] }',
+      status: 's.results[0] = { ...s.results[0], status: "fine" }',
+      dropped: "s.results.pop()",
+    })) {
+      const r = cli(dir, ["--export", file, "--candidate-engine", engine(dir, name, { replay })]);
+      assert.equal(r.status, 2, `${name}: ${r.text}`);
+    }
+  }));
+
+  it("a mistyped, valueless or repeated option is refused, never silently dropped", () => inDir((dir) => {
+    const file = evidence(dir, frozenOf(two));
+    assert.equal(cli(dir, ["--export", file, "--expect-rows", "2"]).status, 0, "control");
+    for (const args of [["--expected-rows", "9"], ["--expect-sha256"], ["--expect-rows", "two"], ["--expect-rows", "2", "--expect-rows", "9"], ["--require-replay-al"], [marker]]) {
+      assert.equal(cli(dir, [...args, "--export", file]).status, 2, args.join(" "));
+    }
+  }));
+
+  it("the producer's rows, sha256 and sessions are enforced, and an owner export cannot omit them", () => inDir((dir) => {
+    const frozen = frozenOf(two), file = evidence(dir, frozen);
+    const good = ["--expect-rows", "2", "--expect-sha256", frozen.cohortSha256, "--expect-sessions", String(frozen.counts.sessions)];
+    assert.equal(cli(dir, ["--export", file, ...good]).status, 0);
+    // One row lost, then honestly refrozen: only the producer's figures can tell.
+    const short = evidence(dir, frozenOf(two.slice(0, 1)), "short.json");
+    assert.equal(cli(dir, ["--export", short]).status, 0, "control: internally consistent");
+    const refused = cli(dir, ["--export", short, ...good]);
+    assert.equal(refused.status, 2);
+    assert.deepEqual(refused.json.evidence.problems.map((p: any) => p.problem).sort(), ["cohort sha256 is not the producer's", "row count is not the producer's", "session count is not the producer's"]);
+    assert.equal(cli(dir, ["--export", file, "--expect-sessions", "9"]).status, 2);
+    // The banner is what is under test: these rows are synthetic, and the file is discarded.
+    const owned = evidence(dir, frozenOf(two, { origin: "owner-export" }), "owned.json");
+    assert.equal(cli(dir, ["--export", owned]).status, 2);
+  }));
+
+  it("a refusal names each problem and its row number, and nothing from the file", () => inDir((dir) => {
+    const twice = frozenOf([...ROWS.slice(0, 3), ROWS[2]!]);
+    const dup = cli(dir, ["--export", evidence(dir, twice)]);
+    assert.equal(dup.status, 2);
+    assert.deepEqual(dup.json.evidence.problems.find((p: any) => p.problem === "snapshot appears twice"), { problem: "snapshot appears twice", rows: [3] });
+    const altered = JSON.parse(JSON.stringify(frozenOf(two)));
+    altered.rows[1].row.usable_minutes += 5;
+    assert.deepEqual(cli(dir, ["--export", evidence(dir, altered)]).json.evidence.problems.find((p: any) => /own sha256/.test(p.problem)).rows, [1]);
+    const whole = stableJson(frozenOf(two));
+    assert.equal(cli(dir, ["--export", evidence(dir, whole.slice(0, Math.floor(whole.length / 2)))]).status, 2, "a truncated file");
+    const named = two.map((r, i) => (i === 0 ? { ...r, inputs: { ...(r.inputs as object), contactEmail: marker } } : r));
+    const priv = cli(dir, ["--export", evidence(dir, frozenOf(named))]);
+    assert.equal(priv.status, 2, "a camelCase private key");
+    assert.deepEqual(priv.json.evidence.problems, [{ problem: "keys that look private", rows: [0] }]);
+    const label = cli(dir, ["--export", evidence(dir, frozenOf(two.map((r) => ({ ...r, engine_version: `x ${marker}` }))))]);
+    assert.equal(label.status, 2, "free text in a version column would be printed");
+  }));
+
+  it("truncated stored inputs are a finding, not another engine's row", () => inDir((dir) => {
+    const { engineVersion: _gone, ...cut } = two[0]!.inputs as Record<string, unknown>;
+    const r = cli(dir, ["--export", evidence(dir, frozenOf([{ ...two[0]!, inputs: cut }, two[1]!]))]);
+    assert.equal(r.status, 1, r.text);
+    assert.deepEqual(r.json.inputVersionMismatch, [handleOf(two[0]!)]);
+  }));
+
+  it("keeps every finding when there are several, a vacuous replay included", () => inDir((dir) => {
+    const session = ROWS.find((r) => ROWS.filter((x) => x.session_id === r.session_id).length > 1)!.session_id;
+    const old = ROWS.filter((r) => r.session_id === session).slice(0, 2).map((r) => ({ ...r, engine_version: "2026.09.22-1", inputs: { ...(r.inputs as object), engineVersion: "2026.09.22-1" } }));
+    old[1] = { ...old[1]!, user_id: travellerIdOf("traveller-13") };
+    const r = cli(dir, ["--export", evidence(dir, frozenOf(old)), "--require-replay-all"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.json.owner.violations.length, 1);
+    assert.equal(r.json.findings.length, 3, JSON.stringify(r.json.findings));
+  }));
+
+  it("DST and overnight decisions replay to the same report in every host time zone", () => inDir((dir) => {
+    assert.ok(DST.length >= 10);
+    const file = evidence(dir, frozenOf(DST));
+    const reports = ["UTC", "America/New_York", "Asia/Kathmandu", "Pacific/Kiritimati"].map((TZ) => cli(dir, ["--export", file, "--previous-engine", API_DIR], { TZ }));
+    for (const r of reports) { assert.equal(r.status, 0, r.text); assert.equal(r.text, reports[0]!.text); }
+    assert.equal(reports[0]!.json.comparison.comparable, DST.length);
+  }));
+
+  it("freeze takes the window as instants: offsets agree, the end is exclusive, impossible or zoneless times are refused", () => inDir((dir) => {
+    const rowsFile = evidence(dir, DST, "rows.json");
+    let n = 0;
+    const freeze = (from: string, to: string, counted = DST.length, collected = "2026-12-17T00:00:00Z") => {
+      const out = path.join(dir, `out-${n += 1}.json`);
+      const r = cli(dir, ["freeze", "--origin", "synthetic-lab", "--rows", rowsFile, "--counted-rows", String(counted), "--from", from, "--to", to, "--label", marker, "--writer-revision", "test", "--collected-at", collected, "--out", out]);
+      assert.equal(existsSync(out), r.status === 0, "a refused export leaves no frozen file");
+      return r;
+    };
+    const ok = freeze("2026-03-01T00:00:00Z", "2026-12-01T00:00:00Z");
+    assert.equal(ok.status, 0, ok.text);
+    const start = DST[0]!.computed_at, last = DST[DST.length - 1]!.computed_at;
+    const plus14 = `${new Date(Date.parse(start) + 14 * 3_600_000).toISOString().slice(0, 19)}+14:00`;
+    assert.equal(freeze(plus14, "2026-12-01T00:00:00Z").status, 0, "the start is inclusive, in any offset");
+    const end = freeze(start, last);
+    assert.equal(end.status, 2, "a decision exactly at --to is outside");
+    assert.ok(end.json.evidence.problems.some((p: any) => p.problem === "outside the declared window"));
+    assert.equal(freeze("2026-03-01T00:00:00Z", "2026-12-01T00:00:00Z", DST.length + 1).status, 2, "a lost row");
+    assert.equal(freeze("2026-02-30T00:00:00Z", "2026-12-01T00:00:00Z").status, 2, "30 February");
+    assert.equal(freeze("2026-03-01T00:00:00Z", "2026-12-01T00:00:00Z", DST.length, "2026-11-31T00:00:00Z").status, 2, "31 November");
+    assert.equal(freeze("2026-03-01T00:00:00", "2026-12-01T00:00:00Z").status, 2, "no zone");
+  }));
 });
