@@ -62,6 +62,15 @@ export const REFUND_COLUMNS =
 export const PAYOUT_COLUMNS =
   "id, recipient_party_id, provider, period, currency, amount_minor, state, idempotency_key, payout_ref, recipient_ref, booking_payment_ids, gross_minor, adjustment_minor, minimum_minor, resolution, hold_reason, held_by, held_at, released_by, released_at, release_reason, carry_reason, failure_code, last_snapshot, created_at, updated_at";
 
+// Keep Finance projections next to their column lists so the schema checker can
+// resolve each select. Callers still own their filters, retries and error handling.
+export const financeSelect = {
+  reviewedPayment: (sc: any) => sc.from("rent_buddy_booking_payments").select(PAYMENT_WITH_REVIEW_COLUMNS),
+  payment: (sc: any) => sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS),
+  refund: (sc: any) => sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS),
+  payouts: (sc: any) => sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS),
+};
+
 const num = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 

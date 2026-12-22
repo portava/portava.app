@@ -23,7 +23,7 @@ import type { RefundSearch, RefundSnapshot } from "../PaymentProvider.js";
 import { intentHandle } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { readFail, readOk, type BookingPaymentRecord, type Read, type RefundRecord } from "./model.js";
-import { PAYMENT_COLUMNS, REFUND_COLUMNS, projectRefundSnapshot, toPayment, toRefund } from "./supabaseStore.js";
+import { financeSelect, projectRefundSnapshot, toPayment, toRefund } from "./supabaseStore.js";
 import { applyIntent, feeProblem, returnRefundFee } from "./webhookProcessor.js";
 
 /** The reading, as rab_reconcile_refund takes it and the audit record keeps it. */
@@ -77,9 +77,9 @@ export function supabaseRefundFinance(sc: any): RefundFinance {
   return {
     isOperator: (userId) => isFinanceOperator(sc, userId),
     async load(refundId) {
-      const refund = await read(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("id", refundId).maybeSingle(), (r) => (r ? toRefund(r as Record<string, unknown>) : null));
+      const refund = await read(financeSelect.refund(sc).eq("id", refundId).maybeSingle(), (r) => (r ? toRefund(r as Record<string, unknown>) : null));
       if (!refund.ok || refund.value === null) return refund as Read<null>;
-      const payment = await read(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("id", refund.value.bookingPaymentId).maybeSingle(), (r) => (r ? toPayment(r as Record<string, unknown>) : null));
+      const payment = await read(financeSelect.payment(sc).eq("id", refund.value.bookingPaymentId).maybeSingle(), (r) => (r ? toPayment(r as Record<string, unknown>) : null));
       if (!payment.ok || payment.value === null) return readFail("the refund's payment could not be read");
       return readOk({ refund: refund.value, payment: payment.value });
     },
