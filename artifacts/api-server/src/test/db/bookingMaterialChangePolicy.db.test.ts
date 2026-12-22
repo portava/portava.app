@@ -1071,6 +1071,21 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const done = await c.record(a);
     assert.deepEqual([done.outcome, done.scope, done.cause, done.after], ["needs_review", "review", "material_change_declined", "cancelled_by_traveler"]);
     assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "provider_cancelled"]]);
+    // The reason names the party that had imposed, not the one that took the terms back: here the platform imposed and the Buddy came back.
+    const other = await c.paidForty();
+    assert.equal((await c.change(other.a, "traveller", 6000, `ask-${other.op}`, { other: false })).state, "open");
+    assert.equal((await c.change(other.a, "platform", 6500, `over-${other.op}`, { other: false })).initiator, "platform");
+    assert.equal((await c.change(other.a, "buddy", 6000, `back-${other.op}`, { other: false })).initiator, "traveller");
+    assert.equal(await other.a.cancel(), 1);
+    assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "service_unavailable"]]);
+    // A handed-back window that has run out has restored the booking, found by the sweep or not: the cancellation after it is an ordinary one.
+    const late = await c.paidForty();
+    assert.equal((await c.change(late.a, "traveller", 6000, `ask-${late.op}`, { other: false })).state, "open");
+    assert.equal((await c.change(late.a, "buddy", 6500, `over-${late.op}`, { other: false })).initiator, "buddy");
+    assert.equal((await c.change(late.a, "buddy", 6000, `back-${late.op}`, { other: false })).initiator, "traveller");
+    await c.leaves(late.a, 0);
+    assert.equal(await late.a.cancel(), 1);
+    assert.deepEqual([(await c.record(late.a)).outcome, (await c.record(late.a)).scope, (await c.record(late.a)).cause], ["restored", "original_policy", null]);
     // A window that was never anybody's but the traveller's ends as before: restored, on the original policy.
     const own = await c.paidForty();
     const mine = await c.change(own.a, "traveller", 6000, `ask-${own.op}`, { other: false });
@@ -1087,6 +1102,34 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([await check(ended.a, null, null), await check(ended.a, mine.change as string, 1)], [null, "no_such_change"]);
   });
 
+  it("the price the traveller asked for is the one from while the window was theirs, also after it is handed back", async () => {
+    // 40 in force. The traveller asks for 60, the Buddy sets 65, and the traveller's own step repeats the 65 in that imposed window.
+    const { a, op, traveller } = await c.paidForty();
+    const steps: Array<[string, number, string]> = [["traveller", 6000, "traveller"], ["buddy", 6500, "buddy"], ["traveller", 6500, "buddy"],
+      // The Buddy comes back to 60 and hands the window back; its next 65 is above what the traveller asked for, so it is imposed again.
+      ["buddy", 6000, "traveller"], ["buddy", 6500, "buddy"]];
+    for (const [n, [who, to, whose]] of steps.entries())
+      assert.equal((await c.change(a, who, to, `s${n}-${op}`, { other: false })).initiator, whose, `step ${n + 1}`);
+    // Declining it cancels with a full basis. It is not the traveller's own request that is declined.
+    const declined = await c.answer(a, traveller, "decline");
+    assert.deepEqual([declined.state, declined.refund_scope, declined.refund_reason, (await c.booking(a)).status], ["declined", "full", "provider_cancelled", "cancelled_by_traveler"]);
+    // The mirror: a traveller's 45 in the imposed window is not what they asked for either. Back at 60, a second 60 from the Buddy imposes nothing.
+    const m = await c.paidForty();
+    const mirror: Array<[string, number, string]> = [["traveller", 6000, "traveller"], ["buddy", 6500, "buddy"], ["traveller", 4500, "buddy"],
+      ["buddy", 6000, "traveller"], ["buddy", 6000, "traveller"]];
+    for (const [n, [who, to, whose]] of mirror.entries())
+      assert.equal((await c.change(m.a, who, to, `m${n}-${m.op}`, { other: false })).initiator, whose, `mirror step ${n + 1}`);
+    await c.leaves(m.a, 0);
+    assert.equal(await c.sweep(), 1);
+    assert.deepEqual([(await c.record(m.a)).outcome, (await c.record(m.a)).scope, (await c.booking(m.a)).status], ["restored", "original_policy", "scheduled"]);
+    // A traveller's step in their own window does move what they asked for: after 60 and their own 70, the Buddy's 70 imposes nothing.
+    const own = await c.paidForty();
+    assert.equal((await c.change(own.a, "traveller", 6000, `a-${own.op}`, { other: false })).state, "open");
+    assert.equal((await c.change(own.a, "traveller", 7000, `b-${own.op}`, { other: false })).initiator, "traveller");
+    assert.equal((await c.change(own.a, "buddy", 7000, `c-${own.op}`, { other: false })).initiator, "traveller");
+    assert.equal((await c.change(own.a, "buddy", 7100, `d-${own.op}`, { other: false })).initiator, "buddy");
+  });
+
   it("the platform cannot go below a price the Buddy set or agreed to in the open window without the Buddy", async () => {
     // 40 agreed. The traveller asks for more hours at 60, and the Buddy agrees.
     const { a, op, traveller } = await c.paidForty();
@@ -1101,6 +1144,14 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const own = await c.paidForty();
     assert.equal((await c.change(own.a, "buddy", 6000, `up-${own.op}`)).state, "open");
     assert.equal((await c.change(own.a, "platform", 5000, `cut-${own.op}`, { other: false })).error, "buddy_agreement_required");
+    // A Buddy's agreement named with a step that did not need one is stored, and holds the platform to that price as well.
+    const named = await c.paidForty();
+    assert.equal((await c.change(named.a, "platform", 6000, `up-${named.op}`, { agreed: named.a.providers[0] })).state, "open");
+    assert.equal((await c.change(named.a, "platform", 5000, `cut-${named.op}`, { other: false })).error, "buddy_agreement_required");
+    assert.deepEqual([await c.step(named.a), (await c.record(named.a)).revised], [1, 6000]);
+    // An agreement that is named has to be this Buddy's, also where none was needed.
+    const wrong = await c.paidForty();
+    assert.equal((await c.change(wrong.a, "platform", 6000, `up-${wrong.op}`, { agreed: wrong.traveller })).error, "buddy_agreement_required");
     // A price the platform raised alone, it may lower alone, down to the price in force.
     const alone = await c.paidForty();
     assert.equal((await c.change(alone.a, "platform", 6000, `up-${alone.op}`)).state, "open");

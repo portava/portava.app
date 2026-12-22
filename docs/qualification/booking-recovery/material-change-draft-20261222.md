@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (53 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (54 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -97,7 +97,10 @@ Rules, each tested:
 | A no-show reported while an imposed change is open or ran out | refused, and no report is stored |
 | The Buddy answers the traveller's own request with a price up to the one the traveller asked for last | the request stays the traveller's. Left unanswered it restores the booking |
 | The Buddy goes above the traveller's price and comes back to it, with nothing else changed | the window is handed back to the traveller. Left unanswered it restores the booking |
-| The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the cancellation goes through; the record is `needs_review`, not a full basis and not the original policy (finding 40) |
+| The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the cancellation goes through; the record is `needs_review`, not a full basis and not the original policy (finding 40). Its reason names the party that had imposed, not the one that took the terms back |
+| The same, after that window has run out | the window had restored the booking, found by the sweep or not: `restored`, original policy |
+| A traveller's step in an imposed window, and the window is later handed back | that step is not the price the traveller asked for. The asked price is stored with the window and moves only with a traveller's step in a window that was theirs |
+| The platform names the Buddy's agreement on a step that did not need it | checked and stored; the platform cannot go below that price alone afterwards |
 | The traveller's own step repeats a price that was imposed | the window stays imposed. Imposed terms are taken by an answer |
 | The platform sets a price below one the Buddy set or agreed to in the open window, without the Buddy | refused, also when it is above the price in force |
 | A decline sent from a screen that was loaded before the window changed hands | refused; nothing is cancelled and nothing restored until the traveller has seen what the window has become |
@@ -372,7 +375,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 53 of 53 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 54 of 54 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -483,3 +486,12 @@ After the review of that commit, three more:
 | A window was imposed, the Buddy took the imposition back, and the traveller cancelled from a screen that still showed it. The record said the traveller's own cancellation, on the original policy | the record goes to a person, and the route can ask first (finding 40). The route change itself is not made here |
 | The traveller asked for more hours at 60 and the Buddy agreed; the platform then set 45 alone, which is above the 40 in force | refused without the Buddy: the platform cannot go below a price the Buddy set or agreed to in the window |
 | The traveller's own step that repeated an imposed price handed the window back to the traveller | only somebody else's step hands a window back |
+
+After the review of that commit, four low points:
+
+| Fault | Now |
+| --- | --- |
+| Once a window had been handed back, a traveller's step from while it was imposed counted as the price they asked for. A later imposed price was recorded as the traveller's own, and a decline restored where it should cancel with a full basis | the asked price has its own column (`traveller_ask_minor`) |
+| The review record named the party that took the terms back, not the one that imposed them | the imposing party is stored at the hand-back (`handed_back_from`) |
+| A handed-back window that had run out gave `needs_review` before the sweep and `restored` after it | `restored` in both cases |
+| A Buddy's agreement named with a platform step that did not need it was not stored | stored whenever it is named, and it has to be this Buddy's |
