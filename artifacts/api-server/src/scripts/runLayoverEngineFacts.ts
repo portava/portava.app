@@ -25,7 +25,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { adaptedReplay, legacyEngine } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
+import { adaptedReplay, legacyEngine, strictNativeReplay } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
 import { droppedFacts, sha256, stableJson, ENGINE_RUN_FORMAT, type EngineFacts, type EngineRun, type EngineRunRow } from "../services/layover/replay/layoverEngineRunFormat.js";
 
 
@@ -72,7 +72,7 @@ if (mode === "replay") {
   const realClock = Date.now;
   let clockReads = 0;
   Date.now = () => { clockReads += 1; return realClock(); };
-  const summary = legacy ? adaptedReplay(legacy, rows as never) : replay.replayStoredComputations(rows);
+  const summary = legacy ? adaptedReplay(legacy, rows as never) : strictNativeReplay(rows as never, replay.replayStoredComputations(rows));
   Date.now = realClock;
   writeFileSync(out!, stableJson({ engineRoot, engineVersion, feasibilityVersion, replayKind, clockReads, rowsSha256: sha256(stableJson(rows)), summary }) + "\n");
   console.log(`replay ${engineVersion}: read ${summary.read}, replayed ${summary.replayed}, matched ${summary.matched}, mismatched ${summary.mismatched}, refused ${summary.refused}`);

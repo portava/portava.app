@@ -68,3 +68,11 @@ A logical restore preserved all 1,072 receipts and matched all 15 populated tabl
 The first local harness omitted the planner's skip receipt for 4383. The verifier stopped as expected. A fresh clone used the planner's skip record and applied the 83 ordered files with matching checksums. The resulting 1,156 receipts include one skip. The verifier returned zero stops and one review for withheld SELECT on ranking_debug_samples. The trial fee flag stayed off. Migration 4395 added 121 catalog facts and changed three. Fresh full PostgreSQL 16 and 17 CI comparisons remain required.
 
 On another disposable clone, the preflight and rollback from `9648108fb` both refused to remove 4395 under 4403. The account deletion check still worked after refusal. Removing 4403 before 4395 and reinstalling in reverse order restored the check. Hosted deployment remains on hold.
+
+## Offline follow-up through 9b726f860
+
+The consolidated booking fixtures passed 38 tests including meeting changes, co-host reconfirmation and rollback. The strict Layover replay checks passed 124 tests across four suites. The API typecheck passed. Calendar values that JavaScript silently normalizes to a different day now fail validation. Neither suite certifies device behavior or a hosted cohort.
+
+The payment proposal is still isolated. Its initial full cancellation run passed 123 tests. The later 4403 guard required changes to the rollback setup. Two focused runs passed 10 and 12 tests after that correction, including checks overlapping the original run. The earlier broader run used the old rollback setup. A fresh full run on a single revision is still required.
+
+The provisional 4409 proposal was tested in isolation after 4407 and 4408. Rollback returned all 25,708 catalog entries to their original definitions, and reinstallation reproduced all 25,718 updated entries. The combined application tests passed 99 unit cases. The first database run exhausted the local lock table during cleanup. A dedicated PostgreSQL 17 instance with 512 locks per transaction completed all seven targeted cases after adding the referral attribution table to the reviewed cascade list. A declined unpaid booking loses its attribution on deletion while the separate referral approval survives. These results do not add 4407–4409 to the 83-file release plan.

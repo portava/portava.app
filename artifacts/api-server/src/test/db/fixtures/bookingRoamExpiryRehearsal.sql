@@ -103,16 +103,16 @@ CREATE TRIGGER roam_close_expired_review AFTER UPDATE OF state ON public.roam_co
  EXECUTE FUNCTION public.roam_close_expired_review();
 
 -- Invalidate stale consent commands even after everyone approves again.
-CREATE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $hosts$
-DECLARE l record; j record;
+DECLARE l record; j record; t timestamptz:=clock_timestamp();
 BEGIN
  IF OLD.cohosts @> NEW.cohosts AND NEW.cohosts @> OLD.cohosts THEN RETURN NEW; END IF;
  NEW.checkpoint:=greatest(NEW.checkpoint,OLD.checkpoint+1);
- -- Follow the meeting-move rule. Never restart an existing reconfirmation
- -- window, including an earlier withdrawal hold, on a second host change.
+ -- The caller holds this outing's row, as roam_admission_command and roam_host_invites both take it
+ -- FOR UPDATE first. Parties are locked after it, in the order the admission owner uses.
  UPDATE public.roam_parties SET state='reconfirm',
-   deadline=least(clock_timestamp()+make_interval(secs=>NEW.reconfirm_seconds),NEW.meet_until)
+   deadline=least(t+make_interval(secs=>NEW.reconfirm_seconds),NEW.meet_until,NEW.ends_at)
  WHERE outing_id=OLD.id AND state='approved';
  FOR l IN SELECT id FROM public.roam_trip_links WHERE outing_id=OLD.id AND receipt IS NULL
           ORDER BY id FOR UPDATE NOWAIT LOOP
