@@ -165,7 +165,7 @@ The owner decided on 22 December 2026 that both stop a deletion. In both cases a
 **1. A Trail payment that was taken and still needs an operator.** 4403 only knew payments without an outcome, and counted a captured one as settled. [4411](../../../artifacts/api-server/src/migrations/4411_trail_payment_operator_hold.sql) adds one question, `account_trail_payment_needs_operator`, which answers yes for the person who paid while
 
 - **the operators' case is open.** 4395 decides that (`trail_fare_open_case`), and 4411 does not repeat its reasons: the others of the same fare cannot pay their share any more, one of them withdrew while this payment was being taken, or the payment blocks a newer one for the same activity. The hold ends with the case, so also when an operator closes it, and begins again if 4395 opens the case again;
-- **a refund that was granted never arrived.** The provider refused it, or it failed later. This is an addition of ours, and it does not depend on the case: closing a case moves no money. It ends once the provider reports as much as was granted as returned.
+- **a refund that was granted never arrived.** The provider refused it, or it failed later. This is an addition of ours, and it does not depend on the case: closing a case moves no money. It ends once the provider reports as much as was granted as returned. A later draft of 4395 ends a refund that had no answer for an hour when an operator closes the case, and does not send it again. 4403 lets the payer go then, and this hold stays, because nothing says that the money arrived.
 
 The first version of 4411 asked for the reasons one by one. It did not know that a case can be closed, so it held the payer for good after an operator had closed it. Codex found that with the revised 4395.
 
@@ -197,7 +197,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 - An attempt that stops at `confirm_file_names` was claimed, so recovery is closed, as with every stop after the claim. By then the files that were found are gone, and their media records with them. The rows that name any other file are still there.
 - The worker is `2026-12-22.1`. It refuses every deletion on a database without 4411.
 - **4411 needs the revised 4395**, the one with `trail_fare_open_case`. The release at `9c76a11d5` has the older one. On that, 4411 stops with an error that names the function, and so does every job that installs all migrations. So this branch is to be integrated after the revised 4395, or together with it. Neither 4395 nor 4403 is changed here.
-- **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, nothing on record says that the second stands for the first. Both have to arrive, or the whole payment has to be back. No operator can end that hold today.
+- **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, nothing on record says that the second stands for the first. Both have to arrive, or the whole payment has to be back. The same goes for a refund that an operator settled outside the payment provider, for example by bank transfer: the provider never reports it. No operator can end that hold today. Whether one should be able to is a question for the owner.
 - 4411 and the proposal 4409 on `claude/rc-erasure-declined-bookings-r2` replace different functions, and either can come first. The two branches meet in two source files, which merge by themselves, and in tests, fixtures and this page, where both lines are needed.
 - It covers the files that the lists named. A story or post made while the deletion runs, after its list was read, loses its row and leaves its file, without a mark. See point 5 under [Not closed](#not-closed-and-needed-before-deletion-is-on).
 - A mark that an older worker left without a name stays without one.
@@ -641,6 +641,14 @@ The new cases of the interruption suite:
 
 The interruption suite, the target check and K45 were repeated on `A` once more after the release at `389aad9e6` was merged, with the same results. 47 unit files pass (1,414, 1 skipped), and the source typecheck is clean. Of 62 repository checks, 60 pass and the two named above do not.
 
+**A later draft of 4395** (`507a5cbf839a`, its rollback `0020c62bda91`, not published yet) replaced `C` the same day. In it, closing a case also ends a refund that had no answer for an hour, and its rollback refuses while 4411 is installed. 4411 is unchanged and works with it:
+
+- the interruption suite passes (189), with the case about such a refund that was added afterwards. It passes again on `A` with that case (189);
+- the target check passes (18);
+- the two ways that refund can end were tried in a copy: the whole payment comes back, or the refund went through after all. Both release the payer;
+- `trailPaymentCancellation.db.test.ts` passes with 4411 installed (137), once its helper `removeDeletionDependency` takes 4411 off before 4403. That was changed in a copy only. As it stands, K16, K43 and K51 fail there, because they expect the refusal to name 4403 and it names 4411. In the full run, K51 ran into a time limit while its database was removed, on a busy computer, and it passed when repeated alone;
+- undone and installed again, the functions, grants and triggers are the same. With 4403 undone first by mistake, 4395 does not come off before 4411.
+
 With the revised 4395 in place, three tests fail until the integration renews its checksums: one in `capabilityRegistry.test.ts` and two in `certifyPostconditionAmendments.test.ts`. They compare 4395 with the older file.
 
 - **The first full run on `A` had one failure in 189.** A test altered a table while the identity deletion of the case before it was still finishing, and the two locked the same tables in opposite order. That test waits for it now. The run after that passed in full.
@@ -655,6 +663,7 @@ The new cases:
 - A paused withdrawal, and a refused refund, that begin just before the claim, or just before the identity goes.
 - The person who withdrew is deleted first. An operator can still end their share and close the case, and the payer's deletion then completes.
 - 4411 undone and installed again, with one open case, one closed case and one refund that never arrived.
+- A refund without an answer, ended because an operator closed the case. It holds until as much came back.
 
 **Changes to existing tests.** Cases that expected a deletion to go on after an unread list now expect the stop, the rows and a clean second attempt. Nothing was taken out, and no threshold moved.
 
