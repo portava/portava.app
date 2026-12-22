@@ -978,7 +978,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "3efc43f0302295ac03c0140a627f879b76c91c0b",
+        "artifacts/api-server/package.json": "e1aa46bf01fbb85a59c5976a76ae00391c99c705",
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
         "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "a68169b182e5ed2404bfc939d68e33988e483d5e",
@@ -1079,7 +1079,8 @@
       "review20261221SearchRoutes": "Only 16 destinationRoute values in ten search and suggest cases changed. Thirteen circle links point to their owners, two saved venues open Gem detail and one saved snapshot uses the library key. All other fields, statuses and ordered database reads match. All 369 related API tests passed.",
       "review20261221History": "DB fixtures select the expected migration history explicitly, including media grants and postconditions. Trail privacy routes use the authenticated viewer and the new suites are registered in package.json.",
       "review20261222Recognition": "Package script registers three disposable database tests. The command does not change Discovery behavior.",
-      "review20261222Trial": "Package script registers the in-memory trial retirement test. No deployed routes change here."
+      "review20261222Trial": "Package script registers the in-memory trial retirement test. No deployed routes change here.",
+      "review20261222Referral": "Package script registers the in-memory referral visibility test. No deployed routes change here."
     },
     {
       "census": "census-telegraph.md",
@@ -4812,9 +4813,9 @@
         "artifacts/api-server/src/test/db/historicalTrailOpen.ts": "1262c770b327eea619222c19baa42fcb2b3ecbf6",
         "artifacts/api-server/src/test/db/replayHistory.ts": "2fc7463684b73ae30ad478095b33e197a5184c21",
         "artifacts/api-server/src/test/db/trailRetentionBoundaries.db.test.ts": "c9407b165c86410aec75338b5c1a60b93ad48c73",
-        "artifacts/api-server/src/test/db/bookingReferralProvenance.db.test.ts": "899b2ea33aeef09b6ced512080c84aed01bcc8b9",
+        "artifacts/api-server/src/test/db/bookingReferralProvenance.db.test.ts": "2b3d6e0d87ac098accac54931f50e77220636bb5",
         "artifacts/api-server/src/test/db/creatorBookingCaptureFixture.ts": "967c967220f3112aac2481fe81d1906bd4d8b542",
-        "artifacts/api-server/src/test/db/creatorBookingRates.db.test.ts": "c1a0fcf4dde427fcb16ff50374bbd82b3c48da43",
+        "artifacts/api-server/src/test/db/creatorBookingRates.db.test.ts": "615e386b5e731482acc5926eee6077aa510f33b6",
         "artifacts/api-server/src/test/db/localExpertRecognition.db.test.ts": "ae3069e14fc29529a0e966a80ccad369259319ab"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -4958,7 +4959,8 @@
       "review20261221Controls": "The trip form, trip planning and availability controls expose selection, expansion, saving and completion. The chat header still requires an eligible direct profile. Location check markers announce the place and selection. Destination cards describe the current location and notes. Trip writes, membership and booking decisions are unchanged.",
       "review20261221History": "DB fixtures select the expected migration history explicitly, including media grants and postconditions. New history selectors, historical Trail fixture and two retention suites only exercise disposable databases and do not change trip creation, membership or booking logic. The release-only fixture excludes the 53 pinned files by full name, retaining both release migrations numbered 4075 and 4076.",
       "review20261222Recognition": "Only synthetic test fixtures and disposable checks for published rates, referral taps and local recognition. These do not alter trip access.",
-      "review20261222Trial": "Test-only change. The sequence contract checks 4079 through its retained reconciliation function. Neither booking state nor trip readers change."
+      "review20261222Trial": "Test-only change. The sequence contract checks 4079 through its retained reconciliation function. Neither booking state nor trip readers change.",
+      "review20261222Referral": "Rate fixtures use distinct service days. Referral tests require a recorded view before issuing a link. These synthetic checks do not change trip membership or its visibility."
     },
     {
       "census": "census-map.md",
