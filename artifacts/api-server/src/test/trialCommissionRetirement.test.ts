@@ -41,6 +41,15 @@ test("4407 retires only the unused 4079 writer after proving the trial is empty 
     assert.deepEqual((await db.query("SELECT enabled FROM feature_flags")).rows, [{enabled:false}]);
     assert.deepEqual((await db.query("SELECT hold_booking_commission FROM rent_buddy_bookings")).rows,
       [{hold_booking_commission:false}]);
+    const rollback = await readFile(new URL("../../../../db/rollback/2026-12-22-4407-retire-trial-commission-writer-rollback.sql", import.meta.url), "utf8");
+    assert.ok(rollback.includes(writer.trim()));
+    await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
+    await db.exec(rollback);
+    assert.deepEqual(await exists(), [{present:true}]);
+    const grants = await db.query("SELECT has_function_privilege('anon',oid,'EXECUTE') AS anon, has_function_privilege('authenticated',oid,'EXECUTE') AS signed, has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE oid=to_regprocedure('public.record_verified_booking_commission(jsonb)')");
+    assert.deepEqual(grants.rows, [{anon:false, signed:false, service:true}]);
+    await db.exec(migration);
+    assert.deepEqual(await exists(), [{present:false}]);
   } finally {
     await db.close();
   }
