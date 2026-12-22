@@ -50,7 +50,7 @@ import {
 } from '../../src/services/events';
 import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import { useEventRsvp } from '../../src/hooks/useEventRsvp';
@@ -151,7 +151,12 @@ export default function EventDetailScreen() {
   // A warm screen may retain attendee-only content only for the original
   // viewer and the original route. Never pair it with a new menu receipt.
   const key = JSON.stringify([scope, params.id, params.tripId, params.sessionId, params.menuResponse, params.share]);
-  return <EventDetail key={key} params={params} />;
+  const { userId, sessionRevision } = useSession();
+  return (
+    <MenuFocusHost key={JSON.stringify([userId, sessionRevision, params.id, params.tripId, params.sessionId, params.menuResponse, params.share])}>
+      <EventDetail key={key} params={params} />
+    </MenuFocusHost>
+  );
 }
 
 type EventDetailParams = { id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string };
@@ -1271,31 +1276,33 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 </Pressable>
 
                 {/* Buddy preview cards */}
-                {buddyPreviewLoading ? (
-                  <>
-                    <BuddyCardSkeleton />
-                    <BuddyCardSkeleton />
-                  </>
-                ) : previewBuddies && previewBuddies.length > 0 ? (
-                  <>
-                    <MenuFocusScope order={previewBuddies.map(buddy => buddy.id)} fallback={buddyCta}>{previewBuddies.map((buddy) => (
-                      <BuddyCard key={buddy.id} buddy={buddy} compact />
-                    ))}</MenuFocusScope>
-                    {/* See all — navigates to full search screen */}
-                    <Pressable
-                      testID="see-all-buddies"
-                      style={({ pressed }) => [styles.seeAllBuddies, pressed && { opacity: 0.7 }]}
-                      onPress={() => {
-                        const url = buildRentBuddyCtaUrl(event);
-                        if (!url) return;
-                        router.push(url as any);
-                      }}
-                    >
-                      <Text style={styles.seeAllBuddiesText}>See all buddies in {event.city}</Text>
-                      <ChevronDown size={13} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
-                    </Pressable>
-                  </>
-                ) : null}
+                <MenuFocusList order={previewBuddies?.map(buddy => buddy.id) ?? []} fallback={buddyCta}>
+                  {buddyPreviewLoading ? (
+                    <>
+                      <BuddyCardSkeleton />
+                      <BuddyCardSkeleton />
+                    </>
+                  ) : previewBuddies && previewBuddies.length > 0 ? (
+                    <>
+                      {previewBuddies.map((buddy) => (
+                        <BuddyCard key={buddy.id} buddy={buddy} compact />
+                      ))}
+                      {/* See all — navigates to full search screen */}
+                      <Pressable
+                        testID="see-all-buddies"
+                        style={({ pressed }) => [styles.seeAllBuddies, pressed && { opacity: 0.7 }]}
+                        onPress={() => {
+                          const url = buildRentBuddyCtaUrl(event);
+                          if (!url) return;
+                          router.push(url as any);
+                        }}
+                      >
+                        <Text style={styles.seeAllBuddiesText}>See all buddies in {event.city}</Text>
+                        <ChevronDown size={13} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
+                      </Pressable>
+                    </>
+                  ) : null}
+                </MenuFocusList>
               </View>
             )}
 

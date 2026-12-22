@@ -58,9 +58,10 @@ jest.mock('../../src/services/circleAgeSettings', () => ({
 jest.mock('../../src/services/availability', () => ({
   getCircleAvailability: jest.fn(() => Promise.resolve({ ok: true, data: { members: [] } })),
 }));
+let mockSessionRevision = 1;
 // NOTE: intentionally exhaustive — signed in, configured.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: 'me', isAuthed: true, configured: true }),
+  useSession: () => ({ userId: 'me', isAuthed: true, configured: true, sessionRevision: mockSessionRevision }),
 }));
 // NOTE: a live block list without the network load. A confirmed block hides the row, as in the app.
 jest.mock('../../src/context/BlockedIdsContext', () => {
@@ -151,4 +152,43 @@ it('moves to the next row, then the previous one, then the selected tab', async 
   await block('Ana');
   expect(focus).toHaveBeenCalledTimes(1);
   expect(focus.mock.lastCall![0].props.testID).toBe('circle-tab-circle');
+});
+
+it.each(['ready', 'loading', 'empty', 'followers', 'new session'])('returns Android focus once when the new private list is %s', async state => {
+  const { Platform } = require('react-native');
+  const { blockUser } = require('../../src/services/blocks.ts');
+  const { invalidateDiscoveryCaches } = require('../../src/services/discoveryViewerScope.ts');
+  const original = Platform.OS;
+  try {
+    Platform.OS = 'android';
+    await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);
+    await screen.findByRole('button', { name: 'More options for Ben' });
+    if (state === 'followers') {
+      mockFollowers.mockResolvedValue({ ok: true, data: [person('b', 'Ben'), person('d', 'Dan')] });
+      await act(async () => { invalidateDiscoveryCaches(); });
+      await fireEvent.press(screen.getByTestId('circle-tab-followers'));
+      await screen.findByRole('button', { name: 'More options for Dan' });
+    }
+    blockUser.mockImplementationOnce(async () => {
+      if (state === 'new session') mockSessionRevision++;
+      if (state === 'followers') mockFollowers.mockResolvedValue({ ok: true, data: [person('d', 'Dan')] });
+      if (state === 'loading') mockFollowing.mockImplementationOnce(() => new Promise(() => {}));
+      else mockFollowing.mockResolvedValue({ ok: true, data: state === 'empty' ? [] : [person('a', 'Ana'), person('c', 'Cy')] });
+      invalidateDiscoveryCaches();
+      return { ok: true };
+    });
+    await block('Ben');
+    expect(mockFollowing.mock.calls.length).toBeGreaterThan(1);
+    if (state === 'new session') {
+      expect(focus).not.toHaveBeenCalled();
+      return;
+    }
+    expect(focus).toHaveBeenCalledTimes(1);
+    const target = focus.mock.lastCall![0].props;
+    if (state === 'ready') expect(target.accessibilityLabel).toBe('More options for Cy');
+    else if (state === 'followers') expect(target.accessibilityLabel).toBe('More options for Dan');
+    else expect(target.testID).toBe('circle-tab-circle');
+  } finally {
+    Platform.OS = original;
+  }
 });

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, icon, dot} from '../../../theme/tokens.ts';
 import { useBlockedIds } from '../../../context/BlockedIdsContext.tsx';
-import { CrewMemberCard } from './CrewMemberCard.tsx'; import { MenuFocusScope } from '../../../components/interaction/MenuFocusScope.tsx';
+import { CrewMemberCard } from './CrewMemberCard.tsx'; import { MenuFocusList, MenuFocusHost } from '../../../components/interaction/MenuFocusScope.tsx';
 import { CrewCallCard } from './CrewCallCard.tsx';
 import { LiveShareSheet } from './LiveShareSheet.tsx';
 import { ArrivalBoard } from './ArrivalBoard.tsx';
@@ -154,7 +154,12 @@ function VisibilitySelector({
 
 export function CrewMapSection(props: Props) {
   const viewer = usePrivateSurfaceKey();
-  return <CurrentCrew key={JSON.stringify([viewer, props.tripId])} {...props} />;
+  // TripDetail already keys this subtree by viewer and session revision.
+  return (
+    <MenuFocusHost key={props.tripId}>
+      <CurrentCrew key={JSON.stringify([viewer, props.tripId])} {...props} />
+    </MenuFocusHost>
+  );
 }
 
 function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
@@ -269,27 +274,29 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
           </Pressable>
         </View>
 
-        {loading && members.length === 0 ? (
-          <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-        ) : error ? (
-          <Text style={s.errorText}>{error}</Text>
-        ) : members.length === 0 ? (
-          <View style={s.emptyWrap}>
-            <MapPin size={28} color={color.faint} />
-            <Text style={s.emptyTitle}>No crew members yet</Text>
-            <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
-          </View>
-        ) : (
-          <View>
-            <MenuFocusScope order={members.map(m => m.userId)} fallback={listTitle}>{members.map((m) => (
-              <CrewMemberCard
-                key={m.userId}
-                member={m}
-                isBlockedByViewer={isBlockedMember(m.userId)}
-              />
-            ))}</MenuFocusScope>
-          </View>
-        )}
+        <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
+          {loading && members.length === 0 ? (
+            <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+          ) : error ? (
+            <Text style={s.errorText}>{error}</Text>
+          ) : members.length === 0 ? (
+            <View style={s.emptyWrap}>
+              <MapPin size={28} color={color.faint} />
+              <Text style={s.emptyTitle}>No crew members yet</Text>
+              <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
+            </View>
+          ) : (
+            <View>
+              {members.map((m) => (
+                <CrewMemberCard
+                  key={m.userId}
+                  member={m}
+                  isBlockedByViewer={isBlockedMember(m.userId)}
+                />
+              ))}
+            </View>
+          )}
+        </MenuFocusList>
       </View>
 
       {/* Arrival board — degrades by content; hidden when null or no data */}

@@ -15,19 +15,40 @@ interface Scope { using: (id: string) => void; register: (id: string, row: Row) 
 const ScopeContext = createContext<Scope | null>(null);
 export const useMenuFocusScope = () => useContext(ScopeContext);
 
-/** Wrap a list whose rows carry a UserOverflowMenu or a CompassFeedbackMenu. When a row disappears with
- * focus in its menu, focus moves to the next row's button, then the previous
- * one, then `fallback`. `order` is the list order of user ids,
- * or of the recommendation ids the menus are given. */
-export function MenuFocusScope({ order, fallback, children }: {
-  order: readonly string[];
-  fallback: RefObject<unknown>;
-  children: React.ReactNode;
-}) {
+type List = { order: readonly string[]; fallback: RefObject<unknown> };
+const Host = createContext<ReturnType<typeof useController> | null>(null);
+
+/** Keep one list's focus request across privacy refreshes. Key this above the
+ * private content by route and session so neither can inherit another's move. */
+export function MenuFocusHost({ children }: { children: React.ReactNode }) {
+  const controller = useController();
+  return <Host.Provider value={controller}>{children}</Host.Provider>;
+}
+
+export function MenuFocusList(props: List & { children: React.ReactNode }) {
+  const controller = useContext(Host);
+  if (!controller) throw new Error('MenuFocusList requires a MenuFocusHost');
+  const { order, fallback, children } = props;
+  // A leaving row needs the previous order during layout cleanup. Discard old
+  // refs before installing the replacement list, even when it loads slowly.
+  useEffect(() => {
+    const list = { order, fallback };
+    controller.latest.current = list;
+    return () => {
+      if (controller.latest.current === list) controller.latest.current = null;
+    };
+  }, [controller, order, fallback]);
+  return <ScopeContext.Provider value={controller.scope}>{children}</ScopeContext.Provider>;
+}
+
+/** For lists that do not replace their private subtree on refresh. */
+export function MenuFocusScope(props: List & { children: React.ReactNode }) {
+  return <MenuFocusHost><MenuFocusList {...props} /></MenuFocusHost>;
+}
+
+function useController() {
   const onScreen = useIsOnScreen();
-  const latest = useRef({ order, fallback });
-  // Passive on purpose: a leaving row still has to find its place in the previous order.
-  useEffect(() => { latest.current = { order, fallback }; });
+  const latest = useRef<List | null>(null);
   const cancelMove = useRef<(() => void) | null>(null);
   useEffect(() => () => { cancelMove.current?.(); }, []);
 
@@ -45,7 +66,7 @@ export function MenuFocusScope({ order, fallback, children }: {
         return () => { if (rows.get(id) === row) rows.delete(id); };
       },
       leave(id) {
-        const ids = latest.current.order;
+        const ids = latest.current?.order ?? [];
         const at = ids.indexOf(id);
         const nearest = [id, ...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
         // The traveler has since used another menu, or another screen covers the list.
@@ -55,7 +76,8 @@ export function MenuFocusScope({ order, fallback, children }: {
         const move = () => {
           cancelMove.current = null;
           if (elsewhere()) return;
-          const target = nearest.map(next => rows.get(next)?.opener.current).find(Boolean) ?? latest.current.fallback.current;
+          const target = nearest.map(next => rows.get(next)?.opener.current).find(Boolean) ?? latest.current?.fallback.current;
+          if (!target) return;
           holdAnnouncements();
           if (Platform.OS === 'web') (target as { focus?: () => void } | null)?.focus?.();
           else moveAccessibilityFocusTo(target);
@@ -68,5 +90,5 @@ export function MenuFocusScope({ order, fallback, children }: {
       },
     };
   }, [onScreen]);
-  return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>;
+  return useMemo(() => ({ scope, latest }), [scope]);
 }

@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
  * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
  * to lose the reply; the claim can be deleted; every call is logged in order.
  */
-function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[] } = {}) {
+function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[] } = {}) {
   const log: string[] = [];
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
@@ -27,6 +27,7 @@ function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; at
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
+      if (opts.ghost && table === "location_preferences") return { data: [{ location_mode: "ghost" }], error: null };
       if (table === "notification_delivery_attempts") {
         if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } }; attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null }; }
         return { data: attempts.filter((a) => String(a.id) > after), error: null };
@@ -113,4 +114,48 @@ describe("an unreadable Ghost Mode setting (N20), through dispatchStoredNotice",
     await dispatchStoredNotice(readable.db, notice({}), { senderId: SENDER }, () => false, CLAIM);
     assert.ok(readable.log.includes("rpc notification_dispatch_start blocked=false"), readable.log.join(" | "));
   });
+});
+
+describe("an unreadable Ghost Mode setting at the first send (N26), through NotificationService", () => {
+  it("stores and sends nothing, and answers with a refusal of its own that is not a privacy block", async () => {
+    const { NotificationService } = await import("../services/notifications/NotificationService.js");
+    const input = { userId: USER, senderId: SENDER, eventType: "safe_return.missed", category: "safe_return", title: "Missed check-in", body: "Open the app", priority: "urgent" } as never;
+    const f = fake({ fail: ["location_preferences"] });
+    const out = await new NotificationService(f.db).createDetailed(input, "send");
+    assert.deepEqual([out.row, out.refusal], [null, "privacy_unreadable"], f.log.join(" | "));
+    assert.equal(f.log.some((l) => l.startsWith("insert ") || l.startsWith("rpc ")), false, f.log.join(" | "));
+  });
+});
+
+describe("the producer's answer when no notification was stored", () => {
+  for (const path of ["/internal/notifications", "/internal/notifications/send"]) {
+    for (const ghost of [true, false]) it(`${path} returns ${ghost ? "a final refusal for Ghost Mode" : "a retryable failure for unreadable privacy"}`, async () => {
+      const { default: router } = await import("../routes/notifications.js");
+      const { _setTestServiceClient } = await import("../lib/supabase.js");
+      const f = fake(ghost ? { ghost } : { fail: ["location_preferences"] });
+      const original = process.env.INTERNAL_API_SECRET;
+      const synthetic = "synthetic-notification-test";
+      try {
+        process.env.INTERNAL_API_SECRET = synthetic;
+        _setTestServiceClient(f.db);
+        const result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+          let status = 200;
+          const req = { method: "POST", url: path, headers: { "x-internal-secret": synthetic },
+            body: { userId: USER, senderId: SENDER, eventType: "safe_return.missed",
+              category: "safe_return", priority: "urgent", title: "Missed check-in", body: "Open the app" } };
+          const res = { status(n: number) { status = n; return this; }, json(body: unknown) { resolve({ status, body }); } };
+          router(req as never, res as never, error => reject(error ?? Error("unmatched notification route")));
+        });
+        assert.deepEqual(result, ghost
+          ? { status: 200, body: { ok: true, created: false, reason: "blocked_or_deduped", refusal: "privacy_blocked" } }
+          : { status: 503, body: { ok: false, created: false, error: "notification_unconfirmed", retryable: true } });
+        assert.ok(f.log.includes("select location_preferences"));
+        assert.equal(f.log.some(l => l.startsWith("insert ") || l.startsWith("rpc ")), false);
+      } finally {
+        _setTestServiceClient(null);
+        if (original === undefined) delete process.env.INTERNAL_API_SECRET;
+        else process.env.INTERNAL_API_SECRET = original;
+      }
+    });
+  }
 });

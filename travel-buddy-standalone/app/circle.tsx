@@ -23,7 +23,7 @@ import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
-import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusScope } from '../src/components/interaction/MenuFocusScope.tsx';
+import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel';
@@ -127,22 +127,35 @@ function next14Days(): string[] {
 // If a circle bio/description is added in the future, render it with:
 //   <RichText content={circle.description} tags={circle.descriptionTags} hashtagUsages={circle.descriptionHashtags} />
 export default function Circle() {
-  const { userId, isAuthed, configured } = useSession();
+  const { userId, isAuthed, configured, sessionRevision } = useSession();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
   if (!scope.isCurrent() || scope.owner?.ownerId !== userId || !configured || !isAuthed) {
     return <AppHeader variant="detail" title="Circle" onBack={router.back} />;
   }
-  return <CircleContent key={scope.key} scope={scope} tripId={tripId} />;
+  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={scope} tripId={tripId} />;
 }
 
-function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: string}) {
+type CircleProps = { scope: NotificationScope; tripId?: string };
+type CircleTab = 'circle' | 'followers';
+
+// Preserve only the selected tab and the focus handoff across a privacy reload.
+// Member data and pending reads still retire with the old notification scope.
+function CircleSession(props: CircleProps) {
+  const [tab, setTab] = useState<CircleTab>('circle');
+  return (
+    <MenuFocusHost>
+      <CircleContent key={props.scope.key} {...props} tab={tab} setTab={setTab} />
+    </MenuFocusHost>
+  );
+}
+
+function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: CircleTab; setTab: (tab: CircleTab) => void }) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = usePlainBottomInset();
   const { userId, isAuthed, configured } = useSession();
   const guests = useTripGuestList(tripId, scope);
   const sequence = useRef(0); const selectedTab = useRef<View>(null);
-  const [tab, setTab]               = useState<'circle' | 'followers'>('circle');
   const [following, setFollowing]   = useState<FollowUser[]>([]);
   const [followers, setFollowers]   = useState<FollowUser[]>([]);
   const [listFailed, setListFailed] = useState({ circle: false, followers: false }); // a failed read, not an empty list
@@ -430,9 +443,11 @@ function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: stri
         )}
 
         {loading ? (
-          <View style={{ paddingVertical: 40, alignItems: 'center' }}>
-            <ActivityIndicator color={color.signal} />
-          </View>
+          <MenuFocusList order={[]} fallback={selectedTab}>
+            <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+              <ActivityIndicator color={color.signal} />
+            </View>
+          </MenuFocusList>
         ) : (
           <View style={{ padding: space.lg, gap: space.md }}>
             {/* ── Availability grid — shown when circle data is loaded ── */}
@@ -480,9 +495,9 @@ function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: stri
             )}
 
             {/* ── Following / Followers list ── */}
-            <MenuFocusScope order={list.map(u => u.id)} fallback={selectedTab}>{list.map((u) => (
+            <MenuFocusList order={list.map(u => u.id)} fallback={selectedTab}>{list.map((u) => (
               <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} guests={guests} />
-            ))}</MenuFocusScope>
+            ))}</MenuFocusList>
             {list.length === 0 && listFailed[tab] && (
               <View style={styles.emptyBox} testID="circle-list-error">
                 <Text style={styles.emptyTitle}>

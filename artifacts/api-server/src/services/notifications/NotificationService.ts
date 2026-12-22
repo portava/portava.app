@@ -57,7 +57,7 @@ export interface CreateNotificationInput {
 }
 
 /** Why `create` wrote nothing — `createDetailed` says which, `create` keeps answering null. */
-export type NotificationCreateRefusal = 'missing_fields' | 'duplicate' | 'privacy_blocked' | 'insert_failed';
+export type NotificationCreateRefusal = 'missing_fields' | 'duplicate' | 'privacy_blocked' | 'privacy_unreadable' | 'insert_failed';
 
 export interface NotificationRow {
   id: string;
@@ -216,6 +216,13 @@ export class NotificationService {
       isPushPreview,
     };
     const sanitised = await this.guard.sanitise(title, body, privacyCtx);
+    if (sanitised.blocked && sanitised.unreadable) {
+      // Review of 06c40a305, N26: a setting that could not be read is no decision. Nothing is stored and nothing is
+      // sent, as before, but the caller is told to try again, and for a safety notice it is an error, not a block.
+      const safety = retryClassFor({ category, eventType: input.eventType }) === 'safety';
+      (safety ? logger.error : logger.warn).call(logger, { eventType: input.eventType }, 'NotificationService: a privacy setting could not be read; nothing was stored or sent, the caller must try again');
+      return { row: null, refusal: 'privacy_unreadable' };
+    }
     if (sanitised.blocked) {
       logger.info('NotificationService: blocked by privacy guard');
       return { row: null, refusal: 'privacy_blocked' };

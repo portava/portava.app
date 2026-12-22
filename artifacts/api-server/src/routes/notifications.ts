@@ -35,7 +35,7 @@ import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../
 import { bearerToken } from "../lib/deviceRevocation.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService, type NotificationCreateRefusal } from "../services/notifications/NotificationService.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
@@ -551,6 +551,15 @@ const CreateNotificationSchema = z.object({
   isLiveShare: z.boolean().optional(),
 });
 
+// A failed privacy read must not acknowledge a safety notice as intentionally suppressed.
+function creationRefusal(res: import("express").Response, refusal: NotificationCreateRefusal) {
+  if (refusal === "insert_failed" || refusal === "privacy_unreadable") {
+    res.status(503).json({ ok: false, created: false, error: "notification_unconfirmed", retryable: true });
+  } else {
+    res.status(200).json({ ok: true, created: false, reason: "blocked_or_deduped", refusal });
+  }
+}
+
 /** POST /internal/notifications — create a notification (store only, no routing) */
 router.post('/internal/notifications', async (req, res) => {
   if (!requireInternalSecret(req, res)) return;
@@ -567,10 +576,7 @@ router.post('/internal/notifications', async (req, res) => {
   const svc = new NotificationService(sc);
   const { row: notification, refusal } = await svc.createDetailed(parsed.data);
 
-  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
-    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
-    return;
-  }
+  if (!notification) return creationRefusal(res, refusal);
 
   res.status(201).json({ ok: true, created: true, notification });
 });
@@ -591,10 +597,7 @@ router.post('/internal/notifications/send', async (req, res) => {
   const svc = new NotificationService(sc);
   const result = await svc.createDetailed(parsed.data, 'send');
   const { row: notification, refusal } = result;
-  if (!notification) { // a storage failure is not a suppressed duplicate: 503 lets the producer retry, and the retry is judged by the same ledger
-    if (refusal === 'insert_failed') res.status(503).json({ ok: false, created: false, error: 'notification_unconfirmed', retryable: true }); else res.status(200).json({ ok: true, created: false, reason: 'blocked_or_deduped', refusal });
-    return;
-  }
+  if (!notification) return creationRefusal(res, refusal);
 
   // Route asynchronously (push etc.) — don't block the HTTP response
   if (result.row && result.dispatchQueued) {

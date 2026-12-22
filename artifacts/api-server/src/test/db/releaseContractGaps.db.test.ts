@@ -1,11 +1,14 @@
 /**
- * Hosted checks that the December 22 requirement review found missing (4.A4, 18.B3, 22.A4). They read or use the
- * integrated schema as it is and change no function. Skipped without LOCAL_DB_URL.
+ * Hosted checks that the December 22 requirement review found missing (4.A4, 9.A7, 16.B9, 18.B3, 18.B8, 22.A4) and
+ * the two savers of D30-1. The rollback scripts run inside a transaction that always ends in ROLLBACK, so the
+ * integrated schema stays as it is. Skipped without LOCAL_DB_URL.
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, command, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
+import { readFileSync } from "node:fs";
+import { Client } from "pg";
+import { HAVE_DB, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, psql, scalar, seedUser } from "./localDb.ts";
 
 const skip = !HAVE_DB && "LOCAL_DB_URL required";
 const asService = (query: string) => scalar("SET ROLE service_role; " + query);
@@ -31,6 +34,81 @@ describe("Reviewed Trail options are read with the caller's rights (4340)", { sk
       extract(epoch FROM clock_timestamp())::bigint)`);
     const options = answer ? JSON.parse(answer) : null;
     assert.ok(options === null || (Array.isArray(options) && options.length === 0), answer ?? "");
+  });
+});
+
+/** The statements of a script that manages its own transaction, without that BEGIN and COMMIT. */
+function statementsOf(path: string): string {
+  const sql = readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.equal(sql.match(/^BEGIN;$/gm)?.length, 1, path);
+  assert.equal(sql.match(/^COMMIT;$/gm)?.length, 1, path);
+  return sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+}
+/** Runs the script in a transaction that is never committed, and says how it ended. */
+const rehearse = (sql: string) => psql(`BEGIN; SET LOCAL lock_timeout='10s'; ${sql}; ROLLBACK;`);
+
+describe("Rollbacks refuse or pause as their headers say", { skip }, () => {
+  it("the 4345 rollback stops the visibility writer until the migration is applied again", () => {
+    const signature = "public.compass_note_visible(uuid,text,text)";
+    const allowed = `has_function_privilege('service_role','${signature}','EXECUTE')`;
+    const state = () => scalar(`SELECT md5(prosrc)||${allowed} FROM pg_proc WHERE oid='${signature}'::regprocedure`);
+    const before = state();
+    const expect = (value: boolean, when: string) =>
+      `DO $check$ BEGIN IF ${allowed} IS DISTINCT FROM ${value} THEN RAISE EXCEPTION 'wrong access ${when}'; END IF; END $check$;`;
+    const run = rehearse([
+      expect(true, "before"),
+      statementsOf("../../../../../db/rollback/2026-12-16-4345-compass-visible-withdrawal-rollback.sql"), expect(false, "while rolled back"),
+      statementsOf("../../migrations/4345_compass_visible_withdrawal.sql"), expect(true, "after reapplication"),
+    ].join("\n"));
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(state(), before);
+  });
+
+  it("the 4330 rollback refuses while Roam is on", () => {
+    const run = rehearse(`INSERT INTO public.feature_flags(flag,enabled) VALUES('shared_moments_enabled',true)
+        ON CONFLICT (flag) DO UPDATE SET enabled=true;
+      ${statementsOf("../../../../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql")}`);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Pause the Roam owner before rollback/);
+  });
+});
+
+describe("Two people save one community place at the same time (D30-1)", { skip }, () => {
+  it("counts both, and counts a repeated save once", async () => {
+    const [author, first, second] = ["author", "first", "second"].map((label) => seedUser(`rcg_${label}`));
+    const place = randomUUID();
+    const save = (who: string) => `SELECT public.discovery_save_community_place('${who}','${place}') saved`;
+    const count = () => scalar(`SELECT saved_count FROM public.discovery_places WHERE id='${place}'`);
+    const clients = [0, 1].map(() => new Client({ connectionString: currentDatabaseUrl() }));
+    try {
+      exec(`INSERT INTO public.discovery_places(id,city,name,place_type,submitted_by)
+        VALUES('${place}','Fixture','Two savers','traveler_pick','${author}')`);
+      assert.equal(count(), "0");
+      for (const client of clients) {
+        await client.connect();
+        await client.query("SET statement_timeout='8s'; SET ROLE service_role");
+      }
+      const [holder, waiting] = clients;
+      const pid = (await waiting!.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      await holder!.query("BEGIN");
+      await holder!.query(save(first!));
+      const pending = waiting!.query(save(second!));
+      const until = Date.now() + 5000;
+      let blocked = false;
+      while (!blocked && Date.now() < until) {
+        blocked = scalar(`SELECT cardinality(pg_blocking_pids(${pid}))>0`) === "t";
+      }
+      await holder!.query("COMMIT");
+      assert.equal((await pending).rows[0].saved, true);
+      assert.equal(blocked, true, "the second save has to meet the first one's open transaction");
+      assert.equal(count(), "2");
+      asService(save(second!));
+      assert.equal(count(), "2");
+    } finally {
+      for (const client of clients) await client.end();
+      exec(`DELETE FROM public.discovery_place_saves WHERE place_id='${place}'; DELETE FROM public.discovery_places WHERE id='${place}'`);
+      for (const user of [first, second, author]) deleteUser(user!);
+    }
   });
 });
 
@@ -70,6 +148,13 @@ describe("A return invitation follows the trip's end (4328)", { skip }, () => {
     assert.equal(reopen(), "t");
     assert.equal(member(), "invited/invited");
     assert.equal(history(), "1");
+  });
+  it("keeps the 4328 rollback from running while the return is pending", () => {
+    assert.equal(reopen(), "t");
+    const run = rehearse(statementsOf("../../../../../db/rollback/2026-12-16-4328-trip-return-invitations-rollback.sql"));
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /4328: resolve pending return invitations before rollback/);
+    assert.equal(member(), "invited/invited");
   });
   for (const [reason, change] of Object.entries(ENDINGS)) {
     it(`is not opened once ${reason}`, () => {
