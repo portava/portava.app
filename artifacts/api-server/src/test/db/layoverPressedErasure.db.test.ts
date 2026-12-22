@@ -123,3 +123,6 @@ describe("B1-P decision ledger retention (P13)", { skip: PRESSED_SKIP_REASON }, 
     it("A3 the bridge saw no unmodelled request shape", () => { assert.deepEqual(db.bridge.unmodelled, []); });
   });
 });
+
+import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
+enableSyntheticDeletion();

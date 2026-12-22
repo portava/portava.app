@@ -289,7 +289,7 @@ function TripDetailScreen() {
     const request = new AbortController();
     pendingChat.current = request;
     setChatLoading(true);
-    const res = await openTripChatInTime(id, request.signal);
+    const res = await waitForTripChat(openTripChat(id), request.signal);
     if (pendingChat.current !== request) return;
     pendingChat.current = null;
     setChatLoading(false);
@@ -1278,7 +1278,7 @@ export default function TripDetail() {
 const TRIP_CHAT_LIMIT_MS = 15_000;
 
 /** Stop waiting when the screen loses focus. The transport can still finish in the background. */
-async function openTripChatInTime(tripId: string, signal: AbortSignal) {
+async function waitForTripChat(reply: ReturnType<typeof openTripChat>, signal: AbortSignal) {
   type Result = Awaited<ReturnType<typeof openTripChat>>;
   let stopWaiting!: () => void;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1291,7 +1291,7 @@ async function openTripChatInTime(tripId: string, signal: AbortSignal) {
     }), TRIP_CHAT_LIMIT_MS);
   });
   try {
-    return await Promise.race([openTripChat(tripId), deadline]);
+    return await Promise.race([reply, deadline]);
   } catch {
     return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Could not open the trip chat. Try again.' } as const;
   } finally {

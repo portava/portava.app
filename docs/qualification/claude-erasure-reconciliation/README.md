@@ -4,9 +4,23 @@ Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. 
 
 ## Permanent deletion during rollout
 
-Keep `ACCOUNT_PERMANENT_DELETION_ENABLED` unset on every API instance during rehearsal, deployment and rollback. The service accepts only the exact string `true`. A missing, malformed or unreadable value pauses new permanent deletions. The admin endpoint returns HTTP 409 for a valid request while paused. Recovery and reconciliation of existing receipts remain available. The retired worker flag has no effect.
+Leave `ACCOUNT_DELETION_ENABLED` unset on every API instance. Drain older versions and reconcile active claims before a restart. The service checks again immediately before claiming permanent deletion. No setting stops an attempt already claimed.
 
-A configuration change takes effect on each process when it receives the new environment. Drain older instances and check outstanding execution claims before database changes. A pause cannot undo a claim already taken, interrupt ongoing erasure, or control direct database calls. Do not resume deletion until the remaining holds, event history, rollback and provider checks pass. No deletion has been enabled by this change.
+### The off switch
+
+The owner decided on 22 December 2026 to build it. Until then no setting kept deletion off. The server of this release was held only by missing migrations: once 4402 and 4403 are installed, one command of an administrator would have deleted an account for good. A server from `main` is not even held by those, see below.
+
+- **Name and place:** `ACCOUNT_DELETION_ENABLED` in the environment of the API server. Each server that reaches the database has its own.
+- **On:** exactly `true`. Not set, empty, `TRUE`, `1` or `true` with a space are all off. A change counts from the next start of the server.
+- **Off:** `executeAccountDeletion` refuses before its first call to the database, also an erasure that keeps the account and an attempt that goes on after an interruption. The request, its claim and its report stay as they are. `POST /admin/deletion-requests/:id/execute` answers 409: "Permanent deletion is switched off on this server, for every account. It cannot be turned on in the app: whoever runs the server does that with the setting ACCOUNT_DELETION_ENABLED. A deletion that had already started stays as it is until then. This attempt erased nothing. [...]"
+- **Goes on while it is off:** asking for a deletion, the list and the report, recovering an account, confirming the result of an identity deletion that was sent, closing a receipt, and the clean-up jobs for files and vendor copies that were already due.
+
+It is not a feature flag. Those are turned on in the app, sometimes many at once, by the same administrators who may delete an account. The retired flag `account_deletion_worker_enabled` is still read by nothing.
+
+**It does not cover a server that runs an older version, and some of those can delete an account today.** `main` at `9cb623a50` and PR 827 at `6417cb3cc` ask one question, `account_deletion_terminal_ready()` without an argument, and claim with protocol 1. Both come from 4043, and no later migration takes them away. On a disposable PostgreSQL 17.11 with every migration of `389aad9e6`, the question was answered yes and that claim was accepted (22 December 2026, in a transaction that was rolled back). The guards of 4402 and 4403 on the claim still hold whom they hold. The code that then erases is the old one, without the repairs on this page.
+
+It is not a guard in the database either: whoever holds the service key can still call the claim there. As long as a server without the switch can run, no administrator may start a deletion. It stops the start of an attempt, not one that is running: a server that is stopped in the middle leaves a claim that nothing can release (decision 1).
+
 
 ## Answer
 

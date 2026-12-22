@@ -471,10 +471,8 @@ export { LAYOVER_AUDIT_RETENTION_DAYS } from "../../lib/layoverEventPseudonymisa
 
 // A server deployment setting, independent of the retired scheduler flag.
 // A missing or unreadable setting is never permission to start an erasure.
-export function permanentDeletionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  try { return env.ACCOUNT_PERMANENT_DELETION_ENABLED === 'true'; }
-  catch { return false; }
-}
+import { accountDeletionEnabled as permanentDeletionEnabled } from './deletionSwitch.js';
+export { permanentDeletionEnabled };
 
 /**
  * Execute a deletion request end to end.
@@ -487,12 +485,12 @@ export function permanentDeletionEnabled(env: NodeJS.ProcessEnv = process.env): 
  * independent best-effort outcomes.
  */
 export async function executeAccountDeletion(sc: any, userId: string, opts: ExecuteOptions): Promise<DeletionOutcome> {
-  if (opts.contentOnly) return executeAccountDeletionSteps(sc, userId, opts);
   const refused = (error: string): DeletionOutcome => ({ ok: false, userId, executedAt: new Date().toISOString(), steps: [{ step: 'authorize_permanent_deletion', ok: false, error }], warnings: [], deletedCounts: {}, tombstonedCounts: {} });
+  if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
+  if (opts.contentOnly) return executeAccountDeletionSteps(sc, userId, opts);
   // No scheduler or stale client can begin erasure without an explicit admin
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
-  if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
     const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);

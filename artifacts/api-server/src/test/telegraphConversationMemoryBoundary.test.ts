@@ -1071,7 +1071,10 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
     it("PIN — the trip screen uses openTripChat's answer for threadId and title only, to navigate", () => {
       const src = stripComments(readFileSync(join(CLIENT, "app/trip/[id].tsx"), "utf8"));
       assert.equal((src.match(/openTripChat\(/g) ?? []).length, 1);
-      assert.match(src, /const res = await openTripChat\(id\);[\s\S]{0,200}const \{ threadId, title \} = res\.data;[\s\S]{0,200}router\.push\(`\/messages\/\$\{threadId\}/);
+      assert.match(src, /const res = await waitForTripChat\(openTripChat\(id\), request\.signal\);[\s\S]{0,200}const \{ threadId, title \} = res\.data;[\s\S]{0,200}router\.push\(`\/messages\/\$\{threadId\}/);
+      const wait = src.slice(src.indexOf("async function waitForTripChat("));
+      assert.match(wait, /return await Promise\.race\(\[reply, deadline\]\);/);
+      assert.equal((wait.match(/\breply\b/g) ?? []).length, 2, "the timeout helper must only race the original promise");
       const handler = src.slice(src.indexOf("async function handleOpenChat()"), src.indexOf("async function", src.indexOf("async function handleOpenChat()") + 10));
       assert.ok(handler.includes("openTripChat(id)"), "the read moved out of handleOpenChat");
       assert.equal((handler.match(/\bres\.data\b/g) ?? []).length, 2, "openTripChat's answer reached something other than threadId and title");

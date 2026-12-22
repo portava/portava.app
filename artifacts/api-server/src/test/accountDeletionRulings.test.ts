@@ -204,7 +204,7 @@ describe("permanent deletion rollout", () => {
     const sc = fakeClient({});
     const rpc = sc.rpc.bind(sc);
     sc.rpc = async (fn, args) => {
-      if (fn === "account_deletion_checks_ready") delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+      if (fn === "account_deletion_checks_ready") delete process.env.ACCOUNT_DELETION_ENABLED;
       return rpc(fn, args);
     };
     try {
@@ -213,14 +213,14 @@ describe("permanent deletion rollout", () => {
       assert.ok(sc._rpcCalls.some(x => x.fn === "account_deletion_checks_ready"));
       assert.ok(!sc._rpcCalls.some(x => x.fn === "claim_account_permanent_deletion"));
       assert.deepEqual([sc._updates, sc._deletes], [[], []]);
-    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = "true"; }
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = "true"; }
   });
   it("refuses an otherwise authorized deletion with no claim or writes unless explicitly enabled", async () => {
-    const old = process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+    const old = process.env.ACCOUNT_DELETION_ENABLED;
     try {
       for (const setting of [undefined, "false", "", "1", "TRUE", "true "]) {
-        if (setting === undefined) delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
-        else process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = setting;
+        if (setting === undefined) delete process.env.ACCOUNT_DELETION_ENABLED;
+        else process.env.ACCOUNT_DELETION_ENABLED = setting;
         const sc = fakeClient({});
         const out = await executeAccountDeletion(sc, USER, PERMANENT_DELETION_TEST_OPTIONS);
         assert.equal(out.ok, false);
@@ -229,8 +229,8 @@ describe("permanent deletion rollout", () => {
         assert.deepEqual([sc._rpcCalls, sc._updates, sc._deletes], [[], [], []]);
       }
     } finally {
-      if (old === undefined) delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
-      else process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = old;
+      if (old === undefined) delete process.env.ACCOUNT_DELETION_ENABLED;
+      else process.env.ACCOUNT_DELETION_ENABLED = old;
     }
   });
 });

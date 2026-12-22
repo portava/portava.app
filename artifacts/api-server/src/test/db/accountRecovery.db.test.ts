@@ -51,7 +51,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 4 }), true);
     assert.equal(await rpc('account_deletion_rules_ready', {}), true);
     assert.equal(await rpc('account_deletion_checks_ready', {}), true);
-    delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+    delete process.env.ACCOUNT_DELETION_ENABLED;
     try {
       const response = await http('POST', `/admin/deletion-requests/${s.user}/execute`, adminToken,
         { generation: s.generation, reason: 'Synthetic rollout pause' });
@@ -59,7 +59,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       assert.match(String(response.body.message), /Permanent account deletion is paused/);
       assert.deepEqual(await state(s.user), prior);
       assert.equal((await restore(s)).ok, true);
-    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true'; }
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = 'true'; }
   });
 
   async function withMediaDelivery(run:(signed:string[])=>Promise<void>){
