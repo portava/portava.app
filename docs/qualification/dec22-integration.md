@@ -132,3 +132,11 @@ The [booking attempt suite](../../artifacts/api-server/src/test/db/bookingCaptur
 The [proposed trigger](../../artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql) runs on insert only. Updates must still record money already captured, including legacy duplicates. These fixtures do not enable a hosted payment rule. Provider reconciliation, operator resolution, release ordering and a verified restore remain outstanding.
 
 The [CI inventory request for b570db444](https://github.com/portava/portava.app/actions/runs/51046318618/job/157618215670) again returned HTTP 403 naming `backups_read`. The migration job reported a release hold and no pending file applied. Do not treat a successful disposable replay as proof of a hosted restore.
+
+## Versioned booking replies
+
+The [changed-terms rehearsal](../../artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts) builds on the local draft at `b9c64f3bb`. A reply includes the change ID and step number the traveller saw. The booking lock serializes revisions and answers. An answer for an older step returns `terms_changed`. Repeating a reply for a closed window reads that decision without touching a newer window. A key reused with a different price, initiator, term flag, reference or response window returns `change_key_conflict`.
+
+The disposable PostgreSQL run passed 17 cases, including three new regressions for delayed answers and conflicting keys. All 125 registration tests passed with 62 required database files. Separately, the booking attempt suite passed all 18 cases after extending only the database copy timeout. The original attempt stopped waiting for the first clone after 60 seconds and cancelled four cases.
+
+This rehearsal records the reason and amount basis for a refund. No provider was called. It does not implement payment collection, crediting the traveller, settling partially delivered service, or communicating a deadline. The application must send the version it displayed, show updated terms on a mismatch and collect an explicit new answer. No installed booking flow uses this fixture.
