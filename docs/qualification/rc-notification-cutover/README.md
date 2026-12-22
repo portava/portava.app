@@ -103,8 +103,12 @@ exist, an operator who must drain before a rollback or a cutover does this by
 hand. This is the one procedure; "Rollback and restoration" below starts from
 its result.
 
-For an ordinary deployment that keeps the database as it is, no drain is
-needed: a new server takes up what the old one left.
+For an ordinary deployment that keeps the database as it is and does not
+change the claim rules, no drain is needed: a new server takes up what the
+old one left. The deployment that FIRST brings the claim rules of this
+branch is not ordinary: a server with an older rule can still delete the
+claim that a new one gave way to (N15). Stop every older API server and
+worker before a server with the new rules dispatches.
 
 1. Stop every full server. **From here the app is down**, and a Safe Return
    timer that runs out is not noticed until a server is back: keep this short.
@@ -668,21 +672,31 @@ it can: repeated, never lost.
 - N17: a dispatch whose claim is "lost" leaves the push alone whenever the
   claim's row still exists, also when a worker has ended it (a check-in, a
   dismissal, its age) and the attempt is not stored yet.
-- N16, N21: a dispatch that knows the push must not go out (the recipient
-  may no longer get it, or the privacy guard blocked it) first writes that on
-  its claim: failed, with the reason, and no alarm. Only then does it call
-  the start, which removes the handoff, and record the refusal. If the claim
-  cannot be written, nothing is started and the notice waits as it was. Such
-  a claim row now stays in the queue as a finished row; it used to be removed.
+- N16, N21, N23, N24 (review of 945d9a31f): a dispatch that knows the push
+  must not go out (the recipient may no longer get it, or the privacy guard
+  blocked it) RECORDS that first, as a suppressed push attempt, and calls the
+  start (which removes the handoff) only once the record is known to be
+  stored. The record is what stops every other claim of the notice; the
+  handoff carries the context the refusal was made with, so it must outlive
+  an unstored record. Not stored: nothing is started and the next pass
+  refuses again. A refusal that is already recorded is not written twice.
+  The claim is removed by the usual rule, which finds the record. The same
+  holds when a worker refuses while it carries out a started handoff: claim
+  and handoff end only if the refusal is stored.
+- N17, rest, and N18: a dispatch about to send under a NEW claim, because its
+  own row vanished and nobody else answers, first reads whether the notice
+  is gone, dismissed or expired and whether its alert still stands (a
+  check-in, an all clear). If not, it sends nothing.
+- RELEASE CONDITION (N15): a server with an older claim rule can still delete
+  the claim that a server with this rule gave way to. Older API servers and
+  workers must be stopped before a server with this rule dispatches (see
+  the drain procedure above).
 - N20: the privacy guard still blocks when the sender's Ghost Mode setting
   cannot be read, and now says so (`unreadable`). The stored-notice dispatch
   and the worker's carried-out dispatch treat that as "not started", not as
   a refusal: nothing is written on the claim, the handoff stays, and a later
   pass tries again. Nothing is sent while the setting is unknown. The first
   send in NotificationService still suppresses, as before.
-- N18: a dispatch whose claim is gone, with nobody else answering, reads the
-  notice once more. If the notice is gone too (an erased account), it sends
-  nothing.
 - The start call cannot keep answering "no" for a handoff that stays: when it
   refuses because of an attempt, a dismissal or an expiry it deletes the
   handoff in the same call (migration 4362), so the next look finds none.

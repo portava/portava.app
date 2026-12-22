@@ -132,7 +132,9 @@ export class NotificationRouter {
       });
       // N20: unreadable is no refusal. Thrown: the worker puts the claim back and looks again; nothing is sent meanwhile.
       if (safe.blocked && safe.unreadable) throw new UnconfirmedPushRetry("The sender's Ghost Mode setting could not be read when a dispatch was carried out");
-      if (safe.blocked) { await this.logAttempt(notification.id, notification.userId, 'push', 'suppressed', 'blocked by the privacy guard when its dispatch was carried out'); await new PushRetryQueue(this.db).endFirstDispatch(claim); return; }
+      // N23: the claim (here) and the started handoff (carryOutDispatch) end only if the refusal is stored. Thrown: both stay.
+      if (safe.blocked && !await this.recordPushRefused(notification, 'blocked by the privacy guard when its dispatch was carried out')) throw new UnconfirmedPushRetry("A refusal could not be recorded when a dispatch was carried out");
+      if (safe.blocked) { await new PushRetryQueue(this.db).endFirstDispatch(claim); return; }
       notification.title = safe.title; notification.body = safe.body;
     }
     await this.route(notification, undefined, claim, true);
@@ -448,10 +450,12 @@ export class NotificationRouter {
           try { heldElsewhere = await firstDispatch.lostClaimIsHeld(claim.started, notification.id, userId); }
           catch { claim.settled = true; throw new UnconfirmedPushRetry("A lost safety push claim could not be read"); }
           if (heldElsewhere) { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push was taken over before the provider was asked; the worker that has it sends'); return; }
-          // N18: the claim also goes when the recipient's account is erased, and the notice with it. Then nothing is sent.
-          const still = await this.db.from("notifications").select("id").eq("id", notification.id).limit(1);
-          if (still.error || !Array.isArray(still.data)) { claim.settled = true; throw new UnconfirmedPushRetry("The notice of a lost safety push claim could not be read"); }
-          if (still.data.length === 0) { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and so is its notice; nothing is sent'); return; }
+          // N18, and N17 rest: the claim also goes when the recipient's account is erased, and the notice with it; and the
+          // claim this one gave way to may have been ended for a dismissal or a check-in. Then nothing is sent.
+          let stopped: string | null;
+          try { stopped = await firstDispatch.alertStopped(notification.id); }
+          catch { claim.settled = true; throw new UnconfirmedPushRetry("The notice of a lost safety push claim could not be read"); }
+          if (stopped) { claim.settled = true; logger.warn({ notificationId: notification.id, stopped }, 'NotificationRouter: the early claim of a safety push is gone and its alert no longer stands; nothing is sent'); return; }
           logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and nobody else has the push; this dispatch sends under a new claim');
           taken = true;
         }
@@ -751,8 +755,15 @@ export class NotificationRouter {
 
   /** Review of 2026-12-22, A3: a dispatch that was refused (a block, a restricted account, Ghost Mode) leaves a record of
    *  that decision, so a claim another process left behind does not send what was just refused. */
-  async recordPushRefused(notification: NotificationRow, reason: string): Promise<void> {
-    await this.logAttempt(notification.id, notification.userId, 'push', 'suppressed', reason);
+  /** True only when the record is known to be stored (review of 945d9a31f, N16 rest): callers remove a handoff or a
+   *  claim only then. A refusal recorded by an earlier pass counts and is not written twice (N24); if that cannot be
+   *  read, it is written again. */
+  async recordPushRefused(notification: NotificationRow, reason: string): Promise<boolean> {
+    try {
+      const had = await this.db.from('notification_delivery_attempts').select('id').eq('notification_id', notification.id).eq('channel', 'push').eq('status', 'suppressed').eq('error_message', reason).limit(1);
+      if (!had.error && Array.isArray(had.data) && had.data.length > 0) return true;
+    } catch { /* written again */ }
+    return await this.logAttemptReturnId(notification.id, notification.userId, 'push', 'suppressed', reason) !== null;
   }
 
   private async logAttempt(

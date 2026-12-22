@@ -143,6 +143,8 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // The early claim becomes the started claim proper, just before the provider is asked (claim first, review repair 1).
   if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"asked":true') && body.includes('"firstDispatch":true') && !body.includes('"status"')) return "upgraded";
   if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
+  // A delivery attempt being stored (review of 945d9a31f: a worker that ends a claim with its record not stored).
+  if (method === "POST" && path === "/notification_delivery_attempts") return "attempt-store";
   // The retry of a postponed push stored as a row of its own, and the read of the device registry (review of 2026-12-22, N2).
   if (method === "POST" && path === "/push_retry_queue") return "deferred-store";
   // The pass that reports an owed alarm takes the row first; the receipt reader stores a loss (independent tests of 2026-12-22, N1 and N2).

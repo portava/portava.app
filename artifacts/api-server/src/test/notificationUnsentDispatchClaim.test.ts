@@ -121,19 +121,6 @@ describe("two holders that are both refused (review of 7d0ab60e4, N15)", () => {
   });
 });
 
-describe("a known refusal is written on the claim (N16)", () => {
-  it("ends the claim as failed with the reason, only while this dispatch holds it; a failed write says so", async () => {
-    const { REFUSED_PRIVACY } = await import("../lib/pushRetryQueue.js");
-    const held = fake({ push_retry_queue: [mine()], notification_delivery_attempts: [] });
-    assert.equal(await held.queue.refuseFirstDispatch(MINE, REFUSED_PRIVACY), true);
-    assert.deepEqual([held.tables.push_retry_queue[0]!.status, held.tables.push_retry_queue[0]!.last_error], ["failed", REFUSED_PRIVACY]);
-    const taken = fake({ push_retry_queue: [{ ...mine(), claim_nonce: "a-worker" }], notification_delivery_attempts: [] });
-    assert.equal(await taken.queue.refuseFirstDispatch(MINE, REFUSED_PRIVACY), false);
-    assert.equal(taken.tables.push_retry_queue[0]!.status, "processing");
-    assert.equal(await fake({ push_retry_queue: [mine()], notification_delivery_attempts: [] }, "write").queue.refuseFirstDispatch(MINE, REFUSED_PRIVACY), false);
-  });
-});
-
 describe("a claim that is lost", () => {
   it("is somebody else's while its row exists; with the row gone, only if somebody else answers for the push", async () => {
     assert.equal(await fake({ push_retry_queue: [{ ...mine(), claim_nonce: "a-worker", status: "processing" }], notification_delivery_attempts: [] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), true, "a worker took it");
