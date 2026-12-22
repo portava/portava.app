@@ -29,7 +29,7 @@ const sessionKey = 'sb-remember-auth-token';
 const previousFetch = global.fetch;
 const settings = ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_API_BASE_URL'];
 const previous = settings.map(key => process.env[key]);
-let rejectLogin = false;
+let rejectLogin = false; let logout: () => Promise<Response>;
 let userId = 'first';
 let current: typeof import('../../lib/supabase.ts').supabase | undefined;
 
@@ -45,14 +45,14 @@ async function boot() {
 beforeEach(() => {
   mockDisk.clear();
   mockWrites.length = 0;
-  mockKeepOld = rejectLogin = false;
+  mockKeepOld = rejectLogin = false; logout = async () => new Response('{}', { status: 200 });
   userId = 'first';
   process.env.EXPO_PUBLIC_SUPABASE_URL = api;
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'fixture-only';
   process.env.EXPO_PUBLIC_API_BASE_URL = api;
   global.fetch = async url => {
     const path = String(url).split('?')[0];
-    if (path === api + '/auth/v1/logout' || path === api + '/api/profile/ensure') return new Response('{}', { status: 200 });
+    if (path === api + '/auth/v1/logout') return logout(); if (path === api + '/api/profile/ensure') return new Response('{}', { status: 200 });
     if (path !== api + '/auth/v1/token') throw new Error('Unexpected fixture endpoint');
     const response = rejectLogin ? { message: 'Sign-in declined' } : {
       user: { id: userId }, access_token: 'fixture-access', refresh_token: 'fixture-refresh',
@@ -137,4 +137,64 @@ it('withholds success when a previous durable login could not be removed', async
   expect(result.userId).toBeNull();
   expect(result.error).toBeTruthy();
   expect(await (await boot()).getSessionUserId()).toBe('first');
+});
+
+describe('signing out when the sign-in server does not confirm it (D38-2)', () => {
+  const refused = () => new Response(JSON.stringify({ message: 'unavailable' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+  it.each([
+    ['is unreachable', async () => { throw new TypeError('Network request failed'); }],
+    ['answers with an error', async () => refused()],
+  ])('forgets the saved account when the server %s', async (_label, answer) => {
+    const app = await boot();
+    await app.signIn('first@example.invalid', 'fixture', true);
+    const events: string[] = [];
+    app.auth.onAuthStateChange((event) => { events.push(event); });
+    logout = answer as typeof logout;
+    await app.signOut();
+    expect(mockDisk.has(sessionKey)).toBe(false);
+    expect(await app.getSessionUserId()).toBeNull();
+    expect(events).toContain('SIGNED_OUT');
+    expect(await (await boot()).getSessionUserId()).toBeNull();
+  });
+
+  it('forgets a temporary account too', async () => {
+    const app = await boot();
+    await app.signIn('first@example.invalid', 'fixture', false);
+    logout = async () => { throw new TypeError('Network request failed'); };
+    await app.signOut();
+    expect(await app.getSessionUserId()).toBeNull();
+  });
+
+  it('does not wait forever for a server that never answers', async () => {
+    const app = await boot();
+    await app.signIn('first@example.invalid', 'fixture', true);
+    logout = () => new Promise(() => {});
+    jest.useFakeTimers();
+    try {
+      const done = app.signOut();
+      await jest.advanceTimersByTimeAsync(8_001);
+      await done;
+    } finally { jest.useRealTimers(); }
+    expect(mockDisk.has(sessionKey)).toBe(false);
+    expect(await (await boot()).getSessionUserId()).toBeNull();
+  });
+
+  it('leaves a newer login alone when the older sign-out fails late', async () => {
+    const app = await boot();
+    await app.signIn('first@example.invalid', 'fixture', true);
+    const newer = JSON.stringify({ ...JSON.parse(mockDisk.get(sessionKey)!), user: { id: 'second' } });
+    logout = async () => { mockDisk.set(sessionKey, newer); throw new TypeError('Network request failed'); };
+    await app.signOut();
+    expect(mockDisk.get(sessionKey)).toBe(newer);
+  });
+
+  it('can sign in again after an offline sign-out', async () => {
+    const app = await boot();
+    await app.signIn('first@example.invalid', 'fixture', true);
+    logout = async () => { throw new TypeError('Network request failed'); };
+    await app.signOut();
+    userId = 'second';
+    await app.signIn('second@example.invalid', 'fixture', true);
+    expect(await (await boot()).getSessionUserId()).toBe('second');
+  });
 });

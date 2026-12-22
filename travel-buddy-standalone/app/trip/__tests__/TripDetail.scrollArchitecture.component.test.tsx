@@ -17,6 +17,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── expo-router ───────────────────────────────────────────────────────────────
+const mockRefocus = new Set<() => void>();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
@@ -24,8 +25,16 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
     React.useEffect(() => {
-      const cleanup = cb();
-      return typeof cleanup === 'function' ? cleanup : undefined;
+      let cleanup = cb();
+      const refocus = () => {
+        if (typeof cleanup === 'function') cleanup();
+        cleanup = cb();
+      };
+      mockRefocus.add(refocus);
+      return () => {
+        mockRefocus.delete(refocus);
+        if (typeof cleanup === 'function') cleanup();
+      };
     }, []);
   },
 }));
@@ -296,4 +305,69 @@ it('drops the unplanned-day nudge and the brief together when membership is refu
     mockRealBrief = false;
     mockTripStatus = 'planning';
   }
+});
+
+describe('a trip chat reply that arrives late (D47-6)', () => {
+  const { Alert } = require('react-native');
+  const { router } = require('expo-router');
+  const { openTripChat } = require('../../../src/services/messaging');
+  const opened = { ok: true, data: { threadId: 'thread-1', title: 'Lisbon' } };
+  let answer: (value: unknown) => void;
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    router.push.mockClear();
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    openTripChat.mockReset().mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  });
+  afterEach(() => { alert.mockRestore(); jest.useRealTimers(); });
+
+  async function tapChat() {
+    const view = await render(<TripDetail />);
+    await act(async () => {});
+    await fireEvent.press(view.getByText('Chat'));
+    expect(openTripChat).toHaveBeenCalledTimes(1);
+    return view;
+  }
+
+  it('CONTROL: opens the chat while the trip is still in front', async () => {
+    await tapChat();
+    await act(async () => { answer(opened); });
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push.mock.calls[0][0]).toContain('/messages/thread-1?');
+  });
+
+  it.each([['success', opened], ['failure', { ok: false, data: null, message: 'No' }]])('a late %s after Back neither navigates nor alerts', async (_label, reply) => {
+    const view = await tapChat();
+    await act(async () => { view.unmount(); });
+    await act(async () => { answer(reply); });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('does not reopen chat after leaving and returning to a still-mounted trip', async () => {
+    const view = await tapChat();
+    const earlier = answer;
+    await act(async () => { mockRefocus.forEach(refocus => refocus()); });
+    await act(async () => { earlier(opened); });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByText('Chat'));
+    expect(openTripChat).toHaveBeenCalledTimes(2);
+    await act(async () => { answer(opened); });
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('a chat request that is never answered ends with a message, and the button works again', async () => {
+    const view = await tapChat();
+    jest.useFakeTimers();
+    await act(async () => { view.unmount(); });
+    const again = await render(<TripDetail />);
+    await act(async () => {});
+    await fireEvent.press(again.getByText('Chat'));
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_001); });
+    expect(alert).toHaveBeenCalledWith('Chat unavailable', expect.stringContaining('taking too long'));
+    await fireEvent.press(again.getByText('Chat'));
+    expect(openTripChat).toHaveBeenCalledTimes(3);
+    expect(router.push).not.toHaveBeenCalled();
+  });
 });

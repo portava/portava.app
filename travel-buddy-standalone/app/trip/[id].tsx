@@ -3,7 +3,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, Modal, RefreshControl, type LayoutChangeEvent } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, Pencil, MessageCircle, Calendar, Plane, Users, BookImage, CalendarClock, MapPin, ShieldCheck, Radio, Link2, Bell } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
@@ -132,6 +132,14 @@ function TripDetailScreen() {
   // screen): the place linked to this trip's destination, loaded when
   // realTrip.destinationPlaceId is set.
   const [chatLoading, setChatLoading] = useState(false);
+  const pendingChat = useRef<AbortController | null>(null);
+  useFocusEffect(useCallback(() => {
+    setChatLoading(false);
+    return () => {
+      pendingChat.current?.abort();
+      pendingChat.current = null;
+    };
+  }, [id]));
   const [inviteTarget, setInviteTarget] = useState<string | null>(null);
   const inviteOwner = isAuthed && userId && realTrip && realTrip.id === id && realTrip.ownerId === userId
     && !windowEnded ? JSON.stringify([id, userId]) : null;
@@ -277,10 +285,15 @@ function TripDetailScreen() {
   }, [live, id]);
 
   async function handleOpenChat() {
-    if (!id || chatLoading) return;
+    if (!id || chatLoading || pendingChat.current) return;
+    const request = new AbortController();
+    pendingChat.current = request;
     setChatLoading(true);
-    const res = await openTripChat(id);
+    const res = await openTripChatInTime(id, request.signal);
+    if (pendingChat.current !== request) return;
+    pendingChat.current = null;
     setChatLoading(false);
+    if (!res) return;
     if (res.ok && res.data) {
       const { threadId, title } = res.data;
       const params = new URLSearchParams({ title: title ?? realTrip?.title ?? 'Trip Chat', threadType: 'trip', contextId: id });
@@ -495,7 +508,7 @@ function TripDetailScreen() {
           {isAuthed && (
             <Pressable
               style={[styles.topBtn, chatLoading && { opacity: 0.5 }]}
-              onPress={handleOpenChat}
+              onPress={() => { void handleOpenChat(); }}
               disabled={chatLoading}
               hitSlop={6}
             >
@@ -1260,4 +1273,29 @@ export default function TripDetail() {
       <TripDetailScreen key={JSON.stringify([id, viewer, sessionRevision])} />
     </ScreenErrorBoundary>
   );
+}
+
+const TRIP_CHAT_LIMIT_MS = 15_000;
+
+/** Stop waiting when the screen loses focus. The transport can still finish in the background. */
+async function openTripChatInTime(tripId: string, signal: AbortSignal) {
+  type Result = Awaited<ReturnType<typeof openTripChat>>;
+  let stopWaiting!: () => void;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<Result | null>((resolve) => {
+    stopWaiting = () => resolve(null);
+    signal.addEventListener('abort', stopWaiting, { once: true });
+    timer = setTimeout(() => resolve({
+      ok: false, data: null, errorKind: 'network_unreachable',
+      message: 'The trip chat is taking too long to open. Check your connection and try again.',
+    }), TRIP_CHAT_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([openTripChat(tripId), deadline]);
+  } catch {
+    return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Could not open the trip chat. Try again.' } as const;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stopWaiting);
+  }
 }
