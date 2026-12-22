@@ -3800,6 +3800,7 @@
       "review20261222ErasureAndAlerts": "The PostgreSQL fixtures exercise interrupted deletion receipts, concurrent early alert claims and a delivered alert behind 51 interim attempts. These are isolated tests with synthetic recipients and files.",
       "review20261222PairedRecovery": "Paired expiry, revocation and uncertain payment cases run in rolled-back PostgreSQL fixtures. The Buddy proposal skips paired holds. No installed schema or coordinator behavior changes.",
       "review20261222PairedClock": "The isolated timing fixture now exercises all four native state transitions with and without a current lease. Payer evidence remains enforced, and the transaction rolls back all proposed changes.",
+      "review20261222CoHostChange": "The disposable Roam fixture ends unsent approvals when the co-hosts change. Tests cover both host actions and reject stale or incomplete approvals. No installed owner behavior changes.",
       "files": [
         "artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql",
         "travel-buddy-standalone/app/trip/__tests__/timing/tripDetailFixture.tsx",
@@ -4684,8 +4685,8 @@
         "artifacts/api-server/src/test/db/fixtures/bookingBuddyReleaseRehearsal.sql": "e5ab2212c9f902d5d5fa8b1ecfefc226279c75c5",
         "artifacts/api-server/src/test/db/bookingBuddyReleaseRehearsal.db.test.ts": "d897ebcd6b574529ac0ac83159ccb5610e80be72",
         "artifacts/api-server/src/services/safeReturn/expectedBackTime.ts": "38674f3f1131812ba5c52a1c18527bc95a3b0180",
-        "artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql": "8a293b3c258c69217ade1f8961207d4e860bae1e",
-        "artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts": "8a05cd1bcdea0dfe190d7876e194671b7550353f",
+        "artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql": "d269a0ce2dd2358cde2d41e2621f5ef086f9588d",
+        "artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts": "1454ee06ec7ca0b1e1cf3c40b51a373e3f0ebdc6",
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureRehearsal.sql": "995a6f023ca75c6590facac5844b0ac894da14b7",
         "artifacts/api-server/src/test/db/bookingDecisionsWorld.ts": "cf26268797642e1c1f4e8bae2faae2b744d4227d",
         "artifacts/api-server/src/test/db/bookingDecisions.db.test.ts": "e6ccbff617b3baf95bde55921555795aafd27b3a",
