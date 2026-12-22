@@ -1484,8 +1484,15 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await circle(spare.id)(G2);
     await until("the alert to be delivered", () => got(spare) === 1 && attempts(spare.id).length === 1);
     assert.deepEqual(claims(spare.id).map((r) => r.early), ["true"], "the spare claim nobody holds");
+    // More than a page of interim attempts precede the real delivery by ID.
+    // A spare claim must still find the delivery before declaring the alert lost.
+    exec(`INSERT INTO public.notification_delivery_attempts(id,notification_id,user_id,channel,status)
+      SELECT ('00000000-0000-0000-0000-' || lpad(n::text,12,'0'))::uuid, notification_id,user_id,'push','pending'
+      FROM public.notification_delivery_attempts CROSS JOIN generate_series(1,51) AS n
+      WHERE user_id='${spare.id}' AND channel='push' AND status='sent';`);
     await pass(Date.now() + 31 * 60_000);
-    assert.deepEqual([got(spare), claims(spare.id), attempts(spare.id)], [1, [], [{ status: "sent", error_message: null, lost: null }]], `the delivered alert is not recorded as lost: ${state(spare)}`);
+    assert.equal(attempts(spare.id).filter(a => a.status === "pending").length, 51);
+    assert.deepEqual([got(spare), claims(spare.id), attempts(spare.id).filter(a => a.status !== "pending")], [1, [], [{ status: "sent", error_message: null, lost: null }]], `the delivered alert is not recorded as lost: ${state(spare)}`);
 
     // 7. N4. The store of the notice outlasts the stale-claim time. The worker keeps the claim, and sends once the notice is there.
     const slow = person("k3_slow");
