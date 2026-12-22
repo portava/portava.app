@@ -4,7 +4,7 @@
  * Typed fetch helpers for all trip crew location endpoints.
  * Pattern: same as safeReturn.ts / trips.ts — EXPO_PUBLIC_API_BASE_URL + supabase Bearer token.
  */
-import { supabase } from '../../../lib/supabase.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
 import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts';
 
@@ -77,6 +77,7 @@ export interface ActiveLiveShare {
   visibilityLevel: string;
   expiresAt: string;
   startedAt: string;
+  allowedMemberIds?: string[];
 }
 
 export type ShareDuration = '15m' | '30m' | '1h' | 'plan_end';
@@ -98,12 +99,17 @@ async function apiFetch<T>(
   opts: RequestInit = {},
 ): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
   try {
+    const owner = captureMessagingOwnerRequest();
+    const changed = { ok: false as const, error: 'Check your signed-in account and try again.' };
+    if (!owner) return changed;
     const headers = await authHeaders();
+    if (!owner.isCurrent() || opts.signal?.aborted) return changed;
     const res = await fetch(`${apiBase()}${path}`, {
       ...opts,
       headers: { ...headers, ...(opts.headers as any) },
     });
     const json = await res.json().catch(() => ({}));
+    if (!owner.isCurrent() || opts.signal?.aborted) return changed;
     if (!res.ok) return { ok: false, error: serviceFailure('tripCrewLocation', res, (json as any).message, 'Could not update crew location settings.') };
     return { ok: true, data: json as T };
   } catch (e: any) {
@@ -113,8 +119,8 @@ async function apiFetch<T>(
 
 // ── Crew map ──────────────────────────────────────────────────────────────────
 
-export async function getCrewMap(tripId: string) {
-  return apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`);
+export async function getCrewMap(tripId: string, signal?: AbortSignal) {
+  return apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal });
 }
 
 // ── Preferences ───────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
  */
 import React, { useRef, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Switch, Alert,
+  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Switch,
 } from 'react-native';
 import {
   Navigation, EyeOff, RefreshCw, Users, Info, MapPin,
@@ -22,9 +22,9 @@ import { CrewCallCard } from './CrewCallCard.tsx';
 import { LiveShareSheet } from './LiveShareSheet.tsx';
 import { ArrivalBoard } from './ArrivalBoard.tsx';
 import { useTripCrewMap } from '../../../hooks/useTripCrewMap.ts';
-import { enableGhostMode, disableGhostMode, updateCrewPreferences } from './tripCrewLocation.ts';
+import { useCrewSharing } from './useCrewSharing.ts';
 import type { CrewMemberCard as CrewMemberCardType } from './tripCrewLocation.ts';
-import { errorCopy } from '../../../lib/errorCopy.ts';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { crewPresenceBuckets } from './presence.ts';
 import { TripNearbyCard } from './TripNearbyCard.tsx';
 
@@ -102,7 +102,7 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 
       <View style={dm.noteRow}>
         <Info size={11} color={color.mute} />
-        <Text style={dm.note}>Approximate areas only — exact locations stay private.</Text>
+        <Text style={dm.note}>These bubbles show approximate areas. Live shares may also show a pin on the trip map.</Text>
       </View>
     </View>
   );
@@ -113,7 +113,7 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 type VisibilityLevel = 'hidden' | 'city_only' | 'neighborhood' | 'nearby' | 'arrived_only';
 
 const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }[] = [
-  { value: 'hidden',       label: 'Hidden',         sub: 'Never shown on crew map' },
+  { value: 'hidden',       label: 'Hidden',         sub: 'Hides routine updates. Stop temporary shares separately.' },
   { value: 'city_only',   label: 'City only',       sub: 'Shows city name only' },
   { value: 'neighborhood', label: 'Neighborhood',    sub: 'Shows district or area' },
   { value: 'nearby',       label: 'Nearby',          sub: 'Shows when in the same area' },
@@ -152,7 +152,12 @@ function VisibilitySelector({
   );
 }
 
-export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
+export function CrewMapSection(props: Props) {
+  const viewer = usePrivateSurfaceKey();
+  return <CurrentCrew key={JSON.stringify([viewer, props.tripId])} {...props} />;
+}
+
+function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
   const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey);
   const { blockedIds, blockerIds } = useBlockedIds();
 
@@ -162,41 +167,39 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
 
   const visibleMembers = members.filter((m) => !isBlockedMember(m.userId));
   const [liveShareOpen, setLiveShareOpen] = useState(false); const listTitle = useRef<Text>(null);
-  const [ghostMode, setGhostMode] = useState(false);
-  const [ghostLoading, setGhostLoading] = useState(false);
-  const [visibility, setVisibility] = useState<VisibilityLevel>('city_only');
-  const [visibilitySaving, setVisibilitySaving] = useState(false);
-
+  const sharing = useCrewSharing(tripId);
+  const { prefs, own, saving, stopping, warning } = sharing;
+  const ghostMode = prefs?.ghostModeEnabled ?? true;
+  const stopControls = (
+    <>
+      {own?.map(share => {
+        const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? 'Crew member');
+        return (
+          <View key={share.sessionId}>
+            <Text style={s.controlLabel}>Temporary location sharing</Text>
+            <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>
+            <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
+            {prefs?.ghostModeEnabled && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
+          </View>
+        );
+      })}
+      {!own && !sharing.loading && <Text accessibilityRole="alert">Could not check your active shares.</Text>}
+      {(!own || own.length > 0) && (
+        <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={sharing.stop}>
+          <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
+        </Pressable>
+      )}
+      {!!warning && <Text accessibilityRole="alert">{warning}</Text>}
+    </>
+  );
   if (!featureEnabled) {
     return (
       <View style={s.disabled}>
         <Text style={s.disabledText}>Crew location coordination is not available for this trip.</Text>
-        <TripNearbyCard tripId={tripId} />
+        {stopControls}
+        <TripNearbyCard tripId={tripId} hidden={ghostMode} />
       </View>
     );
-  }
-
-  async function toggleGhostMode(value: boolean) {
-    setGhostLoading(true);
-    const result = value
-      ? await enableGhostMode(tripId)
-      : await disableGhostMode(tripId);
-    setGhostLoading(false);
-    if (!result.ok) {
-      Alert.alert('Error', errorCopy(result.error, 'Could not update ghost mode'));
-      return;
-    }
-    setGhostMode(value);
-  }
-
-  async function handleVisibilityChange(v: VisibilityLevel) {
-    setVisibility(v);
-    setVisibilitySaving(true);
-    const result = await updateCrewPreferences(tripId, { defaultVisibility: v });
-    setVisibilitySaving(false);
-    if (!result.ok) {
-      Alert.alert('Error', errorCopy(result.error, 'Could not update visibility'));
-    }
   }
 
   return (
@@ -207,6 +210,12 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
 
       {/* Ghost mode + share controls */}
       <View style={s.controlsCard}>
+        {stopControls}
+        {!prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel="Loading location settings" /> :
+          <Pressable accessibilityRole="button" onPress={sharing.reload}>
+            <Text style={s.controlLabel}>Could not load location settings. Try again.</Text>
+          </Pressable>) : <>
+
         <View style={s.controlRow}>
           <View style={s.controlInfo}>
             <EyeOff size={16} color={color.mute} />
@@ -215,13 +224,13 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
               <Text style={s.controlSub}>Hide your location from the crew map</Text>
             </View>
           </View>
-          {ghostLoading ? (
+          {saving ? (
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <Switch
               accessibilityLabel="Ghost Mode"
               value={ghostMode}
-              onValueChange={toggleGhostMode}
+              onValueChange={value => sharing.save({ ghostModeEnabled: value })}
               trackColor={{ true: color.signal }}
             />
           )}
@@ -230,17 +239,18 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
         <View style={s.divider} />
 
         <VisibilitySelector
-          value={visibility}
-          onChange={handleVisibilityChange}
-          saving={visibilitySaving}
+          value={prefs.defaultVisibility}
+          onChange={value => sharing.save({ defaultVisibility: value })}
+          saving={saving || sharing.loading}
         />
 
         <View style={s.divider} />
 
-        <Pressable style={s.shareBtn} onPress={() => setLiveShareOpen(true)}>
+        {own?.length === 0 && <Pressable accessibilityRole="button" style={s.shareBtn} onPress={() => setLiveShareOpen(true)}>
           <Navigation size={15} color={color.signal} />
           <Text style={s.shareBtnText}>Share location temporarily</Text>
-        </Pressable>
+        </Pressable>}
+        </>}
       </View>
 
       {/* Density map — blocked members excluded so their location can't be inferred from dot counts */}
@@ -254,7 +264,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
             {totalCount} crew member{totalCount !== 1 ? 's' : ''}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={refresh} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} hitSlop={8}>
             <RefreshCw size={15} color={color.mute} />
           </Pressable>
         </View>
@@ -288,9 +298,9 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
       <LiveShareSheet
         visible={liveShareOpen}
         tripId={tripId}
-        members={members}
+        members={visibleMembers}
         onDismiss={() => setLiveShareOpen(false)}
-        onStarted={() => { refresh(); }}
+        onStarted={share => { sharing.started(share); void refresh(); }}
       />
     </View>
   );

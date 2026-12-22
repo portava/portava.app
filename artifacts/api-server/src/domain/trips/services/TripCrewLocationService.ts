@@ -484,7 +484,7 @@ export async function getCrewMap(
       handle: profile?.username ?? null,
       avatarUrl: profile?.avatar_url ?? null,
       prefs: prefs ? {
-        defaultVisibility: prefs.default_visibility ?? "city_only",
+        defaultVisibility: prefs.default_visibility ?? "hidden",
         ghostModeEnabled: Boolean(prefs.ghost_mode_enabled),
         shareArrivalStatus: prefs.share_arrival_status !== false,
         shareSafeReturnStatus: Boolean(prefs.share_safe_return_status),
@@ -567,7 +567,7 @@ export async function getCrewPreferences(
 
   const row = data as any;
   return {
-    defaultVisibility: row?.default_visibility ?? "city_only",
+    defaultVisibility: row?.default_visibility ?? "hidden",
     ghostModeEnabled: Boolean(row?.ghost_mode_enabled),
     shareArrivalStatus: row?.share_arrival_status !== false,
     shareSafeReturnStatus: Boolean(row?.share_safe_return_status),
@@ -598,6 +598,15 @@ export async function upsertCrewPreferences(
   if (patch.ghostModeEnabled !== undefined) record.ghost_mode_enabled = patch.ghostModeEnabled;
   if (patch.shareArrivalStatus !== undefined) record.share_arrival_status = patch.shareArrivalStatus;
   if (patch.shareSafeReturnStatus !== undefined) record.share_safe_return_status = patch.shareSafeReturnStatus;
+
+  // The historical database default is city_only. Changing Ghost Mode alone
+  // must never opt a first-time member into sharing their city. A concurrent
+  // explicit choice wins over this initialization.
+  if (patch.defaultVisibility === undefined) {
+    const seeded = await db.from("trip_crew_location_preferences")
+      .upsert({ ...record, default_visibility: "hidden" }, { onConflict: "trip_id,user_id", ignoreDuplicates: true });
+    if (seeded.error) return { ok: false, error: seeded.error.message };
+  }
 
   const { error } = await db
     .from("trip_crew_location_preferences")

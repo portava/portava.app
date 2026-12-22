@@ -197,7 +197,7 @@ export async function stopLiveShare(
 
 /**
  * Get active live shares visible to the viewer in a trip.
- * Only returns sessions where viewerId is in allowed_member_ids.
+ * Owners can also manage their own shares. Only the owner sees the recipient list.
  */
 export async function getActiveLiveShares(
   db: SupabaseClient,
@@ -209,6 +209,7 @@ export async function getActiveLiveShares(
   visibilityLevel: string;
   expiresAt: string;
   startedAt: string;
+  allowedMemberIds?: string[];
 }>> {
   const now = new Date().toISOString();
   const { data, error } = await db
@@ -227,7 +228,7 @@ export async function getActiveLiveShares(
   // than inventing a second vocabulary for the same condition on the same table.
   if (error) throw new CrewMapUnavailableError("trip_crew_location_sessions", String((error as any)?.message ?? (error as any)?.code ?? "db_error"));
 
-  const audience = ((data as any[]) ?? []).filter((row) => (row.allowed_member_ids ?? []).includes(viewerId));
+  const audience = ((data as any[]) ?? []).filter((row) => row.user_id === viewerId || (row.allowed_member_ids ?? []).includes(viewerId));
   // PURPOSE BINDING (3753): this list serves the crew live share and nothing
   // else; a share granted for another purpose is not on it. An unreadable
   // purpose is the same 503 as an unreadable session table.
@@ -245,6 +246,7 @@ export async function getActiveLiveShares(
       visibilityLevel: row.visibility_level,
       expiresAt: row.expires_at,
       startedAt: row.started_at,
+      ...(row.user_id === viewerId ? { allowedMemberIds: row.allowed_member_ids ?? [] } : {}),
     }));
 }
 

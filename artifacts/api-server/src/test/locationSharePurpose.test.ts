@@ -37,7 +37,7 @@ import {
 } from "../lib/locationSharePurpose.js";
 import { LOCATION_PURPOSES } from "../lib/locationPurposes.js";
 import { startLiveShare, getActiveLiveShares } from "../domain/trips/services/TripCrewLiveShareService.js";
-import { getCrewMap, getViewerOwnPresence, CrewMapUnavailableError } from "../domain/trips/services/TripCrewLocationService.js";
+import { upsertCrewPreferences, getCrewPreferences, getCrewMap, getViewerOwnPresence, CrewMapUnavailableError } from "../domain/trips/services/TripCrewLocationService.js";
 import { invalidateTripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -302,6 +302,28 @@ describe("getActiveLiveShares lists crew live shares only", () => {
     { id: "b", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", expires_at: "2999-01-01T00:00:00.000Z", started_at: "2026-01-01T00:00:00.000Z", allowed_member_ids: [VIEWER], visibility_level: "nearby", purpose: OTHER },
     { id: "c", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", expires_at: "2999-01-01T00:00:00.000Z", started_at: "2026-01-01T00:00:00.000Z", allowed_member_ids: [VIEWER], visibility_level: "city_only", purpose: null },
   ] });
+  it("shows the owner their own audience and never discloses that list to recipients", async () => {
+    const own = await getActiveLiveShares(fake(store()), TRIP_ID, SHARER);
+    assert.deepEqual(own.map(s => [s.sessionId, s.allowedMemberIds]), [["a", [VIEWER]]]);
+    const visible = await getActiveLiveShares(fake(store()), TRIP_ID, VIEWER);
+    assert.ok(visible.every(s => !("allowedMemberIds" in s)));
+    assert.deepEqual((await getActiveLiveShares(fake(store()), TRIP_ID, OWNER_ID)).map(s => s.sessionId), ["c"]);
+  });
+  it("a first Ghost Mode change creates hidden preferences without replacing an existing choice", async () => {
+    for (const initial of [undefined, "nearby"]) {
+      let stored = initial;
+      const client = { from: () => ({ upsert: async (row: any, options: any) => {
+        if (!stored || !options.ignoreDuplicates) stored = row.default_visibility ?? stored ?? "city_only";
+        return { error: null };
+      } }) };
+      assert.equal((await upsertCrewPreferences(client as any, TRIP_ID, VIEWER, { ghostModeEnabled: true })).ok, true);
+      assert.equal(stored, initial ?? "hidden");
+    }
+  });
+  it("reports absent crew preferences as hidden", async () => {
+    const result = await getCrewPreferences(fake({ trip_crew_location_preferences: [] }), TRIP_ID, VIEWER);
+    assert.equal(result.defaultVisibility, "hidden");
+  });
   it("crew + legacy, never the other purpose", async () => {
     const got = await getActiveLiveShares(fake(store()), TRIP_ID, VIEWER);
     assert.deepEqual(got.map((s) => s.sessionId).sort(), ["a", "c"]);

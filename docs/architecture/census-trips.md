@@ -4082,7 +4082,7 @@ forwarded them.
   judging currency on the former called a week-old point LIVE. The card says
   which clock it used.
 - The crew card carries §10.1's fields by the spec's names
-  (`domain/trips/services/tripCrewLocation.ts:136#freshnessClass`): `freshnessClass`,
+  (`domain/trips/services/tripCrewLocation.ts:142#freshnessClass`): `freshnessClass`,
   `observedAt` + `observedAtSource`, `source`, `confidence`. `buildCrewCard`
   classifies first (`:170#classifyPresence`), and "current" is
   now the class's `drawableAsCurrent` (`:182#drawableAsCurrent`):
@@ -5267,7 +5267,7 @@ with every database suite green; no new flag, no new table.
   simulate before its golden was regenerated with the note. `TRIP_PRESENCE_GHOST`
   / `_HIDDEN` were decided by `canSeePresence` and rendered as a label: the
   crew card carries `presenceReason` now, null when presence is shown
-  (`domain/trips/services/tripCrewLocation.ts:125#presenceReason:`;
+  (`domain/trips/services/tripCrewLocation.ts:131#presenceReason:`;
   `src/test/tripCrewPresenceReason.test.ts:37#TRIP_PRESENCE_HIDDEN`).
   `TRIP_COMMAND_SENSITIVE_DOMAIN` is new: §4.1's "validates sensitive-domain
   boundaries" held by construction — documents, health and payments had
@@ -8151,7 +8151,7 @@ the work.
 | TR296 | `tripReservations.ts` line 309, line 390, line 416 are confirm / dismiss / delete | line 309 is a **blank line**; none of the three is a route | `artifacts/api-server/src/routes/tripReservations.ts:494#confirm` (dismiss line 500, delete line 526) |
 | TR330 | `tripCrewLocation.ts` lines 154-156 is the opt-in | the `exactCoords` doc comment | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:286#shareSafeReturnStatus` |
 | TR355 | `routes/trips.ts` line 1520 sets `trip_plan_items.updated_at` server-side | `.from("plan_editors")` — a different table | the claim holds elsewhere in the file; **this pointer supports nothing** |
-| TR414 | `tripCrewLocation.ts` lines 170-174 refuses a non-member | the doc comment of `getAcceptedMemberIds` | `artifacts/api-server/src/routes/tripCrewLocation.ts:108#not_member` |
+| TR414 | `tripCrewLocation.ts` lines 170-174 refuses a non-member | the doc comment of `getAcceptedMemberIds` | `artifacts/api-server/src/routes/tripCrewLocation.ts:114#not_member` |
 | TR441 | `tripReasonCodes.ts` line 160 is where `sendTripRefusal` throws | a **blank line** | `artifacts/api-server/src/domain/trips/contracts/tripReasonCodes.ts:220#INTERNAL_ONLY_REASONS` |
 | TR447 | `TRIP_BOOKING_NOT_MEMBER` at `tripReservations.ts` line 95, `NOT_CREATOR_OR_OWNER` at line 497 | line 95 is `requireTripMember`, line 497 is blank — and **neither code string occurs in that file at all**; both are emitted by the policy | `artifacts/api-server/src/domain/trips/policies/tripPolicy.ts:398#export async function canManageBooking(`, put on the wire at `artifacts/api-server/src/routes/tripReservations.ts:98#sendTripRefusal` and line 539 |
 
@@ -8636,8 +8636,8 @@ had answered.**
    `getMemberRole` and `getMemberRoleAny` answered the same `null` to "not a member"
    and "the roster could not be read", so a member of a trip was told, in the app's
    own words, that they are not on it — and 403 is not retryable, so a client that
-   honours it stops asking. `artifacts/api-server/src/routes/tripCrewLocation.ts:88#const UNREADABLE`
-   and `artifacts/api-server/src/routes/tripCrewLocation.ts:94#function refuseUnlessMember` are the whole mechanism: one place where
+   honours it stops asking. `artifacts/api-server/src/routes/tripCrewLocation.ts:89#const UNREADABLE`
+   and `artifacts/api-server/src/routes/tripCrewLocation.ts:95#function refuseUnlessMember` are the whole mechanism: one place where
    two answers become two status codes. **Fail-closed did not change** — an
    unreadable roster still grants nothing, and a readable roster still refuses a
    genuine non-member with 403 `not_member`, which TR414 rests on and which
@@ -8648,7 +8648,7 @@ had answered.**
    — "These user IDs are not accepted trip members: …"**, naming real crew members,
    out of a query that never answered, on a request that should have been retried.
 4. **`TripCrewLiveShareService.getActiveLiveShares`.**
-   `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:228#if (error) throw new CrewMapUnavailableError`.
+   `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:229#if (error) throw new CrewMapUnavailableError`.
    An unreadable sessions table answered `200 { liveShares: [] }` — *"nobody on
    this trip is sharing their location"* — which is a statement about the crew that
    a member acts on by not looking for anyone. It now refuses with the crew map's

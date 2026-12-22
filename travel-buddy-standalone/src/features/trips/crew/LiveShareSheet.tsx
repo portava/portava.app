@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { X, Navigation, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
+import type { ActiveLiveShare, CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { startLiveShare } from './tripCrewLocation.ts';
 
 interface Props {
@@ -17,7 +18,7 @@ interface Props {
   tripId: string;
   members: CrewMemberCard[];
   onDismiss: () => void;
-  onStarted: (expiresAt: string) => void;
+  onStarted: (share: ActiveLiveShare) => void;
 }
 
 const DURATIONS: { value: ShareDuration; label: string }[] = [
@@ -65,6 +66,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
       return;
     }
 
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) { setError('Check your account before sharing.'); return; }
     setLoading(true);
     setError(null);
     const result = await startLiveShare(tripId, {
@@ -74,11 +77,17 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
     });
     setLoading(false);
 
+    if (!owner.isCurrent()) return;
     if (!result.ok) {
       setError(result.error);
       return;
     }
-    onStarted(result.data.expiresAt);
+    if (result.data?.ok !== true || !result.data.sessionId || !(Date.parse(result.data.expiresAt) > Date.now())) {
+      setError('Could not confirm location sharing. Check your active shares.');
+      return;
+    }
+    onStarted({ userId: owner.ownerId, sessionId: result.data.sessionId, expiresAt: result.data.expiresAt,
+      visibilityLevel: visibility, allowedMemberIds: allowedIds, startedAt: new Date().toISOString() });
     onDismiss();
   }
 
@@ -97,8 +106,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         </View>
 
         <Text style={s.note}>
-          Your approximate location will be shared with crew members for the chosen duration.
-          Exact coordinates are never shared.
+          Selected crew members may see your exact position on the trip map during a live share. The options below control the area label.
         </Text>
 
         {/* Duration picker */}

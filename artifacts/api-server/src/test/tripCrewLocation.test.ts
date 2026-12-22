@@ -577,7 +577,7 @@ describe("Trip Crew Location — preferences", () => {
     }));
     const r = await req("GET", `/api/trips/${TRIP_ID}/crew/location-preferences`);
     assert.equal(r.status, 200);
-    assert.equal(r.body.defaultVisibility, "city_only");
+    assert.equal(r.body.defaultVisibility, "hidden");
     assert.equal(r.body.ghostModeEnabled, false);
     assert.equal(r.body.shareArrivalStatus, true);
   });

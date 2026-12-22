@@ -13609,8 +13609,8 @@ own (T215's example: Nearby).
   (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:132#isPurposeColumnAbsent(error)`).
 - **Readers.**
   - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:450#const purposeAdmitted`)
-  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:691#const ownShares`)
-  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:236#admitted = await admitSharesForPurpose`)
+  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:700#const ownShares`)
+  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:237#admitted = await admitSharesForPurpose`)
   - the conversation capability's INPUT 8
     (`artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts:278#admitSharesForPurpose(sc`)
 
@@ -13624,7 +13624,7 @@ migration is built, not correct. 3753 is applied nowhere, so no row moves to C.
 | id | Was | Now | Why |
 | --- | --- | --- | --- |
 | T149 | W | **W** | The missing first term now exists in the tree: `purpose` on the share store, with a CHECK equal to the registry, immutable, stamped by the writer and enforced by every reader. **Still W:** 3753 is applied nowhere. |
-| T215 | W | **W** | A grant is now bound: a share granted for another purpose is invisible to the crew map (`artifacts/api-server/src/test/locationSharePurpose.test.ts:278#a grant made for ANOTHER purpose`), and the pure rule holds for all 12×12 pairs (`artifacts/api-server/src/test/locationSharePurpose.test.ts:183#a share for X is invisible`). Nearby is pinned never to read the store (`artifacts/api-server/src/test/locationSharePurpose.test.ts:365#Nearby never names the share store`), and a new reader cannot ship undeclared (`artifacts/api-server/src/test/locationSharePurpose.test.ts:348#no undeclared file names the store`). **Still W:** 3753 is unapplied, and LSP-1 below is open. |
+| T215 | W | **W** | A grant is now bound: a share granted for another purpose is invisible to the crew map (`artifacts/api-server/src/test/locationSharePurpose.test.ts:278#a grant made for ANOTHER purpose`), and the pure rule holds for all 12×12 pairs (`artifacts/api-server/src/test/locationSharePurpose.test.ts:183#a share for X is invisible`). Nearby is pinned never to read the store (`artifacts/api-server/src/test/locationSharePurpose.test.ts:387#Nearby never names the share store`), and a new reader cannot ship undeclared (`artifacts/api-server/src/test/locationSharePurpose.test.ts:370#no undeclared file names the store`). **Still W:** 3753 is unapplied, and LSP-1 below is open. |
 | T356 | W | **W** | All four authorization terms (purpose, audience, precision, expiry) now exist on the share row in the tree. **Still W:** 3753 is unapplied. |
 | T214 | W | **W** | Purpose is added. **Still W:** there is still no `LIVE\|RECENT\|LAST_KNOWN\|EXPIRED` lifecycle vocabulary on the share, and this lane did not invent its thresholds. |
 | T307 | W | **W** | Its stated ceiling ("temporary location lacks purpose binding") is closed in the tree. **Still W** until 3753 is applied. |
