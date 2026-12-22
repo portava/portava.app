@@ -3571,3 +3571,57 @@ describe("a booking is cancelled while its payment is on its way", () => {
     assert.deepEqual([told(), taken()], ["ended", 0]);
   });
 });
+
+describe("supplementary payment receipts", () => {
+  it("refuses clearance for a different payment before confirming with the provider", async () => {
+    const { confirmSupplementaryPayment } = await import("../services/payments/bookingPayments/supplementaryCheckout.js");
+    const w = world();
+    seedBooking(w);
+    await onboardBuddy(w);
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER, changeId: "revision", paymentMethodRef: "fake_pm_card", returnUrl: null };
+    assert.equal((await startBookingCheckout(w.deps, req)).httpStatus, 201);
+    await deliverAll(w); // Drain the intent creation event before checking for a confirmation.
+    const [payment] = w.store.payments.values();
+    assert.ok(payment);
+    const before = structuredClone(payment);
+    const due = { obligation: "quote", serviceMinor: payment.components.serviceMinor, currency: payment.amount.currency, charge: "authorized", totalMinor: payment.amount.amountMinor, openPayment: payment.id };
+    const unused = async (): Promise<never> => { throw new Error("unexpected payment write"); };
+    let calls = 0;
+    const base = w.deps.provider;
+    const deps = { ...w.deps, provider: { ...base, async confirmPaymentIntent(input: Parameters<typeof base.confirmPaymentIntent>[0]) {
+      calls++;
+      return base.confirmPaymentIntent(input);
+    } } };
+    const confirm = (cleared: string, over: Partial<typeof due> = {}) => confirmSupplementaryPayment(deps, {
+      due: async () => ({ ok: true, value: { ...due, ...over } }), authorize: unused, insert: unused,
+      clear: async id => {
+        assert.equal(id, payment.id);
+        return { ok: true, value: { cleared } };
+      },
+    }, req);
+    assert.equal((await confirm("different-payment")).httpStatus, 503);
+    for (const over of [{ currency: "EUR" }, { totalMinor: due.totalMinor + 1 }, { serviceMinor: due.serviceMinor + 1 }]) {
+      assert.equal((await confirm(payment.id, over)).httpStatus, 503);
+    }
+    assert.equal(calls, 0);
+    assert.deepEqual(w.store.payments.get(payment.id), before);
+    assert.deepEqual(await deliverAll(w), []);
+    assert.equal((await confirm(payment.id)).httpStatus, 200);
+    assert.equal(calls, 1);
+  });
+
+  it("rejects ambiguous or inconsistent supplementary amounts and identities", async () => {
+    const { supabaseSupplements } = await import("../services/payments/bookingPayments/supplementStore.js");
+    const valid = { obligation: "revision", currency: "USD", service_minor: 1000, total_minor: 1100, charge: "charge", open_payment: "attempt" };
+    const port = (data: unknown) => supabaseSupplements({ rpc: async () => ({ data, error: null }) });
+    const read = (over: Record<string, unknown>) => port({ ...valid, ...over }).due(BOOKING, TRAVELER, "change");
+    assert.equal((await read({})).ok, true);
+    assert.equal((await read({ charge: null, total_minor: null, open_payment: null })).ok, true);
+    for (const over of [{ service_minor: true }, { service_minor: [1000] }, { total_minor: 999 }, { total_minor: -1 },
+      { total_minor: null }, { open_payment: false }, { charge: null }, { charge: " " }, { obligation: " " }, { currency: " " }]) {
+      assert.equal((await read(over)).ok, false, JSON.stringify(over));
+    }
+    assert.equal((await port({ cleared: "other" }).clear("requested", TRAVELER)).ok, false);
+    assert.equal((await port({ cleared: "requested" }).clear("requested", TRAVELER)).ok, true);
+  });
+});

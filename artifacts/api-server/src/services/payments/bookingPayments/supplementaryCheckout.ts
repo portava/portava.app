@@ -121,7 +121,9 @@ export async function startSupplementaryCheckout(deps: PaymentSliceDeps, port: S
   if (!agreed.ok) return READ_FAILED();
   if ("refused" in agreed.value) return refused(agreed.value.refused);
   const charge = agreed.value;
-  if (charge.charge === null) return READ_FAILED();
+  if (charge.charge === null || charge.obligation !== req.obligationId ||
+      charge.totalMinor !== req.expectedTotalMinor || charge.serviceMinor !== quote.components.serviceMinor ||
+      charge.currency !== quote.amount.currency) return READ_FAILED();
 
   const current = await deps.store.listPaymentsForBooking(req.bookingId);
   if (!current.ok) return READ_FAILED();
@@ -189,9 +191,13 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
     const owed = await settleOwedCancels(deps, loaded.payments);
     return owed ?? refused("refused" in asked.value ? asked.value.refused : "no_open_payment");
   }
+  if ("refused" in asked.value || asked.value.charge === null ||
+      asked.value.totalMinor !== open.amount.amountMinor || asked.value.serviceMinor !== open.components.serviceMinor ||
+      asked.value.currency !== open.amount.currency) return READ_FAILED();
   if (open.state === "processing") return awaitingReconciliation(open.id);
   const cleared = await port.clear(open.id, req.actorUserId);
   if (!cleared.ok) return READ_FAILED();
   if ("refused" in cleared.value) return refused(cleared.value.refused);
+  if (cleared.value.cleared !== open.id) return READ_FAILED();
   return confirmAttempt(deps, open, req, async () => ({ ok: true }));
 }

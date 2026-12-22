@@ -18,10 +18,16 @@ export function supabaseSupplements(sc: any): SupplementPort {
     } catch { return readFail("read threw"); }
   };
   const due = (r: Record<string, unknown>): SupplementDue | null => {
-    const minor = (k: string) => (r[k] === null || r[k] === undefined ? null : Number(r[k])), text = (k: string) => (typeof r[k] === "string" ? r[k] as string : null);
-    const obligation = text("obligation"), currency = text("currency"), serviceMinor = minor("service_minor"), totalMinor = minor("total_minor");
-    if (!obligation || !currency || serviceMinor === null || !Number.isSafeInteger(serviceMinor) || serviceMinor <= 0 || (totalMinor !== null && !Number.isSafeInteger(totalMinor))) return null;
-    return { obligation, currency, serviceMinor, totalMinor, charge: text("charge"), openPayment: text("open_payment") };
+    const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.trim() === v;
+    const amount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+    const { obligation, currency, service_minor: serviceMinor, total_minor: totalMinor, charge, open_payment: openPayment } = r;
+    if (!id(obligation) || !id(currency) || !amount(serviceMinor)) return null;
+    if (charge === null) {
+      if (totalMinor !== null || openPayment !== null) return null;
+      return { obligation, currency, serviceMinor, charge: null, totalMinor: null, openPayment: null };
+    }
+    if (!id(charge) || !amount(totalMinor) || totalMinor < serviceMinor || (openPayment !== null && !id(openPayment))) return null;
+    return { obligation, currency, serviceMinor, totalMinor, charge, openPayment };
   };
   return {
     due: (bookingId, actorUserId, changeId) => ask("rab_supplement_due", { p_booking: bookingId, p_actor: actorUserId, p_change: changeId }, due),
@@ -35,6 +41,6 @@ export function supabaseSupplements(sc: any): SupplementPort {
       } catch { return writeFail("write threw"); }
     },
     clear: (paymentId, actorUserId) =>
-      ask("rab_clear_supplement_capture", { p_payment: paymentId, p_actor: actorUserId }, (r) => typeof r["cleared"] === "string" ? { cleared: r["cleared"] } : null),
+      ask("rab_clear_supplement_capture", { p_payment: paymentId, p_actor: actorUserId }, (r) => r["cleared"] === paymentId && paymentId.length > 0 ? { cleared: paymentId } : null),
   };
 }
