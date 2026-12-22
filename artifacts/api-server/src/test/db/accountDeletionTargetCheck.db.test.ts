@@ -62,7 +62,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     assert.deepEqual([kept.verdict, kept.profile_goes_with_its_identity], ['blocked', false]);
     for (const world of ['DROP FUNCTION public.account_deletion_rules_ready();', 'ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER account_deletion_refuses_booking;', 'REVOKE INSERT ON public.identity_copies_unconfirmed FROM service_role;',
       'DROP FUNCTION public.account_deletion_checks_ready();', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_held;', 'REVOKE INSERT ON public.identity_redaction_requests FROM service_role;',
-      'DROP FUNCTION public.account_trail_payment_needs_operator(uuid);', 'REVOKE EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) FROM service_role;', 'CREATE OR REPLACE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT NULL::boolean$$;']) {
+      'DROP FUNCTION public.account_trail_payment_needs_operator(uuid);', 'REVOKE EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) FROM service_role;', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_operator_needed;', 'DROP TRIGGER refuse_identity_deletion_while_operator_needed ON public.user_deletion_requests;', 'CREATE OR REPLACE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT NULL::boolean$$;']) {
       const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
     }
   });
@@ -78,6 +78,16 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
     }
     assert.equal(check(`${receipt(read)}${body('../../../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql')}${gone(read)}`).worker_gate_ready, true, 'the rollback of 4397 takes its receipt along too');
+  });
+  it('requires both operator triggers to be enabled and bound to the operator check', () => {
+    for (const name of ['refuse_claim_while_operator_needed', 'refuse_identity_deletion_while_operator_needed']) {
+      const disabled = check(`ALTER TABLE public.user_deletion_requests DISABLE TRIGGER ${name};`);
+      assert.deepEqual([disabled.verdict, disabled.worker_gate_ready], ['blocked', false], name);
+      const replaced = check(`DROP TRIGGER ${name} ON public.user_deletion_requests;
+        CREATE TRIGGER ${name} BEFORE UPDATE ON public.user_deletion_requests FOR EACH ROW
+        EXECUTE FUNCTION public.refuse_deletion_while_held();`);
+      assert.deepEqual([replaced.verdict, replaced.worker_gate_ready], ['blocked', false], name);
+    }
   });
   it('refuses to roll back 4403 before 4411 while the operator hold is installed', () => {
     const down = rollback4403.replace(/^(BEGIN|COMMIT);$/gm, '');
@@ -106,17 +116,20 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const closed = `INSERT INTO account_deletion_receipt_checks(deletion_request_id,reason) SELECT ${one},'SYNTHETIC'; DELETE FROM account_deletion_files_unconfirmed;`, stays = expect('a check is lost', '(SELECT count(*) FROM account_deletion_receipt_checks)=1');
     const looked = check(`${filled}${closed}${down}${stays}${up}${stays}`); assert.deepEqual([looked.verdict, looked.receipts_needing_review], ['clear', {}]);
   });
-  it('is blocked by the rollback of 4411, which puts the guard of 4403 back word for word, and clear once it is back', () => {
+  it('is blocked by the rollback of 4411, which leaves the guard of 4403 alone, and clear once it is back', () => {
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body(`../../migrations/${OPERATOR}`), down = body(OPERATOR_ROLLBACK);
-    const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`, text = "(SELECT prosrc FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure)";
-    const older = /CREATE FUNCTION public\.refuse_deletion_while_held\(\)[^]*?\$fn\$;/.exec(body('../../migrations/4403_account_deletion_open_ends.sql'))![0].replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION');
-    const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${OPERATOR}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`, keep = (name: string) => `CREATE TEMP TABLE ${name} ON COMMIT DROP AS SELECT ${text} AS body;`;
-    const undone = `${receipt}${keep('newer')}${down}${keep('undone')}${older}${expect('the guard is not that of 4403', `${text}=(SELECT body FROM undone)`)}${expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${OPERATOR}')`)}
-      ${expect('the question stays', "to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL")}${expect('a guard is off', "(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgfoid='public.refuse_deletion_while_held()'::regprocedure)=2")}`;
-    const without = check(undone), back = check(`${undone}${up}${expect('the guard did not come back', `${text}=(SELECT body FROM newer)`)}`); assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
-    // Undone after 4403 instead of before it, it leaves no guard behind that would stop 4403 from coming back.
-    const base = body('../../migrations/4403_account_deletion_open_ends.sql'), wrong = `${legacyRollback4403()}${down}${expect('a guard stays', "to_regprocedure('public.refuse_deletion_while_held()') IS NULL")}`;
+    const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`;
+    const guards = (name: string) => `(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid='public.user_deletion_requests'::regclass AND tgfoid=to_regprocedure('public.${name}()'))`, held = guards('refuse_deletion_while_held'), operator = guards('refuse_deletion_while_operator_needed');
+    const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${OPERATOR}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
+    const same = "(SELECT md5(prosrc) FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure)=(SELECT body FROM older)", undone = `${receipt}CREATE TEMP TABLE older ON COMMIT DROP AS SELECT md5(prosrc) AS body FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure;
+      ${down}${expect('the guard of 4403 changed', `${same} AND ${held}=2`)}${expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${OPERATOR}')`)}
+      ${expect('the question stays', "to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL")}${expect('its guard stays', "to_regprocedure('public.refuse_deletion_while_operator_needed()') IS NULL")}`;
+    const without = check(undone), back = check(`${undone}${up}${expect('the guards did not come back', `${same} AND ${held}=2 AND ${operator}=2`)}`); assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
+    // Undone after 4403 instead of before it, it leaves nothing behind that would stop 4403 from coming back.
+    const base = body('../../migrations/4403_account_deletion_open_ends.sql'), off = legacyRollback4403(), wrong = `${off}${down}${expect('a guard stays', "to_regprocedure('public.refuse_deletion_while_held()') IS NULL")}`;
     const late = check(`${wrong}${base}${up}`); assert.deepEqual([check(wrong).worker_gate_ready, late.verdict, late.worker_gate_ready], [false, 'clear', true]);
+    // 4403 undone and applied again while 4411 is there: the database goes on asking its question.
+    const around = check(`${off}${expect('4411 went with 4403', `${operator}=2`)}${base}${expect('a guard is missing', `${held}=2 AND ${operator}=2`)}`); assert.deepEqual([check(off).worker_gate_ready, around.verdict, around.worker_gate_ready], [false, 'clear', true]);
     // An older 4395 knows no closed case. On that one it does not start either, and says which it needs.
     for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_returned(uuid,boolean)', /4411 needs 4395 and 4403/]] as const) {
       const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
