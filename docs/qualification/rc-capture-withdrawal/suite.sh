@@ -13,7 +13,16 @@ run() {
   # case stalls and the runner times out before the artifact upload.
   set +e
   (cd "$API" && node --import tsx/esm --test --test-concurrency=2 --test-timeout=900000 --test-reporter=tap "$@") 2>&1 |
-    tee "$TAP" | awk '/^ *(# Subtest: |(not )?ok [0-9]+ - )/ { print; fflush() }'
+    tee "$TAP" | awk '
+      /^ *(# Subtest: |(not )?ok [0-9]+ - )/ {
+        detail = ($0 ~ /^ *not ok /) ? 40 : 0
+        print; fflush(); next
+      }
+      detail > 0 {
+        print substr($0, 1, 400); fflush(); detail--
+        if ($0 ~ /^ *[.][.][.] *$/) detail = 0
+      }
+    '
   rc=$? # pipefail preserves a failing runner or an incomplete evidence file
   set -e
 }
