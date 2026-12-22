@@ -164,7 +164,7 @@ describe("atomic add-on checkout", () => {
     const replay = { ok: true, alreadyAttached: true, totalUsd: 55.25, depositUsd: 0, cashBalanceUsd: 55.25 };
     assert.deepEqual(await attach({ data: replay }), { status: 200, body: replay, events: [] });
   });
-  for (const [message, expected] of [["booking_addons_changed", 409], ["booking_price_change_unrecorded", 409],
+  for (const [message, expected] of [["booking_addons_changed", 409], ["booking_addons_payment_pending", 409], ["booking_price_change_unrecorded", 409],
     ["booking_addons_invalid", 400], ["unexpected_failure", 500]] as const) {
     it(`returns ${expected} without analytics for ${message}`, async () => {
       const result = await attach({ error: { code: "P0001", message, details: "private" } });

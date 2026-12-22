@@ -139,7 +139,7 @@ function changeWorld(w: World, r: BuddyWorld) {
   const link = { install: () => w.root.all(fixture("bookingMaterialChangeFinanceLinkProposal")),
     rollback: async () => { try { await w.root.all(fixture("bookingMaterialChangeFinanceLinkRollbackProposal")); } catch (e) { await w.root.all("ROLLBACK"); throw e; } } };
   /** An attempt as checkout stores it before the provider has answered. */
-  const attempt = (a: Appointment, key: string) => r.call<string>(r.service, `INSERT INTO ${PAYMENTS}(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,intent_state,recipient_ref,
+  const attempt = (a: Appointment, key: string, s: Session = r.service) => r.call<string>(s, `INSERT INTO ${PAYMENTS}(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,intent_state,recipient_ref,
       recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
       commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
     SELECT gen_random_uuid(),$1,1,'stripe',$2,$3,'processing','fixture',p.id,'direct','processing','USD',$4,$4,0,0,0,$5,0,0,1000,'fixture','none','PT','PT',0
@@ -1135,30 +1135,33 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.answer(plain.a, plain.traveller, "decline")).state, "declined");
   });
 
-  it("a cancellation from a screen that showed the window before it was handed back is decided by nobody silently", async () => {
+  it("a traveller who cancels after imposed terms were taken back keeps the full basis until that window ends", async () => {
     const check = (a: Appointment, change: string | null, seen: number | null) =>
       r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
     // 40 paid. The traveller asks for 60, the Buddy sets 65: a cancellation now counts as declining, with a full basis.
-    const { a, op } = await c.paidForty();
+    const { a, op, traveller } = await c.paidForty();
     const asked = await c.change(a, "traveller", 6000, `ask-${op}`, { other: false });
     assert.equal((await c.change(a, "buddy", 6500, `over-${op}`, { other: false })).initiator, "buddy");
     assert.equal(await check(a, asked.change as string, 2), null);
     // The Buddy sets 60 again and the window goes back to the traveller. The traveller's screen still shows step 2.
     assert.equal((await c.change(a, "buddy", 6000, `back-${op}`, { other: false })).initiator, "traveller");
-    // Asked first, the route is told that the screen is out of date, and that the screen at step 3 is not.
-    assert.deepEqual([await check(a, asked.change as string, 2), await check(a, asked.change as string, null), await check(a, asked.change as string, 3)], ["terms_changed", "terms_changed", null]);
-    // Not asked, the cancellation goes through: this draft cannot refuse it. The record then decides for neither side.
+    // A cancellation means the same on that screen and on the one at step 3: the full basis stays. Only a screen from before
+    // anything was imposed is out of date, since it showed a cancellation on the original policy.
+    assert.deepEqual([await check(a, asked.change as string, 2), await check(a, asked.change as string, 3), await check(a, asked.change as string, 1), await check(a, asked.change as string, null)],
+      [null, null, "terms_changed", "terms_changed"]);
+    // The cancellation declines what was imposed, with a full basis (owner, 2026-12-22), and the window was the traveller's again.
+    assert.equal((await c.record(a)).initiator, "traveller");
     assert.equal(await a.cancel(), 1);
     const done = await c.record(a);
-    assert.deepEqual([done.outcome, done.scope, done.cause, done.after], ["needs_review", "review", "material_change_declined", "cancelled_by_traveler"]);
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "provider_cancelled"]]);
+    assert.deepEqual([done.outcome, done.scope, done.cause, done.after, done.by === traveller], ["declined", "full", "material_change_declined", "cancelled_by_traveler", true]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.reason]), [["declined", "full", "provider_cancelled"]]);
     // The reason names the party that had imposed, not the one that took the terms back: here the platform imposed and the Buddy came back.
     const other = await c.paidForty();
     assert.equal((await c.change(other.a, "traveller", 6000, `ask-${other.op}`, { other: false })).state, "open");
     assert.equal((await c.change(other.a, "platform", 6500, `over-${other.op}`, { other: false })).initiator, "platform");
     assert.equal((await c.change(other.a, "buddy", 6000, `back-${other.op}`, { other: false })).initiator, "traveller");
     assert.equal(await other.a.cancel(), 1);
-    assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["needs_review", "review", "service_unavailable"]]);
+    assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["declined", "full", "service_unavailable"]]);
     // A handed-back window that has run out has restored the booking, found by the sweep or not: the cancellation after it is an ordinary one.
     const late = await c.paidForty();
     assert.equal((await c.change(late.a, "traveller", 6000, `ask-${late.op}`, { other: false })).state, "open");
@@ -1356,8 +1359,9 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
 
   const attachExtras = (s: Session, booking: string, traveler: string, ids: string[]) =>
     r.call<Json>(s, "SELECT public.rab_attach_booking_addons($1,$2,$3::uuid[]) v", [booking, traveler, ids]) as Promise<Json>;
-  async function extrasFixture() {
+  async function extrasFixture(openPayment = false) {
     const { a, traveller } = await c.confirmed();
+    if (openPayment) assert.equal(await c.attempt(a, randomUUID()), "opened");
     await c.unquoted(a, ",status='requested',payment_status='not_required',rab_settlement_terms=NULL");
     const id = await w.root.one<string>(`INSERT INTO public.rent_buddy_addons(buddy_id,title,price_usd)
       SELECT buddy_id,'fixture extra',15.25 FROM public.rent_buddy_bookings WHERE id=$1 RETURNING id`, [a.booking]);
@@ -1366,6 +1370,32 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       FROM public.rent_buddy_bookings b WHERE b.id=$1`, [a.booking]);
     return { a, traveller, id, snapshot };
   }
+
+  it("refuses paid extras while an open attempt is missing from the booking summary", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture(true);
+    const result = await attachExtras(r.service, a.booking, traveller, [id]);
+    assert.match(String(result.raised), /booking_addons_payment_pending/);
+    assert.deepEqual(await snapshot(), [40, 0, 0]);
+    assert.deepEqual(await c.payments(a), [{ no: 1, state: "processing", captured: 0 }]);
+  });
+
+  it("rejects an old checkout waiting for a paid extra to commit", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture();
+    const owner = await w.session("owner"), checkout = await w.session();
+    await owner.all("BEGIN");
+    try {
+      assert.equal((await attachExtras(owner, a.booking, traveller, [id])).newTotal, 55.25);
+      const opening = c.attempt(a, randomUUID(), checkout);
+      try { await w.waitingOnLock(checkout.pid); } finally { await owner.all("COMMIT"); }
+      const result = await opening;
+      assert.match(typeof result === "object" ? result.raised : String(result), /price_revision_superseded/);
+    } catch (err) {
+      await owner.all("ROLLBACK");
+      throw err;
+    }
+    assert.deepEqual(await c.payments(a), []);
+    assert.deepEqual(await snapshot(), [55.25, 15.25, 1]);
+  });
 
   it("serializes concurrent add-on retries and returns the committed price once", async () => {
     const { a, traveller, id, snapshot } = await extrasFixture();
@@ -1390,6 +1420,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     await w.root.all(rollback);
     try {
       assert.equal(await w.root.one("SELECT to_regprocedure('public.rab_attach_booking_addons(uuid,uuid,uuid[])') IS NULL"), true);
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.rab_check_addon_charge()') IS NULL"), true);
       assert.deepEqual(await snapshot(), [55.25, 15.25, 1]);
     } finally { await w.root.all(install); }
     assert.equal((await attachExtras(r.service, a.booking, traveller, [id])).alreadyAttached, true);

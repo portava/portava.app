@@ -167,12 +167,16 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual([(await c.attempts(b)).length, await c.taken(b)], [1, [4400]]);
   });
 
-  it("P3a the first charge must match the reviewed service price even without a revision", async () => {
+  it("P3a checkout uses the booking total when the reviewed amount differs before any revision", async () => {
     for (const reviewed of [3000, 5000]) {
       const b = await w.buddyBooking(worker, `p3a${reviewed}`, "ana", { service: 4000 });
       await w.db.query("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=$2 WHERE id=$1", [b.booking, reviewed]);
-      assert.equal((await b.checkout(worker, 4400)).body.error, "price_revision_superseded");
+      assert.equal((await b.checkout(worker, withTax(reviewed))).body.error, "quote_changed");
       assert.deepEqual(await c.attempts(b), []);
+      const paid = await b.checkout(worker, 4400);
+      assert.equal(paid.httpStatus, 201, JSON.stringify(paid.body));
+      assert.deepEqual(await w.all(`SELECT service_minor::int AS service, amount_minor::int AS total FROM ${PAYMENTS} WHERE booking_id=$1`, [b.booking]),
+        [{ service: 4000, total: 4400 }]);
     }
     const legacy = await w.buddyBooking(worker, "p3alegacy", "ana", { service: 4000 });
     assert.equal((await legacy.checkout(worker, 4400)).httpStatus, 201);

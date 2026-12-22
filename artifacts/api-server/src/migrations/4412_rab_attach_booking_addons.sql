@@ -37,6 +37,14 @@ BEGIN
     WHERE id=ANY(wanted) AND buddy_id=b.buddy_id AND is_active AND admin_approved
       AND price_usd>=0 AND price_usd<>'NaN'::numeric ORDER BY id FOR SHARE
  LOOP
+   -- The booking summary can lag the provider. Payment inserts also lock
+   -- this booking. A free extra or a retry never changes the agreement.
+   IF a.price_usd>0 AND EXISTS (
+     SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=b.id
+       AND (p.amount_captured_minor>0 OR p.provider_cancel_owed
+         OR p.state IN ('creating','awaiting_payment','processing','succeeded','disputed','refunded','partially_refunded','reversed')
+         OR (p.intent_ref IS NOT NULL AND p.state<>'canceled' AND p.intent_state IS DISTINCT FROM 'canceled'))
+   ) THEN RAISE EXCEPTION 'booking_addons_payment_pending'; END IF;
    IF a.price_usd>0 AND (b.rab_quote_version IS NOT NULL OR
       (b.reviewed_total_minor IS NOT NULL AND b.status IN ('confirmed','scheduled')) OR
       b.payment_status IN ('authorized','captured','partial','refunded')) THEN
@@ -87,5 +95,29 @@ BEGIN
 END $attach$;
 REVOKE ALL ON FUNCTION public.rab_attach_booking_addons(uuid,uuid,uuid[]) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.rab_attach_booking_addons(uuid,uuid,uuid[]) TO service_role;
+
+-- The opposite ordering. A checkout may already have read the previous
+-- total before the attachment committed. Check under the same booking lock.
+CREATE FUNCTION public.rab_check_addon_charge() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $price$
+DECLARE b public.rent_buddy_bookings%ROWTYPE; agreed bigint;
+BEGIN
+ SELECT * INTO STRICT b FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR UPDATE;
+ IF coalesce(b.addons_total_usd,0)<=0 OR to_jsonb(NEW)->>'supplementary_charge_id' IS NOT NULL THEN
+   RETURN NEW;
+ END IF;
+ -- The change rehearsal may have replaced the price after acceptance.
+ IF to_regprocedure('public.rab_material_change_price_in_force(uuid)') IS NOT NULL THEN
+   agreed:=public.rab_material_change_price_in_force(b.id);
+ END IF;
+ IF b.payment_mode IS DISTINCT FROM 'full_in_app'
+    OR NEW.service_minor IS DISTINCT FROM coalesce(agreed,round(b.total_usd*100)::bigint) THEN
+   RAISE EXCEPTION 'price_revision_superseded';
+ END IF;
+ RETURN NEW;
+END $price$;
+REVOKE ALL ON FUNCTION public.rab_check_addon_charge() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER rab_check_addon_charge BEFORE INSERT ON public.rent_buddy_booking_payments
+ FOR EACH ROW EXECUTE FUNCTION public.rab_check_addon_charge();
 
 COMMIT;

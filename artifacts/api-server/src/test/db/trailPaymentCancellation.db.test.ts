@@ -1878,7 +1878,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
       assert.deepEqual([await worker.call("closeCase", w.id.admin, p.instruction, "CASE-50"), await check()], [{ closed: true }, "ready"]);
       // 4411 asks these functions as well, and it could be forgotten once 4403 is off.
       await w.db.query("CREATE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'");
-      await refused(/4395 rollback: 4411 is installed/, "Not ready: 4411 is installed and has to be rolled back before 4403 and 4395");
+      await refused(/4395 rollback: 4411 is installed/, "Not ready: 4411 is installed and still needs trail_fare_open_case(uuid)");
       await w.db.query("DROP FUNCTION public.account_trail_payment_needs_operator(uuid)");
       const [installed, kept] = [await functions(), await asked()];
       assert.deepEqual([kept[0].no_effect_event, kept[0].operation], ["closed:CASE-50", null], "closing says that this one is not sent any more");

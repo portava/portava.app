@@ -26,6 +26,9 @@ export function bookingChangeRefusal(
   if (write === "terms" && error === "booking_terms_change_blocked") {
     return { error, message: "Resolve the pending booking change before changing these terms." };
   }
+  if (write === "addons" && error === "booking_addons_payment_pending") {
+    return { error, message: "This booking already has a payment or one in progress. Check its status before adding paid extras." };
+  }
   if (error === "booking_price_change_unrecorded") {
     if (write === "terms" || write === "addons") return { error, message: "Request a change to the agreed price before continuing." };
   }
