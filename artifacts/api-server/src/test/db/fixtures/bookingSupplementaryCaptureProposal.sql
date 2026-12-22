@@ -258,9 +258,11 @@ BEGIN
   IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=NEW.booking_id AND p.id<>NEW.id
     AND public.rab_payment_was_captured(p.amount_captured_minor,p.state))
   THEN RAISE EXCEPTION 'booking_already_captured' USING HINT='An earlier attempt for this booking was paid. A booking is paid for once.'; END IF;
-  SELECT revised_minor INTO price FROM public.rab_material_changes WHERE booking_id=NEW.booking_id AND outcome IN ('accepted','applied') ORDER BY seq DESC LIMIT 1;
-  IF price<>NEW.service_minor THEN
-   RAISE EXCEPTION 'price_revision_superseded' USING HINT='A decided price revision has replaced this price.'; END IF;
+  -- A booking may already have a reviewed price before the first revision.
+  -- Only a legacy booking with neither price keeps the original checkout rule.
+  price:=public.rab_material_change_price_in_force(NEW.booking_id);
+  IF price IS NOT NULL AND price IS DISTINCT FROM NEW.service_minor THEN
+   RAISE EXCEPTION 'price_revision_superseded' USING HINT='This charge does not match the agreed booking price.'; END IF;
   RETURN NEW;
  END IF;
  SELECT * INTO s FROM public.rab_supplementary_charges WHERE id=NEW.supplementary_charge_id AND booking_id=NEW.booking_id;

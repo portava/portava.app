@@ -167,6 +167,18 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual([(await c.attempts(b)).length, await c.taken(b)], [1, [4400]]);
   });
 
+  it("P3a the first charge must match the reviewed service price even without a revision", async () => {
+    for (const reviewed of [3000, 5000]) {
+      const b = await w.buddyBooking(worker, `p3a${reviewed}`, "ana", { service: 4000 });
+      await w.db.query("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=$2 WHERE id=$1", [b.booking, reviewed]);
+      assert.equal((await b.checkout(worker, 4400)).body.error, "price_revision_superseded");
+      assert.deepEqual(await c.attempts(b), []);
+    }
+    const legacy = await w.buddyBooking(worker, "p3alegacy", "ana", { service: 4000 });
+    assert.equal((await legacy.checkout(worker, 4400)).httpStatus, 201);
+    assert.equal((await c.attempts(legacy)).length, 1);
+  });
+
   it("P4 the processor's reports twice, late and on two servers at once change nothing", async () => {
     const b = await c.booked(worker, "p4"), change = await c.accepted(b, 5000);
     await c.finance(b, change, 1000);
