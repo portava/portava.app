@@ -76,7 +76,8 @@ describe("required CI test registration cannot substitute optional or missing ex
   });
 
   for (const [name, predecessor] of [
-    ["Require native Story publication receipt suite", "Require native account media erasure suite", "Build verified PostgreSQL for native Memory tests"],
+    ["Require native Story publication receipt suite", "Build verified PostgreSQL for native Memory tests"],
+    ["Require native account media erasure suite", "Build verified PostgreSQL for native Memory tests"],
     ["Build verified media encoding tools", "Cache pinned media encoding source archives"],
     ["Require real media encoding suite", "Build verified media encoding tools"],
   ]) it(`refuses ${name} before its preparation`, async () => {

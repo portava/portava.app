@@ -449,7 +449,7 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     });
   }
 
-  for (const action of ["extend", "cancel", "confirm"]) {
+  for (const action of ["extend", "confirm"]) {
     it("retires interrupted alerts on " + action, async () => {
       const owner = await user("srretire");
       const id = await timer(owner);
@@ -462,6 +462,21 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
       assert.deepEqual(await sql(`SELECT id FROM public.notifications WHERE source_id='${id}' AND event_type='safe_return.missed'`), []);
     });
   }
+
+  it("refuses cancellation after a miss and preserves every pending alert", async () => {
+    const owner = await user("srcancelmiss");
+    const id = await timer(owner);
+    await overdue(id);
+    assert.equal((await markMissed(bridge.client, id, owner)).outcome, "ok");
+    const pending = () => sql(`SELECT audience FROM public.safe_return_pending_alerts WHERE session_id='${id}' ORDER BY audience`);
+    const before = await pending();
+    assert.ok(before.length > 0);
+    const url = "/me/safe-return/sessions/" + id;
+    assert.equal((await call("POST", url + "/cancel", owner, {})).status, 404);
+    assert.deepEqual(await pending(), before);
+    assert.equal((await call("POST", url + "/confirm", owner, {})).status, 200);
+    assert.deepEqual(await pending(), []);
+  });
 
   it("a missed check-in reaches the people on the trip now, not those who left it", async () => {
     const host = await user("srhost"), owner = await user("srcrew"), mate = await user("srmate"), gone = await user("srgone");

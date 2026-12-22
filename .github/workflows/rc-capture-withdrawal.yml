@@ -23,6 +23,7 @@ on:
       - '.github/workflows/rc-capture-withdrawal.yml'
       - 'artifacts/api-server/src/migrations/4385_*'
       - 'artifacts/api-server/src/migrations/4395_*'
+      - 'artifacts/api-server/src/migrations/4403_*'
       - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
       - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
       - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
@@ -33,6 +34,7 @@ on:
       - 'artifacts/api-server/src/test/helpers/**'
       - 'db/rollback/*4385*'
       - 'db/rollback/*4395*'
+      - 'db/rollback/*4403*'
       - 'docs/qualification/rc-capture-withdrawal/*.sh'
       - 'docs/qualification/rc-capture-withdrawal/*.sql'
 

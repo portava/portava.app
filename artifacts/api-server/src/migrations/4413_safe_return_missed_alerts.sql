@@ -18,7 +18,7 @@ CREATE INDEX safe_return_pending_due ON public.safe_return_pending_alerts (retry
 CREATE FUNCTION public.capture_safe_return_miss() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 BEGIN
-  -- Confirmation, extension and cancellation retire every remaining audience.
+  -- Confirm or extend a missed session. Cancellation is available only before a miss.
   DELETE FROM public.safe_return_pending_alerts WHERE session_id = NEW.id;
   IF OLD.status = 'active' AND NEW.status = 'missed' THEN
     INSERT INTO public.safe_return_pending_alerts(session_id,missed_at,audience)
