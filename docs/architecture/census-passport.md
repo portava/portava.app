@@ -2083,10 +2083,10 @@ cleanly beside a parallel lane's §23 (admin stamp screens), which it complement
 **The defect.** `POST /admin/stamps/:userStampId/revoke` and `/restore` answered 404 `not_found`
 for every failure, including a refused UPDATE and a failed audit write — an admin was told the
 stamp did not exist when the database had not answered. `revokeStamp` / `restoreStamp` now mark a
-database failure (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:878#if (error) return { revoked: false, reason: error.message, failure: "db_error" };`,
-`artifacts/api-server/src/services/passport/StampAwardEngine.ts:985#if (error) return { restored: false`),
+database failure (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:899#if (error) return { revoked: false, reason: error.message, failure: "db_error" };`,
+`artifacts/api-server/src/services/passport/StampAwardEngine.ts:983#if (error) return { restored: false`),
 a failed audit write is marked the same way, and a rollback that fails after it is named in the
-reason (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:904#const rolledBack = rollbackErr`).
+reason (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:925#const rolledBack = rollbackErr`).
 The routes log it and answer db_error; "no stamp in that state" is still 404
 (`artifacts/api-server/src/routes/adminStamps.ts:271#if (result.failure === "db_error")`,
 `artifacts/api-server/src/routes/adminStamps.ts:295#if (result.failure === "db_error")`). The route
