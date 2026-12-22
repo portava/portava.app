@@ -379,3 +379,13 @@ export async function runPostcardUpload(
   }
   return job;
 }
+
+/** A completed upload can still be awaiting moderation or processing.
+ * A terminal failure here would discard the private draft. */
+export function publicationWait(status: number, body: unknown): string | null {
+  if (status !== 409 || !body || typeof body !== 'object') return null;
+  const code = (body as { error?: unknown }).error;
+  return code === 'media_not_ready' || code === 'held_for_review'
+    ? 'Your media is still being processed or reviewed. Your draft is saved. Try publishing again later.'
+    : null;
+}

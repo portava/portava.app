@@ -4279,7 +4279,7 @@ is account-scoped and stops if the account changes mid-drain. Each part is an
 OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:164#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:195#export function installPostcardUploadResume`,
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:197#export function installPostcardUploadResume`,
 mounted at `travel-buddy-standalone/app/_layout.tsx:345#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
@@ -10173,7 +10173,7 @@ which the uploader passes for its own slot.
 
 **The sweep** is `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:353#export async function sweepStagedParts(`.
 It runs at launch and on every foreground, before the queue resumes
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:202#await sweepOrphanedStagedParts();`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:204#await sweepOrphanedStagedParts();`).
 Its rules:
 - A copy whose slot belongs to a job that can still RESUME, under ANY account on
   the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:313#export async function liveUploadOwners(`),

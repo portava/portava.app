@@ -78,26 +78,10 @@ export function postcardDraftRouter(onPublished: (sc: Client, postId: string, us
             res.json({ ok: true });
             return;
         }
-        const media = await sc.from('post_media').select('storage_path,thumbnail_storage_path,feed_storage_path').eq('post_id', req.params.id).eq('user_id', auth.user.id);
-        if (media.error) {
-            res.status(503).json({ error: 'cleanup_pending' });
-            return;
-        }
-        const candidates = (media.data ?? []).flatMap(row => [row.storage_path, row.thumbnail_storage_path, row.feed_storage_path]).filter((path): path is string => typeof path === 'string' && !!path);
-        if (candidates.some(path => !path.startsWith(`${auth.user.id}/`) || !isExactObjectPath('post-media', path))) {
-            res.status(503).json({ error: 'cleanup_pending' });
-            return;
-        }
-        const paths = [...new Set(candidates)];
-        if (paths.length && (await sc.storage.from('post-media').remove(paths)).error) {
-            res.status(503).json({ error: 'cleanup_pending' });
-            return;
-        }
-        // Keep private tombstones/slot keys so a late signed PUT can be cleaned by
-        // the same idempotent request; never resurrect or republish the row.
-        res.json({ ok: true, cleanup_pending: (media.data?.length ?? 0) > 0 });
+        // Cancellation withdraws the post immediately. Only the expiry worker
+        // claims abandoned slots after signed PUTs expire. A completed source
+        // becomes pending too, but carries a recovery snapshot and must survive.
+        res.json({ ok: true, cleanup_pending: true });
     }));
     return router;
 }
-
-import { isExactObjectPath } from '../lib/mediaUrl.js';
