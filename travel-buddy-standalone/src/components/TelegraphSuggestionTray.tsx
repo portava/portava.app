@@ -25,14 +25,13 @@ import {
   startTimePoll,
   type TelegraphSuggestion,
 } from '../services/telegraphChat.ts';
-import { scopedTelegraphCacheKey, telegraphCacheKey } from '../services/telegraphSuggestionCache.ts';
+import { scopedTelegraphCacheKey, sweepTelegraphCache, telegraphCacheKey, TELEGRAPH_CACHE_TTL_MS } from '../services/telegraphSuggestionCache.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import type { PortavaTripIntent } from '../features/telegraph/composer/portavaTripPickerApi.ts';
 
 const MAX_CACHED = 10;
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Show the filter chip row only once there are enough cards to be worth narrowing. */
 const MIN_SUGGESTIONS_FOR_FILTERS = 3;
@@ -58,9 +57,13 @@ function labelFor(category: string): string {
   );
 }
 
+// Leaving or deleting a thread must outlast a cache write already in flight.
+let cacheClears = 0;
+
 // A cache hit can label a reauthorized card, never supply the contents.
 // Purge unowned plaintext even when account-scoped storage is switched off.
 async function rememberCards(visit: PortavaTripIntent, cards: TelegraphSuggestion[], tripEndDate?: string | null) {
+  const clears = cacheClears;
   const legacy = telegraphCacheKey(visit.threadId);
   const key = scopedTelegraphCacheKey(visit.threadId, visit.owner.ownerId);
   try {
@@ -71,11 +74,11 @@ async function rememberCards(visit: PortavaTripIntent, cards: TelegraphSuggestio
       return false;
     }
     const raw = await AsyncStorage.getItem(key);
-    if (!visit.isCurrent()) return false;
+    if (!visit.isCurrent() || clears !== cacheClears) return false;
     const ids = cards.slice(0, MAX_CACHED).map(card => card.id);
     await AsyncStorage.setItem(key, JSON.stringify({version:2, ids, savedAt:Date.now()}));
     const prior = raw && JSON.parse(raw);
-    return prior?.version === 2 && Date.now() - prior.savedAt < CACHE_TTL_MS
+    return prior?.version === 2 && Date.now() - prior.savedAt < TELEGRAPH_CACHE_TTL_MS
       && ids.every(id => prior.ids?.includes(id));
   } catch { return false; }
 }
@@ -137,6 +140,16 @@ function CurrentTray({
     },
     [opacity],
   );
+
+  // Opening any conversation cleans up after the ones never opened again.
+  // This tray remounts on account, session and thread replacement.
+  useEffect(() => {
+    const owner = captureMessagingOwnerRequest();
+    let mounted = true;
+    void sweepTelegraphCache(AsyncStorage, threadId, owner?.ownerId ?? null,
+      () => mounted && owner?.isCurrent() === true).catch(() => {});
+    return () => { mounted = false; };
+  }, [threadId]);
 
   usePrivateFocusEffect(useCallback(() => {
     const owner = captureMessagingOwnerRequest();
@@ -378,6 +391,7 @@ function CurrentTray({
 
 /** Removes any cached suggestions for the given thread (call on thread delete). */
 export async function clearTelegraphSuggestionsCache(threadId: string): Promise<void> {
+  cacheClears += 1;
   const owner = captureMessagingOwnerRequest();
   const keys = [telegraphCacheKey(threadId)];
   if (owner) keys.push(scopedTelegraphCacheKey(threadId, owner.ownerId));
