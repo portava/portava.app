@@ -357,16 +357,16 @@ export default function TabLayout() {
   // Profile-completeness gate for cold-start / session-restore paths.
   // Fires once per authenticated session. When the profile lacks displayName
   // or username (user abandoned onboarding mid-flow), redirect back to finish.
-  const profileGateChecked = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isAuthed || loading || !userId) return;
-    let active = true;
-    // Refresh after navigation, including returning from profile editing.
-    // getMyProfile shares any in-flight read with the Passport screen.
+  const profileGateChecked = useRef<string | null>(null), menuProfileRead = useRef<string | null>(null);
+  useEffect(() => { // One read per account and saved edit. Navigation only repeats a read that failed or was cut short.
+    if (!isAuthed || !userId) menuProfileRead.current = null;
+    const wanted = `${userId}:${profileRevision}`; // Opening Passport also refreshes, sharing that screen's in-flight read.
+    if (!isAuthed || loading || !userId || (menuProfileRead.current === wanted && !isTabPathActive(pathname, NAV_ITEMS[4].match))) return;
+    let active = true; menuProfileRead.current = null;
     getMyProfile().then((res) => {
       if (!active || !res.ok || !res.data || res.data.id !== userId) return;
       const { id, displayName, username, avatarUrl } = res.data;
-      setMenuProfile({ id, displayName, username, avatarUrl });
+      setMenuProfile({ id, displayName, username, avatarUrl }); menuProfileRead.current = wanted;
       if (profileGateChecked.current !== userId) {
         profileGateChecked.current = userId;
         if (!displayName || !username) router.replace('/(auth)/onboarding' as any);

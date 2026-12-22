@@ -708,10 +708,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     if (params.category && VALID_CATEGORY_KEYS.includes(params.category as DiscoveryCategory)) {
       const cat = params.category as DiscoveryCategory;
       setActiveTab(cat);
-      setActiveFilters((prev) => ({
-        ...prev,
-        sortBy: hasCachedSortForCategory(cat) ? getCachedSortForCategory(cat) : null,
-      }));
+      const sortBy = hasCachedSortForCategory(cat) ? getCachedSortForCategory(cat) : null;
+      // An unchanged sort must keep the same object: a new one repeats the
+      // place list and all seven category counts.
+      setActiveFilters((prev) => (prev.sortBy ?? null) === sortBy ? prev : { ...prev, sortBy });
     }
   }, [params.category]);
 
