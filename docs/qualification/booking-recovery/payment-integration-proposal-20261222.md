@@ -9,13 +9,44 @@ not migration 4395 or its rollback, not the payment services, not the Finance co
 rehearsal fixtures. Every run used a disposable PostgreSQL database and rows written by the tests.
 No provider was called and no money moved.
 
+## 0. Status after the owner's decisions and the Finance review (2026-12-22, later)
+
+The owner decided:
+
+1. **Double charge.** A second payment attempt is blocked while the first is unresolved with the
+   provider. This is a release blocker. Section 2 is the proposed database rule for it.
+2. **Duplicate captures.** An auditable way to resolve them is required before a payout or replacement
+   hold is released.
+3. **Co-host changes.** The missing notice is a release blocker for the reconfirmation rule: an admitted
+   party must have a meaningful chance to answer before its time runs out. (Booking-recovery notes.)
+4. **Refunds.** Declining changed terms earns a full refund, also after the booking has started. The
+   cause of the cancellation is stored explicitly so the refund rule can be applied reliably.
+
+Finance (Chat 02) reviewed sections 3 and 4. Its note is private because it describes open faults.
+What it changes here:
+
+- **Section 2** no longer depends on the one-capture rehearsal. It is tested alone on the release and
+  together with the rehearsal.
+- **Section 3 said too much about what happens by itself.** The corrected rows are marked. A stored
+  cause has to reach further than the refund rule: the automatic return of earlier money, the sweep
+  that finds it after an interruption, the booking states that count as cancelled, and the trust
+  record of an ordinary traveller cancellation all have to know it. Finance owns that work.
+- **R3 is answered: no.** No path returns only a price difference.
+- **R4.** Finance prefers the first way (the late attempt carries its capture) and reports that the
+  one-capture rehearsal has to change before it is numbered. That is for Codex and Finance.
+- Finance wrote much of the Finance code, so its review is not the independent reconciliation review
+  the owner asked for. That is still open.
+
+No ownership moves: Chat 01 owns payment execution and capture, Chat 02 owns refunds and Finance,
+Codex owns migrations and numbering.
+
 ## 1. What I found, in short
 
 1. **Booking recovery never needs to talk to a payment provider.** The installed payment services
-   already act on the state of the booking: a cancelled Buddy booking ends its open payments and
-   refunds what was taken (`cancelledBookingStop.ts`, `openAttempts.ts`, `refunds.ts`). The interface I
-   propose is therefore the booking's own state and nothing else. No new ledger, queue or
-   reconciliation table for refunds.
+   act on the state of the booking: a cancelled Buddy booking ends its open payments, and refunds what
+   was taken where the rules return it without a request (`cancelledBookingStop.ts`, `openAttempts.ts`,
+   `refunds.ts`; see section 0 for the limits). The interface I propose is therefore the booking's own
+   state, with its cause, and nothing else. No new ledger, queue or reconciliation table for refunds.
 2. **A Roam outing has no payment.** Roam stores no price, currency or fee
    (`bookingDecisions.db.test.ts`, "price decision: a Roam outing stores no price or currency").
    A party that declines a change of co-hosts, or whose reconfirmation runs out, has nothing to be
@@ -32,7 +63,8 @@ No provider was called and no money moved.
 
 Files: `artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql`, its rollback
 `bookingCaptureOutcomeRollbackProposal.sql`, and `bookingCaptureOutcomeProposal.db.test.ts`.
-The proposal sits after Codex's `bookingCaptureRehearsal.sql` and does not change it.
+The proposal stands on its own and does not change Codex's `bookingCaptureRehearsal.sql`. The table
+compares the rehearsal alone with the rehearsal plus the proposal; the proposal alone is below it.
 
 | Case | Under the one-capture rehearsal today | With the proposal |
 | --- | --- | --- |
@@ -52,6 +84,12 @@ nothing captured, and either a provider cancellation is owed, or the attempt is 
 intent or is still `creating`. Checkout already resumes such an attempt or answers
 `provider_cancel_owed`. The proposal applies the same rule to every insert, so no route and no SQL
 can skip it.
+
+The proposal alone, on the release as it is (five tests): it installs without the rehearsal; a second
+attempt is refused while the first is open and the first's late confirmation is stored on the first;
+a second attempt is taken once the provider has ended the first; two first attempts at once leave
+one. Its limit: once the first attempt is captured it says nothing, so a further attempt for a paid
+booking is still stored. That is the one-capture question, not this rule's.
 
 Compatibility, for Chat 1 to confirm:
 
@@ -73,24 +111,24 @@ repeat those suites.
 
 | Rule | Where it lands today | Open |
 | --- | --- | --- |
-| Authorized, not captured: void | Every open attempt is ended at the provider when the booking is cancelled, asked again until the provider confirms (`openAttempts.ts`, `provider_cancel_owed`; `rabRefundRequests` Q1 to Q3) | none, once the booking is cancelled |
-| Captured: refund the eligible amount to the original method | `requestBookingRefund` by rule; `rab_refund_position` | see R1 |
+| Authorized, not captured: void | Every open attempt is ended at the provider when the booking is cancelled, asked again until the provider confirms (`openAttempts.ts`, `provider_cancel_owed`; `rabRefundRequests` Q1 to Q3) | **Corrected:** only for the states the payment services count as cancelled. A reconfirmation that runs out must end in one of those; R2 |
+| Captured: refund the eligible amount to the original method | `requestBookingRefund` by rule; `rab_refund_position` | **Corrected:** not always by itself. Money paid before a traveller's cancellation goes back on request. R1, R2 |
 | Outcome unknown: reconcile before any further financial step | checkout refuses (`provider_cancel_owed`); section 2 adds the database rule | see section 4 |
 | Refund fails or its answer is lost: keep a durable pending record, retry safely | `rent_buddy_payment_refunds` states, `:again:` keys (`rabFailedRefunds`, 49 tests; `rabRefundByHand`, 25) | none found |
 | Duplicate refund callbacks | unique refund reference and key; `rabRefundReconciliation` ("the provider's event first…") | none found |
 | Partial refunds, then retries | `rab_refund_position` (owed, open, again); `rabFailedRefunds` | none found |
 | Traveller reconfirms unchanged financial terms: no second charge | reconfirmation writes no payment row; one capture per booking | none |
 | Price increase: explicit approval before collecting more | a new price is a superseding offer; a reservation or attempt for another amount is refused (`fresh_payer_approval_required`, `appointment_payment_review_required`) | none at the database |
-| Price decrease: refund the difference if captured | replacement finance and reviewed settlement (4317, `rabReplacementFinance`) | R3 |
-| Traveller declines the changed terms: full refund, no penalty | full when the Buddy cancels, or the traveller cancels before the start | R2 |
+| Price decrease: refund the difference if captured | **Corrected:** no path returns only the difference. A cheaper offer means release, full refund and a new charge | R3 |
+| Traveller declines the changed terms: full refund, no penalty | **Corrected:** by itself only when the Buddy cancels | R2 |
 | Reconfirmation expires: full refund, no penalty | nothing cancels a paid Buddy booking on a Roam expiry | R2 |
 | Another payer's charge is under way or done: no automatic refund | Trail: `trail_mixed_recoveries` goes to review | for Chat 1, section 5 |
 
 **R1. The database records no refund obligation of its own.** After a capture lands on a cancelled
 booking, `rab_refund_owed` is 0 and no refund row exists (tested). The refund is decided by the
-cancelled-booking stop and its sweep. That is by design; I only ask Chat 2 to confirm that Finance's
-report shows a captured payment on a cancelled booking that has no refund yet, so that a sweep that
-does not run is seen.
+cancelled-booking stop and its sweep. Answered by Finance: yes, the Finance report lists a cancelled,
+declined or expired booking that still holds money no standing refund asks for
+(`rabReplacementFinance`). Somebody has to run the report; nothing raises an alarm.
 
 **R2. A cancellation carries no cause.** The refund rule is chosen from the booking's status and
 times: the Buddy cancelled, or the traveller cancelled before the start. A traveller who cancels
@@ -101,8 +139,16 @@ Proposed: the write that cancels the booking also stores why (`material_change_d
 payment service and needs a column, so I did not draft it. Until then these cases go to support, which
 is safe and slower.
 
-**R3. Price decrease.** I did not verify which path returns the difference when a cheaper offer
-replaces a captured one. Please confirm it is the reviewed settlement of 4317 and that it is covered.
+Decided by the owner: the cause is stored explicitly, and the refund is full also after the start.
+Finance agrees and adds that the server must set the cause from the recorded change or expiry, never
+from the free-text cancellation reason, and that the cause has to reach the four places named in
+section 0. Open with the owner, from Finance: who bears a full refund when part of the service was
+already delivered.
+
+**R3. Price decrease.** Answered by Finance: 4317 settles service delivered in part, not a price
+difference, and nothing returns only the difference. Finance recommends release, full refund and a
+new charge as the rule for now, with a test at a lower price (the existing test uses the same price).
+This differs from the owner's wording "refund the difference", so it needs the owner's word.
 
 ## 4. Financial reconciliation
 
@@ -136,6 +182,10 @@ stays unpayable, or refund by hand at the provider and name that refund in the r
 the first, because the refund then follows the tested path. I did not draft it: it changes what the
 capture rehearsal stores.
 
+Decided by the owner: an auditable resolution is required before a payout or replacement hold is
+released. Finance agrees with the first way and reports that the one-capture rehearsal cannot carry
+it as it stands, so the rehearsal has to change before it is numbered.
+
 Safe retry: every step above is keyed. A capture, an attempt, a refund request and a reconciliation
 each have a unique key or reference, and sending one again stores nothing more (section 2, and the
 suites named in section 3).
@@ -164,6 +214,7 @@ Local PostgreSQL 17.11 with PostGIS, a disposable cluster, each suite in its own
 | --- | --- | --- |
 | `bookingCaptureOutcomeProposal.db.test.ts`, rehearsal as it is | 4 | 4 pass (one documents the gap) |
 | `bookingCaptureOutcomeProposal.db.test.ts`, with the proposal, rollback and second install | 7 | 7 pass |
+| `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 5 | 5 pass (one documents its limit) |
 | `bookingCaptureRehearsal.db.test.ts` (Codex, unchanged) | 5 | 5 pass |
 
 PostgreSQL 16: not run locally, because PostGIS is not installed for 16 on this machine. The hosted
