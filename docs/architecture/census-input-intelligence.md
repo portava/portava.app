@@ -8469,22 +8469,24 @@ Section 49's Event-location inventory remains **26 records: 14 mounted,
 
 The shared cache retains its original owner/session/discovery-scope lease, and
 the synchronous reader refuses an expired lease before a replacement account's
-first render (`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:40#function readCache(): Place[] {`,
-`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:83#const recents = useSyncExternalStore(subscribeCache, readCache, readCache);`).
+first render (`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:43#function readCache(): Place[] {`,
+`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:89#const recents = useSyncExternalStore(subscribeCache, readCache, readCache);`).
 Account, session and privacy changes revoke old reads and cached history. Known
 anonymous history requires an observed initial null session or signout, not a
 null token, default scope or failed token lookup
-(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:70#supabase.auth.onAuthStateChange((event, session) => {`).
+(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:76#supabase.auth.onAuthStateChange((event, session) => {`).
 An unknown-owner save is not replayed under a later account.
 
 Read and save operations capture authority before token waits, using a disposable
 token-attempt lease separate from the retained cache lease
-(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:90#const load = useCallback(async () => {`,
-`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:154#const saveRecent = useCallback(async (place: Place, usedFor?: string) => {`).
+(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:96#const load = useCallback(async () => {`,
+`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:163#const saveRecent = useCallback(async (place: Place, usedFor?: string) => {`).
 A transient token failure can therefore preserve the current owner's optimistic
 offline history without permitting a POST. Stale token/header/body completions
 cannot refill a replacement scope; read generation and cache revision prevent an
-old read from overwriting a newer load or selection. Existing ten-item dedup/cap,
+old read from overwriting a newer load or selection. Closing a picker leaves
+a started save with its original session. Other pickers keep that selection
+until the write finishes and a fresh read can replace it. Existing ten-item dedup/cap,
 exact place/usedFor payloads, genuine empty results and same-session refresh stay
 compatible. The hook is connected to the existing picker, not an unused helper
 (`travel-buddy-standalone/src/components/selectors/GlobalPlacePicker.tsx:237#const { recents, saveRecent } = useRecentPlaces(visible);`).

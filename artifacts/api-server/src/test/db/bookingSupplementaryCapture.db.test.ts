@@ -975,6 +975,7 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
       assert.equal(again["body"].clientSecret, null, "not before the last check");
       const back = await press(x, change);
       assert.deepEqual([back.httpStatus, back.body.clientSecret, back.body.nextAction], [202, first.body.clientSecret, "payer_authentication"], JSON.stringify(back.body));
+      assert.match(back.body.message, /with the card you used then/);
       w.processor.control.completePayerAction((await lastAttempt(x))["intent"], "authenticated");
       await w.deliver(worker);
       assert.equal((await c.classes(x)).at(-1)!["captured"], total);
@@ -986,6 +987,44 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     await c.accepted(z.b, 5500);
     const late = await press(z.b, z.up);
     assert.deepEqual([late.httpStatus, late.body.clientSecret], [409, undefined]);
+  });
+
+  it("P18g the bank check is done and its event is on its way: pressing again keeps that, so a price decided after it does not undo what was allowed", async () => {
+    const { b, up } = await opened("p18g");
+    const press = () => worker.call("buddy", "confirmSupplement", [{ ...b.as, changeId: up, paymentMethodRef: "fake_pm_card", returnUrl: null, requestKey: randomUUID() }]);
+    w.processor.control.script.requireActionOnNextConfirm();
+    assert.equal((await press()).httpStatus, 202);
+    w.processor.control.completePayerAction((await lastAttempt(b))["intent"], "authenticated");
+    const again = await press();
+    assert.doesNotMatch(JSON.stringify(again.body), /No charge was made/);
+    assert.deepEqual(await w.one(`SELECT array[state::text, intent_state::text] FROM ${PAYMENTS} WHERE booking_id=$1 ORDER BY attempt_no DESC LIMIT 1`, [b.booking]), ["processing", "succeeded"]);
+    await c.accepted(b, 5500);
+    await sweep();
+    // The bank's question is reported first, although it was answered long ago.
+    const seen: string[] = [];
+    for (const d of w.processor.control.webhooks.deliver()) {
+      assert.equal((await worker.call("webhook", d)).httpStatus, 200);
+      seen.push((await lastAttempt(b))["state"]);
+    }
+    assert.deepEqual([seen.length > 1, [...new Set(seen)]], [true, ["processing", "succeeded"]]);
+    assert.deepEqual((await c.classes(b)).at(-1), { class: "supplementary", captured: 1100 });
+  });
+
+  it("P18h one booking that cannot be worked out does not stop the sweep, and is reported as such", async () => {
+    const bad = await opened("p18hb"), good = await opened("p18hg");
+    for (const x of [bad, good]) await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=500 WHERE booking_id=$1", [x.b.booking]);
+    try {
+      await w.db.query(`ALTER FUNCTION public.rab_finance_obligation(uuid) RENAME TO kept_obligation;
+        CREATE FUNCTION public.rab_finance_obligation(p_booking uuid) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN IF p_booking='${bad.b.booking}' THEN RAISE EXCEPTION 'broken'; END IF; RETURN public.kept_obligation(p_booking); END $$`);
+      const rows = await w.all<Json>("SELECT booking_id, owed FROM public.rab_attempts_to_end(NULL,100) WHERE booking_id=ANY($1)", [[bad.b.booking, good.b.booking]]);
+      assert.deepEqual(Object.fromEntries(rows.map((x) => [x["booking_id"], x["owed"]])), { [bad.b.booking]: null, [good.b.booking]: true });
+      await sweep();
+      assert.deepEqual([(await lastAttempt(bad.b))["state"], (await lastAttempt(good.b))["state"]], ["awaiting_payment", "canceled"]);
+    } finally {
+      await w.db.query("DROP FUNCTION public.rab_finance_obligation(uuid)"); await w.db.query("ALTER FUNCTION public.kept_obligation(uuid) RENAME TO rab_finance_obligation");
+    }
+    await sweep();
+    assert.equal((await lastAttempt(bad.b))["state"], "canceled");
   });
 
   it("P18f nobody comes back: the sweep ends what may no longer be paid, and leaves what may", async () => {

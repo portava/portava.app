@@ -316,8 +316,13 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   };
   const change = planChange(payment, evidence.value, evidence.value, next, occurredAt);
 
+  // The provider said already that the payer's part is done (checkout.ts reads it when they press again). There is no way back
+  // from that to waiting for them: this event was sent before, and the one that books the money follows.
+  const behind = payment.state === "processing" && (payment.intentState === "succeeded" || payment.intentState === "requires_capture")
+    && snap.amountCapturedMinor === 0 && (snap.state === "requires_payment_method" || snap.state === "requires_confirmation" || snap.state === "requires_action");
   let state = stateFromIntent(snap);
-  if (payment.state === "disputed" || payment.state === "reversed") state = payment.state; // a dispute outranks the money status
+  if (behind) state = payment.state;
+  else if (payment.state === "disputed" || payment.state === "reversed") state = payment.state; // a dispute outranks the money status
   else if ((payment.state === "failed" || payment.state === "canceled") && snap.amountCapturedMinor === 0) state = payment.state; // an ended attempt is not reopened by a late event; only captured money would
   // A payment method that was SUBMITTED (confirmed, or sent to authenticate) and
   // is now wanted again failed: that attempt is `failed`, explicitly. An intent
@@ -328,7 +333,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   else if (snap.state === "requires_confirmation" && payment.state === "processing") state = "processing";
   const w = await writeChange(deps, payment, {
     ...next,
-    intentState: snap.state,
+    intentState: behind ? payment.intentState : snap.state,
     state,
     // A failed attempt's intent stays open, and the payer's card form can still complete it: ending it is owed (checkout.ts).
     ...(snap.state === "canceled" || next.amountCapturedMinor > 0 ? { providerCancelOwed: false } : state === "failed" ? { providerCancelOwed: true } : {}),

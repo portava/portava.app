@@ -273,18 +273,20 @@ END $recheck$;
 -- ended now. A booking that somebody else holds is looked at the next time.
 CREATE FUNCTION public.rab_attempts_to_end(p_after uuid DEFAULT NULL,p_limit integer DEFAULT 20) RETURNS TABLE(payment_id uuid,booking_id uuid,owed boolean)
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $sweep$
-DECLARE x record;
+DECLARE x record; failed boolean;
 BEGIN
  FOR x IN SELECT p.id,p.booking_id AS booking,p.provider_cancel_owed AS marked FROM public.rent_buddy_booking_payments p
    WHERE (p_after IS NULL OR p.id>p_after) AND (p.supplementary_charge_id IS NOT NULL OR p.provider_cancel_owed) AND public.rab_attempt_may_still_be_taken(p)
    ORDER BY p.id LIMIT least(greatest(p_limit,1),100)
  LOOP
+  failed:=false;
   IF NOT x.marked THEN
    PERFORM FROM public.rent_buddy_bookings b WHERE b.id=x.booking FOR UPDATE SKIP LOCKED;
-   IF FOUND THEN PERFORM public.rab_supplement_recheck(x.booking); END IF;
+   -- One booking that cannot be worked out does not stop the others. Its `owed` is null, and the caller reports it.
+   IF FOUND THEN BEGIN PERFORM public.rab_supplement_recheck(x.booking); EXCEPTION WHEN OTHERS THEN failed:=true; END; END IF;
   END IF;
   payment_id:=x.id; booking_id:=x.booking;
-  SELECT p.provider_cancel_owed INTO owed FROM public.rent_buddy_booking_payments p WHERE p.id=x.id;
+  SELECT CASE WHEN NOT failed THEN p.provider_cancel_owed END INTO owed FROM public.rent_buddy_booking_payments p WHERE p.id=x.id;
   RETURN NEXT;
  END LOOP;
 END $sweep$;

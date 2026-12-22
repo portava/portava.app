@@ -8,6 +8,9 @@
  *
  * DRAFT. The tables and functions behind SupplementPort are proposed and not installed, and no route calls this.
  */
+import { randomUUID } from "node:crypto";
+
+import { logger } from "../../../lib/logger.js";
 import { selectChargeModel } from "../PaymentProvider.js";
 import {
   answerIntent, awaitingReconciliation, buildQuote, confirmAttempt, END_OWED, isOutcome, isQuote, isRecipient, loadForTraveller, NOT_PAYABLE, OPEN_STATES,
@@ -39,8 +42,8 @@ export interface SupplementPort {
   insert(rec: BookingPaymentRecord, charge: string): Promise<Write>;
   /** The last check before the provider may take the money. */
   clear(paymentId: string, actorUserId: string): Promise<Answer<{ readonly cleared: string }>>;
-  /** The next attempts after this one that are extra charges or are to be ended. Asked again, each may be marked now. */
-  toEnd(after: string | null): Promise<Read<readonly { readonly paymentId: string; readonly bookingId: string; readonly owed: boolean }[]>>;
+  /** The next attempts after this one that are extra charges or are to be ended. Asked again, each may be marked now. `owed` is null where that failed. */
+  toEnd(after: string | null): Promise<Read<readonly { readonly paymentId: string; readonly bookingId: string; readonly owed: boolean | null }[]>>;
 }
 
 const MESSAGES: Readonly<Record<string, string>> = {
@@ -231,6 +234,9 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
   return confirmAttempt(deps, open, req, async () => ({ ok: true }), true);
 }
 
+/** Where the last sweep stopped, so that attempts which cannot be ended never stand in front of the others. A restart begins at any place. */
+let sweptTo: string | null = randomUUID();
+
 /**
  * End at the provider what may no longer be paid, without waiting for the traveller to come back: an extra charge after a later
  * price, a refund that became owed, or Finance's new answer, and any attempt whose end is owed. Until then it could be paid,
@@ -239,17 +245,33 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
  */
 export async function endSupersededAttempts(deps: PaymentSliceDeps, port: SupplementPort, until = Date.now() + 60_000): Promise<number> {
   const seen = new Set<string>();
-  let ended = 0;
-  for (let after: string | null = null; ;) {
-    const page = await port.toEnd(after);
-    if (!page.ok || page.value.length === 0) return ended;
+  const start = sweptTo;
+  let ended = 0, wrapped = start === null;
+  for (;;) {
+    if (Date.now() >= until) return ended;
+    const page = await port.toEnd(sweptTo);
+    if (!page.ok) { logger.warn({ detail: page.detail }, "payment attempts to be ended could not be read"); return ended; }
     for (const row of page.value) {
-      after = row.paymentId;
-      if (!row.owed || seen.has(row.bookingId)) continue;
-      if (Date.now() >= until) return ended;
-      seen.add(row.bookingId);
-      const all = await deps.store.listPaymentsForBooking(row.bookingId);
-      if (all.ok && (await settleOwedCancels(deps, all.value)) === null) ended++;
+      // Once around is sufficient, including when all rows need no action.
+      if (wrapped && start !== null && row.paymentId > start) {
+        sweptTo = null;
+        return ended;
+      }
+      if (row.owed === null) logger.warn({ bookingId: row.bookingId }, "an open payment attempt could not be checked and awaits the next try");
+      if (row.owed && !seen.has(row.bookingId)) {
+        if (Date.now() >= until) return ended;
+        seen.add(row.bookingId);
+        try {
+          const all = await deps.store.listPaymentsForBooking(row.bookingId);
+          if (all.ok && (await settleOwedCancels(deps, all.value)) === null) ended++;
+          else logger.warn({ bookingId: row.bookingId }, "a payment attempt could not be ended and awaits the next try");
+        } catch (err) { logger.warn({ err, bookingId: row.bookingId }, "a payment attempt could not be ended and awaits the next try"); }
+      }
+      sweptTo = row.paymentId;
     }
+    if (page.value.length > 0) continue;
+    sweptTo = null;
+    if (wrapped) return ended;
+    wrapped = true;
   }
 }
