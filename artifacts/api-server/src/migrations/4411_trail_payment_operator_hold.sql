@@ -29,7 +29,7 @@
 -- them. The rollback is db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql.
 -- A database that has an earlier version of 4411 needs the rollback of that version first.
 -- No row changes here. This does not keep account deletion off: only the setting of each
--- server does (ACCOUNT_PERMANENT_DELETION_ENABLED), and on servers that know it.
+-- server does (ACCOUNT_DELETION_ENABLED), and on servers that know it.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
