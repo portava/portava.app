@@ -701,8 +701,10 @@ it can: repeated, never lost.
 - Follow-ups to the review of ec99d466e (branch
   `claude/rc-notification-followups-r7`, not part of the approved c6862eb3f):
   - N17 rest: the dispatch that is about to send under a new claim asks the
-    worker's whole stop rule (audience, left or muted conversation, the
-    alert itself), through one shared function.
+    worker's stop rule (audience, left or muted conversation, the alert
+    itself), through one shared function. N38: as at the worker, the
+    recipient's account state is part of it only where the first dispatch
+    asked it; a Safe Return alert to a restricted contact is still sent.
   - N28: when that dispatch cannot read what became of its lost claim or of
     the notice, it stores a fresh early claim before it gives up, so that a
     worker looks again.
@@ -717,7 +719,12 @@ it can: repeated, never lost.
     counts as not stored.
   - N33: a decision not to push (switch off, attention, preferences) made
     under a claim must leave its record; if it cannot, the claim is kept for
-    a worker. NOT covered: "no push tokens" and "too old", which carry the
+    a worker. N39, N40: an insert with no answer is read back, and one that
+    is not there is made once more. LIMIT: if the record still cannot be
+    stored while the push switch is off, no worker looks at the kept claim
+    (the queue is not processed with the switch off): a drain does not end,
+    and after the alert's lifetime a loss alarm follows for a push that was
+    decided against. NOT covered: "no push tokens" and "too old", which carry the
     loss record's metadata.
   - N28, a second push: the fresh claim is an early claim. A worker that
     takes it reads the notice's other claims and its recorded outcome
@@ -725,13 +732,17 @@ it can: repeated, never lost.
     started claim or a recorded outcome removes it (`OTHER_DISPATCH_HAS_IT`),
     another early claim makes it wait or removes it as spare (the K7 rule,
     `SPARE_CLAIM`); it sends only when nothing else holds the push. Read,
-    not run on a database.
+    not run on a database. LIMIT, accepted: there is no second push only
+    if the first one left a record. If a worker's push was accepted, the
+    insert of its attempt failed and its row is deleted, the fresh claim
+    sends again.
   - RH7, attempt text: the final write of a delivery attempt is repeated
     once when it fails. LIMIT: when it fails twice, or when the final write
     of the queue row is not confirmed, the attempt keeps its interim text
     ("...; queued for retry") although the row is final; only the pass for
     owed alarms corrects it. The outcome readers go by the queue row, so
-    this affects the history shown, not a later send.
+    this affects the history shown, not a later send. The insert for a
+    first dispatch that died and wrote no attempt is NOT repeated.
   - RH7, drain count, STILL OPEN and not mine to close: `notificationBacklog`
     counts failed rows of `push_retry_queue` by `payload->>alarmOwed` and
     failed push rows of `notification_delivery_attempts` by
@@ -740,10 +751,22 @@ it can: repeated, never lost.
     row. A count that times out makes the backlog unreadable, and the loop
     then never reports empty: a drain cannot end. It needs two partial
     indexes, which is a migration and so Codex's to number.
+  - A hosted run of K2 to K8.9 on this branch can show no regression. It
+    does NOT prove N28 to N33 or RH7: no database case reaches them; their
+    evidence is the unit tests named here.
   - Tests through `route()` with one stand-in
     (`notificationDispatchRefusal.test.ts`): N17 rest (left conversation,
     audience), N28, N29, N33 at its four sites. "Muted" applies to ordinary
     conversation notices only and is not reached by a safety push.
+- D33-10 (47-item check): the offer push reads the holder's waitlist row
+  just before it is sent. No push when the offer is gone, has run out, is
+  not the one the caller made (another expiry time), or cannot be read; the
+  in-app notice and the event screen still tell them. A change after that
+  read and before the provider answers is not seen.
+- D33-11 (47-item check): both sweeper paths write the in-app notice of
+  every person they promoted before the first offer push. A push can hang
+  for many seconds; a restart during the pushes now loses pushes only. The
+  routes promote one person at a time and are unchanged.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see

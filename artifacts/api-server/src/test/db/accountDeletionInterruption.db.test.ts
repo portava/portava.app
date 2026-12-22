@@ -1585,11 +1585,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       ${sent ? `INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now(),0,${taken ? 100 : 0},1,${taken ? 0 : 100},'${taken ? 'succeeded' : 'requires_capture'}');` : ''} SELECT 1`);
     return id;
   }
-  /** What the operators have: they end a share that was not taken, and close the case of one that was. */
-  const operator = async (act: 'cancel' | 'close', id: string) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45', ...(act === 'close' ? { seen: (await db.query<Row>(`SELECT trail_fare_case_seen('${id}') AS seen`))[0]!.seen } : {}) }); assert.equal(error, null); return data as Row; };
-  /** They sent money back by hand, or say that such an entry was wrong. */
-  const sentBack = async (id: string, amount: number, entry = randomUUID()) => { const { data, error } = await db.client.rpc('trail_fare_operator_return', { operator: admin, instruction_id: id, entry, case_ref: `SYNTHETIC-${entry}`, amount }); assert.equal(error, null); return data as Row; };
+  /** What the operators have: they end a share that was not taken, and close the case of one that was. `more`: what they are going to send back by hand. */
+  const operator = async (act: 'cancel' | 'close', id: string, more: { by_hand?: number } = {}) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45', ...(act === 'close' ? { seen: (await db.query<Row>(`SELECT trail_fare_case_seen('${id}') AS seen`))[0]!.seen } : {}), ...more }); assert.equal(error, null); return data as Row; };
+  /** They sent money back by hand, or say that such an entry was wrong. `about`: for which credit. Nought: nothing was sent for that one. */
+  const sentBack = async (id: string, amount: number, entry = randomUUID(), more: { about?: string; case_ref?: string } = {}) => { const { data, error } = await db.client.rpc('trail_fare_operator_return', { operator: admin, instruction_id: id, entry, case_ref: `SYNTHETIC-${entry}`, amount, ...more }); assert.equal(error, null); return data as Row; };
   const corrected = async (entry: unknown) => { const { data, error } = await db.client.rpc('trail_fare_operator_correct', { operator: admin, entry, case_ref: 'SYNTHETIC-WRONG' }); assert.equal(error, null); return data as Row; };
+  /** They say that a refund is no further money, because the carrier granted the same money once more as `instead`. */
+  const replacedBy = async (id: string, refused: string, instead: string) => { const { data, error } = await db.client.rpc('trail_fare_operator_replaced', { operator: admin, instruction_id: id, entry: randomUUID(), case_ref: 'SYNTHETIC-SAME', refused, instead }); assert.equal(error, null); return data as Row; };
   const closeCases = async (user: string) => { for (const { id } of await db.query<Row>(`SELECT id FROM trail_fare_instructions WHERE payer='${user}' AND trail_fare_open_case(id)`)) assert.deepEqual(await operator('close', id as string), { closed: true }); };
   const paymentOpen = async (user: string) => (await db.client.rpc('account_trail_payment_open', { p_user: user })).data;
   it('a Trail payment is open until the provider has captured or cancelled it, refunded it and settled its dispute', async () => {
@@ -1658,17 +1660,17 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`UPDATE trail_fare_credit_requests SET asked_at=now()-interval '2 hours' WHERE instruction='${id}'`);
     assert.deepEqual([await openCase(id), await paymentOpen(s.user)], [true, true]);
     assert.deepEqual(await operator('close', id), { closed: true });
-    // Closing the listing ends the operator hold. The pending processor operation independently holds deletion.
+    // The money has not arrived yet, so closing ends neither hold, and the payment can still be found on the operators' list.
     const holds = async () => [await paymentOpen(s.user), await needsOperator(s.user)];
-    assert.deepEqual([await openCase(id), await holds()], [false, [true, false]]);
+    assert.deepEqual([await openCase(id), await holds(), await onOperatorsList(id)], [false, [true, true], true]);
     const before = await snapshot(s);
     const outcomes = await replay(s);
     assert.ok(outcomes.length > 0);
     for (const outcome of outcomes) {
-      assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment' }]);
+      assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment,trail_payment_operator' }]);
     }
     assert.deepEqual(await snapshot(s), before);
-    // A posted movement without the matching returned amount transfers the hold to 4411.
+    // Once the refund is booked 4403 lets go. 4411 does not before the processor reports as much as returned.
     await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key)
       VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${(id + id).replaceAll('-', '')}')`);
     assert.deepEqual(await holds(), [false, true]);
@@ -1731,6 +1733,55 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await wentBack(id, 29); await stands(true, 'one unit is still owed');
     await wentBack(id, 30, 2); await stands(false, 'the processor reports it');
   });
+  /** The carrier credited this after an operator had closed the case, so 4395 holds it until they say what it is. */
+  const creditedLater = async (id: string, credit: string, minor: number) => { await unguarded(`UPDATE trail_fare_instructions SET held_credits=held_credits||jsonb_build_object('${credit}',jsonb_build_object('amount_minor',${minor},'at',clock_timestamp())) WHERE id='${id}'`); };
+  /** The payer asks for a credit, and the processor books it. The report about the money comes on its own. */
+  const booked = async (id: string, credit: string, minor: number) => { await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation) VALUES('${id}','${credit}',${minor},'${credit}','re_${credit}');
+    INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${credit}','refund',${minor},'EUR','${`${credit}${credit}`.replaceAll('-', '')}')`); };
+  /** Held by 4411, and on the list on which an operator can end that. For a taken payment these are the same thing. */
+  const waits = (user: string, id: string) => async (expected: boolean, when: string) => assert.deepEqual([await needsOperator(user), await onOperatorsList(id), await paymentOpen(user)], [expected, expected, false], when);
+  it('a refused refund still holds after its case was closed and nothing was sent by hand for the credit that came later, until the money went back', async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }), later = randomUUID(), stands = waits(user, id);
+    await closeCases(user); await stands(true, 'refused, and closed'); await creditedLater(id, later, 50); await stands(true, 'the same money once more');
+    const nothing = await sentBack(id, 0, randomUUID(), { about: later }); assert.equal(nothing.error, undefined); assert.ok(Number(nothing.owed) >= 50, JSON.stringify(nothing)); await stands(true, 'nothing went back by hand, as they truly say'); await closeCases(user); await stands(true, 'closed again');
+    await booked(id, later, 50); await stands(true, 'booked, and not reported'); await wentBack(id, 50); await closeCases(user);
+    // Nothing on record says that both are the same money, so the first is still owed. An operator can say so. If that was wrong, it is owed again.
+    await stands(true, 'the later one arrived'); const same = await replacedBy(id, id, later); assert.equal(same.owed, 0); await stands(false, 'it was the same money');
+    assert.deepEqual(await corrected(same.entry), { corrected: true, owed: 50 }); await stands(true, 'it was not the same money'); await wentBack(id, 100, 2); await stands(false, 'both went back');
+  });
+  it('a credit that waits for an operator holds until its money went back, also when nothing was sent by hand for it', async () => {
+    for (const [told, ends] of [['the payer takes it', async (id: string, credit: string) => { await booked(id, credit, 30); await wentBack(id, 30); }], ['an operator sends it by hand', async (id: string, credit: string) => { assert.equal((await sentBack(id, 30, randomUUID(), { about: credit })).owed, 0); }]] as const) {
+      const user = await stranger(), id = await fare(user, { seen: 'captured' }), credit = randomUUID(), stands = waits(user, id); await stands(false, 'nothing has to go back');
+      await creditedLater(id, credit, 30); await stands(true, `${told}: it waits`); assert.equal((await sentBack(id, 0, randomUUID(), { about: credit })).owed, 30); await stands(true, `${told}: nothing was sent, so it is still to come`);
+      await ends(id, credit); await stands(false, told);
+    }
+  });
+  it('a refund that stands for a refused one frees nobody before it arrived itself, and two cannot stand for each other', async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }), second = randomUUID(), third = randomUUID(), stands = waits(user, id);
+    await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation,no_effect_event) VALUES('${id}','${second}',50,'${second}','re_${second}','evt')`);
+    assert.equal((await replacedBy(id, id, second)).owed, 50); await stands(true, 'the second one was refused as well');
+    assert.deepEqual(await replacedBy(id, second, id), { error: 'conflict' }); await closeCases(user); await stands(true, 'not in a ring');
+    await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation) VALUES('${id}','${third}',49,'${third}','re_${third}')`);
+    assert.deepEqual(await replacedBy(id, second, third), { error: 'conflict' }); assert.equal(await needsOperator(user), true, 'less money does not stand for more');
+    // The first 49 that the processor reports are the ones that are on their way.
+    await wentBack(id, 98); assert.equal(await needsOperator(user), true, 'one unit is still owed'); await wentBack(id, 99, 2); assert.equal(await needsOperator(user), false, 'as much went back');
+  });
+  it('what an operator promised to send when they closed the case holds until it is on record, or until they take that back', async () => {
+    for (const recorded of [true, false]) {
+      const user = await stranger(), id = await fare(user, { seen: 'captured', shared: true }), stands = waits(user, id); await stands(true, 'nobody else can pay');
+      assert.deepEqual(await operator('close', id, { by_hand: 100 }), { closed: true }); assert.equal(await openCase(id), false); await stands(true, 'promised');
+      if (recorded) { assert.equal((await sentBack(id, 40, randomUUID(), { case_ref: 'SYNTHETIC-45' })).owed, 60); await stands(true, 'a part'); assert.equal((await sentBack(id, 60, randomUUID(), { case_ref: 'SYNTHETIC-45/2' })).error, 'other_case'); await stands(true, 'another case has to ask first'); await wentBack(id, 60); } else assert.deepEqual(await operator('close', id, { by_hand: 0 }), { closed: true });
+      await stands(false, recorded ? 'all of it is back' : 'they send nothing');
+    }
+  });
+  it('money that the payer\'s bank takes back after an operator recorded some holds again until somebody has looked at it', async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }), stands = waits(user, id);
+    const dispute = (name: string, state: string, rank: 0 | 1 | 2) => unguarded(`INSERT INTO trail_fare_disputes(instruction,processor,dispute,provider_time,state_rank,state,amount_minor,currency) VALUES('${id}','stripe','${name}_${id}',now()+interval '${rank} minutes',${rank},'${state}',100,'EUR')`);
+    await stands(true, 'refused'); await dispute('dp', 'needs_response', 0); assert.equal(await paymentOpen(user), true, 'the bank has not decided');
+    // The bank may take the same money, so nothing is recorded or closed until it has.
+    assert.deepEqual([await sentBack(id, 50), await operator('close', id)], [{ error: 'dispute_open' }, { error: 'dispute_open' }]); await dispute('dp', 'won', 2); await sentBack(id, 50); await stands(false, 'the bank left it, and the money went back by hand');
+    await dispute('dq', 'lost', 2); await stands(true, 'more went back than was taken'); await closeCases(user); await stands(false, 'an operator closed it');
+  });
   // In these nobody asked for a refund. Only the entry said that the money has to go back, so 4395 has to remember that it was wrong.
   const WRONG_ENTRIES = [['recorded', ['all']], ['closed, then recorded', ['close', 'all']], ['a part recorded, then closed', ['part', 'close']]] as const;
   for (const [told, steps] of WRONG_ENTRIES) it(`a corrected entry holds again without a refund that was asked for, where the other share cannot follow: ${told}`, async () => {
@@ -1785,13 +1836,15 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const stopped = async (told: string) => { for (const outcome of await replay(s)) { assert.deepEqual(outcome.steps, refused, told); assert.match(erasureHoldRefusal(outcome)!, /an operator records that they sent it back by hand.*This attempt erased nothing/); } assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], told); };
     await stopped('refused'); await closeCases(s.user); await stopped('closed, and nothing recorded'); const wrong = await sentBack(id, 50);
     // The entry is corrected between the question of the worker and the claim, and once more just before the identity goes. The database asks again both times.
-    const worker = await take(), run = execute(worker, s, { call: 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused; await corrected(wrong.entry); run.resume();
+    const worker = await take(), run = execute(worker, s, { call: 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused; assert.deepEqual(await corrected(wrong.entry), { corrected: true, owed: 50 }, 'nothing is claimed yet'); run.resume();
     assert.deepEqual((await run.result)!.steps, refused); assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); const again = await sentBack(id, 50); await closeCases(s.user); // 4395 may keep the case of a corrected entry open until somebody closes it.
-    const late = execute(worker, s, { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }); await late.paused; await corrected(again.entry); late.resume(); const outcome = (await late.result)!; give(worker);
+    const late = execute(worker, s, { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }); await late.paused; assert.deepEqual(await corrected(again.entry), { corrected: true, owed: 50 }, 'the account can still be kept'); late.resume(); const outcome = (await late.result)!; give(worker);
     assert.deepEqual([outcome.steps.find(step => !step.ok), (await receipt(s)).status, (await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], [{ step: 'prepare_auth_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }, 'failed', 1, 0]);
-    await sentBack(id, 50); await closeCases(s.user); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    const right = await sentBack(id, 50); await closeCases(s.user); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
     // What the operators wrote down is about the money. It stays without them, and names no account but the operator's.
     assert.deepEqual(await db.query<Row>(`SELECT count(*)::int AS entries, count(*) FILTER (WHERE corrected_at IS NULL)::int AS standing, count(*) FILTER (WHERE recorded_by<>'${admin}')::int AS others FROM trail_fare_outside_returns WHERE instruction='${id}'`), [{ entries: 3, standing: 1, others: 0 }]);
+    // If the last one was wrong as well, nothing can bring the account back. Whoever corrects it hears that, and the payment is on their list.
+    assert.deepEqual([await corrected(right.entry), await onOperatorsList(id)], [{ corrected: true, owed: 50, leaving: true }, true]);
   });
   // Only inside transactions: other cases run at the same time. accountRecovery.db.test.ts has the worker with a trigger that is really off.
   it('the question of 4411 has no answer while one of its triggers is missing or off', async () => {

@@ -724,7 +724,7 @@ async function promoteNextWaitlisted(sc: any, eventId: string, req?: any): Promi
   //
   //
   //
-  await pushWaitlistOffer(sc, eventId, userId, req?.log ?? logger);
+  await pushWaitlistOffer(sc, eventId, userId, req?.log ?? logger, offerExpiresAt);
   return { outcome: "promoted", userId };
 }
 

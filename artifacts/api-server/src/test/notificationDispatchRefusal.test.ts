@@ -20,7 +20,7 @@ type Row = Record<string, unknown>;
  * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
  * to lose the reply; the claim can be deleted; every call is logged in order.
  */
-function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails" | "stored-reply-lost"; start?: "no-answer"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
+function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails" | "stored-reply-lost"; start?: "no-answer" | "started"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
   const log: string[] = [];
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
@@ -51,7 +51,7 @@ function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails" | "stor
   };
   const db = { from, rpc: (name: string, args: Row) => {
     log.push(`rpc ${name} blocked=${String(args?.p_blocked)}`);
-    return opts.start === "no-answer" ? Promise.reject(new Error("socket hang up")) : Promise.resolve({ data: false, error: null });
+    return opts.start === "no-answer" ? Promise.reject(new Error("socket hang up")) : Promise.resolve({ data: opts.start === "started", error: null });
   } } as unknown as SupabaseClient;
   return { db, log, claim, attempts };
 }
@@ -279,9 +279,9 @@ const stored = (id = NOTICE, extra: Row = {}): Row => ({
   id, user_id: USER, actor_id: null, category: "safe_return", event_type: "safe_return.missed", source_type: "safe_return_session", source_id: null,
   priority: "urgent", created_at: new Date().toISOString(), dismissed_at: null, expires_at: null, metadata: {}, ...extra,
 });
-const routed = async (w: ReturnType<typeof world>, n: NotificationRow): Promise<string> => {
+const routed = async (w: ReturnType<typeof world>, n: NotificationRow, beforeDispatch?: () => Promise<boolean>): Promise<string> => {
   const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
-  try { await new NotificationRouter(w.db).route(n, undefined, CLAIM, true); return ""; }
+  try { await new NotificationRouter(w.db).route(n, beforeDispatch, CLAIM, true); return ""; }
   catch (err) { return String((err as Error)?.message ?? err); }
   finally { _setTestFetch(null); _setTestRetryAudience(null); }
 };
@@ -363,4 +363,60 @@ describe("through route(): the early claim is lost and its row is gone (N17 rest
       assert.deepEqual([none.seen.pushes, none.newClaims.length], [0, 0]);
     });
   }
+});
+
+describe("corrections after the review of bbb94fcaa (N38, N39, N43)", () => {
+  it("N38: after a lost claim the account state is asked only where the first dispatch asked it", async () => {
+    const asked: Array<boolean | undefined> = [];
+    const audience = async (_db: unknown, _n: unknown, parts: { account: boolean }) => { asked.push(parts.account); return true; };
+    const rows = { ...DEVICE, feature_flags: flags(false), notifications: stored() };
+    _setTestRetryAudience(audience);
+    const direct = world({ claim: "gone", rows });
+    assert.equal(await routed(direct, notice({})), "", direct.log.join(" | "));
+    _setTestRetryAudience(audience);
+    const checked = world({ claim: "gone", rows });
+    assert.equal(await routed(checked, notice({}), async () => true), "", checked.log.join(" | "));
+    assert.deepEqual([asked, direct.seen.pushes, checked.seen.pushes], [[false, true], 1, 1]);
+  });
+
+  it("N39: a decision not to push that is stored with its reply lost: one record, the claim ends and the started handoff is removed", async () => {
+    // feature_flags answers nothing: the push switch reads as off, and the decision is recorded.
+    const f = fake({ record: "stored-reply-lost", start: "started" });
+    await dispatchStoredNotice(f.db, notice({}), {}, () => false, CLAIM);
+    assert.deepEqual([f.attempts.filter((a) => a.channel === "push").map((a) => a.status), f.claim.gone, f.log.includes("delete notification_dispatch_pending")],
+      [["suppressed"], true, true], f.log.join(" | "));
+    // N40: an insert that fails once is made once more.
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    let inserts = 0; const once = world({ rows: { feature_flags: { enabled: false } } });
+    const real = once.db.from.bind(once.db);
+    (once.db as unknown as { from: unknown }).from = (table: string) => {
+      const chain = real(table) as unknown as Record<string, (...a: unknown[]) => unknown>;
+      if (table !== "notification_delivery_attempts") return chain;
+      return new Proxy(chain, { get: (t, key: string) => key === "insert" && ++inserts === 1
+        ? () => ({ select: () => ({ single: () => Promise.resolve({ data: null, error: { message: "connection reset" } }) }) }) : t[key] });
+    };
+    await new NotificationRouter(once.db).route(notice({}), undefined, CLAIM, true);
+    _setTestFetch(null);
+    assert.deepEqual([inserts, once.attempts.length, once.seen.claimEnded], [2, 1, true], once.log.join(" | "));
+  });
+
+  it("N43: resumePush asks the audience with the handoff's context: a blocked sender who is not the actor, a restricted account, unreadable blocks", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const active = [{ account_status: "active", user_account_states: [] }];
+    const refusals = (f: ReturnType<typeof fake>) => f.attempts.filter((a) => a.error_message === REFUSED_AUDIENCE).length;
+    const n = notice({ actorId: null });
+    const blocked = fake({ rowsOf: { profiles: active, blocks: [{ blocked_id: SENDER, blocker_id: USER }] } });
+    await new NotificationRouter(blocked.db).resumePush(n, CLAIM, { senderId: SENDER });
+    assert.deepEqual([refusals(blocked), blocked.claim.gone], [1, true], blocked.log.join(" | "));
+    // The same block without the context is not seen: the sender is not the notice's actor.
+    const noContext = fake({ rowsOf: { profiles: active, blocks: [{ blocked_id: SENDER, blocker_id: USER }] } });
+    await new NotificationRouter(noContext.db).resumePush(n, CLAIM, {}).catch(() => {});
+    assert.equal(refusals(noContext), 0, noContext.log.join(" | "));
+    const restricted = fake({ rowsOf: { profiles: [{ account_status: "suspended", user_account_states: [] }] } });
+    await new NotificationRouter(restricted.db).resumePush(n, CLAIM, { senderId: SENDER });
+    assert.deepEqual([refusals(restricted), restricted.claim.gone], [1, true], restricted.log.join(" | "));
+    const unread = fake({ fail: ["blocks"], rowsOf: { profiles: active } });
+    await assert.rejects(new NotificationRouter(unread.db).resumePush(n, CLAIM, { senderId: SENDER }), /audience could not be read/);
+    assert.deepEqual([unread.attempts.length, unread.claim.gone ?? false], [0, false], unread.log.join(" | "));
+  });
 });

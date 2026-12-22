@@ -1646,9 +1646,11 @@ export class PushRetryQueue {
    * it gave way to may have been ended for exactly that, with nothing recorded yet (review of 945d9a31f, N17 rest;
    * also N18, a notice erased with its account). Throws when it cannot be read.
    */
-  async alertStopped(noticeId: string): Promise<string | null> {
-    // The worker's own rule, whole (review of ec99d466e, N17 rest): audience, left or muted conversation, the alert itself.
-    return this.stopReason(await readNotice(this.db, noticeId), { account: true, safety: true, nowMs: _testNowFn ? Date.parse(getNow()) : Date.now() });
+  async alertStopped(noticeId: string, accountChecked: boolean): Promise<string | null> {
+    // The worker's own rule (review of ec99d466e, N17 rest): audience, left or muted conversation, the alert itself.
+    // N38: the recipient's account state is asked only where the first dispatch asked it, as the worker does
+    // (`marks.audienceChecked`): a Safe Return alert to a restricted contact is still sent.
+    return this.stopReason(await readNotice(this.db, noticeId), { account: accountChecked, safety: true, nowMs: _testNowFn ? Date.parse(getNow()) : Date.now() });
   }
 
   /**

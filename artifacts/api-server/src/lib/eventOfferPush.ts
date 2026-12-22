@@ -22,8 +22,23 @@ export const OFFER_PUSH_ABOUT = { category: "plans", eventType: "event.waitlist_
 
 type Log = { warn: (obj: unknown, msg?: string) => void };
 
-/** Returns the number of messages handed to the provider. */
-export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, userId: string, log: Log = logger): Promise<number> {
+/**
+ * Whether the holder's offer is still the one this push announces (47-item check, D33-10): pushes go out one after
+ * another and one can hang for many seconds, and an offer declined, accepted or withdrawn meanwhile used to be
+ * announced all the same. The row must still carry an offer that has not run out, and, where the caller knows which
+ * offer it made, that very one (the same expiry time). Unreadable is "unknown".
+ */
+export async function offerStillStands(db: SupabaseClient, eventId: string, userId: string, offerExpiresAt: string | undefined, nowMs: number): Promise<boolean | "unknown"> {
+  const { data, error } = await db.from("event_waitlist").select("offer_expires_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) return "unknown";
+  const stored = Date.parse(String((data as { offer_expires_at?: unknown } | null)?.offer_expires_at ?? ""));
+  if (!Number.isFinite(stored) || stored <= nowMs) return false;
+  const made = offerExpiresAt === undefined ? NaN : Date.parse(offerExpiresAt);
+  return Number.isFinite(made) ? made === stored : true;
+}
+
+/** Returns the number of messages handed to the provider. `offerExpiresAt`: the offer the caller just made. */
+export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, userId: string, log: Log = logger, offerExpiresAt?: string): Promise<number> {
   try {
     // D33-9: the sweeper offers a freed seat without looking at the event, so an offer can be made for an event that is
     // cancelled, not open any more, or already started. Nothing is announced on the phone for those. Unreadable: no push.
@@ -47,6 +62,12 @@ export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, use
     catch (err) { log.warn({ err, eventId, userId }, "waitlist promotion: push address owners unreadable — the offer stands, its push was not sent"); return 0; }
     const tokens = found.filter((t) => owners.get(t) === userId);
     if (!tokens.length) return 0;
+    // D33-10: the last read before the send. Unreadable: no push; the in-app notice and the event screen tell them.
+    const stands = await offerStillStands(db, eventId, userId, offerExpiresAt, Date.now());
+    if (stands !== true) {
+      log.warn({ eventId, userId, offer: stands === false ? "gone or replaced" : "unreadable" }, "waitlist promotion: the offer is no longer the one made, or could not be read — no offer push");
+      return 0;
+    }
     const result = await sendPushWithRetry(db, { userId, tokens },
       { title: "A spot opened up!", body: WAITLIST_OFFER_BODY, data: { type: "event_waitlist_offer", eventId, actionUrl: `/event/${eventId}` } },
       OFFER_PUSH_ABOUT);
