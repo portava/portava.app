@@ -17,7 +17,7 @@ export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>,
   });
   return (name: string, args: Row): { data: unknown; error: null } | undefined => {
     if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready'].includes(name)) return { data: true, error: null };
-    if (name === 'account_trail_payment_open') return { data: false, error: null };
+    if (name === 'account_trail_payment_open' || name === 'account_trail_payment_needs_operator') return { data: false, error: null };
     if (name === 'claim_account_permanent_deletion') {
       const row = rows.user_deletion_requests!.find(row => row.user_id === args.p_user && row.recovery_generation === args.p_generation);
       if (args.p_protocol !== 1 || args.p_actor !== PERMANENT_DELETION_TEST_OPTIONS.actorId || !args.p_reason?.trim() || !row || !['pending','failed'].includes(row.status)) return { data: { ok: false, error: 'fixture_authorization_refused' }, error: null };

@@ -340,9 +340,10 @@ describe("account deletion — intel_evidence media objects", () => {
       out.warnings.some((w: string) => w.includes("intel evidence")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`,
     );
-    // The rest of the deletion still runs — a stalled deletion is worse than a
-    // partial one — but the residual risk is on the receipt rather than silent.
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    // Once the rows are gone nobody could name the object (owner, 2026-12-22), so
+    // the deletion stops here, and the next attempt reads them again.
+    assert.equal(stepOf(out, "confirm_file_names")?.error, "file_names_unread:intel evidence media");
+    assert.deepEqual([out.ok, c._authDeleted], [false, []]);
   });
 
   // ── Same class of gap, same query: the 0208 feed variant ───────────────────

@@ -120,30 +120,41 @@ export const looksLikeTheirs = (value: string, userId: string): boolean => {
   return text.includes(id) && (/(?:post|profile)-media|\/storage\/v1\/|\/api\/media\//.test(text) || text.replace(/^\/+/, '').startsWith(`${id}/`));
 };
 
+/** What such a value is kept under when no row gives it any more. Of the query of an
+ * address only what carries their id is kept, because the rest can be a token. Of a
+ * longer text only the words that look like a file of theirs, or carry their id. */
+export function namesWithin(value: string, userId: string): NamedFile[] {
+  const id = userId.toLowerCase(), carriesId = (text: string) => text.toLowerCase().includes(id), address = /^(?:https?:)?\//i;
+  const words = address.test(value) || /^(?:post|profile)-media\//i.test(value) || value.toLowerCase().startsWith(`${id}/`) ? [value] : value.split(/[\s"'<>()[\]]+/), files = words.filter(word => looksLikeTheirs(word, userId));
+  return (files.length > 0 ? files : words.filter(carriesId)).map(name => ({ bucket: /(?:post|profile)-media/i.exec(name)?.[0].toLowerCase() ?? 'unknown',
+    path: address.test(name) ? name.replace(/[?#].*$/s, query => query.slice(1).split(/[&#]/).filter(carriesId).map((part, at) => `${at === 0 ? '?' : '&'}${part}`).join('')) : name }));
+}
+
 /** What to remove, and what was seen and left: rows of theirs that name a file of
  * somebody else, names that look like theirs and lead to no object, and the media
  * records of the restored files they name. `recalled`: names an earlier attempt could
- * not confirm gone. `inDoubt`: names this attempt could not confirm gone. */
+ * not confirm gone. `inDoubt`: names this attempt could not confirm gone. `unread`:
+ * lists of files that could not be read to their end, so names may be missing. */
 type NamedFile = { bucket: string; path: string };
-export type FileTargets = NamedFile[] & { others: number; unclear: number; restored: string[]; recalled: NamedFile[]; inDoubt: NamedFile[] };
-export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: 0, restored: [], recalled: [], inDoubt: [] });
+export type FileTargets = NamedFile[] & { others: number; unclear: NamedFile[]; restored: Array<NamedFile & { record: string }>; recalled: NamedFile[]; inDoubt: NamedFile[]; unread: string[] };
+export const fileTargets = (): FileTargets => Object.assign([], { others: 0, unclear: [], restored: [], recalled: [], inDoubt: [], unread: [] });
 
-/** Adds what goes with the named files and stands in no row. Returns how many were
+/** Adds what goes with the named files and stands in no row. Returns the ones that were
  * left, because a record or a post of somebody else has that very name. What an
  * upload put beside a file is added even if nobody could be asked. A name that Storage
  * would read as a step out of their folder leads to nothing that may be taken. */
-export async function addUnwritten(sc: any, userId: string, targets: FileTargets): Promise<number> {
-  const named = new Map<string, string[]>(); let left = 0;
+export async function addUnwritten(sc: any, userId: string, targets: FileTargets): Promise<NamedFile[]> {
+  const named = new Map<string, string[]>(), left: NamedFile[] = [];
   for (const { bucket, path } of targets) { const paths = named.get(bucket); if (paths) paths.push(path); else named.set(bucket, [path]); }
   const found = [...named].map(([bucket, paths]) => ({ bucket, ...unwrittenFiles(paths, userId, bucket) }));
   for (const { bucket, beside } of found) {
-    targets.unclear += readingsBeside(named.get(bucket)!).filter(name => whoseFile(name, userId) !== 'theirs').length;
+    for (const path of readingsBeside(named.get(bucket)!)) if (whoseFile(path, userId) !== 'theirs') targets.unclear.push({ bucket, path });
     for (const path of [...beside, ...await uploadParts(sc, bucket, named.get(bucket)!, userId)]) targets.push({ bucket, path });
   }
   for (const { bucket, guessed } of found) {
     const { free, kept, taken } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, guessed, userId);
     for (const path of [...free, ...kept]) targets.push({ bucket, path });
-    left += taken.length;
+    for (const path of taken) left.push({ bucket, path });
   }
   return left;
 }

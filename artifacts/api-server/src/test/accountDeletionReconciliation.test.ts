@@ -32,7 +32,7 @@ const refusedAt = (reference: string, reason: string, ...times: string[]): Row[]
 /** The PostgREST calls these modules make, over plain rows. A table in `fail`
  * answers an error; one named in `lose` commits the write and loses the reply.
  * One in `deny` is private, and one in `absent` does not exist. */
-function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: string[]; absent?: string[]; refuseWrites?: boolean; lose?: string[]; identity?: unknown; trail?: unknown; rpc?: Record<string, unknown>; onRead?: (table: string) => void } = {}) {
+function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: string[]; absent?: string[]; refuseWrites?: boolean; lose?: string[]; identity?: unknown; trail?: unknown; operator?: unknown; rpc?: Record<string, unknown>; onRead?: (table: string) => void } = {}) {
   const writes: Array<[string, Row]> = [];
   const broken = { message: 'synthetic outage', code: '08006' };
   const from = (table: string) => {
@@ -76,6 +76,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
   };
   const rpc = async (name: string, args: Row) => options.rpc && name in options.rpc ? { data: options.rpc[name], error: null }
     : name === 'account_trail_payment_open' ? options.trail === 'lost' ? { data: null, error: broken } : { data: options.trail ?? false, error: null }
+    : name === 'account_trail_payment_needs_operator' ? options.operator === 'lost' ? { data: null, error: broken } : { data: options.operator ?? false, error: null }
     : name === 'lock_recoverable_account_identity' && options.identity !== undefined
     ? { data: options.identity, error: null } : name === 'media_permanent_purge_paths' ? purgePathsFixture(rows.media_assets, args) : { data: null, error: { message: `unexpected ${name}` } };
   return { client: { from, rpc, auth: { getUser: async () => ({ data: { user: { id: ADMIN } }, error: null }) } } as any, rows, writes };
@@ -92,6 +93,8 @@ describe('receipt stamp', () => {
     assert.equal(receiptStamp(VERSION, [], { steps: refused, warnings: [] }), `${VERSION}+storage-unconfirmed`);
     assert.equal(receiptStamp(VERSION, [], { steps: unrecorded, warnings: ['post media objects may remain in storage'] }), VERSION, 'its rows were kept, so the retry finds every object');
     assert.equal(receiptStamp(VERSION, ['storage-unconfirmed'], { steps: unrecorded, warnings: [] }), `${VERSION}+storage-unconfirmed`, 'what an earlier attempt lost stays lost');
+    const unnamed = { steps: [{ step: 'collect_story_media_paths', ok: false }, ...refused, { step: 'confirm_file_names', ok: false }], warnings: ['story media objects may remain in storage'] };
+    assert.deepEqual([receiptStamp(VERSION, [], unnamed), receiptStamp(VERSION, ['storage-unconfirmed'], unnamed)], [VERSION, `${VERSION}+storage-unconfirmed`], 'nothing that names a file was deleted');
     assert.equal(new Set(caveatWarnings(RECEIPT_CAVEATS)).size, RECEIPT_CAVEATS.length);
   });
   it('marks storage unconfirmed for a failed removal, a failed path read and a short one', () => {
@@ -417,6 +420,23 @@ describe('schema holds', () => {
     for (const trail of ['lost', null, 'false', 0, []]) assert.equal(await accountErasureHold(store({}, { rpc: { account_trail_payment_open: trail === 'lost' ? undefined : trail } }).client, USER), 'erasure_hold_unreadable', JSON.stringify(trail));
     assert.equal(await accountErasureHold(store({}, { trail: 'lost' }).client, USER), 'erasure_hold_unreadable');
   });
+  it('holds for a Trail payment that was taken and that an operator still has to settle, and takes nothing but a plain no for no', async () => {
+    assert.equal(await accountErasureHold(store({}, { operator: true }).client, USER), 'erasure_held:trail_payment_operator');
+    assert.equal(await accountErasureHold(store({}, { operator: true, trail: true }).client, USER), 'erasure_held:trail_payment,trail_payment_operator');
+    // A database without 4410 gives no answer. That is no permission.
+    for (const operator of ['lost', null, 'false', 0, []]) assert.equal(await accountErasureHold(store({}, { rpc: { account_trail_payment_needs_operator: operator === 'lost' ? undefined : operator } }).client, USER), 'erasure_hold_unreadable', JSON.stringify(operator));
+    assert.equal(await accountErasureHold(store({}, { operator: 'lost' }).client, USER), 'erasure_hold_unreadable');
+    const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!, open = /Trail payment that is still open/, taken = /was taken and still has to be settled by an operator/;
+    assert.match(words('trail_payment_operator'), taken); assert.doesNotMatch(words('trail_payment_operator'), open); assert.doesNotMatch(words('trail_payment'), taken); assert.match(words('trail_payment'), open);
+    assert.doesNotMatch(words('trail_payment,trail_payment_operator'), /owner decides/); assert.match(words('trail_payment_operator,ledger_records'), /owner decides what happens to them: ledger records\./);
+  });
+  it('says why it stopped before the rows that name the files, and that another attempt reads them again', () => {
+    const words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
+    const unread = words({ step: 'collect_story_media_paths', error: 'x' }, { step: 'confirm_file_names', error: 'file_names_unread:story media,review photo' });
+    assert.match(unread, /could be read: story media, review photo\..*rows that name their files were kept\. Start another reviewed attempt/); assert.match(unread, /already erased content/);
+    const unkept = words({ step: 'record_storage_outcome', error: 'synthetic outage' });
+    assert.match(unkept, /rows that name those files were kept\. Start another reviewed attempt/); assert.doesNotMatch(unkept, /synthetic/);
+  });
   it('says that recovery is closed exactly where the claim came first', async () => {
     const closed = /account can no longer be recovered/, words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
     for (const error of ['erasure_held:ledger_records', 'erasure_hold_unreadable', 'erasure_hold_not_permitted']) {
@@ -463,7 +483,7 @@ describe('deletion report', () => {
       ['pending', world(), {}, 'review_and_execute', false],
       ['pending', world(), { absent: [] }, 'review_and_execute', true],
       ['pending', world({}, { creator_attributions: [{ id: '1', beneficiary_user_id: USER }] }), {}, 'resolve_hold_then_review', true],
-      ['pending', world(), { fail: ['reports'] }, 'wait_then_refresh', true], ['pending', world(), { trail: true }, 'resolve_hold_then_review', true],
+      ['pending', world(), { fail: ['reports'] }, 'wait_then_refresh', true], ['pending', world(), { trail: true }, 'resolve_hold_then_review', true], ['pending', world(), { operator: true }, 'resolve_hold_then_review', true], ['pending', world(), { operator: 'lost' }, 'wait_then_refresh', true],
       ['pending', world({}, { rent_buddy_profiles: [{ id: 'p', user_id: USER }] }), { deny: ['rab_rescue_responses'] }, 'resolve_hold_then_review', true],
       ['pending', world({}, noProfile), {}, 'wait_then_refresh', false],
       ['pending', world({}, noProfile), { identity: false }, 'hold_for_decision', true],

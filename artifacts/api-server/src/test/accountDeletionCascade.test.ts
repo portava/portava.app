@@ -871,10 +871,10 @@ function aroundClaim(c: { _ops: Op[] }): { claim: Op; before: Op[]; after: Op[] 
   return { claim: c._ops[at]!, before: c._ops.slice(1, at), after: c._ops.slice(at + 1) };
 }
 /** What may happen before the claim: reads, and the questions that only answer. */
-function asksOnly(op: Op): boolean { return op.op === "select" || ["rpc:account_deletion_rules_ready", "rpc:account_deletion_checks_ready", "rpc:account_trail_payment_open"].includes(op.table); }
+function asksOnly(op: Op): boolean { return op.op === "select" || ["rpc:account_deletion_rules_ready", "rpc:account_deletion_checks_ready", "rpc:account_trail_payment_open", "rpc:account_trail_payment_needs_operator"].includes(op.table); }
 
 describe("a hold that the database finds last", () => {
-  for (const [message, hold] of [["buddy_booking_underway", "buddy_booking"], ["buddy_dispute_open", "open_dispute"], ["trail_payment_open", "trail_payment"]] as const) it(`names ${hold} at the claim and at the last step`, async () => {
+  for (const [message, hold] of [["buddy_booking_underway", "buddy_booking"], ["buddy_dispute_open", "open_dispute"], ["trail_payment_open", "trail_payment"], ["trail_payment_needs_operator", "trail_payment_operator"]] as const) it(`names ${hold} at the claim and at the last step`, async () => {
     for (const [fn, step] of [["claim_account_permanent_deletion", "authorize_permanent_deletion"], ["prepare_account_auth_deletion", "prepare_auth_deletion"]] as const) {
       const run = async (code: string) => { const client = makeClient({ rpcRefusal: { fn, code, message } }); return { client, outcome: await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS) }; };
       const { client, outcome } = await run("P0001");

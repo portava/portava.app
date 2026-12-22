@@ -1,5 +1,5 @@
 import { mediaObjectPurgeFixture, purgePathsFixture } from './mediaObjectPurgeFixture.js';
-import { accountDeletionAuthorizationFixture } from './accountDeletionAuthorizationFixture.js';
+import { accountDeletionAuthorizationFixture, accountPostFixture } from './accountDeletionAuthorizationFixture.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js';
 
@@ -112,7 +112,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
         collection.splice(collection.indexOf(row), 1);
         if (table === 'media_assets') state.removalTokens.push(rows.user_deletion_requests![0]!.execution_token);
       }
-      if (operation.action === 'insert' || operation.action === 'upsert') collection.push({ ...operation.values });
+      if (operation.action === 'insert' || operation.action === 'upsert') for (const row of [operation.values].flat()) collection.push({ ...row });
       const data = single ? (matches.length === 1 ? matches[0] : null) : matches;
       return state.after(operation, { data: structuredClone(data), error: single && matches.length > 1 ? new Error('Multiple rows') : null });
     }
@@ -128,6 +128,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       if (name === 'advance_media_object_purge') return state.after(operation, purge(values));
       if (name === 'media_permanent_purge_paths') return state.after(operation, purgePathsFixture(rows.media_assets, values));
       if (name === 'remove_account_media_asset') return removeClaimedAssetFixture(query, values);
+      if (name === 'erase_account_post') return accountPostFixture(client, rows, values);
       const receipt = authorization(name, values);
       if (receipt) return state.after(operation, receipt);
       let data: unknown = name === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : true;
@@ -218,7 +219,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
     },
     async rpc(functionName: string, parameters: Row = {}) {
       // This fixture isolates canonical media storage; 4031 has its own real-SQL race suite.
-      if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready', 'account_trail_payment_open', 'erase_account_post_comments', 'claim_account_permanent_deletion', 'prepare_account_auth_deletion', 'lock_recoverable_account_identity', 'settle_account_auth_deletion', 'finish_account_deletion_attempt'].includes(functionName)) return fallback.client.rpc(functionName, parameters);
+      if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready', 'account_trail_payment_open', 'account_trail_payment_needs_operator', 'erase_account_post_comments', 'claim_account_permanent_deletion', 'prepare_account_auth_deletion', 'lock_recoverable_account_identity', 'settle_account_auth_deletion', 'finish_account_deletion_attempt'].includes(functionName)) return fallback.client.rpc(functionName, parameters);
       if (functionName === 'erase_media_events_for_actor') return fallback.client.rpc(functionName, parameters);
       // This reduced schema delegates claims to the synthetic request owner.
       // Keep the source predicate and actual row deletion on PostgreSQL here.

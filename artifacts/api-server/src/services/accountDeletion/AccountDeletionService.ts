@@ -112,7 +112,7 @@ import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } f
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
 import { presenceFusion } from "../../presence/fusion/store.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
-import { addUnwritten, fileTargets, keyWithQuestion, looksLikeTheirs, plainReference, whoseFile, type FileTargets } from "./accountFiles.js";
+import { addUnwritten, fileTargets, keyWithQuestion, looksLikeTheirs, namesWithin, plainReference, whoseFile, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
 import { restoredRecordOf } from "../../lib/media/purgePaths.js"; import { assertAccountMediaEmpty, eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS } from "./accountMediaDeletion.js";
 
@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-19.1";
+export const DELETION_WORKER_VERSION = "2026-12-22.1";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -230,11 +230,11 @@ function collectOwnedReference(
     const ref = resolveStoragePath(value, bucket);
     if (ref.kind !== "path") continue;
     const whose = whoseFile(ref.path, userId);
-    if (whose !== "theirs") { if (whose === "unclear" && looksLikeTheirs(value, userId)) targets.unclear += 1; return false; }
+    if (whose !== "theirs") { if (whose === "unclear" && looksLikeTheirs(value, userId)) targets.unclear.push({ bucket, path: ref.path }); return false; }
     for (const path of [ref.path, ...keyWithQuestion(value, bucket, userId)]) targets.push({ bucket, path });
     return true;
   }
-  if (looksLikeTheirs(value, userId)) targets.unclear += 1; return false;
+  if (looksLikeTheirs(value, userId)) targets.unclear.push(...namesWithin(value, userId)); return false;
 }
 
 async function step(
@@ -343,9 +343,9 @@ function createPagedReader(): PagedReader {
       const { data, error } = await bounded;
       // Fail closed, per page: throwing puts the failure on the step and the
       // warning in the outcome. Returning what we have so far would be the
-      // original defect wearing a loop.
-      if (error) throw new Error(error.message ?? String(error));
-      const rows = ((data ?? []) as any[]);
+      // original defect wearing a loop. An answer without rows is no empty list.
+      if (error || !Array.isArray(data)) throw new Error(error ? error.message ?? String(error) : 'the answer held no rows');
+      const rows = data as any[];
       collected += consume(rows);
       // A short page is the end of the data — and the end of the requests. A
       // user whose rows fit in one page costs exactly one round trip.
@@ -379,11 +379,11 @@ function createPagedReader(): PagedReader {
 async function pagedCollectStep(
   steps: DeletionStepResult[],
   warnings: string[],
-  spec: { name: string; subject: string; noun: "paths" | "references" },
+  spec: { name: string; subject: string; noun: "paths" | "references"; files: FileTargets },
   run: (readAll: PagedRead) => Promise<number>,
 ): Promise<boolean> {
   const reader = createPagedReader();
-  const ok = await step(steps, spec.name, () => run(reader.readAll));
+  const ok = await step(steps, spec.name, () => run(reader.readAll)); if (!ok || reader.stoppedShort()) spec.files.unread.push(spec.subject);
   if (!ok) {
     warnings.push(`${spec.subject} objects may remain in storage — their ${spec.noun} could not be read`);
   } else if (reader.stoppedShort()) {
@@ -587,7 +587,7 @@ async function executeAccountDeletionSteps(
   const pmPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_post_media_paths", subject: "post media", noun: "paths" },
+    { name: "collect_post_media_paths", subject: "post media", noun: "paths", files: storageTargets },
     (readAll) =>
       readAll(
         () =>
@@ -616,7 +616,7 @@ async function executeAccountDeletionSteps(
 
   // The ONE collection read that is not paged, and the reason is structural
   // rather than an oversight: it is a single row addressed by primary key
-  // (`.eq("id", userId).maybeSingle()`). There is no second page of one row, so
+  // (`.eq("id", userId).limit(1)`). There is no second page of one row, so
   // db-max-rows cannot truncate it. Every OTHER read in this section returns a
   // set and goes through pagedCollectStep.
   const pfPathsOk = await step(steps, "collect_profile_media_paths", async () => {
@@ -624,10 +624,10 @@ async function executeAccountDeletionSteps(
       .from("profiles")
       .select("avatar_url, cover_photo_url")
       .eq("id", userId)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
+      .limit(1);
+    if (error || !Array.isArray(data)) throw new Error(error ? error.message : 'the answer held no rows');
     let found = 0;
-    for (const url of [(data as any)?.avatar_url, (data as any)?.cover_photo_url]) {
+    for (const url of [data[0]?.avatar_url, data[0]?.cover_photo_url]) {
       // Uploads are stored as `profile-media/avatars/<uid>/…`. The shared guard
       // reads that form and the older public URL, and refuses anybody else's
       // file: the column takes what the client sends.
@@ -636,7 +636,7 @@ async function executeAccountDeletionSteps(
     }
     return found;
   });
-  if (!pfPathsOk) warnings.push("profile media objects may remain in storage — their paths could not be read");
+  if (!pfPathsOk) storageTargets.unread.push("profile media"); if (!pfPathsOk) warnings.push("profile media objects may remain in storage — their paths could not be read");
 
   // ── Memory UGC media (audit MEM·H2) ───────────────────────────────────────
   // Trip "Memories" and their photos/videos were entirely untouched by the
@@ -651,7 +651,7 @@ async function executeAccountDeletionSteps(
   const memPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_memory_media_paths", subject: "memory media", noun: "paths" },
+    { name: "collect_memory_media_paths", subject: "memory media", noun: "paths", files: storageTargets },
     async (readAll) => {
       // BOTH reads are paged. The memory-id read is the one that feeds the
       // second, so truncating it would silently shrink the item read too — one
@@ -723,7 +723,7 @@ async function executeAccountDeletionSteps(
   const evPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_intel_evidence_paths", subject: "intel evidence media", noun: "references" },
+    { name: "collect_intel_evidence_paths", subject: "intel evidence media", noun: "references", files: storageTargets },
     (readAll) =>
       // The reference is SEALED and names no account, so this step no longer parses
       // it: lib/intelEvidenceCapture, the one module that writes a reference, opens
@@ -766,7 +766,7 @@ async function executeAccountDeletionSteps(
   const storyPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_story_media_paths", subject: "story media", noun: "references" },
+    { name: "collect_story_media_paths", subject: "story media", noun: "references", files: storageTargets },
     (readAll) =>
       readAll(
         () => sc.from("stories").select("media_url").eq("owner_id", userId).order("id", { ascending: true }),
@@ -797,7 +797,7 @@ async function executeAccountDeletionSteps(
   const msgPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_message_media_paths", subject: "message media", noun: "references" },
+    { name: "collect_message_media_paths", subject: "message media", noun: "references", files: storageTargets },
     (readAll) =>
       readAll(
         () =>
@@ -829,7 +829,7 @@ async function executeAccountDeletionSteps(
   const gemPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_hidden_gem_media_paths", subject: "hidden gem media", noun: "references" },
+    { name: "collect_hidden_gem_media_paths", subject: "hidden gem media", noun: "references", files: storageTargets },
     (readAll) =>
       readAll(
         () =>
@@ -862,7 +862,7 @@ async function executeAccountDeletionSteps(
   const reviewPathsOk = await pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_review_photo_paths", subject: "review photo", noun: "references" },
+    { name: "collect_review_photo_paths", subject: "review photo", noun: "references", files: storageTargets },
     (readAll) =>
       readAll(
         () => sc.from("reviews").select("photos").eq("reviewer_id", userId).order("id", { ascending: true }),
@@ -889,7 +889,7 @@ async function executeAccountDeletionSteps(
     }
     for (const [bucket, paths] of byBucket) {
       const ok = await step(steps, `delete_storage:${bucket}`, async () => {
-        const { removed, inDoubt, refused } = await removeObjects(sc, bucket, paths); // Every name is tried, also after a refusal.
+        const { removed, inDoubt, refused } = await removeObjects(sc, bucket, paths).catch(error => ({ removed: 0, inDoubt: paths, refused: error ?? "storage.remove" })); // Every name is tried, also after a refusal.
         for (const path of inDoubt) storageTargets.inDoubt.push({ bucket, path });
         if (refused) must({ error: refused }, "storage.remove");
         if (inDoubt.length > 0) throw new Error(`${inDoubt.length} object(s) could not be confirmed removed`);
@@ -898,7 +898,7 @@ async function executeAccountDeletionSteps(
       if (!ok) warnings.push(`storage objects in ${bucket} may remain`);
     }
   }
-  if (receipt && !await recordStorageOutcome(sc, userId, receipt, steps, deletedCounts, storageTargets)) { warnings.push('Unconfirmed object removals could not be recorded — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (!await step(steps, 'confirm_file_names', async () => assertFilesNamed(storageTargets, !!receipt))) { warnings.push('Not every file that may be left could be named — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (receipt && !await recordStorageOutcome(sc, userId, receipt, steps, deletedCounts, storageTargets)) { warnings.push('Unconfirmed object removals could not be recorded — the rows that name them are kept; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 3. Content rows ───────────────────────────────────────────────────────
   // ── Posts: tombstone or delete, per owner ruling 4 (2026-08-23) ──────────
   //
@@ -1743,7 +1743,7 @@ async function collectPostUploadReferences(
   return pagedCollectStep(
     steps,
     warnings,
-    { name: "collect_post_media_url_paths", subject: "post upload", noun: "references" },
+    { name: "collect_post_media_url_paths", subject: "post upload", noun: "references", files: targets },
     (readAll) =>
       readAll(
         () =>
@@ -1782,7 +1782,7 @@ async function collectNamedFiles(
   targets: FileTargets,
 ): Promise<void> {
   for (const { table, by, columns, read, order = "id", bare, only } of ACCOUNT_FILE_COLUMNS) {
-    await pagedCollectStep(steps, warnings, { name: `collect_${table}_file_paths`, subject: table.replaceAll("_", " "), noun: "references" }, (readAll) =>
+    await pagedCollectStep(steps, warnings, { name: `collect_${table}_file_paths`, subject: table.replaceAll("_", " "), noun: "references", files: targets }, (readAll) =>
       readAll(
         () => {
           const query = read(sc).eq(by, userId);
@@ -1895,10 +1895,11 @@ async function releaseKeptProfileShares(sc: any, userId: string): Promise<void> 
  * those deletes write no receipt, so store the caveat first. The existing 4376
  * owner writes the stamp; repeating it erases only what arrived since. An attempt
  * may have stored a name and stopped before the stamp, so a name that is settled now
- * is let go under a clean receipt too. */
+ * is let go under a clean receipt too. Every name in doubt is stored here or nothing
+ * goes on: a failure stops the attempt while the rows still give them. */
 async function recordStorageOutcome(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], deletedCounts: Record<string, number>, targets: FileTargets): Promise<boolean> {
   const marked = readReceiptStamp(receipt.p_worker).caveats.includes('storage-unconfirmed');
-  if (!marked && targets.recalled.length === 0) return true;
+  if (!marked && targets.recalled.length === 0 && targets.inDoubt.length === 0) return true;
   return step(steps, 'record_storage_outcome', async () => { await keepUnconfirmedFiles(sc, receipt.p_request, targets); if (marked) deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); });
 }
 
@@ -1950,32 +1951,35 @@ function collectRowPath(bucket: string, path: string, userId: string, targets: F
   // A restored file names its media record and no person (4041). It went with that
   // record before this step, if the record was theirs.
   const record = restoredRecordOf(path);
-  if (record) { targets.restored.push(record); return; }
+  if (record) { targets.restored.push({ record, bucket, path }); return; }
   const whose = whoseFile(path, userId);
   if (whose === 'other') targets.others += 1;
-  else if (whose === 'unclear') targets.unclear += 1;
+  else if (whose === 'unclear') targets.unclear.push({ bucket, path });
   else targets.push({ bucket, path });
 }
 
 /** What only all the names together can tell. A file of somebody else is kept, and
  * that is all there is to say. A name that looks like theirs and leads nowhere may
- * leave an object behind, so the receipt carries the mark of a refused removal. */
+ * leave an object behind, and so may one that somebody else has too. Another attempt
+ * would find the same, so those names are kept like the name of a refused removal. */
 async function finishCollection(sc: any, userId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
   const left = await addUnwritten(sc, userId, targets).catch(() => null);
-  if (left !== 0) { steps.push({ step: 'collect_renamed_paths', ok: false, error: left === null ? 'who else names them could not be read' : `${left} of them belong to a row of somebody else` }); warnings.push('Storage may have files of theirs under another name than their rows give. Some were kept, because somebody else names them or could not be ruled out — those objects may remain in storage'); }
+  if (left) for (const file of left) targets.inDoubt.push(file); else targets.unread.push('files under another name');
+  if (left?.length !== 0) { steps.push({ step: 'collect_renamed_paths', ok: false, error: left === null ? 'who else names them could not be read' : `${left.length} of them belong to a row of somebody else` }); warnings.push('Storage may have files of theirs under another name than their rows give. Some were kept, because somebody else names them or could not be ruled out — those objects may remain in storage'); }
   if (targets.others > 0) warnings.push(`${targets.others} post media name(s) lead to a file of somebody else. Those files were kept`);
-  await reportKeptRestorations(sc, steps, warnings, targets.restored);
-  if (targets.unclear === 0) return;
-  steps.push({ step: 'collect_unclear_paths', ok: false, error: `${targets.unclear} stored file name(s) lead to no object` });
-  warnings.push(`${targets.unclear} stored file name(s) could not be followed — those objects may remain in storage`);
+  await reportKeptRestorations(sc, steps, warnings, targets);
+  if (targets.unclear.length === 0) return;
+  for (const file of targets.unclear) targets.inDoubt.push(file);
+  steps.push({ step: 'collect_unclear_paths', ok: false, error: `${targets.unclear.length} stored file name(s) lead to no object` });
+  warnings.push(`${targets.unclear.length} stored file name(s) could not be followed — those objects may remain in storage`);
 }
 
 /** By now every media record of theirs is gone, and its files with it. One that is
  * still there belongs to another account, and so does the restored file a row of
  * theirs names. It is kept. Its path does not say whose photo it is, so this run
  * cannot vouch that nothing of theirs stayed, and the receipt says so. */
-async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warnings: string[], records: readonly string[]): Promise<void> {
-  const kept = new Set<string>();
+async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
+  const kept = new Set<string>(), records = [...new Set(targets.restored.map(({ record }) => record))];
   const known = records.length === 0 || await step(steps, 'check_restored_files', async () => {
     for (let at = 0; at < records.length; at += 100) {
       const { data } = must<{ data?: unknown; error?: any }>(await sc.from('media_assets').select('id').in('id', records.slice(at, at + 100)), 'restored files');
@@ -1983,29 +1987,31 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
       for (const { id } of data) kept.add(id);
     }
   });
+  if (!known) targets.unread.push('restored files'); for (const { record, bucket, path } of targets.restored) if (kept.has(record)) targets.inDoubt.push({ bucket, path });
   if (!known) warnings.push('Whose restored files some posts name could not be read — those objects may remain in storage');
   if (kept.size > 0) warnings.push(`${kept.size} restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage`);
 }
 
-/** The same three holds, refused by the database itself (4402, 4403). */
-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: 'buddy_booking', buddy_dispute_open: 'open_dispute', trail_payment_open: 'trail_payment' };
+/** The same four holds, refused by the database itself (4402, 4403, 4410). */
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: 'buddy_booking', buddy_dispute_open: 'open_dispute', trail_payment_open: 'trail_payment', trail_payment_needs_operator: 'trail_payment_operator' };
 const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? `${ERASURE_HELD}:${HELD_IN_DATABASE[error.message]}` : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
 
 /** Files an earlier attempt could not confirm removed. Their rows are gone, so only
  * this list still names them. They are tried again by the rule for a name that no row
  * gives: not if a record or a post of somebody else has it now. Such a name stays in
- * the list, so the receipt has to lead there. */
+ * the list, so the receipt has to lead there. So does one that was never tried,
+ * because it does not say that the file is theirs. */
 async function collectUnconfirmedFiles(sc: any, userId: string, requestId: string, steps: DeletionStepResult[], warnings: string[], targets: FileTargets): Promise<void> {
-  await pagedCollectStep(steps, warnings, { name: 'collect_unconfirmed_paths', subject: 'earlier unconfirmed', noun: 'paths' }, async readAll => {
+  await pagedCollectStep(steps, warnings, { name: 'collect_unconfirmed_paths', subject: 'earlier unconfirmed', noun: 'paths', files: targets }, async readAll => {
     const named = new Map<string, string[]>(); let found = 0;
     await readAll(() => sc.from('account_deletion_files_unconfirmed').select('bucket, path').eq('deletion_request_id', requestId).order('bucket', { ascending: true }).order('path', { ascending: true }),
       rows => { for (const { bucket, path } of rows) named.set(bucket, [...(named.get(bucket) ?? []), path]); return rows.length; });
     for (const [bucket, paths] of named) {
-      const { free, kept } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, paths.filter(path => whoseFile(path, userId) === 'theirs'), userId);
+      const own = paths.filter(path => whoseFile(path, userId) === 'theirs'), { free, kept, taken } = await otherNamesOf(sc, { owner_user_id: userId, storage_bucket: bucket }, own, userId);
       for (const path of [...free, ...kept]) { targets.push({ bucket, path }); targets.recalled.push({ bucket, path }); found += 1; }
-      const passed = paths.length - free.length - kept.length;
-      if (passed > 0) warnings.push(`${passed} file name(s) from an earlier attempt are not tried again, because somebody else names them now — those objects may remain in storage`);
+      if (own.length < paths.length) warnings.push(`${paths.length - own.length} file name(s) from an earlier attempt do not say whose file it is and stay in the list — those objects may remain in storage`);
+      if (taken.length > 0) warnings.push(`${taken.length} file name(s) from an earlier attempt are not tried again, because somebody else names them now — those objects may remain in storage`);
     }
     return found;
   });
@@ -2022,3 +2028,13 @@ async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recal
 }
 import { removeObjects } from '../../lib/media/objectRemoval.js';
 import { otherNamesOf } from '../../lib/media/purgePaths.js';
+
+/** The rows that name their files go next. After that a file is found only by a name
+ * that was kept, so nothing may be left that has none: not every list of files was read
+ * to its end, or this run has no receipt to keep a name with. The rows are still there,
+ * and another attempt reads them again. */
+function assertFilesNamed({ unread, inDoubt }: FileTargets, canKeep: boolean): void {
+  if (unread.length > 0) throw new Error(`${FILE_NAMES_UNREAD}:${[...new Set(unread)].join(',')}`);
+  if (!canKeep && inDoubt.length > 0) throw new Error(`${inDoubt.length} file(s) may be left, and there is no receipt to keep their names`);
+}
+import { FILE_NAMES_UNREAD } from './erasureHolds.js';

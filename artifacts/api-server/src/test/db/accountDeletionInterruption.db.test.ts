@@ -22,7 +22,7 @@ import pg from 'pg';
 import { DELETION_WORKER_VERSION, executeAccountDeletion, type DeletionOutcome, type reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import { ACCOUNT_FILE_COLUMNS, LASTING_REMOVALS } from '../../services/accountDeletion/accountFiles.js';
 import type { DeletionPhase, DeletionReconciliation, DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
-import { BOOKING_HOLDS, BOOKING_UNDERWAY, erasureHoldRefusal, PAYMENT_HOLDS, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
+import { BOOKING_HOLDS, BOOKING_UNDERWAY, erasureHoldRefusal, OPERATOR_HOLDS, PAYMENT_HOLDS, REFUSING_REFERENCES, UNCHECKED_RECORDS } from '../../services/accountDeletion/erasureHolds.js';
 import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
 import { closeReceipt, openReceipts, receiptMarks } from '../../services/accountDeletion/openReceipts.js';
 import { erasureUnconfirmed } from '../../services/identityVerification/erasureReply.js';
@@ -1084,7 +1084,38 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await shows(s.user, `post-media/${at('1700000000103.jpg?v=2')}`); await unguarded(record(randomUUID(), other, other, at('1700000000103.jpg')));
     const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
     assert.deepEqual([ok(outcomes), done.steps.find(step => !step.ok)], [1, { step: 'collect_renamed_paths', ok: false, error: '1 of them belong to a row of somebody else' }]);
-    assert.deepEqual([providers.objectsUnder(s.user), (await receipt(s)).worker_version], [[kept], `${DELETION_WORKER_VERSION}+storage-unconfirmed`]);
+    assert.deepEqual([providers.objectsUnder(s.user), (await receipt(s)).worker_version, await unconfirmedFiles(s)], [[kept], `${DELETION_WORKER_VERSION}+storage-unconfirmed`, [kept]]);
+  });
+  // ── No file is left without a name (owner, 2026-12-22) ──
+  /** One file that a post names by another name, and that a record of somebody else has. It stays, and only its name can lead there. */
+  async function doubtful() {
+    const s = await subject(), other = await stranger(), kept = upload(s.user); await shows(s.user, `${kept}?v=2`); await unguarded(record(randomUUID(), other, other, pathOf(kept)));
+    return { s, kept, still: async () => Number((await db.query<Row>(`SELECT count(*) AS n FROM post_media WHERE user_id='${s.user}' AND storage_path='${pathOf(kept)}?v=2'`))[0]!.n) };
+  }
+  const MARKED = `${DELETION_WORKER_VERSION}+storage-unconfirmed`, KEEPS_NAMES = 'POST account_deletion_files_unconfirmed';
+  async function assertNameKept(s: Subject, kept: string) {
+    assert.deepEqual([(await receipt(s)).status, (await receipt(s)).worker_version, await unconfirmedFiles(s), providers.objectsUnder(s.user)], ['completed', MARKED, [kept], [kept]]);
+    const row = (await openReceipts(db.client, 199))!.receipts.find(({ id }) => id === s.request)!; assert.deepEqual([row.marks, row.files.map(({ bucket, path }) => `${bucket}/${path}`)], [['storage-unconfirmed'], [kept]], 'an administrator is led to it'); assertNothingRepeated(s);
+  }
+  for (const at of ['before', 'after'] as const) it(`a file name whose storing fails ${at} the write stops the deletion while the rows still give it, and the next attempt stores it`, async () => {
+    const { s, kept, still } = await doubtful(), stopped = await failOnce(s, fails(KEEPS_NAMES, at));
+    assert.deepEqual([stopped.steps.at(-1)!.step, await still(), (await receipt(s)).worker_version, providers.requests('auth.delete', s.user).length], ['record_storage_outcome', 1, DELETION_WORKER_VERSION, 0]);
+    assert.match(erasureHoldRefusal(stopped)!, /rows that name those files were kept\. Start another reviewed attempt/); assert.ok((await h.content(s.user)).stories === 1, 'no row went');
+    assert.equal(ok(await replay(s)), 1); await assertNameKept(s, kept);
+  });
+  for (const [what, stop, rows, names] of [['before a file name is stored', { call: KEEPS_NAMES, at: 'before' }, 1, 0], ['right after a file name is stored', { call: KEEPS_NAMES, at: 'after' }, 1, 1], ['once the rows with the files go', { call: 'DELETE stories', at: 'after' }, 0, 1]] as const) it(`a worker that dies ${what} loses no name`, async () => {
+    const { s, kept, still } = await doubtful(); await interrupt(s, stop);
+    assert.deepEqual([await still(), await unconfirmedFiles(s)], [rows, names ? [kept] : []], 'a row still gives it, or the list does'); await assertHeld(s, 'claimed_partly_erased', 'terminal_dispatch_unverified');
+    await releaseForTest(s); const outcomes = await replay(s); assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(({ steps }) => steps.filter(step => !step.ok)))); assert.equal((await receipt(s)).status, 'completed');
+    assert.deepEqual([await unconfirmedFiles(s), providers.objectsUnder(s.user)], [[kept], [kept]]); assert.match(String((await receipt(s)).worker_version), /storage-unconfirmed/);
+  });
+  for (const [list, nth, reads] of [['stories', 1, 'story media'], ['highlights', 1, 'highlights'], ['posts', 1, 'post upload'], ['account_deletion_files_unconfirmed', 1, 'earlier unconfirmed']] as const) it(`a list of files that cannot be read (${list}) stops the deletion before any row that names one goes, and the next attempt takes them all`, async () => {
+    const s = await subject(), other = await stranger(); for (const column of ['stories.media_url', 'highlights.media_url', 'posts.media_urls']) await db.exec(NAMED[column]!(s.user, upload(s.user), other));
+    const file = upload(s.user); await shows(s.user, `${file}?v=2`); const { stories, posts } = await h.content(s.user);
+    const stopped = await failOnce(s, { ...fails(`GET ${list}`), nth }); assert.deepEqual(stopped.steps.at(-1), { step: 'confirm_file_names', ok: false, error: `file_names_unread:${reads}` });
+    assert.match(erasureHoldRefusal(stopped)!, /could be read: .*rows that name their files were kept/);
+    const now = await h.content(s.user); assert.deepEqual([now.stories, now.posts, now.auth, (await receipt(s)).worker_version, (await receipt(s)).status], [stories, posts, 1, DELETION_WORKER_VERSION, 'failed'], 'and no lasting mark');
+    const outcomes = await replay(s); assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(({ steps }) => steps.filter(step => !step.ok)))); assert.deepEqual([providers.objectsUnder(s.user), await unconfirmedFiles(s), (await receipt(s)).worker_version, (await receipt(s)).status], [[], [], DELETION_WORKER_VERSION, 'completed']);
   });
   it('a file in their folder written in capital letters goes as well, whoever names it', async () => {
     const s = await subject(), at = (name: string) => `post-media/${s.user.toUpperCase()}/${name}`;
@@ -1185,7 +1216,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const s = await subject(), other = await stranger(), restored = await restoredRecord(other, pathOf(upload(other))), asset = restored.split('/')[2]!; await shows(s.user, restored);
     const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
     assert.deepEqual([ok(outcomes), done.warnings.filter(text => /restored/.test(text))], [1, ['1 restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage']]);
-    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
+    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`); assert.deepEqual(await unconfirmedFiles(s), [restored]);
     assert.deepEqual([providers.objectsUnder(asset), (await db.query<Row>(`SELECT owner_user_id FROM media_assets WHERE id='${asset}'`))[0]?.owner_user_id], [[restored], other]);
   });
   it('a post that names the file of somebody else loses its own files only', async () => {
@@ -1205,12 +1236,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const s = await subject(); await db.exec(NAMED['reviews.photos']!(s.user, `post-media/${s.user}%2F1700000000000.jpg`, ''));
     const outcomes = await replay(s), done = outcomes.find(outcome => outcome.ok)!;
     assert.deepEqual([ok(outcomes), done.steps.find(step => !step.ok)], [1, { step: 'collect_unclear_paths', ok: false, error: '1 stored file name(s) lead to no object' }]);
-    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
+    assert.equal((await receipt(s)).worker_version, `${DELETION_WORKER_VERSION}+storage-unconfirmed`); assert.deepEqual(await unconfirmedFiles(s), [`post-media/${s.user}%2F1700000000000.jpg`]);
   });
   it('a post that names a file by an escaped step out of their folder marks the receipt, and takes nothing there', async () => {
     const s = await subject(), other = await stranger(), theirs = upload(other); await shows(s.user, upload(s.user), { thumbnail_storage_path: `${s.user}/%2E%2e/${pathOf(theirs)}` });
     assert.equal(ok(await replay(s)), 1);
     assert.deepEqual([providers.objectsUnder(s.user), providers.objectsUnder(other).length, (await receipt(s)).worker_version], [[], 3, `${DELETION_WORKER_VERSION}+storage-unconfirmed`]);
+    assert.deepEqual(await unconfirmedFiles(s), [`post-media/${s.user}/%2E%2e/${pathOf(theirs)}`]);
   });
   it('more named files than one page holds all go', async () => {
     const s = await subject(), count = 1_203, files = Array.from({ length: count }, (_, i) => `post-media/memories/${s.user}/${i}.jpg`);
@@ -1521,14 +1553,17 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
 
   // ── A payment, a dispute or a no-show that comes between the question and the write ──
-  type Fare = { claimed?: boolean; seen?: string; credit?: 'open' | 'posted' | 'no effect'; disputes?: string[] };
-  async function fare(user: string, { claimed = true, seen, credit, disputes = [] }: Fare): Promise<string> {
+  /** `back`: what the latest report says went back. `shared`: somebody else owes a share of the same fare and never paid it. */
+  type Fare = { claimed?: boolean; seen?: string; credit?: 'open' | 'posted' | 'no effect'; disputes?: string[]; back?: number; shared?: boolean };
+  async function fare(user: string, { claimed = true, seen, credit, disputes = [], back = 0, shared = false }: Fare): Promise<string> {
     const id = randomUUID(), later = (index: number) => `now()+interval '${index} minutes'`;
-    await unguarded(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at) VALUES('${id}','${randomUUID()}','${randomUUID()}','${randomUUID()}','${randomUUID()}',0,'${user}','x','x','${id}','{}',0,${claimed ? 'now()' : 'NULL'});
-      ${seen ? `INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now(),0,${seen === 'captured' ? 100 : 0},1,0,'${seen === 'captured' ? 'succeeded' : seen}');` : ''}
+    await unguarded(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at) VALUES('${id}','${randomUUID()}','${randomUUID()}','${randomUUID()}','${randomUUID()}',0,'${user}','x','${id}','${id}','{}',0,${claimed ? 'now()' : 'NULL'});
+      ${seen ? `INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now(),${back},${seen === 'captured' ? 100 : 0},1,0,'${seen === 'captured' ? 'succeeded' : seen}');` : ''}
       ${credit ? `INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation,no_effect_event) VALUES('${id}','${id}',50,'${id}','re_${id}',${credit === 'no effect' ? "'evt'" : 'NULL'});` : ''}
       ${credit === 'posted' ? `INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}');` : ''}
       ${disputes.map((state, index) => `INSERT INTO trail_fare_disputes(instruction,processor,dispute,provider_time,state_rank,state,amount_minor,currency) VALUES('${id}','stripe','dp_${id}',${later(index)},${index},'${state}',100,'EUR');`).join('\n')} SELECT 1`);
+    if (shared) await unguarded(`UPDATE trail_fare_instructions SET capture_claimed_at=now(),material='{"amount_minor":100,"currency":"EUR"}' WHERE id='${id}';
+      INSERT INTO trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT issuer,booking,'[]',quote_id,line_index,trip_id,jsonb_build_object('shares',jsonb_build_object('${user}',100,'${randomUUID()}',100)) FROM trail_fare_instructions WHERE id='${id}'`);
     return id;
   }
   const paymentOpen = async (user: string) => (await db.client.rpc('account_trail_payment_open', { p_user: user })).data;
@@ -1541,6 +1576,57 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       const user = await stranger(); assert.equal(await paymentOpen(user), false); await fare(user, shape); assert.equal(await paymentOpen(user), open, told);
     }
   });
+  const needsOperator = async (user: string) => (await db.client.rpc('account_trail_payment_needs_operator', { p_user: user })).data;
+  const onOperatorsList = async (id: string) => (await db.query<Row>(`SELECT x FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${id}'`)).length === 1;
+  /** The money went back, as the processor reports it: a later report, with the whole amount. */
+  const wentBack = (id: string, minor = 100) => unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now()+interval '1 hour',${minor},100,1,0,'succeeded')`);
+  it('a taken Trail payment needs an operator while the other share cannot follow, or while a granted refund did not arrive', async () => {
+    const other = await stranger(); await fare(other, { seen: 'captured', shared: true });
+    for (const [told, shape, needs] of [['a permission that was never sent', { claimed: false }, false], ['sent, with no word back', {}, false], ['authorised only', { seen: 'requires_capture' }, false], ['captured', { seen: 'captured' }, false], ['cancelled', { seen: 'canceled' }, false],
+      ['captured, and nobody else can pay their share', { seen: 'captured', shared: true }, true], ['the same, with part of it back', { seen: 'captured', shared: true, credit: 'posted', back: 50 }, true], ['the same, with all of it back', { seen: 'captured', shared: true, back: 100 }, false],
+      ['the same, lost in a dispute', { seen: 'captured', shared: true, disputes: ['under_review', 'lost'] }, false], ['not captured, and nobody else can pay their share', { seen: 'canceled', shared: true }, false],
+      ['a refund under way', { seen: 'captured', credit: 'open' }, false], ['refunded in part, as granted', { seen: 'captured', credit: 'posted', back: 50 }, false], ['a refund that the processor refused', { seen: 'captured', credit: 'no effect' }, true],
+      ['a refund that failed after it was reported', { seen: 'captured', credit: 'posted' }, true], ['a refund that was refused, and all of it back in the end', { seen: 'captured', credit: 'no effect', back: 100 }, false], ['a refund that was refused, and as much back in another way', { seen: 'captured', credit: 'no effect', back: 50 }, false]] as Array<[string, Fare, boolean]>) {
+      const user = await stranger(); assert.equal(await needsOperator(user), false); const id = await fare(user, shape); assert.equal(await needsOperator(user), needs, told);
+      // Whatever the operators see for this person stops the deletion, by the one question or the other.
+      if (await onOperatorsList(id)) assert.ok(needs || await paymentOpen(user), `${told}: on the operators' list, and holds nothing`);
+      if (needs) { await wentBack(id); assert.equal(await needsOperator(user), false, `${told}: it ends once the money went back`); }
+    }
+  });
+  it('a taken Trail payment that a newer fare of the same person waits for needs an operator', async () => {
+    const user = await stranger(), taken = await fare(user, { seen: 'captured' }), waits = await fare(user, { claimed: false }), asked = await auth.connect();
+    try {
+      // Whether the newer one can still be paid depends on a whole trip. Only here, and only until the end of this transaction, it can.
+      await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; UPDATE trail_fare_instructions SET activity='{"is":"synthetic","departs":null}' WHERE id IN ('${taken}','${waits}');
+        CREATE OR REPLACE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT false $$`);
+      const answer = async () => (await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, trail_fare_blocks_new('${taken}') AS blocks`)).rows[0];
+      assert.deepEqual(await answer(), { needs: true, blocks: true });
+      await asked.query(`UPDATE trail_fare_instructions SET withdrawn_at=now() WHERE id='${waits}'`); assert.deepEqual(await answer(), { needs: false, blocks: false });
+    } finally { await asked.query('ROLLBACK'); asked.release(); }
+  });
+  it('a taken Trail payment that needs an operator stops the deletion before anything is erased, and lets it go once it is settled', async () => {
+    const s = await subject(), id = await fare(s.user, { seen: 'captured', shared: true }), before = await snapshot(s), found = await report(s);
+    assert.deepEqual([found.nextAction, found.reasons.includes('held_trail_payment_operator'), found.reasons.includes('held_trail_payment'), found.decisionNeeded], ['resolve_hold_then_review', true, false, OPERATOR_HOLDS]);
+    for (const outcome of await replay(s)) { assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }]); assert.match(erasureHoldRefusal(outcome)!, /settled by an operator.*This attempt erased nothing/); }
+    assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true]);
+    await wentBack(id); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+  });
+  it('a question about the payment without an answer stops the deletion wherever it is asked, and the next attempt asks again', async () => {
+    const asks = 'rpc/account_trail_payment_needs_operator', s = await subject(), before = await snapshot(s), worker = await take();
+    for (const at of ['before', 'after'] as const) assert.deepEqual((await execute(worker, s, fails(asks, at)).result)!.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_hold_unreadable' }], at);
+    assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); give(worker);
+    // Asked again right after the claim, and before the identity goes.
+    const claimed = await failOnce(s, { ...fails(asks), nth: 2 }); assert.deepEqual([claimed.steps.at(-1), (await snapshot(s)).content, (await snapshot(s)).objects], [{ step: 'check_erasure_holds', ok: false, error: 'erasure_hold_unreadable' }, before.content, before.objects]);
+    const last = await failOnce(s, { ...fails(asks, 'after'), nth: 3 }); assert.deepEqual([last.steps.find(step => !step.ok), providers.requests('auth.delete', s.user).length], [{ step: 'prepare_auth_deletion', ok: false, error: 'erasure_hold_unreadable' }, 0]);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+  });
+  it('a worker that dies while a taken payment comes to need an operator leaves a request that waits for it', async () => {
+    const s = await subject(); await interrupt(s, { call: 'rpc/claim_account_permanent_deletion', at: 'after' }); await assertHeld(s, 'claimed_nothing_erased', 'terminal_dispatch_unverified');
+    const id = await fare(s.user, { seen: 'captured', shared: true }), before = await snapshot(s); await releaseForTest(s);
+    for (const outcome of await replay(s)) assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }]);
+    const now = await snapshot(s); assert.deepEqual([now.content, now.objects, now.sends], [before.content, before.objects, 0]);
+    await wentBack(id); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+  });
   it('an open Trail payment stops the deletion before anything is erased, and lets it go once it has ended', async () => {
     const s = await subject(), id = await fare(s.user, { seen: 'requires_capture' }), before = await snapshot(s), found = await report(s);
     assert.deepEqual([found.nextAction, found.reasons.includes('held_trail_payment'), found.decisionNeeded], ['resolve_hold_then_review', true, PAYMENT_HOLDS]);
@@ -1550,6 +1636,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   const LATE: Record<string, { hold: string; make: (s: Subject, id: string) => Promise<unknown>; end: (s: Subject, id: string) => Promise<unknown> }> = {
     'a Trail payment': { hold: 'trail_payment', make: s => fare(s.user, {}), end: s => unguarded(`DELETE FROM trail_fare_instructions WHERE payer='${s.user}'`) },
+    'a taken payment that needs an operator': { hold: 'trail_payment_operator', make: s => fare(s.user, { seen: 'captured', shared: true }), end: s => unguarded(`DELETE FROM trail_fare_instructions WHERE payer='${s.user}'`) },
     'a dispute on a booking': { hold: 'open_dispute', make: (s, id) => db.exec(`INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,status) VALUES('${id}','${s.user}',(enum_range(null::rent_buddy_dispute_reason))[1],'open')`),
       end: (_, id) => unguarded(`DELETE FROM rent_buddy_disputes WHERE booking_id='${id}'`) },
     'a reported no-show': { hold: 'open_dispute', make: (_, id) => move(id, 'no_show_pending'), end: (_, id) => move(id, 'completed') },
@@ -1582,7 +1669,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const rights = (await db.query<Row>(`SELECT t||' '||r||' '||string_agg(p,' ' ORDER BY p) AS key FROM unnest(ARRAY['identity_redaction_requests','account_deletion_files_unconfirmed','account_deletion_receipt_checks']) t, unnest(ARRAY['anon','authenticated','service_role']) r, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
       WHERE has_table_privilege(r,t,p) GROUP BY t,r ORDER BY 1`)).map(row => row.key);
     assert.deepEqual(rights, ['account_deletion_files_unconfirmed service_role DELETE INSERT SELECT', 'account_deletion_receipt_checks service_role SELECT', 'identity_redaction_requests service_role INSERT SELECT']);
-    assert.deepEqual(await db.query<Row>(`SELECT r, p.proname FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('account_trail_payment_open','forget_settled_identity_requests','open_account_deletion_receipts','close_account_deletion_receipt','account_deletion_checks_ready','refuse_deletion_while_held','erase_memory_for_user') AND has_function_privilege(r,p.oid,'EXECUTE')`), []);
+    assert.deepEqual(await db.query<Row>(`SELECT r, p.proname FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('account_trail_payment_open','account_trail_payment_needs_operator','forget_settled_identity_requests','open_account_deletion_receipts','close_account_deletion_receipt','account_deletion_checks_ready','refuse_deletion_while_held','erase_memory_for_user') AND has_function_privilege(r,p.oid,'EXECUTE')`), []);
   });
   it('the columns that need a ruling are those of the live schema, and what is called gone is gone', async () => {
     const read = personColumnsOf(BASELINE_PATH).columns, tables = new Set((await db.query<Row>(`SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`)).map(row => row.relname as string));

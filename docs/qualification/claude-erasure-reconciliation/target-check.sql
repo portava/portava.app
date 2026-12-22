@@ -4,7 +4,7 @@
 -- counts and object names: no person, request, token, path or vendor reference.
 -- Run it as the database owner. Any other role needs BYPASSRLS, USAGE on schema
 -- auth, EXECUTE on both account_deletion_terminal_ready functions, on
--- account_deletion_rules_ready, account_deletion_checks_ready and media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
+-- account_deletion_rules_ready, account_deletion_checks_ready, account_trail_payment_needs_operator and media_permanent_purge_paths, and SELECT on user_deletion_requests, collections,
 -- any migration ledger, trip_reservations, rent_buddy_profiles, media_assets,
 -- media_asset_lifecycle_events, post_media, identity_copies_unconfirmed, account_deletion_receipt_checks and the tables under
 -- `open_deletions_with_unread_records`.
@@ -40,14 +40,19 @@ WITH retired AS (
     WHERE CASE WHEN to_regclass(ledger.name) IS NULL THEN false
       ELSE (xpath('/row/n/text()',query_to_xml(ledger.probe,false,true,'')))[1]::text::bigint>0 END
 ), protocol AS (
-  -- The worker's own gate (4043 and later, and the rules of 4402 and 4403). A missing
+  -- The worker's own gate (4043 and later, and the rules of 4402, 4403 and 4410). A missing
   -- function must not fail the query, and no answer is a refusal, as it is to the worker.
   SELECT COALESCE(CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END,false)
     AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_rules_ready()') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_rules_ready() AS ok',false,true,'')))[1]::text='true' END,false)
     AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_checks_ready()') IS NULL THEN false
-      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_checks_ready() AS ok',false,true,'')))[1]::text='true' END,false) AS ready,
+      ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_checks_ready() AS ok',false,true,'')))[1]::text='true' END,false)
+    -- 4410: the question itself, asked for nobody, and the guard in the database that asks it as well.
+    AND COALESCE(CASE WHEN to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL THEN false
+      ELSE has_function_privilege('service_role',to_regprocedure('public.account_trail_payment_needs_operator(uuid)'),'EXECUTE')
+        AND (xpath('/row/ok/text()',query_to_xml('SELECT public.account_trail_payment_needs_operator(''00000000-0000-0000-0000-000000000000'') AS ok',false,true,'')))[1]::text='false' END,false)
+    AND EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refuse_deletion_while_held()') AND strpos(prosrc,'account_trail_payment_needs_operator')>0) AS ready,
     EXISTS(SELECT 1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.profiles') AND confrelid=to_regclass('auth.users')
       AND confdeltype='c' AND convalidated) AS profile_follows,
     -- A trip stays without its owner (2139). Where this key still cascades, the trip
