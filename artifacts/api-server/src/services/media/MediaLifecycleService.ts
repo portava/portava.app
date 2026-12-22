@@ -87,9 +87,10 @@ async function retainedObjectIdentity(sc: SupabaseClient, bucket: string, path: 
   allowAbsent = false,
 ): Promise<RetentionObjectIdentity | null> {
   const { data, error } = await sc.storage.from(bucket).info(keyInAddress(path));
-  // Only the provider's object-missing code proves absence. Bucket failures,
-  // authorization errors, proxy 404s and outages are not safe write preconditions.
-  if (allowAbsent && !data && provesObjectMissing(error)) return null;
+  // Only the provider's own words for a missing object prove absence, and only to a
+  // client that sees private objects. Bucket failures, authorization errors, proxy
+  // 404s and outages are not safe write preconditions.
+  if (allowAbsent && !data && await provesObjectMissing(sc, bucket, error)) return null;
   if (error || !data || !validAssetId(data.id) || data.bucketId !== bucket || data.name !== path
     || typeof data.version !== "string" || !data.version.trim() || data.version.length > 200
     || typeof data.size !== "number" || !Number.isSafeInteger(data.size) || data.size < 0 || size !== undefined && data.size !== size) throw new Error("Retained object identity unavailable");

@@ -5,7 +5,7 @@ import { closeDeletionReceipt, listDeletionReceipts, markText, type DeletionRece
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx';
 
-type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[] };
+type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[]; more: boolean };
 
 /** `version` changes when the queue is read again or an action finished. */
 export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequest; version: number }) {
@@ -15,13 +15,15 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const mine = ++round.current, isCurrent = () => round.current === mine && owner.isCurrent();
     setData({ state: 'loading' });
     setFailed(null);
+    setUnconfirmed(null);
     const result = await listDeletionReceipts({ owner, isCurrent });
-    if (isCurrent()) setData(result.ok ? { state: 'ready', rows: result.data } : { state: 'error', message: result.error });
+    if (isCurrent()) setData(result.ok ? { state: 'ready', ...result.data } : { state: 'error', message: result.error });
   }, [owner]);
   useEffect(() => { void load(); return () => { round.current++; }; }, [load, version]);
 
@@ -32,11 +34,17 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
     closing.current = true;
     setBusy(true);
     setFailed(null);
+    setUnconfirmed(null);
     try {
       const result = await closeDeletionReceipt(receipt, reason, { owner, isCurrent });
       if (!isCurrent()) return;
-      if (result.ok) setData(old => old.state === 'ready' ? { state: 'ready', rows: old.rows.filter(row => row.id !== receipt.id) } : old);
-      else setFailed({ id: receipt.id, message: result.error });
+      if (result.ok) setData(old => old.state === 'ready' ? { ...old, rows: old.rows.filter(row => row.id !== receipt.id) } : old);
+      else if (result.uncertain) {
+        // It may be closed: read the list again before anybody says that it is not.
+        const reading = round.current + 1;
+        await load();
+        if (round.current === reading && owner.isCurrent()) setUnconfirmed(`Deletion receipt ${receipt.id}: ${result.error}`);
+      } else setFailed({ id: receipt.id, message: result.error });
     } finally {
       closing.current = false;
       setBusy(false);
@@ -44,10 +52,12 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
   }
 
   if (data.state === 'loading') return null;
-  if (data.state === 'error') return <AdminError message={`Couldn't load the finished deletions to check: ${data.message}`} onRetry={() => void load()} testID="receipts-error" />;
-  if (data.rows.length === 0) return null;
+  const notice = unconfirmed && <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {unconfirmed}</Text>;
+  if (data.state === 'error') return <>{notice}<AdminError message={`Couldn't load the finished deletions to check: ${data.message}`} onRetry={() => void load()} testID="receipts-error" /></>;
+  if (data.rows.length === 0 && !data.more) return notice;
   return (
     <View testID="deletion-receipts">
+      {notice}
       <Text style={a.notice} accessibilityRole="header">Finished, still to check</Text>
       <Text style={a.meta}>These accounts are deleted. Something was not confirmed, so somebody has to look. Closing one removes nothing.</Text>
       {data.rows.map(row => (
@@ -63,6 +73,7 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
           {failed?.id === row.id && <Text style={a.formError} accessibilityRole="alert">Not closed: {failed.message}</Text>}
         </View>
       ))}
+      {data.more && <Text style={a.meta}>More finished deletions are waiting. Close some of these, then refresh to see them.</Text>}
     </View>
   );
 }

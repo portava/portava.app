@@ -28,6 +28,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import adminRouter from "../routes/admin.js";
+import { DELETION_WORKER_VERSION } from "../services/accountDeletion/AccountDeletionService.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -483,7 +484,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.equal(status, 200);
     assert.equal(body.ok, true);
-    assert.ok(body.executedAt, "should return executedAt timestamp"); assert.ok("marks" in body, "what the finished receipt could not vouch for, or null");
+    assert.ok(body.executedAt, "should return executedAt timestamp"); assert.deepEqual(body.marks, [], "nothing was left open");
     const profileUpdate = updates.find((u) => u.table === "profiles");
     assert.ok(profileUpdate, "should update profiles");
     assert.equal(profileUpdate.data.account_status, "deleted");
@@ -504,6 +505,18 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
       assert.match(body.message, /could not be confirmed\. It had already claimed the request, so the account can no longer be recovered\. Refresh/);
       assert.ok(body.warnings.length > 0 && !body.warnings.some((text: string) => text.includes("pending")), JSON.stringify(body.warnings));
       if (failRpc === "erase_memory_for_user") assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
+    }
+  });
+  it("tells the app what the finished receipt could not vouch for, after a deletion and after a check", async () => {
+    const stamped = (caveats: string) => ({ id: DELETION_REQ_ID, deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), status: "failed", retry_count: 1, worker_version: `${DELETION_WORKER_VERSION}${caveats}` });
+    const review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
+    for (const [caveats, marks] of [["", []], ["+storage-unconfirmed", ["storage-unconfirmed"]], ["+earlier-counts-unknown.storage-unconfirmed", ["earlier-counts-unknown", "storage-unconfirmed"]]] as const) {
+      setClient([], [], { deletionRequests: [stamped(caveats)] });
+      const run = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
+      assert.deepEqual([run.status, run.body.ok, run.body.marks], [200, true, marks], JSON.stringify(run.body).slice(0, 400));
+      setClient([], [], { deletionRequests: [{ ...stamped(caveats), status: "executing", execution_token: "synthetic", execution_subject_id: TARGET_USER_ID }] });
+      const check = await req("POST", `/admin/deletion-requests/${DELETION_REQ_ID}/reconcile`, review);
+      assert.deepEqual([check.status, check.body.completed, check.body.marks], [200, true, marks], JSON.stringify(check.body));
     }
   });
   it("does not say that recovery is closed when nothing claimed the request", async () => {

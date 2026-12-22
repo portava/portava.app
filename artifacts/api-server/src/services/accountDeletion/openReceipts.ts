@@ -21,13 +21,29 @@ const marksOf = (stamp: unknown): string[] => {
 };
 
 export interface OpenReceipt { id: string; generation: string; completedAt: string; marks: string[]; fileCount: number; files: Array<{ bucket: string; path: string }> }
-/** The oldest first. The first hundred file names of each. */
-export async function openReceipts(sc: any, limit: number): Promise<OpenReceipt[] | null> {
+const NAMES = 500;
+/** The database puts the first hundred names beside a receipt. Closing deletes them
+ * all, so the rest is read here: nobody closes over a name that was not shown. */
+async function everyName(sc: any, row: any): Promise<OpenReceipt['files']> {
+  const files: OpenReceipt['files'] = row.files.map(({ bucket, path }: any) => ({ bucket, path }));
+  while (files.length < row.file_count) {
+    const { data, error } = await sc.from('account_deletion_files_unconfirmed').select('bucket, path').eq('deletion_request_id', row.deletion_request_id)
+      .order('bucket', { ascending: true }).order('path', { ascending: true }).range(files.length, files.length + NAMES - 1);
+    if (error || !Array.isArray(data) || data.length === 0) throw new Error('names of files in doubt');
+    for (const { bucket, path } of data) files.push({ bucket, path });
+  }
+  return files;
+}
+
+/** The oldest first, at most `limit` (199). `more`: others are waiting behind them. */
+export async function openReceipts(sc: any, limit: number): Promise<{ receipts: OpenReceipt[]; more: boolean } | null> {
   try {
-    const { data, error } = await sc.rpc('open_account_deletion_receipts', { p_limit: limit });
+    const { data, error } = await sc.rpc('open_account_deletion_receipts', { p_limit: limit + 1 });
     if (error || !Array.isArray(data)) return null;
-    return data.map((row: any) => ({ id: row.deletion_request_id, generation: row.generation, completedAt: row.completed_at,
-      marks: marksOf(row.worker_version), fileCount: row.file_count, files: row.files.map(({ bucket, path }: any) => ({ bucket, path })) }));
+    const receipts: OpenReceipt[] = [];
+    for (const row of data.slice(0, limit)) receipts.push({ id: row.deletion_request_id, generation: row.generation, completedAt: row.completed_at,
+      marks: marksOf(row.worker_version), fileCount: row.file_count, files: await everyName(sc, row) });
+    return { receipts, more: data.length > limit };
   } catch { return null; }
 }
 
@@ -36,11 +52,20 @@ const CLOSE_REFUSALS: Readonly<Record<string, string>> = {
   deletion_changed: 'That request has changed. Refresh the list.',
   deletion_not_finished: 'That deletion is not finished, so there is nothing to close.',
 };
-export async function closeReceipt(sc: any, requestId: string, by: { actorId: string; generation: string; reason: string }): Promise<{ kind: 'closed'; alreadyClosed: boolean } | { kind: 'refused'; message: string } | { kind: 'unavailable' }> {
+const UNSEEN = 'More file names are kept than were shown. Refresh the list, and look at all of them first.';
+/** `files`: how many names the administrator was shown. A finished deletion gets no new
+ * ones, so a larger number in the database means that some were never on the screen.
+ * `unavailable`: nothing was asked for. `unconfirmed`: it may be closed. */
+export async function closeReceipt(sc: any, requestId: string, by: { actorId: string; generation: string; reason: string; files: number }): Promise<{ kind: 'closed'; alreadyClosed: boolean } | { kind: 'refused'; message: string } | { kind: 'unavailable' } | { kind: 'unconfirmed' }> {
+  let sent = false;
   try {
+    const kept = await sc.from('account_deletion_files_unconfirmed').select('path', { count: 'exact', head: true }).eq('deletion_request_id', requestId);
+    if (kept.error || typeof kept.count !== 'number') return { kind: 'unavailable' };
+    if (kept.count > by.files) return { kind: 'refused', message: UNSEEN };
+    sent = true;
     const { data, error } = await sc.rpc('close_account_deletion_receipt', { p_actor: by.actorId, p_request: requestId, p_generation: by.generation, p_reason: by.reason });
     if (!error && data?.ok === true && typeof data.alreadyClosed === 'boolean') return { kind: 'closed', alreadyClosed: data.alreadyClosed };
     if (!error && data?.ok === false && Object.hasOwn(CLOSE_REFUSALS, data.error)) return { kind: 'refused', message: CLOSE_REFUSALS[data.error]! };
-    return { kind: 'unavailable' };
-  } catch { return { kind: 'unavailable' }; } // the reply is missing
+    return { kind: 'unconfirmed' };
+  } catch { return { kind: sent ? 'unconfirmed' : 'unavailable' }; }
 }
