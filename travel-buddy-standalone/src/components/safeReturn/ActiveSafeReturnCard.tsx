@@ -412,6 +412,11 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
   onShareLocation: () => void;
   onMessageCircle: () => void;
 }) {
+  const audiences = [
+    session.trustedCircleEnabled && 'trusted contacts',
+    session.notifyHostEnabled && 'trip host',
+    session.notifyTripCrewEnabled && 'trip crew',
+  ].filter(Boolean);
   return (
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modalRoot}>
@@ -429,7 +434,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           <View style={styles.infoRow}>
             <MapPin size={14} color={color.mute} />
             <Text style={styles.infoText}>
-              {session.trustedCircleEnabled ? 'Trusted contacts will be alerted if you miss check-in' : 'Only you will be notified'}
+              {audiences.length ? `Missed check-in alerts enabled for ${audiences.join(', ')}.` : 'Missed check-in alerts are set for you only.'}
             </Text>
           </View>
           {session.liveShareEnabled && (

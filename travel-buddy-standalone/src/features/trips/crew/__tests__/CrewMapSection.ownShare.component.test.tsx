@@ -39,6 +39,7 @@ jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({ ...jest.requ
 jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: async () => 'synthetic' }));
 
 const prior = global.fetch;
+let clockAhead = false;
 let active = false;
 let stopAllowed = false;
 let unreadable = false;
@@ -49,7 +50,7 @@ const held = new Map<string, Promise<void>>();
 function hold(route: string) { let release!: () => void; held.set(route, new Promise<void>(done => { release = done; })); return release; }
 const calls: string[] = [];
 beforeEach(() => {
-  active = stopAllowed = unreadable = false; ghost = true; startReply = null; held.clear();
+  clockAhead = active = stopAllowed = unreadable = false; ghost = true; startReply = null; held.clear();
   calls.length = 0;
   global.fetch = jest.fn(async (path: any, options?: any) => {
     const route = options.method + ' ' + String(path).split('/crew/')[1];
@@ -59,7 +60,7 @@ beforeEach(() => {
       members: [{ userId: 'a', areaLabel: 'Cebu City', liveShareActive: true, expiresAt, exactCoords: { lat: 10.3, lng: 123.9 } }],
       totalCount: 1, featureEnabled: true,
     }) };
-    const session = { userId: 'alice', sessionId: 'share', expiresAt, allowedMemberIds: ['a'] };
+    const session = { userId: 'alice', sessionId: 'share', expiresAt: clockAhead ? new Date(Date.now() - 60_000).toISOString() : expiresAt, allowedMemberIds: ['a'] };
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
     if (route === 'undefined location-preferences' && !unreadable) {
@@ -160,4 +161,13 @@ it('a settings read that began before a confirmed change cannot undo it', async 
   await waitFor(() => expect(screen.getByLabelText('Ghost Mode').props.value).toBe(false));
   await act(async () => { deliver(); });
   expect(screen.getByLabelText('Ghost Mode').props.value).toBe(false);
+});
+
+it('can stop a server-active share even when the device clock is past its end', async () => {
+  clockAhead = active = stopAllowed = true;
+  await render(<CrewMapSection tripId="trip" />);
+  await screen.findByText(/Audience/);
+  await fireEvent.press(screen.getByText('Stop sharing'));
+  expect(calls.filter(route => route === 'POST live-share/stop')).toHaveLength(1);
+  expect(screen.queryByText('Stop sharing')).toBeNull();
 });

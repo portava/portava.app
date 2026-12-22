@@ -350,3 +350,14 @@ test.each([false, true])('messaging dismisses Safe Return without stopping shari
   await waitFor(() => expect(mockMessagePush).toHaveBeenCalledWith('/(tabs)/messages'));
   expect(writeIds).toEqual([]);
 });
+
+test.each([
+  [false, false, false, 'Missed check-in alerts are set for you only.'],
+  [false, true, false, 'Missed check-in alerts enabled for trip host.'],
+  [false, false, true, 'Missed check-in alerts enabled for trip crew.'],
+  [true, true, true, 'Missed check-in alerts enabled for trusted contacts, trip host, trip crew.'],
+] as const)('shows configured missed check-in recipients (%s, %s, %s)', async (trustedCircleEnabled, notifyHostEnabled, notifyTripCrewEnabled, message) => {
+  const view = await render(<ActiveSafeReturnCard compact session={{...session(), tripId:'trip', trustedCircleEnabled, notifyHostEnabled, notifyTripCrewEnabled}} />);
+  await press(/Open Safe Return/);
+  expect(await view.findByText(message)).toBeTruthy();
+});

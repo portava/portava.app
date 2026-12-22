@@ -31,7 +31,7 @@ export function useCrewSharing(tripId: string) {
     const sessions = getActiveLiveShares(tripId).then(result => {
       if (!valid() || stopPending.current) return;
       if (!result.ok || !Array.isArray(result.data?.liveShares)) return setOwn(null);
-      setOwn(result.data.liveShares.filter(s => s.userId === owner.ownerId && Date.parse(s.expiresAt) > Date.now()));
+      setOwn(result.data.liveShares.filter(s => s.userId === owner.ownerId));
     });
     void Promise.allSettled([settings, sessions]).then(() => { if (valid()) setLoading(false); });
   }, [tripId]);
@@ -52,10 +52,10 @@ export function useCrewSharing(tripId: string) {
   useEffect(() => {
     if (!own?.length) return;
     const remaining = Math.min(...own.map(s => Date.parse(s.expiresAt))) - Date.now();
-    const timer = setTimeout(() => {
-      setOwn(rows => rows?.filter(s => Date.parse(s.expiresAt) > Date.now()) ?? null);
-      reload();
-    }, Math.max(0, Math.min(remaining, 2_147_483_647)));
+    // The server decides when sharing ends. A fast device clock must neither
+    // hide Stop nor trigger an immediate loop of reads for a still-active share.
+    const timer = setTimeout(reload, Number.isFinite(remaining)
+      ? Math.max(15_000, Math.min(remaining, 2_147_483_647)) : 60_000);
     return () => clearTimeout(timer);
   }, [own, reload]);
 
