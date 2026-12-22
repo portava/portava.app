@@ -411,6 +411,158 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     }
   });
 
+  const lastAttempt = async (b: Buddy) => (await w.all<Json>(`SELECT id, state, intent_ref AS intent, capture_cleared_at IS NOT NULL AS cleared, provider_cancel_owed AS owed FROM ${PAYMENTS} WHERE booking_id=$1 ORDER BY attempt_no DESC LIMIT 1`, [b.booking]))[0]!;
+  /** Until some statement of this database waits for a lock that this connection holds. */
+  const waitsForLock = async () => {
+    for (let n = 0; n < 400; n++) {
+      if (await w.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.fail("nothing waited");
+  };
+  /** Fixture only: the booking as the quote path leaves it. The rules for the terms check them again on the next write. */
+  const quoted = async (b: Buddy, tip: number) => {
+    await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
+    await w.db.query(`UPDATE public.rent_buddy_bookings SET rab_quote_version=1,rab_accepted_version=1,rab_settlement_terms=jsonb_build_object('currency','USD','buddyId',buddy_id,'serviceMinor',4000,'tipMinor',$2::int,'milestones','[]'::jsonb) WHERE id=$1`, [b.booking, tip]);
+    await w.db.query(`INSERT INTO public.rab_accepted_segment_terms(booking_id,buddy_id,quote_version,basis,seconds,quoted_minor,currency,accepted_at,settlement_terms)
+      SELECT id,buddy_id,1,'timed',7200,4000,'USD',now(),rab_settlement_terms FROM public.rent_buddy_bookings WHERE id=$1`, [b.booking]);
+    await w.db.query("COMMIT");
+    assert.equal(await c.raised("UPDATE public.rent_buddy_bookings SET rab_settlement_terms=rab_settlement_terms WHERE id=$1", [b.booking]), "accepted");
+  };
+  /** A copy of the booking's first attempt, stored past the checkout with something else in it. */
+  const stores = (b: Buddy, over: Json) => c.asService(`INSERT INTO ${PAYMENTS} SELECT (jsonb_populate_record(NULL::${PAYMENTS}, to_jsonb(p)||jsonb_build_object('id',gen_random_uuid(),'attempt_no',9,'idempotency_key',gen_random_uuid(),'intent_ref',NULL,'state','creating','intent_state',NULL,'provider_cancel_owed',false)||$2::jsonb)).* FROM ${PAYMENTS} p WHERE booking_id=$1 ORDER BY attempt_no LIMIT 1`, [b.booking, JSON.stringify(over)]);
+
+  it("P9e a booking made through a quote: before the first payment the price goes down, or up, and that price is what is paid", async () => {
+    for (const [name, price] of [["p9ed", 3000], ["p9eu", 5000]] as const) {
+      const b = await c.booked(worker, name, false), total = price + 200 + (withTax(price) - price);
+      await quoted(b, 200);
+      const before = await worker.call("buddy", "checkout", [{ ...b.as, expectedTotalMinor: 4600 }]);
+      assert.equal(before.httpStatus, 201, JSON.stringify(before.body));
+      await c.accepted(b, price);
+      const shown = await worker.call("buddy", "quote", [{ ...b.as }]);
+      assert.equal(shown.body.quote.total.amountMinor, total, JSON.stringify(shown.body));
+      assert.equal((await b.checkout(worker, 4600)).body.error, "quote_changed");
+      assert.equal(await stores(b, {}), "price_revision_superseded", "the old price, past the checkout");
+      const agreed = { service_minor: price, amount_minor: total, tax_minor: total - price - 200 };
+      assert.equal(await stores(b, { ...agreed, tip_minor: 100, amount_minor: total - 100 }), "fresh_payer_approval_required", "another tip than the accepted one");
+      assert.equal(await stores(b, { ...agreed, amount_minor: total + 50, payer_fee_minor: 50 }), "appointment_payment_review_required", "a fee that nobody agreed to");
+      const paid = await b.checkout(worker, total);
+      assert.equal(paid.httpStatus, 201, JSON.stringify(paid.body));
+      assert.equal((await b.confirm(worker)).httpStatus, 200);
+      await w.deliver(worker);
+      assert.deepEqual(await c.classes(b), [{ class: "original", captured: total }], name);
+    }
+    // Without a change the installed rules decide, as before.
+    const same = await c.booked(worker, "p9es", false);
+    await quoted(same, 200);
+    assert.equal((await same.checkout(worker, 4600)).httpStatus, 201);
+    assert.notEqual(await stores(same, { service_minor: 3900, amount_minor: 4500 }), "accepted");
+  });
+
+  it("P9f a booking with a payer's reservation: after a change the agreed price is what may be charged, to that payer only", async () => {
+    const b = await c.booked(worker, "p9f", false);
+    assert.equal((await b.checkout(worker, 4400)).httpStatus, 201);
+    await c.accepted(b, 3000);
+    await worker.call("buddy", "confirm", [{ ...b.as, paymentMethodRef: "fake_pm_card", returnUrl: null }]);
+    assert.equal((await lastAttempt(b))["state"], "canceled");
+    const op = randomUUID(), reserve = async (state: string) => {
+      await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
+      await w.db.query("DELETE FROM public.rab_owner_operations WHERE id=$1", [op]);
+      await w.db.query(`INSERT INTO public.rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state)
+        SELECT $1,gen_random_uuid(),traveler_id,id,'e','r',1,1,buddy_id,4000,'res','app',now()+interval '1 day',$3 FROM public.rent_buddy_bookings WHERE id=$2`, [op, b.booking, state]);
+      await w.db.query(`INSERT INTO public.rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
+        SELECT $1,id,gen_random_uuid(),gen_random_uuid(),traveler_id,'e','r','res','app',4000,'USD',now()+interval '1 day' FROM public.rent_buddy_bookings WHERE id=$2 ON CONFLICT DO NOTHING`, [op, b.booking]);
+      await w.db.query("COMMIT");
+    };
+    const at = (minor: number, extra = 0) => stores(b, { service_minor: minor, amount_minor: minor + extra, tax_minor: extra, platform_tax_minor: 0 });
+    await reserve("held");
+    assert.equal(await at(3000), "fresh_payer_approval_required", "not confirmed yet");
+    await reserve("confirmed");
+    assert.equal(await at(4000), "price_revision_superseded");
+    assert.equal(await at(3000, 300), "fresh_payer_approval_required", "more than the service, as before");
+    assert.equal(await at(3000), "accepted");
+  });
+
+  it("a suppressed clearance write stops both first and supplementary confirmations", async () => {
+    const original = await c.booked(worker, "suppressed-first", false);
+    assert.equal((await original.checkout(worker, 4400)).httpStatus, 201);
+    const extra = await c.booked(worker, "suppressed-extra");
+    const up = await c.accepted(extra, 5000);
+    await c.finance(extra, up, 1000);
+    assert.equal((await c.start(worker, extra, up, 1000))["httpStatus"], 201);
+    const confirmations = () => w.operations.filter(o => o.method === "confirmPaymentIntent").length;
+    const before = confirmations();
+    await w.db.query(`CREATE FUNCTION public.test_skip_clearance() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+      CREATE TRIGGER test_skip_clearance BEFORE UPDATE OF capture_cleared_at ON public.rent_buddy_booking_payments
+      FOR EACH ROW EXECUTE FUNCTION public.test_skip_clearance()`);
+    try {
+      assert.equal((await original.confirm(worker)).httpStatus, 503);
+      assert.equal((await c.confirm(worker, extra, up))["httpStatus"], 503);
+      assert.equal(confirmations(), before);
+      for (const b of [original, extra]) assert.equal((await lastAttempt(b))["cleared"], false);
+    } finally {
+      await w.db.query("DROP TRIGGER test_skip_clearance ON public.rent_buddy_booking_payments; DROP FUNCTION public.test_skip_clearance()");
+    }
+  });
+
+  it("P9g the price goes down between opening and taking the first payment: the old amount is not taken, and what was under way is marked", async () => {
+    const b = await c.booked(worker, "p9g", false), s = await b.checkout(worker, 4400);
+    assert.deepEqual([s.httpStatus, s.body.clientSecret], [201, null], "no secret before the last check");
+    // The change is decided after the server read the booking, and before the last check.
+    const clear = (x: Buddy, actor = x.as.actorUserId) => lastAttempt(x).then((p) => w.one<Json>("SELECT public.rab_clear_first_capture($1,$2)", [p["id"], actor]));
+    assert.deepEqual(await clear(b, randomUUID()), { refused: "no_open_payment" }, "somebody else");
+    const asked = () => w.operations.filter((o) => o.method === "confirmPaymentIntent").length, before = asked();
+    await w.db.query("BEGIN");
+    await w.db.query("SELECT 1 FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [b.booking]);
+    const pressed = b.confirm(worker);
+    await waitsForLock();
+    await c.accepted(b, 3000);
+    await w.db.query("COMMIT");
+    const said = await pressed;
+    assert.deepEqual([said.httpStatus, said.body.error], [409, "price_revision_superseded"], JSON.stringify(said));
+    assert.equal(asked(), before, "the processor was not asked");
+    assert.equal((await lastAttempt(b))["state"], "canceled");
+    assert.equal((await b.checkout(worker, 3300)).httpStatus, 201);
+    assert.equal((await b.confirm(worker)).httpStatus, 200);
+    await w.deliver(worker);
+    assert.deepEqual((await c.taken(b)), [0, 3300]);
+    // Cleared, and under way when the price goes down: it is the first payment, and Finance sees that it was late.
+    const x = await c.booked(worker, "p9gx", false);
+    assert.equal((await x.checkout(worker, 4400)).httpStatus, 201);
+    const held = w.stall("confirmPaymentIntent"), answer = x.confirm(worker);
+    await held.arrived;
+    await c.accepted(x, 3000);
+    held.release();
+    await answer;
+    await w.deliver(worker);
+    const late = (y: Buddy) => w.all<Json>("SELECT capture_class AS class, revision_superseded_at_capture AS late, amount_captured_minor::int AS captured FROM public.rab_payment_classes WHERE booking_id=$1", [y.booking]);
+    assert.deepEqual(await late(x), [{ class: "original", late: true, captured: 4400 }]);
+    assert.deepEqual(await late(b), [{ class: "original", late: false, captured: 3300 }]);
+    // Cancelled, held by Finance, or paid meanwhile: nothing is cleared.
+    const y = await c.booked(worker, "p9gy", false);
+    assert.equal((await y.checkout(worker, 4400)).httpStatus, 201);
+    const set = (sql: string) => w.db.query(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rent_buddy_bookings SET ${sql} WHERE id='${y.booking}'; COMMIT`);
+    await set("rab_settlement_hold=true");
+    assert.deepEqual(await clear(y), { refused: "booking_not_payable" });
+    await set("rab_settlement_hold=false,status='cancelled_by_traveler'");
+    assert.deepEqual(await clear(y), { refused: "booking_not_payable" });
+    await set("status='confirmed'");
+    await c.second(y, worker);
+    assert.deepEqual(await clear(y), { refused: "earlier_payment_outcome_required" });
+    assert.equal(await c.cardForm(y, 1), "ok");
+    await w.deliver(worker);
+    assert.deepEqual(await clear(y), { refused: "booking_already_captured" });
+    // The payer's bank asks: only then is there a secret, and the payment goes on with it.
+    const z = await c.booked(worker, "p9gz", false);
+    assert.equal((await z.checkout(worker, 4400)).httpStatus, 201);
+    w.processor.control.script.requireActionOnNextConfirm();
+    const bank = await z.confirm(worker);
+    assert.deepEqual([bank.httpStatus, typeof bank.body.clientSecret], [202, "string"]);
+    w.processor.control.completePayerAction((await lastAttempt(z))["intent"], "authenticated");
+    await w.deliver(worker);
+    assert.deepEqual(await c.classes(z), [{ class: "original", captured: 4400 }]);
+  });
+
   it("P9c 40 paid, lowered to 30, raised to 35: the 5 waits until the 10 have gone back", async () => {
     const b = await c.booked(worker, "p9c");
     await c.accepted(b, 3000);
@@ -680,7 +832,6 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual(await c.taken(b), [4400]);
   });
 
-  const lastAttempt = async (b: Buddy) => (await w.all<Json>(`SELECT id, state, intent_ref AS intent, capture_cleared_at IS NOT NULL AS cleared, provider_cancel_owed AS owed FROM ${PAYMENTS} WHERE booking_id=$1 ORDER BY attempt_no DESC LIMIT 1`, [b.booking]))[0]!;
   const payoutOf = (id: string) => c.asService(`UPDATE ${PAYMENTS} SET payout_id=gen_random_uuid() WHERE id=$1`, [id]);
   const HELD = /duplicate_capture_reconciliation_required/;
   const opened = async (name: string) => {

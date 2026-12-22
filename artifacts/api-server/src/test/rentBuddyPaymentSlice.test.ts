@@ -469,6 +469,38 @@ describe("checkout refusals — every one creates nothing", () => {
     assert.deepEqual([...w.store.payments.values()].map(p => p.amount.amountMinor), [3300]);
   });
 
+  for (const gate of ["wrong payment", "unavailable", "superseded", "cleared"] as const) {
+    it(`first capture clearance: ${gate}, with no client-side confirmation before review`, async () => {
+      seedBooking(w);
+      await onboardBuddy(w);
+      const request = { bookingId: BOOKING, actorUserId: TRAVELER };
+      const checks: string[] = [];
+      const deps: PaymentSliceDeps = { ...w.deps, clearFirstCapture: async (id, actor) => {
+        assert.equal(actor, TRAVELER);
+        checks.push(id);
+        if (gate === "unavailable") return { ok: false, detail: "unavailable" };
+        if (gate === "superseded") return { ok: true, value: { refused: "price_revision_superseded" } };
+        return { ok: true, value: { cleared: gate === "cleared" ? id : "another-attempt" } };
+      } };
+      const opened = await startBookingCheckout(deps, request);
+      assert.equal(opened.httpStatus, 201);
+      assert.equal(opened.body["clientSecret"], null);
+      const replay = await startBookingCheckout(deps, request);
+      assert.equal(replay.body["paymentId"], opened.body["paymentId"]);
+      assert.equal(replay.body["clientSecret"], null);
+      assert.equal(checks.length, 0);
+      const prior = w.fake.control.webhooks.pending().length;
+      const result = await confirmBookingPayment(deps, { ...request, paymentMethodRef: "fake_pm_card", returnUrl: null });
+      assert.deepEqual(checks, [opened.body["paymentId"]]);
+      assert.equal(result.httpStatus, gate === "cleared" ? 200 : gate === "superseded" ? 409 : 503);
+      if (gate === "superseded") assert.equal(result.body["error"], "price_revision_superseded");
+      if (gate !== "cleared") {
+        assert.equal(w.fake.control.webhooks.pending().length, prior);
+        assert.equal(w.store.payments.get(String(opened.body["paymentId"]))?.state, "awaiting_payment");
+      } else assert.ok(w.fake.control.webhooks.pending().length > prior);
+    });
+  }
+
   it("an unreadable agreement prevents fallback to the original price", async () => {
     seedBooking(w);
     await onboardBuddy(w);

@@ -67,6 +67,8 @@ export const awaitingReconciliation = (paymentId: string) => refusal(
 const CHECKOUT_REFUSALS: Readonly<Record<string, string>> = {
   booking_already_captured: "This booking has already been paid for.",
   earlier_payment_outcome_required: "An earlier payment for this booking is still being checked. Please try again in a moment.",
+  booking_not_payable: "This booking can no longer accept a payment confirmation.",
+  no_open_payment: "There is no payment waiting to be confirmed for this booking.",
   price_revision_superseded: "The price of this booking changed. Please review the new total. No charge was made.",
 };
 
@@ -194,8 +196,17 @@ export interface StartCheckoutRequest extends QuoteRequest {
   readonly expectedTotalMinor?: number;
 }
 
-/** POST checkout: create (or resume) the payment intent for an accepted booking. */
+/**
+ * POST checkout. Where the last check before the capture is installed, the answer has no client secret: with it the payer's
+ * card form could take the money past that check. They pay through confirmBookingPayment.
+ */
 export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartCheckoutRequest): Promise<SliceOutcome> {
+  const r = await openCheckout(deps, req);
+  return deps.clearFirstCapture && "clientSecret" in r.body ? { ...r, body: { ...r.body, clientSecret: null } } : r;
+}
+
+/** Create (or resume) the payment intent for an accepted booking. */
+async function openCheckout(deps: PaymentSliceDeps, req: StartCheckoutRequest): Promise<SliceOutcome> {
   if (!deps.paymentsOperational().operational) return UNAVAILABLE();
   const loaded = await loadForTraveller(deps, req.bookingId, req.actorUserId);
   if (isOutcome(loaded)) return loaded;
@@ -251,7 +262,7 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
       if (intent.status !== "ok" || intent.value.state !== "canceled" || intent.value.amountCapturedMinor > 0) return answerIntent(deps, record, intent, quote);
       // The provider ended it, and nothing here says so yet: this press opens the next one.
       const over = await deps.store.updatePaymentIfUnchanged(open.id, open, { state: "canceled", intentState: "canceled", updatedAt: stampAfter(open.updatedAt, deps.now()) });
-      return over.ok ? startBookingCheckout(deps, req) : READ_FAILED();
+      return over.ok ? openCheckout(deps, req) : READ_FAILED();
     }
   } else {
     record = {
@@ -444,6 +455,18 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   if (captured) return awaitingReconciliation(captured.id);
   // Somebody asked to end it. It is ended, and not paid.
   if (open.providerCancelOwed) return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
+  if (deps.clearFirstCapture) {
+    const cleared = await deps.clearFirstCapture(open.id, req.actorUserId);
+    if (!cleared.ok) return READ_FAILED();
+    if ("refused" in cleared.value) {
+      // What may no longer be paid is ended now, and not only when somebody opens the next one.
+      const all = await deps.store.listPaymentsForBooking(open.bookingId);
+      if (!all.ok) return READ_FAILED();
+      const why = cleared.value.refused, said = CHECKOUT_REFUSALS[why];
+      return (await settleOwedCancels(deps, all.value)) ?? (said ? refusal(409, why, said) : READ_FAILED());
+    }
+    if (cleared.value.cleared !== open.id) return READ_FAILED();
+  }
   return confirmAttempt(deps, open, req, () => deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus));
 }
 

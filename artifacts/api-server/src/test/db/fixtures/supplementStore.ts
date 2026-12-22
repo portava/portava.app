@@ -18,6 +18,17 @@ export async function readAgreedServiceMinor(sc: any, bookingId: string): Promis
   } catch { return readFail("agreed price read threw"); }
 }
 
+/** The last check of a first payment, for PaymentSliceDeps.clearFirstCapture. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped service client, as in supabaseStore.ts
+export async function clearFirstCapture(sc: any, paymentId: string, actorUserId: string): Promise<Read<{ refused: string } | { cleared: string }>> {
+  try {
+    const { data, error } = await sc.rpc("rab_clear_first_capture", { p_payment: paymentId, p_actor: actorUserId });
+    if (error || typeof data !== "object" || data === null) return readFail("payment check failed");
+    if (typeof data.refused === "string") return readOk({ refused: data.refused });
+    return data.cleared === paymentId ? readOk({ cleared: paymentId }) : readFail("unexpected answer");
+  } catch { return readFail("payment check threw"); }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped service client, as in supabaseStore.ts
 export function supabaseSupplements(sc: any): SupplementPort {
   const ask = async <T>(fn: string, args: Record<string, unknown>, map: (r: Record<string, unknown>) => T | null): Promise<Answer<T>> => {

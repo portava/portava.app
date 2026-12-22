@@ -266,7 +266,7 @@ END $authorize$;
 -- The last check, directly before the provider is asked to confirm: the provider captures by itself after that.
 CREATE FUNCTION public.rab_clear_supplement_capture(p_payment uuid,p_actor uuid) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $clear$
-DECLARE p public.rent_buddy_booking_payments; s public.rab_supplementary_charges; why text; at_booking uuid;
+DECLARE p public.rent_buddy_booking_payments; s public.rab_supplementary_charges; why text; at_booking uuid; marked_at timestamptz; saved_at timestamptz;
 BEGIN
  SELECT booking_id INTO at_booking FROM public.rent_buddy_booking_payments WHERE id=p_payment;
  PERFORM FROM public.rent_buddy_bookings WHERE id=at_booking FOR UPDATE;
@@ -278,15 +278,44 @@ BEGIN
  why:=public.rab_supplement_problem(p.booking_id,s.change_id,p.id,s.id);
  IF why IS NULL AND (p.service_minor<>s.service_minor OR p.amount_minor<>s.total_minor OR p.currency<>s.currency OR p.tip_minor<>0) THEN why:='supplementary_charge_changed'; END IF;
  IF why IS NOT NULL THEN RETURN jsonb_build_object('refused',why); END IF;
- UPDATE public.rent_buddy_booking_payments SET capture_cleared_at=clock_timestamp() WHERE id=p.id;
+ marked_at:=clock_timestamp();
+ UPDATE public.rent_buddy_booking_payments SET capture_cleared_at=marked_at WHERE id=p.id
+   RETURNING capture_cleared_at INTO saved_at;
+ IF NOT FOUND OR saved_at IS DISTINCT FROM marked_at THEN RAISE EXCEPTION 'capture_clearance_not_saved'; END IF;
  RETURN jsonb_build_object('cleared',p.id);
 END $clear$;
+
+-- The same last check for the booking's first payment, directly before the provider is asked to take it. The booking is held
+-- first, as a price decision does, so that one of the two comes after the other.
+CREATE FUNCTION public.rab_clear_first_capture(p_payment uuid,p_actor uuid) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $first$
+DECLARE p public.rent_buddy_booking_payments; b public.rent_buddy_bookings; at_booking uuid; marked_at timestamptz; saved_at timestamptz; price bigint;
+BEGIN
+ SELECT booking_id INTO at_booking FROM public.rent_buddy_booking_payments WHERE id=p_payment;
+ SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=at_booking FOR UPDATE;
+ SELECT * INTO p FROM public.rent_buddy_booking_payments WHERE id=p_payment FOR UPDATE;
+ IF p.id IS NULL OR p.supplementary_charge_id IS NOT NULL OR b.traveler_id IS DISTINCT FROM p_actor THEN RETURN jsonb_build_object('refused','no_open_payment'); END IF;
+ price:=public.rab_material_change_price_in_force(b.id);
+ IF price IS NOT NULL AND p.service_minor IS DISTINCT FROM price THEN RETURN jsonb_build_object('refused','price_revision_superseded'); END IF;
+ IF p.capture_class IS NOT NULL OR EXISTS (SELECT FROM public.rent_buddy_booking_payments x WHERE x.booking_id=b.id AND x.id<>p.id
+   AND public.rab_payment_was_captured(x.amount_captured_minor,x.state)) THEN RETURN jsonb_build_object('refused','booking_already_captured'); END IF;
+ IF b.rab_settlement_hold OR NOT (b.status::text IN ('confirmed','scheduled') OR b.status::text='in_progress' AND b.rab_handoff_started_at IS NOT NULL)
+ THEN RETURN jsonb_build_object('refused','booking_not_payable'); END IF;
+ IF p.state<>'awaiting_payment' OR p.intent_ref IS NULL OR p.provider_cancel_owed THEN RETURN jsonb_build_object('refused','no_open_payment'); END IF;
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments x WHERE x.booking_id=b.id AND x.id<>p.id AND public.rab_attempt_may_still_be_taken(x))
+ THEN RETURN jsonb_build_object('refused','earlier_payment_outcome_required'); END IF;
+ marked_at:=clock_timestamp();
+ UPDATE public.rent_buddy_booking_payments SET capture_cleared_at=marked_at WHERE id=p.id
+   RETURNING capture_cleared_at INTO saved_at;
+ IF NOT FOUND OR saved_at IS DISTINCT FROM marked_at THEN RAISE EXCEPTION 'capture_clearance_not_saved'; END IF;
+ RETURN jsonb_build_object('cleared',p.id);
+END $first$;
 
 -- Every new attempt. Replaces the body in bookingCaptureOutcomeProposal.sql. A row that repeats a key or an attempt number is
 -- left to the unique constraint, so that a double press is answered as one.
 CREATE OR REPLACE FUNCTION public.rab_one_open_attempt() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
-DECLARE s public.rab_supplementary_charges; o public.rent_buddy_booking_payments; price bigint; why text;
+DECLARE s public.rab_supplementary_charges; o public.rent_buddy_booking_payments; why text; price bigint;
 BEGIN
  PERFORM FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR UPDATE;
  IF EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE idempotency_key=NEW.idempotency_key
@@ -377,7 +406,7 @@ END $dispatch$;
 CREATE TRIGGER rab_payout_capture_guard BEFORE UPDATE ON public.rent_buddy_monthly_payouts
  FOR EACH ROW WHEN (NEW.failure_code='no_answer_recorded' AND OLD.failure_code IS DISTINCT FROM NEW.failure_code) EXECUTE FUNCTION public.rab_payout_capture_guard();
 
--- Only rab_clear_supplement_capture clears an attempt. This one runs as the caller, so that it sees who writes.
+-- Only rab_clear_supplement_capture and rab_clear_first_capture clear an attempt. This one runs as the caller, so that it sees who writes.
 CREATE FUNCTION public.rab_clearance_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
  IF current_user IN ('service_role','authenticated','anon') THEN RAISE EXCEPTION 'capture_clearance_fixed'; END IF;
@@ -436,25 +465,70 @@ BEGIN
  RETURN jsonb_build_object('payment',p.id,'replaces',o.id);
 END $replace$;
 
--- These three ask for the whole booking price. A supplementary payment is held to its own charge above. The functions stay
--- as they are.
+-- The price that a decided change left, or null when no change was decided.
+CREATE FUNCTION public.rab_decided_price(p_booking uuid) RETURNS bigint
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $decided$
+ SELECT revised_minor FROM public.rab_material_changes WHERE booking_id=p_booking AND outcome IN ('accepted','applied') AND revised_minor<>original_minor ORDER BY seq DESC LIMIT 1 $decided$;
+
+-- The first payment of a booking whose price was changed after it was made. What was fixed at acceptance (reviewed total,
+-- accepted terms, payer reservation) keeps the old price, so the three rules below would only take that one. This asks what
+-- they ask, with the agreed price in its place. The rest of the accepted terms, the tip included, still has to match.
+CREATE FUNCTION public.rab_check_repriced_charge() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $repriced$
+DECLARE b public.rent_buddy_bookings; op public.rab_owner_operations; price bigint;
+BEGIN
+ SELECT * INTO STRICT b FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR UPDATE;
+ price:=public.rab_decided_price(b.id);
+ IF price IS NULL THEN RETURN NEW; END IF;
+ IF NEW.service_minor<>price THEN
+  RAISE EXCEPTION 'price_revision_superseded' USING HINT='A decided price revision has replaced this price.'; END IF;
+ -- As rab_check_appointment_charge (4317).
+ IF b.rab_quote_version IS NOT NULL AND
+   (b.status NOT IN ('scheduled','confirmed','in_progress','completed_pending_traveler_confirmation','completed')
+    OR NEW.currency<>'USD' OR b.rab_accepted_version IS DISTINCT FROM b.rab_quote_version
+    OR CASE WHEN b.rab_settlement_terms IS NULL THEN NEW.amount_minor-NEW.tip_minor<>price
+       ELSE NEW.payer_fee_minor<>0 OR NEW.amount_minor<>NEW.service_minor+NEW.tip_minor+NEW.tax_minor END)
+ THEN RAISE EXCEPTION 'appointment_payment_review_required'; END IF;
+ -- As rab_check_designated_payment (4317).
+ IF b.rab_settlement_terms IS NOT NULL AND NOT EXISTS (
+   SELECT FROM public.rab_accepted_segment_terms a JOIN public.rent_buddy_profiles bp ON bp.id=a.buddy_id
+   JOIN public.payment_parties pp ON pp.profile_id=bp.user_id AND pp.id=NEW.recipient_party_id
+   WHERE a.booking_id=b.id AND a.settlement_terms=b.rab_settlement_terms AND NEW.currency=a.currency
+   AND NEW.tip_minor=(a.settlement_terms->>'tipMinor')::bigint)
+ THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
+ -- As rab_check_coordinated_charge (4232). The payer who reserved is the traveller who agreed to the change.
+ SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=b.id AND state IN ('held','executing','confirmed') ORDER BY generation DESC,quote DESC LIMIT 1;
+ IF FOUND AND (op.state<>'confirmed' OR b.status NOT IN ('scheduled','confirmed') OR NEW.amount_minor<>NEW.service_minor OR NOT EXISTS (
+   SELECT FROM public.rab_payer_reservations r WHERE r.operation=op.id AND r.booking_id=b.id AND r.amount_minor=op.amount_minor AND r.currency=NEW.currency AND r.payer=b.traveler_id AND op.payer=r.payer))
+ THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
+ RETURN NEW;
+END $repriced$;
+CREATE TRIGGER rab_repriced_charge BEFORE INSERT ON public.rent_buddy_booking_payments
+ FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL) EXECUTE FUNCTION public.rab_check_repriced_charge();
+
+-- These three ask for the whole price as it was at acceptance. A supplementary payment is held to its own charge above, and
+-- a changed price to the rule before this. The functions stay as they are. A change that is decided while an attempt is
+-- being stored is seen by the rule before this: it comes after these three, holds the booking and reads the price again.
 DROP TRIGGER rab_coordinated_charge ON public.rent_buddy_booking_payments;
 CREATE TRIGGER rab_coordinated_charge BEFORE INSERT ON public.rent_buddy_booking_payments
- FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL) EXECUTE FUNCTION public.rab_check_coordinated_charge();
+ FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL AND public.rab_decided_price(NEW.booking_id) IS NULL) EXECUTE FUNCTION public.rab_check_coordinated_charge();
 DROP TRIGGER rab_check_appointment_charge ON public.rent_buddy_booking_payments;
 CREATE TRIGGER rab_check_appointment_charge BEFORE INSERT ON public.rent_buddy_booking_payments
- FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL) EXECUTE FUNCTION public.rab_check_appointment_charge();
+ FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL AND public.rab_decided_price(NEW.booking_id) IS NULL) EXECUTE FUNCTION public.rab_check_appointment_charge();
 DROP TRIGGER rab_designated_payment ON public.rent_buddy_booking_payments;
 CREATE TRIGGER rab_designated_payment BEFORE INSERT ON public.rent_buddy_booking_payments
- FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL) EXECUTE FUNCTION public.rab_check_designated_payment();
+ FOR EACH ROW WHEN (NEW.supplementary_charge_id IS NULL AND public.rab_decided_price(NEW.booking_id) IS NULL) EXECUTE FUNCTION public.rab_check_designated_payment();
 
 -- For Finance (Chat 02): what was taken, what it is, what it belongs to, and what the provider said. It draws no conclusion:
 -- neither that something may be paid out, nor that a hold is over.
 CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
  SELECT p.id AS payment_id,p.booking_id,p.attempt_no,p.capture_class,p.capture_recorded_at,
   s.id AS supplementary_charge_id,s.change_id,s.obligation_id,s.original_payment_id,s.authorized_at,p.capture_cleared_at,
-  EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rab_material_changes own ON own.id=s.change_id WHERE m.booking_id=p.booking_id
-    AND m.seq>own.seq AND m.outcome IN ('accepted','applied') AND m.revised_minor<>m.original_minor AND m.decided_at<=p.capture_recorded_at) AS revision_superseded_at_capture,
+  -- A first payment names no change: it is late when another price had been decided by then.
+  CASE WHEN s.id IS NULL THEN coalesce((SELECT m.revised_minor<>p.service_minor FROM public.rab_material_changes m WHERE m.booking_id=p.booking_id
+    AND m.outcome IN ('accepted','applied') AND m.decided_at<=p.capture_recorded_at ORDER BY m.seq DESC LIMIT 1),false)
+  ELSE EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rab_material_changes own ON own.id=s.change_id WHERE m.booking_id=p.booking_id
+    AND m.seq>own.seq AND m.outcome IN ('accepted','applied') AND m.revised_minor<>m.original_minor AND m.decided_at<=p.capture_recorded_at) END AS revision_superseded_at_capture,
   r.replaces_id,r.decision_id AS replacement_decision_id,(SELECT x.payment_id FROM public.rab_payment_replacements x WHERE x.replaces_id=p.id) AS replaced_by_id,
   p.provider,p.intent_ref,p.intent_state,p.state,p.currency,p.service_minor,p.amount_minor,p.amount_captured_minor,p.amount_refunded_minor,p.payout_id,public.rab_payment_payout_refusal(p.id) AS payout_refusal,
   (SELECT coalesce(jsonb_agg(jsonb_build_object('refund',f.id,'ref',f.refund_ref,'state',f.state,'minor',f.amount_minor) ORDER BY f.created_at,f.id),'[]')
@@ -468,7 +542,8 @@ GRANT SELECT ON public.rab_payment_classes TO service_role;
 REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
- public.rab_one_open_attempt() FROM PUBLIC,anon,authenticated,service_role;
+ public.rab_one_open_attempt(),public.rab_decided_price(uuid),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_counted_payment(uuid),public.rab_payment_payout_refusal(uuid),public.rab_supplement_due(uuid,uuid,uuid),
- public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),public.rab_record_replacement(uuid) TO service_role;
+ public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),public.rab_record_replacement(uuid),
+ public.rab_decided_price(uuid),public.rab_clear_first_capture(uuid,uuid) TO service_role;
 COMMIT;

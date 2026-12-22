@@ -26,6 +26,11 @@ export interface PaymentSliceDeps {
    * where the agreed-price records are installed. Without it the booking's own price counts, as before.
    */
   readonly agreedServiceMinor?: (bookingId: string) => Promise<Read<number | null>>;
+  /**
+   * The database's last check of a first payment, directly before the provider is asked to take it (rab_clear_first_capture).
+   * DRAFT: set only where it is installed. The payer then gets the provider's client secret only after it.
+   */
+  readonly clearFirstCapture?: (paymentId: string, actorUserId: string) => Promise<Read<{ readonly refused: string } | { readonly cleared: string }>>;
   readonly newId: () => string;
   readonly now: () => Date;
 }

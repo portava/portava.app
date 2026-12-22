@@ -26,7 +26,7 @@ import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationReques
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import { confirmSupplementaryPayment, quoteSupplement, startSupplementaryCheckout } from "../../services/payments/bookingPayments/supplementaryCheckout.ts";
-import { readAgreedServiceMinor, supabaseSupplements } from "./fixtures/supplementStore.ts";
+import { clearFirstCapture, readAgreedServiceMinor, supabaseSupplements } from "./fixtures/supplementStore.ts";
 import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
@@ -121,8 +121,12 @@ const buddyDeps: PaymentSliceDeps = {
     ? readAgreedServiceMinor(bridge.client, id) : { ok: true, value: null },
   bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
 };
+/** With the last check before a first capture, in a database that has it. A checkout there answers without the client secret. */
+const firstChecked = async (d: PaymentSliceDeps): Promise<PaymentSliceDeps> =>
+  (await pool.query("SELECT to_regprocedure('public.rab_clear_first_capture(uuid,uuid)') IS NOT NULL AS there")).rows[0].there
+    ? { ...d, clearFirstCapture: (id, actor) => clearFirstCapture(bridge.client, id, actor) } : d;
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
-  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
+  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: async (d, req) => startBookingCheckout(await firstChecked(d), req), confirm: async (d, req) => confirmBookingPayment(await firstChecked(d), req),
   // A proposal, for a database that has it (bookingSupplementaryCapture.db.test.ts).
   quoteSupplement: (d, req) => quoteSupplement(d, supabaseSupplements(bridge.client), req),
   supplement: (d, req) => startSupplementaryCheckout(d, supabaseSupplements(bridge.client), req), confirmSupplement: (d, req) => confirmSupplementaryPayment(d, supabaseSupplements(bridge.client), req),
@@ -137,7 +141,8 @@ const serve = () => served ??= (async () => {
   app.use(express.json());
   for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy", "rentABuddySpec"]) app.use((await import(`../../routes/${name}.ts`)).default);
   const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
-  app.use(createRentABuddyPaymentsRouter(() => buddyDeps)); app.use((await import("../../routes/rentABuddyRefundRequests.ts")).createRefundRequestsRouter(() => buddyDeps));
+  const checkedDeps = await firstChecked(buddyDeps);
+  app.use(createRentABuddyPaymentsRouter(() => checkedDeps)); app.use((await import("../../routes/rentABuddyRefundRequests.ts")).createRefundRequestsRouter(() => buddyDeps));
   // As routes/trips.ts mounts it.
   app.locals.trailFareOwners = owners;
   app.use("/trips/:tripId/plan/whole-trails", (await import("../../lib/masterRanking/wholeTrail.ts")).wholeTrailReviews);

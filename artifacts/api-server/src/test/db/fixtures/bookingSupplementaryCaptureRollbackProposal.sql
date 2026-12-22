@@ -15,6 +15,7 @@ DROP VIEW public.rab_payment_classes;
 DROP TRIGGER rab_revision_ends_attempts ON public.rab_material_changes;
 DROP TRIGGER rab_payout_capture_guard ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER zz_rab_classify_capture ON public.rent_buddy_booking_payments;
+DROP TRIGGER rab_repriced_charge ON public.rent_buddy_booking_payments;
 DROP TRIGGER rab_clearance_guard ON public.rent_buddy_booking_payments;
 DROP TRIGGER rab_coordinated_charge ON public.rent_buddy_booking_payments;
 CREATE TRIGGER rab_coordinated_charge BEFORE INSERT ON public.rent_buddy_booking_payments
@@ -45,7 +46,7 @@ BEGIN
  RETURN NEW;
 END $open$;
 DROP FUNCTION public.rab_record_replacement(uuid),public.rab_clear_supplement_capture(uuid,uuid),
- public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_payment_returned(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
+ public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_replacement_stands(uuid),public.rab_clear_first_capture(uuid,uuid),public.rab_check_repriced_charge(),public.rab_decided_price(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_payment_returned(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
 DROP INDEX public.rbbp_one_original,public.rbbp_one_supplementary;
 ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_supplement_class,DROP CONSTRAINT rbbp_capture_class,
  DROP CONSTRAINT rbbp_supplement_of_booking,DROP COLUMN capture_recorded_at,DROP COLUMN capture_cleared_at,DROP COLUMN capture_class,DROP COLUMN supplementary_charge_id;
