@@ -102,17 +102,18 @@ CREATE TRIGGER roam_close_expired_review AFTER UPDATE OF state ON public.roam_co
  FOR EACH ROW WHEN (OLD.state='queued' AND NEW.state IN ('needs_review','fenced'))
  EXECUTE FUNCTION public.roam_close_expired_review();
 
--- Rehearsal for outings with no submitted parties. A stale consent command
--- must fail even if it arrives after everybody else has approved again.
+-- Invalidate stale consent commands even after everyone approves again.
 CREATE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $hosts$
 DECLARE l record; j record;
 BEGIN
  IF OLD.cohosts @> NEW.cohosts AND NEW.cohosts @> OLD.cohosts THEN RETURN NEW; END IF;
- -- Leave admitted-party policy out of this unsent-only rehearsal.
- IF EXISTS (SELECT FROM public.roam_parties WHERE outing_id=OLD.id)
- THEN RAISE EXCEPTION 'submitted_party_policy_required'; END IF;
  NEW.checkpoint:=greatest(NEW.checkpoint,OLD.checkpoint+1);
+ -- Follow the meeting-move rule. Never restart an existing reconfirmation
+ -- window, including an earlier withdrawal hold, on a second host change.
+ UPDATE public.roam_parties SET state='reconfirm',
+   deadline=least(clock_timestamp()+make_interval(secs=>NEW.reconfirm_seconds),NEW.meet_until)
+ WHERE outing_id=OLD.id AND state='approved';
  FOR l IN SELECT id FROM public.roam_trip_links WHERE outing_id=OLD.id AND receipt IS NULL
           ORDER BY id FOR UPDATE NOWAIT LOOP
    FOR j IN SELECT operation FROM public.roam_core_jobs WHERE link=l.id AND state='queued'
