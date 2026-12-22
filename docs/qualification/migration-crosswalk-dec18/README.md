@@ -379,7 +379,16 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | D6 | May one host have tour bookings that overlap, or several on one day with no start time? Does referral credit need a recorded view? Does a two-person event chat count as having messaged someone? | Each side answers differently. Release refuses overlapping active bookings. |
 | D7 | May every signed-in person who can see a post read its photo captions and alt text straight from the database? | PR 827's 4047 allows it, and lets authors edit both there. Owner decision 8 of December 2 approves the editing and does not mention the reading. Migration 4399 closes direct access. A target that applied 4047 later must reconcile these grants before rollout (N19). |
 
-The owner decided D1, D2 and D3. I have not chosen any of the others.
+### Release decisions confirmed after the December 21 review
+
+The comparison above records the original differences. D1 through D3 remain in effect.
+
+* D4 limits routes in a Discovery Trail to the route owner. Membership in the underlying trip gives no additional Trail access. Commit `724137d4a` changes the shared read and attachment check.
+* D5 keeps the release Studio edition’s `included_stops` as the approved tour itinerary. Existing package data must be reconciled before any retirement.
+* D6 keeps the single-host overlap restriction, requires a recorded view for referral credit and requires actual message activity for chat eligibility. A two-person event roster alone does not qualify.
+* D7 keeps direct client access to captions and alt text restricted. Migration 4399 is still pending on shared CI.
+
+Start with `portava-ci` only. The owner requires a verified backup before applying the [83-file batch](dec21-plan.csv). Synthetic restoration evidence does not establish recovery of that target. The hold remains until the [rollback prerequisites](#rollback) are met. Do not include new migration files in that batch.
 
 ### D2 and D3, decided on December 19
 
