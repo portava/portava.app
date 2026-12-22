@@ -52,13 +52,19 @@ before(async () => {
   app.use(express.json());
   app.use("/api", roamOutingsRouter);
   server = createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
 });
 after(() => {
   _clearTestClient();
   _setTestServiceClient(null);
-  server.close();
+  if (server?.listening) server.close();
 });
 beforeEach(() => {
   reply = { data: { items: [ITEM] }, error: null };
