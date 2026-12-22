@@ -99,7 +99,12 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const undone = `${receipt}${keep('newer')}${down}${keep('undone')}${older}${expect('the guard is not that of 4403', `${text}=(SELECT body FROM undone)`)}${expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${OPERATOR}')`)}
       ${expect('the question stays', "to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL")}${expect('a guard is off', "(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgfoid='public.refuse_deletion_while_held()'::regprocedure)=2")}`;
     const without = check(undone), back = check(`${undone}${up}${expect('the guard did not come back', `${text}=(SELECT body FROM newer)`)}`); assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
-    assert.notEqual(psql(`BEGIN; DROP FUNCTION public.trail_fare_blocks_new(uuid) CASCADE; ${down}${up} ROLLBACK;`).status, 0, 'it does not start without 4395');
+    // Undone after 4403 instead of before it, it leaves no guard behind that would stop 4403 from coming back.
+    const base = body('../../migrations/4403_account_deletion_open_ends.sql'), wrong = `${body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql')}${down}${expect('a guard stays', "to_regprocedure('public.refuse_deletion_while_held()') IS NULL")}`;
+    const late = check(`${wrong}${base}${up}`); assert.deepEqual([check(wrong).worker_gate_ready, late.verdict, late.worker_gate_ready], [false, 'clear', true]);
+    // An older 4395 knows no closed case. On that one it does not start either, and says which it needs.
+    for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_returned(uuid,boolean)', /4411 needs 4395 and 4403/]] as const) {
+      const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
   });
   it('blocks where a trip would go with its owner', () => {
     const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;

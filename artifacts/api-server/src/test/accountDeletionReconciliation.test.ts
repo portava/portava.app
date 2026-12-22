@@ -428,6 +428,8 @@ describe('schema holds', () => {
     assert.equal(await accountErasureHold(store({}, { operator: 'lost' }).client, USER), 'erasure_hold_unreadable');
     const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!, open = /Trail payment that is still open/, taken = /was taken and still has to be settled by an operator/;
     assert.match(words('trail_payment_operator'), taken); assert.doesNotMatch(words('trail_payment_operator'), open); assert.doesNotMatch(words('trail_payment'), taken); assert.match(words('trail_payment'), open);
+    // What ends it, and what closing a case does not end.
+    assert.match(words('trail_payment_operator'), /end once an operator closes the case.*A refund that did not arrive ends only once the payment provider reports the money as returned, even if the case is closed\./);
     assert.doesNotMatch(words('trail_payment,trail_payment_operator'), /owner decides/); assert.match(words('trail_payment_operator,ledger_records'), /owner decides what happens to them: ledger records\./);
   });
   it('says why it stopped before the rows that name the files, and that another attempt reads them again', () => {

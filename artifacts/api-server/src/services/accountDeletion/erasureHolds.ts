@@ -177,8 +177,9 @@ async function trailPaymentOpen(sc: any, userId: string): Promise<boolean> {
   if (error || typeof data !== 'boolean') throw unreadable('account_trail_payment_open', error);
   return data;
 }
-/** Taken, and somebody still has to settle it (4411). A database without that question
- * gives no answer, and the deletion does not start. */
+/** Taken, and somebody still has to settle it (4411): the operators' case is open, or a
+ * refund never arrived. A database without that question gives no answer, and the deletion
+ * does not start. */
 async function trailPaymentNeedsOperator(sc: any, userId: string): Promise<boolean> {
   const { data, error } = await sc.rpc('account_trail_payment_needs_operator', { p_user: userId });
   if (error || typeof data !== 'boolean') throw unreadable('account_trail_payment_needs_operator', error);
@@ -297,7 +298,7 @@ export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, un
 export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open: it is waiting to be taken, cancelled or refunded, or it is disputed. It has to be settled with the payment provider first.';
 /** Taken, and on the operators' list of Trail payments, or owed back by a refund that
  * did not arrive (4411). */
-export const OPERATOR_HOLDS = "This person has a Trail payment that was taken and still has to be settled by an operator. Somebody else's share of the same fare cannot follow, a newer fare waits until this money went back, or a refund was granted and did not arrive. The operators' list of Trail payments shows the first two. The hold ends once the payment provider reports the money as returned, or the other share is paid.";
+export const OPERATOR_HOLDS = "This person has a Trail payment that was taken and still has to be settled by an operator. Somebody else's share of the same fare cannot follow, a newer fare waits until this money went back, or a refund was granted and did not arrive. The operators' list of Trail payments shows the first two. They end once an operator closes the case, the money went back, or the other share is paid. A refund that did not arrive ends only once the payment provider reports the money as returned, even if the case is closed.";
 /** Holds that somebody can end today, with the words for it. Nothing about them waits for
  * the owner, and none of them keeps the database from removing the identity. */
 export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };

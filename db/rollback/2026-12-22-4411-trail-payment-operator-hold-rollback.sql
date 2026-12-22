@@ -18,6 +18,9 @@ BEGIN
   IF public.account_trail_payment_open(NEW.user_id) THEN RAISE EXCEPTION 'trail_payment_open'; END IF;
   RETURN NEW;
 END;$fn$;
+-- Where 4403 was undone first, there is no guard to put back, and one left here would stop
+-- 4403 from being installed again. With a trigger still on it, this is an error.
+DO $$ BEGIN IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NULL THEN DROP FUNCTION public.refuse_deletion_while_held(); END IF; END $$;
 DROP FUNCTION public.account_trail_payment_needs_operator(uuid);
 -- With its receipt left behind, the migration runner would never bring it back.
 DO $$ BEGIN

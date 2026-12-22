@@ -1553,8 +1553,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
 
   // ── A payment, a dispute or a no-show that comes between the question and the write ──
-  /** `back`: what the latest report says went back. `shared`: somebody else owes a share of the same fare and never paid it. */
-  type Fare = { claimed?: boolean; seen?: string; credit?: 'open' | 'posted' | 'no effect'; disputes?: string[]; back?: number; shared?: boolean };
+  /** `back`: what the latest report says went back. `shared`: others owe a share of the same fare. One who is not named never answered. */
+  type Fare = { claimed?: boolean; seen?: string; credit?: 'open' | 'posted' | 'no effect'; disputes?: string[]; back?: number; shared?: boolean | string[] };
   async function fare(user: string, { claimed = true, seen, credit, disputes = [], back = 0, shared = false }: Fare): Promise<string> {
     const id = randomUUID(), later = (index: number) => `now()+interval '${index} minutes'`;
     await unguarded(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at) VALUES('${id}','${randomUUID()}','${randomUUID()}','${randomUUID()}','${randomUUID()}',0,'${user}','x','${id}','${id}','{}',0,${claimed ? 'now()' : 'NULL'});
@@ -1563,9 +1563,20 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       ${credit === 'posted' ? `INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}');` : ''}
       ${disputes.map((state, index) => `INSERT INTO trail_fare_disputes(instruction,processor,dispute,provider_time,state_rank,state,amount_minor,currency) VALUES('${id}','stripe','dp_${id}',${later(index)},${index},'${state}',100,'EUR');`).join('\n')} SELECT 1`);
     if (shared) await unguarded(`UPDATE trail_fare_instructions SET capture_claimed_at=now(),material='{"amount_minor":100,"currency":"EUR"}' WHERE id='${id}';
-      INSERT INTO trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT issuer,booking,'[]',quote_id,line_index,trip_id,jsonb_build_object('shares',jsonb_build_object('${user}',100,'${randomUUID()}',100)) FROM trail_fare_instructions WHERE id='${id}'`);
+      INSERT INTO trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT issuer,booking,'[]',quote_id,line_index,trip_id,jsonb_build_object('shares','${JSON.stringify(Object.fromEntries([user, ...(shared === true ? [randomUUID()] : shared)].map(payer => [payer, 100])))}'::jsonb) FROM trail_fare_instructions WHERE id='${id}'`);
     return id;
   }
+  /** Somebody else's share of the fare `of`. `paused`: they withdrew while the first share was being taken (4395). */
+  async function share(of: string, user: string, { sent = true, paused = false, taken = false }: { sent?: boolean; paused?: boolean; taken?: boolean }): Promise<string> {
+    const id = randomUUID();
+    await unguarded(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at,capture_claimed_at,withdrawal_requested_at)
+      SELECT '${id}',request_id,trip_id,version_id,quote_id,line_index,'${user}',issuer,booking,'${id}',material,0,${sent ? 'now()' : 'NULL'},${taken ? 'now()' : 'NULL'},${paused ? 'now()' : 'NULL'} FROM trail_fare_instructions WHERE id='${of}';
+      ${sent ? `INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now(),0,${taken ? 100 : 0},1,${taken ? 0 : 100},'${taken ? 'succeeded' : 'requires_capture'}');` : ''} SELECT 1`);
+    return id;
+  }
+  /** What the operators have: they end a share that was not taken, and close the case of one that was. */
+  const operator = async (act: 'cancel' | 'close', id: string) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45' }); assert.equal(error, null); return data as Row; };
+  const closeCases = async (user: string) => { for (const { id } of await db.query<Row>(`SELECT id FROM trail_fare_instructions WHERE payer='${user}' AND trail_fare_open_case(id)`)) assert.deepEqual(await operator('close', id as string), { closed: true }); };
   const paymentOpen = async (user: string) => (await db.client.rpc('account_trail_payment_open', { p_user: user })).data;
   it('a Trail payment is open until the provider has captured or cancelled it, refunded it and settled its dispute', async () => {
     const other = await stranger(); await fare(other, {});
@@ -1578,8 +1589,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   const needsOperator = async (user: string) => (await db.client.rpc('account_trail_payment_needs_operator', { p_user: user })).data;
   const onOperatorsList = async (id: string) => (await db.query<Row>(`SELECT x FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${id}'`)).length === 1;
+  const openCase = async (id: string) => (await db.query<Row>(`SELECT trail_fare_open_case('${id}') AS open`))[0].open as boolean;
   /** The money went back, as the processor reports it: a later report, with the whole amount. */
-  const wentBack = (id: string, minor = 100) => unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now()+interval '1 hour',${minor},100,1,0,'succeeded')`);
+  const wentBack = (id: string, minor = 100, hours = 1) => unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now()+interval '${hours} hours',${minor},100,1,0,'succeeded')`);
   it('a taken Trail payment needs an operator while the other share cannot follow, or while a granted refund did not arrive', async () => {
     const other = await stranger(); await fare(other, { seen: 'captured', shared: true });
     for (const [told, shape, needs] of [['a permission that was never sent', { claimed: false }, false], ['sent, with no word back', {}, false], ['authorised only', { seen: 'requires_capture' }, false], ['captured', { seen: 'captured' }, false], ['cancelled', { seen: 'canceled' }, false],
@@ -1587,9 +1599,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       ['the same, lost in a dispute', { seen: 'captured', shared: true, disputes: ['under_review', 'lost'] }, false], ['not captured, and nobody else can pay their share', { seen: 'canceled', shared: true }, false],
       ['a refund under way', { seen: 'captured', credit: 'open' }, false], ['refunded in part, as granted', { seen: 'captured', credit: 'posted', back: 50 }, false], ['a refund that the processor refused', { seen: 'captured', credit: 'no effect' }, true],
       ['a refund that failed after it was reported', { seen: 'captured', credit: 'posted' }, true], ['a refund that was refused, and all of it back in the end', { seen: 'captured', credit: 'no effect', back: 100 }, false], ['a refund that was refused, and as much back in another way', { seen: 'captured', credit: 'no effect', back: 50 }, false]] as Array<[string, Fare, boolean]>) {
-      const user = await stranger(); assert.equal(await needsOperator(user), false); const id = await fare(user, shape); assert.equal(await needsOperator(user), needs, told);
+      // 4395 decides what an open case is, and may come to know more of them. Each of those holds as well.
+      const user = await stranger(); assert.equal(await needsOperator(user), false); const id = await fare(user, shape), held = await needsOperator(user); assert.equal(held, needs || await openCase(id), told);
+      if (shape.shared && needs) assert.equal(await openCase(id), true, told);
       // Whatever the operators see for this person stops the deletion, by the one question or the other.
-      if (await onOperatorsList(id)) assert.ok(needs || await paymentOpen(user), `${told}: on the operators' list, and holds nothing`);
+      if (await onOperatorsList(id)) assert.ok(held || await paymentOpen(user), `${told}: on the operators' list, and holds nothing`);
       if (needs) { await wentBack(id); assert.equal(await needsOperator(user), false, `${told}: it ends once the money went back`); }
     }
   });
@@ -1597,11 +1611,60 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const user = await stranger(), taken = await fare(user, { seen: 'captured' }), waits = await fare(user, { claimed: false }), asked = await auth.connect();
     try {
       // Whether the newer one can still be paid depends on a whole trip. Only here, and only until the end of this transaction, it can.
-      await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; UPDATE trail_fare_instructions SET activity='{"is":"synthetic","departs":null}' WHERE id IN ('${taken}','${waits}');
+      await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; UPDATE trail_fare_instructions SET activity='{"is":"synthetic","departs":null}' WHERE id IN ('${taken}','${waits}'); UPDATE trail_fare_instructions SET capture_claimed_at=now()-interval '1 hour' WHERE id='${taken}';
         CREATE OR REPLACE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT false $$`);
       const answer = async () => (await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, trail_fare_blocks_new('${taken}') AS blocks`)).rows[0];
       assert.deepEqual(await answer(), { needs: true, blocks: true });
+      // An operator closes the case. The next fare that waits for the same money opens it again.
+      await asked.query('SAVEPOINT closed'); assert.deepEqual((await asked.query(`SELECT trail_fare_operator_close('${admin}','${taken}','SYNTHETIC-45') AS said`)).rows[0].said, { closed: true }); assert.deepEqual(await answer(), { needs: false, blocks: false });
+      await asked.query(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,activity,created_at) SELECT gen_random_uuid(),gen_random_uuid(),trip_id,version_id,gen_random_uuid(),line_index,payer,issuer,'another',native_receipt,material,0,activity,clock_timestamp()+interval '1 minute' FROM trail_fare_instructions WHERE id='${waits}'`);
+      assert.deepEqual(await answer(), { needs: true, blocks: true }); await asked.query('ROLLBACK TO SAVEPOINT closed');
       await asked.query(`UPDATE trail_fare_instructions SET withdrawn_at=now() WHERE id='${waits}'`); assert.deepEqual(await answer(), { needs: false, blocks: false });
+    } finally { await asked.query('ROLLBACK'); asked.release(); }
+  });
+  it('a case that an operator closed holds nobody, and a fare that nobody can finish holds only those who paid for it', async () => {
+    // Three share one fare. Two paid. The third withdrew while they did, so 4395 paused that until an operator decides.
+    for (const sent of [true, false]) {
+      const [ana, cam, ben, elsewhere] = [await stranger(), await stranger(), await stranger(), await stranger()], told = sent ? 'his share was sent' : 'his share was never sent';
+      const first = await fare(ana, { seen: 'captured', shared: [cam, ben] }), second = await share(first, cam, { taken: true }), paused = await share(first, ben, { sent, paused: true }); await fare(elsewhere, { seen: 'captured' });
+      const held = async () => { const asked: Array<[boolean, boolean]> = []; for (const user of [ana, cam, ben, elsewhere]) asked.push([await needsOperator(user), await paymentOpen(user)]); return asked; }, free = [false, false];
+      // A share that was sent has no outcome, which is the question of 4403. One that was never sent took nothing from him.
+      assert.deepEqual(await held(), [[true, false], [true, false], [false, sent], free], told);
+      for (const id of [first, second]) assert.deepEqual([await operator('close', id), await onOperatorsList(id)], [{ error: 'conflict' }, true], 'what is paused cannot be closed'); assert.deepEqual(await held(), [[true, false], [true, false], [false, sent], free], told);
+      assert.equal((await operator('cancel', paused)).instruction, paused); if (sent) await unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${paused}',now()+interval '1 minute',0,0,2,0,'canceled')`);
+      // He pays nothing, so both of the others still wait for somebody to decide. Each is a case of its own.
+      assert.deepEqual(await held(), [[true, false], [true, false], free, free], told);
+      assert.deepEqual([await operator('close', first), await openCase(first), await held()], [{ closed: true }, false, [free, [true, false], free, free]], told);
+      assert.deepEqual([await operator('close', second), await held()], [{ closed: true }, [free, free, free, free]], told);
+    }
+  });
+  it('a refund that never arrived holds on after an operator closed the case, until the money is back', async () => {
+    for (const [told, shape] of [['refused, and nobody else can pay', { credit: 'no effect', shared: true }], ['failed after it was reported, and nobody else can pay', { credit: 'posted', shared: true }], ['refused', { credit: 'no effect' }], ['failed after it was reported', { credit: 'posted' }]] as Array<[string, Fare]>) {
+      const user = await stranger(), id = await fare(user, { seen: 'captured', ...shape }), other = await stranger(); assert.deepEqual([await needsOperator(user), await needsOperator(other)], [true, false], told);
+      await closeCases(user); assert.deepEqual([await openCase(id), await needsOperator(user)], [false, true], `${told}: closed`);
+      // Less than was granted is not enough. As much is, in whatever way it went back. If that fails as well, it holds again.
+      await wentBack(id, 49); assert.equal(await needsOperator(user), true, `${told}: part of it`);
+      await wentBack(id, 50, 2); await closeCases(user); assert.equal(await needsOperator(user), false, `${told}: as much as was granted`);
+      await wentBack(id, 0, 3); await closeCases(user); assert.equal(await needsOperator(user), true, `${told}: failed later`);
+      await wentBack(id, 100, 4); assert.equal(await needsOperator(user), false, `${told}: all of it`);
+    }
+    // Refused, and granted once more under a new number. Nothing on record says that the second stands for the first, so both have to arrive.
+    const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }), next = randomUUID();
+    await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation) VALUES('${id}','${next}',50,'${next}','re_${next}')`); assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, true], 'under way');
+    await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${next}','refund',50,'EUR','${`${next}${next}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
+    assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, false], 'the second one arrived'); await wentBack(id, 100, 2); assert.equal(await needsOperator(user), false, 'all of it');
+  });
+  it('4411 can be undone and installed again without letting go of anybody it held', async () => {
+    const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body('../../migrations/4411_trail_payment_operator_hold.sql'), down = body('../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql');
+    const [waiting, closed, unpaid] = [await stranger(), await stranger(), await stranger()], asked = await auth.connect();
+    await fare(waiting, { seen: 'captured', shared: true }); await fare(closed, { seen: 'captured', shared: true }); await fare(unpaid, { seen: 'captured', shared: true, credit: 'no effect' }); await closeCases(closed); await closeCases(unpaid);
+    const answers = async () => (await asked.query(`SELECT account_trail_payment_needs_operator(u::uuid) AS needs FROM unnest(ARRAY['${waiting}','${closed}','${unpaid}']) WITH ORDINALITY t(u,n) ORDER BY n`)).rows.map(row => row.needs);
+    const guard = async () => (await asked.query(`SELECT md5(prosrc) AS body FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure`)).rows[0].body as string;
+    try {
+      await asked.query('BEGIN'); const before = [await answers(), await guard()]; assert.deepEqual(before[0], [true, false, true]);
+      await asked.query(down); assert.notEqual(await guard(), before[1]); assert.equal((await asked.query(`SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') AS f`)).rows[0].f, null);
+      // The case an operator closed belongs to 4395, and stays closed.
+      await asked.query(up); assert.deepEqual([await answers(), await guard()], before);
     } finally { await asked.query('ROLLBACK'); asked.release(); }
   });
   it('a taken Trail payment that needs an operator stops the deletion before anything is erased, and lets it go once it is settled', async () => {
@@ -1610,6 +1673,14 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     for (const outcome of await replay(s)) { assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }]); assert.match(erasureHoldRefusal(outcome)!, /settled by an operator.*This attempt erased nothing/); }
     assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true]);
     await wentBack(id); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+  });
+  it('a closed case lets the deletion of the payer go, and whoever withdrew can be deleted before it is closed', async () => {
+    const payer = await subject(), other = await subject(), id = await fare(payer.user, { seen: 'captured', shared: [other.user] }), paused = await share(id, other.user, { sent: false, paused: true }), before = await snapshot(payer);
+    const stopped = async (told: string) => { for (const outcome of await replay(payer)) assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }], told); assert.deepEqual([await snapshot(payer), (await report(payer)).recoveryOpen], [before, true], told); };
+    await stopped('paused'); assert.equal(ok(await replay(other)), 1); await assertComplete(other);
+    // His share stays on record without him, so an operator can still end it.
+    await stopped('the other is gone'); assert.equal((await operator('cancel', paused)).payer, other.user); await stopped('his share has ended');
+    assert.deepEqual(await operator('close', id), { closed: true }); assert.equal(ok(await replay(payer)), 1); await assertComplete(payer);
   });
   it('a question about the payment without an answer stops the deletion wherever it is asked, and the next attempt asks again', async () => {
     const asks = 'rpc/account_trail_payment_needs_operator', s = await subject(), before = await snapshot(s), worker = await take();
@@ -1622,10 +1693,10 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('a worker that dies while a taken payment comes to need an operator leaves a request that waits for it', async () => {
     const s = await subject(); await interrupt(s, { call: 'rpc/claim_account_permanent_deletion', at: 'after' }); await assertHeld(s, 'claimed_nothing_erased', 'terminal_dispatch_unverified');
-    const id = await fare(s.user, { seen: 'captured', shared: true }), before = await snapshot(s); await releaseForTest(s);
+    await fare(s.user, { seen: 'captured', shared: true }); const before = await snapshot(s); await releaseForTest(s);
     for (const outcome of await replay(s)) assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }]);
     const now = await snapshot(s); assert.deepEqual([now.content, now.objects, now.sends], [before.content, before.objects, 0]);
-    await wentBack(id); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    await closeCases(s.user); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
   it('an open Trail payment stops the deletion before anything is erased, and lets it go once it has ended', async () => {
     const s = await subject(), id = await fare(s.user, { seen: 'requires_capture' }), before = await snapshot(s), found = await report(s);
@@ -1636,7 +1707,10 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   const LATE: Record<string, { hold: string; make: (s: Subject, id: string) => Promise<unknown>; end: (s: Subject, id: string) => Promise<unknown> }> = {
     'a Trail payment': { hold: 'trail_payment', make: s => fare(s.user, {}), end: s => unguarded(`DELETE FROM trail_fare_instructions WHERE payer='${s.user}'`) },
-    'a taken payment that needs an operator': { hold: 'trail_payment_operator', make: s => fare(s.user, { seen: 'captured', shared: true }), end: s => unguarded(`DELETE FROM trail_fare_instructions WHERE payer='${s.user}'`) },
+    'a taken payment that needs an operator': { hold: 'trail_payment_operator', make: s => fare(s.user, { seen: 'captured', shared: true }), end: s => closeCases(s.user) },
+    'a withdrawal of somebody else that was paused': { hold: 'trail_payment_operator', make: async s => { const other = await stranger(); await share(await fare(s.user, { seen: 'captured', shared: [other] }), other, { sent: false, paused: true }); },
+      end: async s => { for (const { id } of await db.query<Row>(`SELECT h.id FROM trail_fare_instructions g JOIN trail_fare_instructions h ON h.booking=g.booking AND h.payer<>g.payer AND h.withdrawn_at IS NULL WHERE g.payer='${s.user}'`)) await operator('cancel', id as string); await closeCases(s.user); } },
+    'a refund that was refused': { hold: 'trail_payment_operator', make: s => fare(s.user, { seen: 'captured', credit: 'no effect' }), end: async s => { for (const { id } of await db.query<Row>(`SELECT id FROM trail_fare_instructions WHERE payer='${s.user}'`)) await wentBack(id as string); } },
     'a dispute on a booking': { hold: 'open_dispute', make: (s, id) => db.exec(`INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,status) VALUES('${id}','${s.user}',(enum_range(null::rent_buddy_dispute_reason))[1],'open')`),
       end: (_, id) => unguarded(`DELETE FROM rent_buddy_disputes WHERE booking_id='${id}'`) },
     'a reported no-show': { hold: 'open_dispute', make: (_, id) => move(id, 'no_show_pending'), end: (_, id) => move(id, 'completed') },
@@ -1656,8 +1730,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
 
   it('a deletion does not start unless every check of 4403 is in place', async () => {
+    // An identity deletion of the case before may still be under way. Wait for it first: it locks the same tables in another order.
     const ready = async (change: string) => { const asked = await auth.connect();
-      try { await asked.query('BEGIN'); await asked.query(change); return (await asked.query('SELECT account_deletion_checks_ready() AS ready')).rows[0].ready; } finally { await asked.query('ROLLBACK'); asked.release(); } };
+      try { await asked.query('BEGIN'); await asked.query('LOCK TABLE auth.users IN SHARE ROW EXCLUSIVE MODE'); await asked.query(change); return (await asked.query('SELECT account_deletion_checks_ready() AS ready')).rows[0].ready; } finally { await asked.query('ROLLBACK'); asked.release(); } };
     assert.equal(await ready('SELECT 1'), true);
     for (const change of ['ALTER TABLE user_deletion_requests DISABLE TRIGGER refuse_claim_while_held', 'ALTER TABLE user_deletion_requests DISABLE TRIGGER refuse_identity_deletion_while_held', 'DROP TRIGGER refuse_claim_while_held ON user_deletion_requests',
       'ALTER TABLE memory_derivative_registry DROP CONSTRAINT memory_derivative_registry_owner_fkey', 'REVOKE INSERT ON identity_redaction_requests FROM service_role', 'REVOKE SELECT ON account_deletion_receipt_checks FROM service_role', 'REVOKE DELETE ON account_deletion_files_unconfirmed FROM service_role',

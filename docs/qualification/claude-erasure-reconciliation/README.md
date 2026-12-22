@@ -164,11 +164,17 @@ The owner decided on 22 December 2026 that both stop a deletion. In both cases a
 
 **1. A Trail payment that was taken and still needs an operator.** 4403 only knew payments without an outcome, and counted a captured one as settled. [4411](../../../artifacts/api-server/src/migrations/4411_trail_payment_operator_hold.sql) adds one question, `account_trail_payment_needs_operator`, which answers yes for the person who paid while
 
-- the money was taken, the others of the same fare can no longer pay their share, and it has not all gone back;
-- the money was taken, and it blocks a newer payment of the same person for the same activity;
-- a refund was granted, and the provider refused it or it failed later.
+- **the operators' case is open.** 4395 decides that (`trail_fare_open_case`), and 4411 does not repeat its reasons: the others of the same fare cannot pay their share any more, one of them withdrew while this payment was being taken, or the payment blocks a newer one for the same activity. The hold ends with the case, so also when an operator closes it, and begins again if 4395 opens the case again;
+- **a refund that was granted never arrived.** The provider refused it, or it failed later. This is an addition of ours, and it does not depend on the case: closing a case moves no money. It ends once the provider reports as much as was granted as returned.
 
-The first two are the reasons for which 4395 puts a captured payment on the operators' list. **The third is an addition of ours:** nothing asks for such a refund a second time, so only an operator can settle it. The hold ends by itself once the money is reported as returned, or once the reason is gone. Only the person whose payment it is is held, not the others of that fare.
+The first version of 4411 asked for the reasons one by one. It did not know that a case can be closed, so it held the payer for good after an operator had closed it. Codex found that with the revised 4395.
+
+| Who | Held |
+|---|---|
+| Everybody who paid for the fare in question | Yes, each until their own case is closed or their money is back |
+| Somebody who withdrew, whose withdrawal is paused, and whose share was sent | By 4403, until the provider says what became of it |
+| The same, and the share was never sent | No. Nothing was taken from them. Their row stays without them, and an operator can still end it |
+| Anybody else, on the same trip or not | No |
 
 The worker asks before the claim, just after it, and before the identity goes. Before the claim it erases nothing, and the account can still be recovered. The database refuses the claim and the step before the identity deletion by itself, also for an older worker. If the question is missing, fails or answers anything but yes or no, the attempt stops with `erasure_hold_unreadable`.
 
@@ -190,6 +196,8 @@ While testing this, one older gap was found and closed: an answer with neither r
 
 - An attempt that stops at `confirm_file_names` was claimed, so recovery is closed, as with every stop after the claim. By then the files that were found are gone, and their media records with them. The rows that name any other file are still there.
 - The worker is `2026-12-22.1`. It refuses every deletion on a database without 4411.
+- **4411 needs the revised 4395**, the one with `trail_fare_open_case`. The release at `9c76a11d5` has the older one. On that, 4411 stops with an error that names the function, and so does every job that installs all migrations. So this branch is to be integrated after the revised 4395, or together with it. Neither 4395 nor 4403 is changed here.
+- **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, nothing on record says that the second stands for the first. Both have to arrive, or the whole payment has to be back. No operator can end that hold today.
 - 4411 and the proposal 4409 on `claude/rc-erasure-declined-bookings-r2` replace different functions, and either can come first. The two branches meet in two source files, which merge by themselves, and in tests, fixtures and this page, where both lines are needed.
 - It covers the files that the lists named. A story or post made while the deletion runs, after its list was read, loses its row and leaves its file, without a mark. See point 5 under [Not closed](#not-closed-and-needed-before-deletion-is-on).
 - A mark that an older worker left without a name stays without one.
@@ -453,7 +461,7 @@ This was measured in a [run in GitHub Actions](https://github.com/portava/portav
    SELECT conname, confdeltype FROM pg_constraint
    WHERE contype = 'f' AND conrelid = 'public.trips'::regclass AND conname = 'trips_owner_id_fkey';
    ```
-2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397, 4402, 4403 and 4411 after release approval, in this order, and 4395 before 4403: 4403 asks a function of 4395 whether a Trail payment is settled, and stops with an error where it is missing. Later versions of 4395 have to keep `trail_fare_settled`, and for 4411 also `trail_fare_others_unpaid`, `trail_fare_blocks_new` and `trail_fare_returned`. Stop every older worker before 4403, and the clean-up of failed checks with it: an older one writes its requests where the new one does not look. Apply them with the migration runner, because the server looks for the receipts of 4402 and 4403 and not only for their functions. The target check does not look at receipts. 4411 has no entry on the server's list of reviewed migrations yet. The worker refuses every deletion where one of the three is missing, and the clean-up stops without 4403. Settle the read for the other private tables, and compare the Storage reply of a hosted project. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person waits for days before the identity goes, and the provider is never asked. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397, 4402, 4403 and 4411 after release approval, in this order, and 4395 before 4403: 4403 asks a function of 4395 whether a Trail payment is settled, and stops with an error where it is missing. Later versions of 4395 have to keep `trail_fare_settled`, and for 4411 also `trail_fare_open_case` and `trail_fare_returned`. 4411 does not install on a 4395 without them. Stop every older worker before 4403, and the clean-up of failed checks with it: an older one writes its requests where the new one does not look. Apply them with the migration runner, because the server looks for the receipts of 4402 and 4403 and not only for their functions. The target check does not look at receipts. 4411 has no entry on the server's list of reviewed migrations yet. The worker refuses every deletion where one of the three is missing, and the clean-up stops without 4403. Settle the read for the other private tables, and compare the Storage reply of a hosted project. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person waits for days before the identity goes, and the provider is never asked. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. 4402 refuses its claim while a booking is under way, but nothing stops it from losing a reference. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
 4. **The Persona adapter is corrected, and not tried.** It used an address that Persona does not document. It now sends `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). What counts as an answer follows the documentation of [Stripe](https://docs.stripe.com/api/identity/verification_sessions/redact), Persona and [Sumsub](https://docs.sumsub.com/reference/deactivate-applicant-profile), read 19 December 2026. Compare each with one real answer from a sandbox before its key is certified.
 5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal costs that person's deletion three attempts), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
@@ -467,7 +475,7 @@ Turn deletion off first, and open the report of every unfinished request before 
 - To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
-There are four schema changes. [The rollback of 4411](../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql) comes first. It puts the guard of 4403 back word for word, and removes the question and the migration's receipt. This worker then starts no deletion. An older one would let the payer of such a payment go. [The rollback of 4403](../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql) writes the record of requests back to where the older worker reads it, so that this one does not ask twice. It keeps the list of finished deletions to check, and what was said when one was closed, for as long as they hold anything. It removes the migration's receipt. Run it after the rollback of 4411, and before those of 4402 and 4395. If 4395 goes first, the question about Trail payments fails. The worker takes that for a hold it cannot read and stops before the claim, so nothing is erased, but no deletion can start. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records go with the profile.
+There are four schema changes. [The rollback of 4411](../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql) comes first. It puts the guard of 4403 back word for word, and removes the question and the migration's receipt. Where 4403 was undone first by mistake, it leaves no guard behind, so that 4403 can be installed again. A case that an operator closed is recorded by 4395 and stays closed. This worker then starts no deletion. An older one would let the payer of such a payment go. [The rollback of 4403](../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql) writes the record of requests back to where the older worker reads it, so that this one does not ask twice. It keeps the list of finished deletions to check, and what was said when one was closed, for as long as they hold anything. It removes the migration's receipt. Run it after the rollback of 4411, and before those of 4402 and 4395. If 4395 goes first, the question about Trail payments fails. The worker takes that for a hold it cannot read and stops before the claim, so nothing is erased, but no deletion can start. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records go with the profile.
 
 **Run no deletion on an older worker, neither a first attempt nor a retry.** The protections stop with the code:
 
@@ -590,7 +598,7 @@ The hosted run of the repairs before they were merged ([CI](https://github.com/p
 
 ### Results for the two blocks
 
-22 December 2026, on the release at `b570db444`. The interruption, target check and two layover suites, `layoverPressedErasure` and `layoverServiceAuditBoundary`, were repeated at `9c76a11d5`. The database is of the same kind as above, with 4411 applied by hand.
+22 December 2026, on the release at `b570db444`. The interruption, target check and two layover suites, `layoverPressedErasure` and `layoverServiceAuditBoundary`, were repeated at `9c76a11d5`. The database is of the same kind as above, with 4411 applied by hand. What was repeated after 4411 was aligned with a closed case is in [a table of its own](#results-with-the-revised-4395).
 
 | Check | Result |
 |---|---|
@@ -616,6 +624,34 @@ The new cases of the interruption suite:
 - A worker is killed before the name of a file is stored, after it, and once the first rows are gone. A row or the list gives the name each time.
 - Storing the name fails, or its reply is lost. No row goes, and the next attempt stores it once.
 - Four lists of files that cannot be read. The rows stay, and the next attempt removes every file.
+
+### Results with the revised 4395
+
+22 December 2026, PostgreSQL 17, one computer, synthetic people only. The release has the older 4395, on which 4411 does not install. So the suites ran on copies of this branch with the revised payment files laid over it. `A` is `9648108fb` (4395 `514afd683e13`, 4403 as in the release). `B` is `A` with the changed 4403 of `41df61bf0` (`c7c37d2ea29c`). `C` is a later draft of 4395 that was not published yet (`b8a6b670a7f9`), with 4403 as in the release.
+
+| Check | A | B | C |
+|---|---|---|---|
+| K45 of `1a6246c93`: the payer is held until an operator closes the case | Pass, asked with the question of 4411 instead of that of 4403. The first 4411 fails | Pass, as it stands. The first 4411 fails | Not run |
+| `accountDeletionInterruption.db.test.ts`, 6 cases more | 189 pass | 16 payment cases: 10 pass, and 6 once the name of the hold is changed (below) | 189 pass, before the last change to one test |
+| `accountDeletionTargetCheck.db.test.ts` | 18 pass | Not run | 18 pass |
+| `accountDeletionRecovery` and `accountRecovery` | 82 and 58 pass | Not run | Not run |
+| `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 8, 7 and 2 pass | Not run | Not run |
+| 4411, 4403 and 4395 undone and installed again, in the right order and with 4403 undone first | Same functions, grants and triggers as before | The same | The same |
+
+47 unit files pass (1,414, 1 skipped), and the source typecheck is clean.
+
+- **The first full run on `A` had one failure in 189.** A test altered a table while the identity deletion of the case before it was still finishing, and the two locked the same tables in opposite order. That test waits for it now. The run after that passed in full.
+- **With the changed 4403 both questions say yes for an open case.** Nobody is let go who should be held, and closing the case releases them. But the database asks 4403 first, so the administrator reads that the payment is still open and waits to be taken, cancelled or refunded, which is not so. With 4403 as in the release they read what is the matter. 4411 needs no change in 4403.
+- **Four guards were broken on purpose, and the cases noticed each:** the reasons asked one by one (5 cases fail), no hold for a refund that never arrived (3), a closed case that ends that hold as well (2), and a hold for everybody on the trip (2).
+
+The new cases:
+
+- Three share a fare, two paid, and the third withdrew, once with a share that was sent and once without. Who is held, before and after an operator ends the share and closes each case. Somebody else with a payment is never held.
+- A refund that was refused, or that failed later, with and without an open case. It holds after the case was closed, with a part of it back, and again when a later refund fails. It ends with as much as was granted, or all of it.
+- A case that opens again because of a newer fare.
+- A paused withdrawal, and a refused refund, that begin just before the claim, or just before the identity goes.
+- The person who withdrew is deleted first. An operator can still end their share and close the case, and the payer's deletion then completes.
+- 4411 undone and installed again, with one open case, one closed case and one refund that never arrived.
 
 **Changes to existing tests.** Cases that expected a deletion to go on after an unread list now expect the stop, the rows and a clean second attempt. Nothing was taken out, and no threshold moved.
 
