@@ -29,7 +29,7 @@
  * arrive from the server (`GET /crew/location`).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { fmtClock } from './layoverFormat.ts';
@@ -83,17 +83,28 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
 
   // Newest read wins, as in LayoverCrewSection.
   const ticket = useRef(0);
+  // Invalidate an outstanding read and any refresh requested by a late mutation.
+  const activeSession = useRef<string | null>(null);
+  useEffect(() => {
+    activeSession.current = sessionId;
+    return () => {
+      activeSession.current = null;
+      ticket.current++;
+    };
+  }, [sessionId]);
   // Held in a ref so an inline `onRead` cannot turn every parent render into a re-read.
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
   const refresh = useCallback(async () => {
+    if (activeSession.current !== sessionId) return;
     const mine = ++ticket.current;
-    const r = await getCrewLocation(sessionId);
+    const r = withoutEndedShares(await getCrewLocation(sessionId), Date.now());
     if (mine !== ticket.current) return;
     setRead(r); if (r.ok) setCrewKnown(r.available && r.inCrew); // a failed read keeps what the server last said
     onReadRef.current?.(r); void cacheCrewProximity(sessionId, r); /* census L154 (LAYOVER 165, lane B2-CREW): label + bucket + end only; a failed read writes nothing */
   }, [sessionId]);
   useEffect(() => { void refresh(); }, [refresh, refreshKey]);
+  useCrewShareUpkeep(read, setRead, onReadRef, refresh); // shares end on screen when they end; a stop made elsewhere is learned by rereading
 
   const openSheet = useCallback(async () => {
     setOpen(true);
@@ -368,4 +379,55 @@ function useCrewProximityExpiry(cached: CachedCrewProximity | null, setCached: R
     }, Math.max(0, Math.min(2_147_483_647, nextExpiry - now())));
     return () => clearTimeout(timer);
   }, [cached, now, setCached]);
+}
+
+/** How often an open card asks again, so a share a crewmate STOPPED leaves the card and the map. */
+export const CREW_LOCATION_REREAD_MS = 60_000;
+
+/** The read without the shares that have ended; the SAME object when none has. An unreadable end counts as ended. */
+function withoutEndedShares(read: CrewLocationRead, nowMs: number): CrewLocationRead {
+  if (!read.ok || !read.available || !read.inCrew) return read;
+  const running = (s: { endsAt: string }) => Date.parse(s.endsAt) > nowMs;
+  if ((!read.mine || running(read.mine)) && read.crewmates.every(running)) return read;
+  return { ...read, mine: read.mine && running(read.mine) ? read.mine : null, crewmates: read.crewmates.filter(running) };
+}
+
+/**
+ * Keep the live read true while the card stays open: drop each share at its own end, and reread every minute and on
+ * return from the background. What is dropped here goes to `onRead` too, so the map never outlives the list.
+ */
+function useCrewShareUpkeep(
+  read: CrewLocationRead | null,
+  setRead: React.Dispatch<React.SetStateAction<CrewLocationRead | null>>,
+  onReadRef: React.MutableRefObject<((read: CrewLocationRead) => void) | undefined>,
+  refresh: () => Promise<void>,
+) {
+  useEffect(() => {
+    if (!read || !read.ok || !read.available || !read.inCrew) return;
+    const ends = [...read.crewmates, ...(read.mine ? [read.mine] : [])].map((s) => Date.parse(s.endsAt));
+    if (ends.length === 0) return;
+    const wait = Math.min(...ends) - Date.now();
+    const timer = setTimeout(() => {
+      const kept = withoutEndedShares(read, Date.now());
+      setRead((current) => (current === read ? kept : current));
+      if (kept !== read) onReadRef.current?.(kept);
+    }, Number.isFinite(wait) ? Math.max(0, Math.min(2_147_483_647, wait + 50)) : 0); // 50 ms: a timer that fires early would find nothing ended and not run again
+    return () => clearTimeout(timer);
+  }, [read, setRead, onReadRef]);
+
+  // Taken off the screen (the return posture folds this block away): the map must not reopen with these positions.
+  useEffect(() => () => { onReadRef.current?.({ ok: false, reason: 'unavailable', message: '' }); }, [onReadRef]);
+
+  // Off, or in no crew: nothing is drawn, so there is nothing to keep current.
+  const watching = read !== null && (!read.ok || (read.available && read.inCrew));
+  useEffect(() => {
+    if (!watching) return;
+    let wasAway = AppState.currentState === 'background';
+    const timer = setInterval(() => { if (!wasAway) void refresh(); }, CREW_LOCATION_REREAD_MS);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wasAway = true;
+      else if (state === 'active' && wasAway) { wasAway = false; void refresh(); }
+    });
+    return () => { clearInterval(timer); sub.remove(); };
+  }, [watching, refresh]);
 }

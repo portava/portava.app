@@ -3759,6 +3759,7 @@
       "review20261218BookingOwners": "Three database suites and three fixture helpers at 158547b7d exercise Roam and Buddy recovery and legacy grants on cloned databases with loopback workers. They do not change production owner behavior, authorize legacy grants or move Trips verdicts.",
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
+      "review20261222CrewAndEvent": "The event manager erasure SQL and undo are disposable test fixtures. The suite checks existing event decisions only. No trip schema, trip command or deployed trigger is changed by those three files.",
       "census": "census-trips.md",
       "review20261222MissedAlertRecovery": "ef6ab443b records outstanding alert groups on the active-to-missed transition in provisional migration 4413. Recovery re-reads the same missed timer and delegates to the existing audience-specific place and membership checks. No new trip read grant or coordinate disclosure. Grades remain historical pending GitHub database replay, recovery and device delivery proof.",
       "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
@@ -3848,6 +3849,9 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/test/db/eventManagerErasure.db.test.ts",
+        "artifacts/api-server/src/test/db/fixtures/eventManagerErasureProposal.sql",
+        "artifacts/api-server/src/test/db/fixtures/eventManagerErasureRollbackProposal.sql",
         "artifacts/api-server/src/services/safeReturn/MissedAlertRecovery.ts",
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts",
         "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts",
@@ -4752,6 +4756,9 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/eventManagerErasure.db.test.ts": "ff03082ff8b6b30984a4250a0929e5eb24ded7f3",
+        "artifacts/api-server/src/test/db/fixtures/eventManagerErasureProposal.sql": "294c9ad91fe7057047ecc0a595375d86f5ee2d82",
+        "artifacts/api-server/src/test/db/fixtures/eventManagerErasureRollbackProposal.sql": "209eea40d317ebff85ecafc8ab4d4ffcb25d3879",
         "artifacts/api-server/src/services/safeReturn/MissedAlertRecovery.ts": "64642ce21b7e9fc8a94ddac366b39a49a4d02af2",
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "93ecb4ff2d929114bc20880d9b806006fdaaa886",
         "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts": "f877b824774084449856180e67921a7cee776c11",
@@ -6868,6 +6875,7 @@
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
+      "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
       "census": "census-layover.md",
       "review20261218NotificationOwners": "A registered address for another phone on the same platform now survives registration. Exclusive token transfer and device linking still run. No Layover access or routing change.",
       "review20261218Foreground": "61bd6dd4f rechecks focused trip reads after one minute and scopes co-host controls to the returned trip, account and read revision. No change to Layover links, Trip permissions or service writes.",
