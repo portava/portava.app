@@ -619,6 +619,17 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual([await state(), await begin()], ["settled", "accepted"]);
   });
 
+  it("P17a a zero balance cannot start service while an extra payment can still be captured", async () => {
+    const b = await c.booked(worker, "p17a");
+    const up = await c.accepted(b, 5000);
+    await c.finance(b, up, 1000);
+    assert.equal((await c.start(worker, b, up, 1000))["httpStatus"], 201);
+    await c.finance(b, up, 0);
+    assert.equal(await w.one("SELECT public.rab_material_change_start_block($1)", [b.booking]), "payment_unresolved");
+    assert.equal(await c.raised("UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id=$1", [b.booking]), "booking_start_blocked");
+    assert.deepEqual(await c.taken(b), [4400]);
+  });
+
   it("P16 the rollback refuses while an additional charge is on record", async () => {
     const b = await c.booked(worker, "p16");
     await c.pay(worker, b, await c.accepted(b, 5000), 1000);
