@@ -222,7 +222,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       }
       // SELECT (no pending mutation)
       if (tableName === "push_retry_queue") {
-        if ((opts.failQueueReads ?? 0) > 0 && !("payload->>alarmOwed" in eqFilters)) { opts.failQueueReads!--; return { data: null, error: { message: "read timed out" } as never }; }
+        if ((opts.failQueueReads ?? 0) > 0 && !("payload->>alarmOwed" in eqFilters) && eqFilters.status !== "queued" /* not the pass's own reads of due rows (review repair 6): the option stands for the read-backs after a final write */) { opts.failQueueReads!--; return { data: null, error: { message: "read timed out" } as never }; }
         const matched = queueRows.filter(matchesFilters);
           for (const row of matched) Object.assign(row, pendingUpdate);
         return { data: matched, error: null };
@@ -5042,7 +5042,8 @@ describe("PushRetryQueue — a retry is not stricter than the first dispatch for
     // (Since owner decision G an ordinary push marked outcomeUnknown is not sent at all, so that
     // marker is left out here; the claim renewal adds `asked`, which must not be sent either.)
     await new PushRetryQueue(db as never).processQueue();
-    assert.deepEqual(Object.keys(seen).sort(), Object.keys(BASE_PAYLOAD).sort());
+    // `ttl` is not a marker: it is the provider's own expiry field, counted again at every retry (review repair 2).
+    assert.deepEqual(Object.keys(seen).sort(), [...Object.keys(BASE_PAYLOAD), "ttl"].sort());
   });
 });
 

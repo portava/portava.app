@@ -3,7 +3,8 @@
  * No port is opened and no scheduler is started. See lib/notificationWorkerOnly.ts.
  *
  *   NOTIFICATION_WORKER_EXIT_WHEN_EMPTY=true   end by itself once nothing is waiting
- *                                              (draining before a rollback or a cutover)
+ *                                              (draining before a rollback or a cutover).
+ *                                              "true" or "false"; any other value refuses the start
  *   SIGTERM / SIGINT / SIGHUP                  no further pass, claim or send; wait for the sends
  *                                              in flight. A second signal changes nothing.
  *   NOTIFICATION_WORKER_STOP_LIMIT_MS          how long a stop waits (default 25000, at most 300000)
@@ -18,7 +19,8 @@
  *      is that the answer a rollback may rely on; after a signal it is one read at one moment.
  *   1  a pass outlasted the stop limit, or the worker could not start.
  *   2  nothing is waiting, but started first dispatches were never confirmed and need reconciliation.
- *   3  stopped by a signal while something was still waiting, or what is waiting could not be read.
+ *   3  stopped by a signal while something was still waiting (an alarm still owed for a lost
+ *      safety push counts as waiting), or what is waiting could not be read.
  */
 import "../lib/deploymentEnvironmentGuard.js"; // First, as in index.ts: a process the guard refuses exits before anything else is loaded.
 import { realpathSync } from "node:fs";
@@ -51,6 +53,12 @@ export async function workerSchemaRefusal(db: SupabaseClient): Promise<"worker_s
   return null;
 }
 
+/** NOTIFICATION_WORKER_EXIT_WHEN_EMPTY as written: not set or empty is false; "true" and "false" in any letter case, spaces around them allowed; anything else cannot be read. */
+export function workerDrainSetting(value: string | undefined): boolean | "unreadable" {
+  const v = (value ?? "").trim().toLowerCase();
+  return v === "" || v === "false" ? false : v === "true" ? true : "unreadable";
+}
+
 const say = (stream: NodeJS.WriteStream, line: Record<string, unknown>): void => { stream.write(JSON.stringify(line) + "\n"); };
 
 export async function runNotificationWorker(): Promise<number> {
@@ -66,7 +74,16 @@ export async function runNotificationWorker(): Promise<number> {
       : "The migration receipts of the connected database could not be read. The notification worker does not start without them." });
     return WORKER_EXIT.failed;
   }
-  const exitWhenEmpty = process.env.NOTIFICATION_WORKER_EXIT_WHEN_EMPTY === "true";
+  // Review of 2026-12-19 (low): only the exact value "true" switched the drain on. An operator who
+  // set "1" for a rollback drain got an endless worker and nothing said so. Any value that is
+  // set and is neither "true" nor "false" now refuses the start.
+  const drainSetting = workerDrainSetting(process.env.NOTIFICATION_WORKER_EXIT_WHEN_EMPTY);
+  if (drainSetting === "unreadable") {
+    say(process.stderr, { state: "refused", errorCode: "worker_drain_setting_unreadable",
+      message: 'NOTIFICATION_WORKER_EXIT_WHEN_EMPTY must be "true" or "false" (or not set). The notification worker does not guess which was meant.' });
+    return WORKER_EXIT.failed;
+  }
+  const exitWhenEmpty = drainSetting;
   const stopLimitMs = workerStopLimitMs(process.env.NOTIFICATION_WORKER_STOP_LIMIT_MS);
   const worker = startNotificationWorkerOnly({ db: () => getServiceClient(), exitWhenEmpty });
   say(process.stdout, { state: "started", exitWhenEmpty, stopLimitMs });
@@ -101,7 +118,7 @@ export async function runNotificationWorker(): Promise<number> {
     clearTimeout(timer);
   }
   const code = pass !== "drained" ? WORKER_EXIT.failed
-    : !left || left.unstarted > 0 || left.retries > 0 ? WORKER_EXIT.stoppedBeforeEmpty
+    : !left || left.unstarted > 0 || left.retries > 0 || (left.alarmsOwed ?? 0) > 0 ? WORKER_EXIT.stoppedBeforeEmpty
     : left.startedUnconfirmed > 0 ? WORKER_EXIT.startedUnconfirmed
     : WORKER_EXIT.nothingWaiting;
   say(process.stdout, { state: "ended", pass, emptied, ...(signal ? { signal } : {}), left: left ?? "unreadable",

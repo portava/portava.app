@@ -275,7 +275,7 @@ export class NotificationService {
     }
 
     logger.info('NotificationService: created');
-    const stored = rowToDto(data);
+    const stored = rowToDto(data); warnWhenClocksDiffer(stored.createdAt); // review of 2026-12-19 (low): a server clock ahead of the database's shortens every push lifetime (46 s ahead: every incoming call refused as too old)
     if (claim) holdPushClaim(stored, claim);
     return { row: stored, refusal: null, ...(guarded.kind === 'written' && guarded.queued ? { dispatchQueued: true as const } : {}) };
   }
@@ -511,3 +511,23 @@ export function legacyOffsetGraceMs(env: Record<string, string | undefined> = pr
   const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']?.trim() || '300');
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
 }
+
+/**
+ * A push's age is this server's clock minus the notice's `created_at`, which the DATABASE set.
+ * The row was stored a moment ago, so the two should agree to within the request's own time.
+ * When they differ by more than CLOCK_DIFFERENCE_WARN_MS a warning says so, at most once a
+ * minute: lifetimes are then too short (server ahead) or too long (server behind) by that much.
+ */
+export const CLOCK_DIFFERENCE_WARN_MS = 5_000;
+let lastClockWarningMs = 0;
+export function warnWhenClocksDiffer(createdAt: string, nowMs: number = Date.now(), warn: (fields: Record<string, unknown>, message: string) => void = logger.warn.bind(logger)): boolean {
+  const stored = Date.parse(createdAt);
+  if (!Number.isFinite(stored)) return false;
+  const aheadMs = nowMs - stored;
+  if (Math.abs(aheadMs) <= CLOCK_DIFFERENCE_WARN_MS || nowMs - lastClockWarningMs < 60_000) return false;
+  lastClockWarningMs = nowMs;
+  warn({ serverAheadMs: aheadMs }, 'NotificationService: this server\'s clock and the database\'s differ; every push lifetime is off by that much');
+  return true;
+}
+/** @internal Only call from tests. */
+export function _resetClockWarning(): void { lastClockWarningMs = 0; }

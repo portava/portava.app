@@ -125,7 +125,7 @@ export async function sendPushNotification(
     // the correct channel (e.g. "incoming_calls_v2" with MAX importance).
     ...(payload.channelId !== undefined ? { channelId: payload.channelId } : {}),
     // iOS interruption level (OD-1012-LAY-4a), only for a token the caller listed.
-    ...(payload.timeSensitiveTokens?.includes(to) ? { interruptionLevel: "time-sensitive" as const } : {}),
+    ...(payload.timeSensitiveTokens?.includes(to) ? { interruptionLevel: "time-sensitive" as const } : {}), ...(pushTtl(payload) !== undefined ? { ttl: pushTtl(payload) } : {}),
   }));
 
   const doFetch = opts?.fetchImpl ?? _testFetch ?? fetch;
@@ -445,4 +445,24 @@ export function isExpoPushAddress(token: unknown): token is string {
  */
 export function addressIsGone(errorCode: string): boolean {
   return errorCode === "DeviceNotRegistered";
+}
+
+/**
+ * Review of 2026-12-19, repair 2. Declared here, merged into PushPayload above, so the lines the
+ * census documents cite in this file keep their place.
+ */
+export interface PushPayload {
+  /**
+   * Expo's `ttl`: for how many seconds the provider may keep the message for a device it cannot
+   * reach now. After that the provider drops it. The sender passes what is left of the push's
+   * useful time (owner decision E), so a call does not ring minutes late and an alert that is
+   * over is not shown hours later when a phone comes back. Absent: the provider's own default
+   * (weeks). Whole seconds, zero or more; zero asks for one delivery attempt and no keeping.
+   */
+  ttl?: number;
+}
+/** The `ttl` to send: a whole number of seconds, never negative; undefined when the payload names none or names something that is not a time. */
+export function pushTtl(payload: PushPayload | undefined): number | undefined {
+  const ttl = payload?.ttl;
+  return typeof ttl === "number" && Number.isFinite(ttl) ? Math.max(0, Math.floor(ttl)) : undefined;
 }

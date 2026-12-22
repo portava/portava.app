@@ -226,9 +226,11 @@ What changed:
   worker's claim, with every check of a retry: nothing recorded, it sends the
   alert and writes the attempt (`firstDispatchDied`); a pending attempt, it
   sends and completes that attempt; an outcome already recorded, it ends the
-  row without sending. This holds for every producer that reaches the router
-  (Safe Return, a conversation's help request, Need Help), not only for the
-  internal send endpoint. Database case K1 kills real processes at four points.
+  row without sending. Database case K1 kills real processes at four points.
+  **Corrected after the review of 2026-12-19:** as first built, the claim was
+  stored only just before the provider was asked, so a server killed between
+  storing the notice and that moment left nothing. The claim now comes first
+  (see "Changed after the review of 2026-12-19", repair 1).
   Cost: one insert and one delete per safety push. If the row cannot be stored
   the alert is sent as before, without this cover. Ordinary pushes store none.
 
@@ -442,6 +444,85 @@ started on every tick with no upper limit on how many run at once.
 
 Not changed: the full server's own timer (`lib/pushRetryWorker.ts`) and its
 shutdown. A full server still has no clean stop.
+
+### Changed after the review of 2026-12-19 (repairs 1 to 8)
+
+Base: release `d046142d6`. Branch `claude/rc-notification-repairs-r2`. No
+migration is added and no existing migration is edited.
+
+| Repair | What the review found | What is in the code now | Tests |
+| --- | --- | --- | --- |
+| 1. Claim first | A server killed after the notice was stored and before the started claim left no row, no claim and no alarm | Integrated by Codex in `a940f2651`: an *early* claim is stored before the notice (producers that pass `claimPush: true`: Safe Return, a conversation's help request and ALL CLEAR, the two circle routes that store a safety notice, and the internal send endpoint) and turned into the started claim just before the provider is asked. Checked here, not rewritten | Database case K2: a server killed before the provider is asked; a drain meanwhile does not report "emptied"; a second worker killed at three points while it carries the dispatch out, each finished by a third worker; a server killed between the claim and the notice |
+| 2. Expiry sent to the provider | No push carried `ttl`, so a phone that came back online an hour later still rang for a call that had ended | Every push carries `ttl`: the whole seconds left of its lifetime, counted from the event, at the first dispatch and again at every retry. It is never extended. The stored retry payload does not hold it | Unit (`notificationReviewRepairs.test.ts`, `routerRegression.test.ts`, `p0SafetyCompassRouting.test.ts`); database case T1 |
+| 3. Time zone | "Expected back by" was printed in the server's zone with no zone named | The traveller's stored zone (`notification_preferences.timezone`) with its short name, for example `10:30 PM GMT+7`; with no usable zone, UTC and named so (`services/safeReturn/expectedBackTime.ts`) | Unit, with the process in another zone |
+| 4. ALL CLEAR and an unreadable switch | One failed read of the category's safety switch dropped an ALL CLEAR or "they are safe" for good | The Compass decision says when the switch was not read (`stateUnknown`). For a safety push the router then queues the retry (`category safety switch unreadable`) and the retry's gate puts the row back; it ends at its lifetime with the alarm. A switch that is read as on still ends it. An ordinary push is suppressed as before | Unit |
+| 5. Push switch and quiet hours outside the router | About twenty call sites send through `sendPushWithRetry`, and one (stamps) straight to the client; none asked the person's push switch or quiet hours at the first send | `sendPushWithRetry` asks, for each recipient, the question its retry already asked. Declined: no send and no retry. Preferences unreadable: no send (not consent), logged. Urgent and admin pushes are exempt exactly as in the router. The stamps push asks the same question | Unit; `eventsWaitlistSeatLockRace.test.ts` (its database double gained the two preference tables) |
+| 6. Bounded claim | One pass claimed every due row and handled them one after another: a backlog starved safety rows and risked the two-minute stale claim | A pass claims at most 50 rows, safety rows first and then the oldest, never more than it has room for, and handles 10 at a time. A row whose turn comes too close to the stale-claim time is given back unsent with no attempt counted | Database case Q1 (63 rows, two workers) |
+| 7. Delayed receipts | The provider's receipts were never read, so a push it accepted and no device got stayed "sent" | `lib/pushReceipts.ts`, run by the retry worker at most once a minute for each process: attempts 15 minutes to 24 hours old with stored ticket ids are asked about in one request. All ok: marked read. No device reached: the attempt becomes `failed`; for a safety notice with the lost-alert record and one alarm, however many workers read at once. A receipt that never comes is given up after an hour and never counted as a failure. Wrong project credentials page | Unit; database case RC1 |
+| 8. Smaller faults | See below | See below | Unit; database cases L1 and B2 |
+
+Repair 8 in detail:
+
+- **A notice written late.** The re-drive of a help request or ALL CLEAR
+  stores the notice minutes after the message. Its lifetime now counts from the
+  message (`metadata.originalEventAt`), so a help request is not sent 44 minutes
+  after it was made. This applies decision E as written, to SOS and ALL CLEAR
+  alike; whether a late SOS should instead get 45 minutes is the owner's.
+- **Buddy safety alert.** Its retry is ended when the safety event was read and
+  is no longer `open`. Unreadable or not found: it is sent.
+- **Owed alarms and a drain.** A failed row that still owes its alarm counts as
+  waiting: the drain does not report "emptied", and a signal meanwhile ends
+  with exit code 3. The report's `left` gained `alarmsOwed`.
+- **Attempts left pending.** A push attempt left `pending` beside a queue row
+  that ended is given that row's status by a later pass, marked
+  `finishedLater` (the ticket evidence died with the worker and is not made up).
+- **`NOTIFICATION_WORKER_EXIT_WHEN_EMPTY`.** `true` and `false` in any case;
+  any other value refuses the start with exit code 1
+  (`worker_drain_setting_unreadable`). Before, `TRUE` or `1` silently meant "run
+  for ever".
+- **"Passes are not ending".** The limit is six running passes, not three: a
+  provider request may take 20 seconds and a pass starts every 5.
+- **Address filter.** A number followed by an ordinary word and a road word no
+  longer removes text such as "3 days on the coast"; it needs a street word at
+  the end of at most six name words.
+- **Clocks.** A stored notice whose database time differs from the server's by
+  more than five seconds is logged as a warning, at most once a minute. Lifetimes
+  compare the two clocks; 46 seconds apart refused every incoming call.
+- **Migration order.** 4400 must be run again after 4387 whenever 4387 is
+  replayed: 4387 recreates the queue's status check without
+  `accepted_unconfirmed`.
+
+Limits that remain after these repairs:
+
+- A push that has no notice behind it stores no ticket id, so its receipts are
+  not read.
+- A receipt that reports `DeviceNotRegistered` cannot clear the address: ticket
+  ids are stored without the address they were for. Nothing is sent again on a
+  receipt.
+- The receipt and owed-alarm reads have no index of their own. None was added
+  because that needs a migration number.
+- A server killed between the early claim and the notice leaves nothing: the
+  claim is removed two minutes later, and only the producer's caller, which got
+  no answer, can know (K2, step 3).
+- A second worker killed between the provider's acceptance and the record sends
+  a safety alert a second time (K2, step 2c; decision G accepts it).
+- `ttl` is advice to the provider. Whether a phone drops an expired push is a
+  device check.
+
+Still the owner's, not chosen here: high provider priority for safety pushes;
+whether ALL CLEAR and "they are safe" pass quiet hours; where a page goes; an
+SMS fallback; whether a payment message passes a switched-off push; 30 or 45
+minutes for a late SOS; how long finished queue rows are kept; whether a retry
+that meets quiet hours is ended or held.
+
+Existing tests changed in this round, and why: `routerRegression.test.ts` and
+`p0SafetyCompassRouting.test.ts` leave `ttl` out of their comparison with the
+older routing and check it on its own; `pushRetryQueue.test.ts` expects `ttl`
+among the keys sent, and its double's "failed queue reads" no longer fail the
+pass's own read of due rows; `notificationWorkerOnly.test.ts` and database
+case B2 expect `alarmsOwed` in `left`; the suite's sink answers the
+receipts endpoint, and a test process without a stand-in never asks the
+provider for receipts.
 
 ### Where the alarm is logged
 

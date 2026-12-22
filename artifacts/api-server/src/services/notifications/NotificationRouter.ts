@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { addressIsGone, isExpoPushAddress, pushEvidence, retryClassFor, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticePushExpired, providerWaitTooLong, LOST_ALERT_RECORD, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js";
+import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
@@ -122,7 +122,7 @@ export class NotificationRouter {
     if (!channels.includes('push')) return null;
     return new PushRetryQueue(this.db).startEarlyClaim({
       notificationId: notification.id, userId: notification.userId, title: notification.title, body: notification.body, eventType: notification.eventType,
-      category: notification.category, priority: notification.priority, actionUrl: notification.actionUrl, eventAt: notification.createdAt, noticeStored: true,
+      category: notification.category, priority: notification.priority, actionUrl: notification.actionUrl, eventAt: noticeEventAt(notification), noticeStored: true,
     });
   }
 
@@ -254,7 +254,7 @@ export class NotificationRouter {
         },
       };
 
-      const decision = await evaluateNotification(this.db, userId, compassPayload);
+      const decision = await evaluateNotification(this.db, userId, compassPayload); const flagUnread = decision.stateUnknown === "category_block" && safetyPush; if (flagUnread) deferred ??= CATEGORY_FLAG_UNREADABLE; // review of 2026-12-19, repair 4: one failed flag read does not drop a safety notice (ALL CLEAR); it goes to the retry queue, whose gate reads the flag again
 
       if (decision.outcome === "wall" || decision.outcome === "silent" || decision.outcome === "ignore") {
         // Sensing §15: the Attention Engine routed a world change AWAY from a
@@ -275,14 +275,14 @@ export class NotificationRouter {
         return;
       }
 
-      if (decision.outcome !== "sent") {
+      if (decision.outcome !== "sent" && !flagUnread) {
         logger.debug(
           { notificationId: notification.id, outcome: decision.outcome },
           "NotificationRouter: push suppressed by Compass intelligence",
         );
         await this.logAttempt(
           notification.id, userId, "push", "suppressed",
-          decision.suppressionReason ?? decision.outcome,
+          (decision.suppressionReason ?? decision.outcome) + (decision.stateUnknown ? "; the switch could not be read" : ""),
         );
         return;
       }
@@ -405,7 +405,7 @@ export class NotificationRouter {
       const firstDispatch = new PushRetryQueue(this.db);
       const claimFields = {
         notificationId: notification.id, userId, tokens: tokens as string[], payload: pushPayload, audienceChecked,
-        eventType: notification.eventType, category: notification.category, priority: notification.priority, eventAt: notification.createdAt,
+        eventType: notification.eventType, category: notification.category, priority: notification.priority, eventAt: noticeEventAt(notification),
       };
       let started: StartedDispatch | null = null;
       if (safetyPush && !deferred && claim.started) {
@@ -425,7 +425,7 @@ export class NotificationRouter {
       // A deferred safety push (a read above failed) asks the provider nothing now and is queued.
       const pushResult: Awaited<ReturnType<typeof sendPushNotification>> = deferred
         ? { sent: 0, errors: [], retryable: true }
-        : await sendPushNotification(tokens, pushPayload);
+        : await sendPushNotification(tokens, { ...pushPayload, ttl: noticePushTtlSeconds(notification, routerNow()) }); // repair 2: the provider keeps it only for what is left of its useful time; the stored retry payload carries no ttl, the worker counts it again
 
       // ── Retry queue for transient failures ─────────────────────────────────
       if (pushResult.retryable) {
@@ -436,7 +436,7 @@ export class NotificationRouter {
         }
         // Owner decision D: a wait the provider may not ask for ends the push here. No row is
         // stored for it, so a worker of an older server finds nothing to send early.
-        if (!deferred && providerWaitTooLong(pushResult.retryAfterMs, pushPayload, routerNow(), { eventAt: notification.createdAt, notificationId: notification.id, eventType: notification.eventType })) {
+        if (!deferred && providerWaitTooLong(pushResult.retryAfterMs, pushPayload, routerNow(), { eventAt: noticeEventAt(notification), notificationId: notification.id, eventType: notification.eventType })) {
           await this.logAttempt(notification.id, userId, 'push', 'failed', WAIT_TOO_LONG, {
             tokenCount: tokens.length, ...(pushResult.outcomeUnknown || pushResult.acceptancePossible ? { pushOutcome: 'unknown' } : {}), ...(safetyPush ? LOST_ALERT_RECORD : {}),
           });
@@ -449,8 +449,8 @@ export class NotificationRouter {
         // A deferred push keeps the status its failed read had before it was queued (pinned by
         // the kill-switch and registry tests); the retry worker writes the final one.
         const attemptId = await this.logAttemptReturnId(
-          notification.id, userId, 'push', deferred === SWITCH_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
-          deferred === SWITCH_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
+          notification.id, userId, 'push', deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
+          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
           { tokenCount: tokens.length },
         );
 
@@ -461,7 +461,7 @@ export class NotificationRouter {
           tokens:             pushResult.retryTokens ?? (tokens as string[]),
           payload:            pushPayload,
           audienceChecked, outcomeUnknown: pushResult.outcomeUnknown, acceptancePossible: pushResult.acceptancePossible,
-          deliveryAttemptId:  attemptId, started, retryAfterMs: pushResult.retryAfterMs, eventAt: notification.createdAt, eventType: notification.eventType, category: notification.category, priority: notification.priority,
+          deliveryAttemptId:  attemptId, started, retryAfterMs: pushResult.retryAfterMs, eventAt: noticeEventAt(notification), eventType: notification.eventType, category: notification.category, priority: notification.priority,
           lastError:          deferred ?? 'transient failure on initial attempt',
           // What the provider took on this dispatch, so a safety retry that reads the current
           // addresses does not send to them a second time.
@@ -765,6 +765,8 @@ async function pushSwitchState(db: SupabaseClient): Promise<"on" | "off" | "unre
 }
 
 const SWITCH_UNREADABLE = "push switch unreadable";
+/** A safety notice whose category kill switch (COMPASS_<CATEGORY>_SAFETY_BLOCK) could not be read at its first dispatch: queued, not dropped. */
+export const CATEGORY_FLAG_UNREADABLE = "category safety switch unreadable";
 /** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */
 const NOT_READ: { data: any; error: any } = { data: null, error: null };
 

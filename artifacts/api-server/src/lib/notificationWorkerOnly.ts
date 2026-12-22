@@ -22,8 +22,8 @@
  * module itself.
  *
  * Draining before a rollback: with `exitWhenEmpty` the loop ends by itself once nothing is
- * waiting: no handoff row without a start, no retry row queued or in processing, and no pass
- * of its own still running. That is read twice, a moment apart, before it is believed. A
+ * waiting: no handoff row without a start, no retry row queued or in processing, no alarm
+ * still owed for a lost safety push, and no pass of its own still running. That is read twice, a moment apart, before it is believed. A
  * retry that is not due yet still counts as waiting. A pass that hangs keeps the loop from
  * ever calling itself empty; the report shows it, and a stop then ends with exit code 1 or 3.
  *
@@ -51,7 +51,7 @@ export const WORKER_ONLY_STOP_LIMIT_MS = 25_000;
 /** A stop never waits longer than this, whatever was asked for. */
 export const WORKER_ONLY_STOP_LIMIT_MAX_MS = 300_000;
 /** More retry passes than this running at once is reported as an error: they are not ending. */
-export const WORKER_ONLY_RETRY_PASSES_EXPECTED = 3;
+export const WORKER_ONLY_RETRY_PASSES_EXPECTED = 6; // review of 2026-12-19: one provider request may take 20 s and a pass starts every 5 s, so four or five run at once during ordinary slowness; three raised the error falsely
 
 type PushSwitch = "on" | "off" | "unknown";
 export interface WorkerOnlyOptions {
@@ -84,6 +84,12 @@ export interface WorkerBacklog {
   retriesAsked: number;
   /** Handoff rows with a start and no confirmation. No worker sends them again. */
   startedUnconfirmed: number;
+  /**
+   * Safety pushes that ended undelivered whose alarm nobody has raised yet (the owed mark on a
+   * failed row). The retry pass raises it once the row is a minute old, with push on or off. A
+   * drain is not empty before that: after a rollback no server may be left to raise it.
+   */
+  alarmsOwed?: number;
 }
 export interface WorkerOnly {
   /**
@@ -110,15 +116,16 @@ export function workerStopLimitMs(asked: unknown): number {
 
 /** What is still waiting, or null when it cannot be read (then the loop does not claim to be empty). */
 export async function notificationBacklog(db: SupabaseClient): Promise<WorkerBacklog | null> {
-  const [handoff, retries, asked, started] = await Promise.all([
+  const [handoff, retries, asked, started, owed] = await Promise.all([
     db.from("notification_dispatch_pending").select("*", { count: "exact", head: true }).is("started_at", null),
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).in("status", ["queued", "processing"]),
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "processing").eq("payload->>asked", "true"),
     db.from("notification_dispatch_pending").select("*", { count: "exact", head: true }).not("started_at", "is", null),
+    db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "failed").eq("payload->>alarmOwed", "true"),
   ]);
-  const counts = [handoff, retries, asked, started];
+  const counts = [handoff, retries, asked, started, owed];
   if (counts.some((c) => c.error || typeof c.count !== "number")) return null;
-  return { unstarted: handoff.count!, retries: retries.count!, retriesAsked: asked.count!, startedUnconfirmed: started.count! };
+  return { unstarted: handoff.count!, retries: retries.count!, retriesAsked: asked.count!, startedUnconfirmed: started.count!, alarmsOwed: owed.count! };
 }
 
 export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
@@ -178,7 +185,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
   const empty = async (db: SupabaseClient): Promise<boolean> => {
     const nothingWaiting = async (): Promise<boolean> => {
       const left = await readLeft(db);
-      return left !== null && left.unstarted === 0 && left.retries === 0;
+      return left !== null && left.unstarted === 0 && left.retries === 0 && (left.alarmsOwed ?? 0) === 0;
     };
     if (stopping || recovering !== null || !await nothingWaiting()) return false;
     if (retrying.size > 0) await Promise.race([Promise.allSettled([...retrying]), pause(settleMs)]);
@@ -199,7 +206,7 @@ export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
       const left = db ? await readLeft(db) : null;
       const state: PushSwitch = db ? await pushSwitch(db).catch(() => "unknown" as const) : "unknown";
       const stalled = retrying.size > WORKER_ONLY_RETRY_PASSES_EXPECTED;
-      const nothing = left !== null && left.unstarted === 0 && left.retries === 0 && left.startedUnconfirmed === 0;
+      const nothing = left !== null && left.unstarted === 0 && left.retries === 0 && left.startedUnconfirmed === 0 && (left.alarmsOwed ?? 0) === 0;
       // With push switched off, queued retries are kept and not sent: a drain does not end by itself.
       const cannotEnd = o.exitWhenEmpty === true && state === "off" && (left?.retries ?? 0) > 0;
       logger[stalled || cannotEnd ? "error" : nothing ? "info" : "warn"]({
