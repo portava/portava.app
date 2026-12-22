@@ -92,3 +92,15 @@ Restoring the local physical backup reproduced 25,499 catalog facts, 13 populate
 The combined deletion and Story proposal `02b307374` passed all 19 native Story tests on each of PostgreSQL 16 and 17 using synthetic accounts. The five registry entries are applied in the isolated proposal. The deletion inventory was regenerated from the combined source. Migration 4410, device checks and publication of the mobile changes remain outside the release.
 
 The copied-itinerary payment case V6 failed during the full six-suite run and passed in isolation on the same revision. Its failure remains open until the cause is understood.
+
+## Populated follow-up and application checks
+
+The isolated PostgreSQL 17 replay on payment candidate `a8f9ec57f` accepted every fixture and applied 118 release files, 53 PR 827 files and the final 83 in plan order. All 83 checksums matched the candidate manifest. Only 4395 differed from the release SQL. Commission stayed off. The two review results matched the published PostgreSQL 17 fixture in [run 51029659543](https://github.com/portava/portava.app/actions/runs/51029659543). The service role lacks SELECT on ranking debug samples, and the fixture includes one viewer identifier.
+
+The pre-batch physical backup restored all 25,499 catalog facts, 35 populated tables and 1,072 receipts exactly. The additional populated table on GitHub is `cron.job`. Local PostgreSQL lacked pg_cron and vector. SQL rollback ran 78 scripts, handled one paired change and refused 4394, 4393, 4392 and 4386. It left 46 receipts and 1,872 catalog differences. Neither local database establishes hosted recovery.
+
+On a separate clone of that populated replay, candidate `79dba2943` applied 4407 through 4410 through the migration runner. All six Story verification checks and account deletion readiness passed before and after rolling back and reinstalling 4410. All 25,760 catalog entries matched after reinstallation. The Story composer passed 41 restart cases on each of PostgreSQL 16 and 17 against the local API. Physical device checks remain open. These four files remain outside the release batch.
+
+The release passed 132 Layover checks and 144 menu, focus and Buddy checks. A new test reproduced a premature announcement on both platforms when dismissal shortened the delay for a removed row. The longer delay now wins. Physical screen reader verification remains open.
+
+Profile analytics returned zero for a recent impression in a regression test. It now uses the existing creation timestamp, excludes other users and older rows, and still handles missing data. The release passed 67 profile and schema tests. The combined Story and deletion tree passed 149 including capability tests. No application writer for new impression events was identified.
