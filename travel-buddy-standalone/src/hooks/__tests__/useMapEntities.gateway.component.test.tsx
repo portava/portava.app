@@ -515,7 +515,7 @@ describe('§16 relevant places', () => {
 describe('a load that nothing answered is not an empty map', () => {
   const EVENT_OBJ = placeObject({ id: 'event:e1', kind: 'event', title: 'Night market' });
   const LAYERS: any[] = ['events', 'gems'];
-  const viewport = (props: { lat: number; layers?: any[] }) => useMapEntities({ ...CENTER, enabledLayers: props.layers ?? LAYERS, lat: props.lat });
+  const useViewport = (props: { lat: number; layers?: any[] }) => useMapEntities({ ...CENTER, enabledLayers: props.layers ?? LAYERS, lat: props.lat });
   const settle = () => act(async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); });
   const goDark = (gateway: unknown) => {
     fetchMapProjection.mockResolvedValue(gateway);
@@ -527,7 +527,7 @@ describe('a load that nothing answered is not an empty map', () => {
   const UNREACHABLE = { ok: false as const, error: 'network' };
   async function shown() {
     fetchMapProjection.mockResolvedValue(envelope([EVENT_OBJ], ['events', 'gems']));
-    const hook = await renderHook(viewport, { initialProps: { lat: CENTER.lat } });
+    const hook = await renderHook(useViewport, { initialProps: { lat: CENTER.lat } });
     await settle();
     expect(hook.result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
     return hook;
@@ -557,7 +557,7 @@ describe('a load that nothing answered is not an empty map', () => {
     const staleness = { label: 'Last updated 14m ago' };
     mapCache.read.mockResolvedValue({ objects: [EVENT_OBJ], staleness });
     goDark(UNREACHABLE);
-    const { result } = await renderHook(viewport, { initialProps: { lat: CENTER.lat } });
+    const { result } = await renderHook(useViewport, { initialProps: { lat: CENTER.lat } });
     await settle();
     expect(result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
     expect(result.current.staleness).toEqual(staleness);
