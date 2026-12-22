@@ -4,18 +4,20 @@
  *
  * The amounts come from bookingMoney() alone. The database keeps them together with what they were worked out from, and gives
  * no answer once any of that has changed. So an answer that nobody renewed in time stops a charge and never allows one.
+ * With it goes which charges the changes do not keep out of payouts. A payout with any other charge of such a booking is
+ * refused, one of an older server that knows nothing of the changes too.
  *
  * Run it after anything that touches such a booking: a price decision, a capture, a refund, a decision of Finance. The sweep
  * in changeRefunds.ts does it for whatever was missed. It may run twice at once and be stopped anywhere.
  */
-import { bookingMoney, readChanges, waitsByItself } from "./changeRecords.js";
+import { bookingMoney, payableCharges, readChanges, waitsByItself } from "./changeRecords.js";
 import type { PaymentSliceDeps } from "./deps.js";
 import type { Read, Write } from "./model.js";
 
-/** What was worked out. `held`: nothing can be said, for this reason, and nothing may be charged. */
-export type ObligationAnswer =
+/** What was worked out. `held`: nothing can be said, for this reason, and nothing may be charged. `payable`: the charges that may be paid out all the same. */
+export type ObligationAnswer = { readonly payable: readonly string[] } & (
   | { readonly held: null; readonly serviceMinor: number; readonly refundMinor: number; readonly currency: string }
-  | { readonly held: string };
+  | { readonly held: string });
 
 export interface ObligationRecords {
   /** Everything the amounts of a booking are worked out from, as the database sees it now. */
@@ -39,10 +41,10 @@ export async function workOutObligation(deps: PaymentSliceDeps, bookingId: strin
     const money = await bookingMoney(deps, view);
     // Taxes that could not be asked for are asked again. Everything else that is held is an answer.
     if (!money.ok && waitsByItself(money.reason) && money.reason !== "payment_open") return { state: "waiting", reason: money.reason };
-    const currency = view.instructions[0]?.currency ?? view.charges[0]!.amount.currency;
+    const payable = payableCharges(view), currency = view.instructions[0]?.currency ?? view.charges[0]!.amount.currency;
     const answer: ObligationAnswer = money.ok
-      ? { held: null, serviceMinor: money.value.outstanding?.serviceMinor ?? 0, refundMinor: money.value.refundOnItsWayMinor + money.value.refundOwedMinor, currency }
-      : { held: money.reason };
+      ? { payable, held: null, serviceMinor: money.value.outstanding?.serviceMinor ?? 0, refundMinor: money.value.refundOnItsWayMinor + money.value.refundOwedMinor, currency }
+      : { payable, held: money.reason };
     const w = await deps.obligations.record(bookingId, basis.value, answer);
     if (w.ok) return answer.held === null ? { state: "answered" } : { state: "held", reason: answer.held };
     if (!w.conflict) return { state: "waiting", reason: "store_unavailable" };

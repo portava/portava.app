@@ -9,12 +9,12 @@
  * changeStore.ts reads and writes it. No server is given that yet: its tables need a migration that Codex numbers. Without
  * it no booking has changes, and everything that asks here behaves as it did before.
  */
-import { planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
+import { disputeHolds, planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type Held, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
 import type { PaymentSliceDeps } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { BookingPaymentRecord, Read, RefundRecord, Write } from "./model.js";
 import { mayStillBeTaken } from "./openAttempts.js";
-import { attemptOf } from "./refundAttempts.js";
+import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, lastAttempts, paidOutsideMinor, refundHold, refundPosition } from "./refundAttempts.js";
 
 /** An adjustment as it is kept: the amounts by component, the change they come from, and the refund that carries them out. */
 export interface AdjustmentRecord extends AdjustmentPart {
@@ -32,6 +32,19 @@ export interface AdjustmentRecord extends AdjustmentPart {
   readonly delivery: AdjustmentInstruction["delivery"];
   readonly decidedAt: string;
   readonly recordedAt: string;
+  /** Finance's decision that other money had given this back already. It then has no refund of its own. */
+  readonly coveredBy: string | null;
+}
+
+/**
+ * Finance's word on money that went back on a charge beside its lower prices: was it given for this change, or for something
+ * else? The last one counts, until the change is recorded.
+ */
+export interface RefundCover {
+  readonly id: string;
+  readonly changeId: string;
+  readonly paymentId: string;
+  readonly covers: boolean;
 }
 
 export interface CompensationRecord extends DeliveredPay {
@@ -45,6 +58,8 @@ export interface ChangeRecords {
   listAdjustments(bookingId: string): Promise<Read<readonly AdjustmentRecord[]>>;
   readDelivery(bookingId: string): Promise<Read<DeliveryDecision | null>>;
   readCompensation(bookingId: string): Promise<Read<CompensationRecord | null>>;
+  /** In the order in which they were decided. */
+  listRefundCovers(bookingId: string): Promise<Read<readonly RefundCover[]>>;
   /** A page of the bookings with a change that may not be settled, in order of their id, after this one. */
   listChangedBookings(after: string | null): Promise<Read<{ readonly bookingIds: readonly string[]; readonly last: boolean }>>;
   /** All of them and the compensation, or nothing. `conflict` when one is there already: then read again. */
@@ -57,6 +72,11 @@ export interface ChangeView extends ChangeInput {
   readonly recorded: readonly AdjustmentRecord[];
   readonly delivery: DeliveryDecision | null;
   readonly refunds: readonly RefundRecord[];
+  readonly covers: readonly RefundCover[];
+  /** Is the booking cancelled by now, for whatever reason? */
+  readonly bookingCancelled: boolean;
+  /** Is it paid in the app? What is paid in cash is on no record here. */
+  readonly inApp: boolean;
 }
 
 /** Null: this booking never changed. "unreadable": nobody can say. */
@@ -66,7 +86,8 @@ export async function readChanges(deps: PaymentSliceDeps, bookingId: string): Pr
   if (!instructions.ok || !links.ok) return "unreadable";
   if (instructions.value.length === 0 && links.value.length === 0) return null;
   const recorded = await deps.changes.listAdjustments(bookingId), delivery = await deps.changes.readDelivery(bookingId), charges = await deps.store.listPaymentsForBooking(bookingId);
-  if (!recorded.ok || !delivery.ok || !charges.ok) return "unreadable";
+  const covers = await deps.changes.listRefundCovers(bookingId), booking = await deps.store.loadBooking(bookingId);
+  if (!recorded.ok || !delivery.ok || !charges.ok || !covers.ok || !booking.ok || !booking.value) return "unreadable";
   const refunds: RefundRecord[] = [];
   for (const c of charges.value) {
     const own = await deps.store.listRefundsForPayment(c.id);
@@ -77,12 +98,13 @@ export async function readChanges(deps: PaymentSliceDeps, bookingId: string): Pr
   if (!decisions.ok) return "unreadable";
   const settled: string[] = [], reopened: string[] = [];
   for (const c of charges.value) {
-    const standing = await duplicateStanding(deps.store, c, charges.value, refunds.filter((r) => r.bookingPaymentId === c.id), decisions.value);
+    const standing = await duplicateStanding(deps.store, async (id) => ({ ok: true, value: refunds.filter((r) => r.bookingPaymentId === id) }), c, charges.value, decisions.value);
     if (standing === "unreadable") return "unreadable";
     if (standing === "settled") settled.push(c.id);
     if (standing === "reopened") reopened.push(c.id);
   }
-  return { bookingId, instructions: instructions.value, links: links.value, recorded: recorded.value, delivery: delivery.value, charges: charges.value, refunds, settled, reopened, open: charges.value.some(mayStillBeTaken) };
+  return { bookingId, instructions: instructions.value, links: links.value, recorded: recorded.value, delivery: delivery.value, charges: charges.value, refunds, covers: covers.value,
+    bookingCancelled: booking.value.status.startsWith("cancelled"), inApp: booking.value.paymentMode === "full_in_app", settled, reopened, open: charges.value.some(mayStillBeTaken) };
 }
 
 /** The charges that pay for an increase the traveller agreed to, by payment id. None where the instructions do not hold. */
@@ -92,9 +114,73 @@ export function agreedSupplements(view: ChangeView | null): ReadonlyMap<string, 
   return supplementsOf({ ...view, instructions: read.ok ? read.value : [] });
 }
 
-/** The refund that carries an adjustment out was made. Whether it is booked is for payouts.ts to say, as for any other. */
-export const adjustmentMade = (a: Pick<AdjustmentRecord, "request">, refunds: readonly RefundRecord[]): boolean =>
-  refunds.some((r) => r.state === "succeeded" && attemptOf(r.idempotencyKey).request === a.request);
+const requestOf = (r: Pick<RefundRecord, "idempotencyKey">): string => attemptOf(r.idempotencyKey).request;
+const byPrice = (r: Pick<RefundRecord, "idempotencyKey">): boolean => requestOf(r).includes(":price_reduced:req:");
+const standsNow = (r: Pick<RefundRecord, "state">): boolean => r.state === "requested" || r.state === "pending" || r.state === "succeeded";
+const refundsOf = (view: ChangeView, paymentId: string): readonly RefundRecord[] => view.refunds.filter((r) => r.bookingPaymentId === paymentId);
+/** What these refunds ask for in all. One without an amount is for everything the charge took. */
+const total = (c: Pick<BookingPaymentRecord, "amountCapturedMinor">, list: readonly RefundRecord[]): number =>
+  (list.some((r) => r.amountMinor === null) ? c.amountCapturedMinor : list.reduce((n, r) => n + r.amountMinor!, 0));
+
+/** Everything the charge took is with the traveller, by whatever refund or outside the provider, and no refund of it is open. */
+const allGone = (c: BookingPaymentRecord, own: readonly RefundRecord[]): boolean => c.amountRefundedMinor + paidOutsideMinor(own) >= c.amountCapturedMinor && refundHold(c, own) === null;
+
+/** Nothing of this charge goes back any more: all of it is gone, or Finance closed the refund of everything. */
+export const chargeClosed = (c: BookingPaymentRecord, view: ChangeView): boolean => allGone(c, refundsOf(view, c.id)) || (fullRefundGivenUp(refundsOf(view, c.id)) && refundHold(c, refundsOf(view, c.id)) === null);
+
+/**
+ * Other money went back on this charge that may have been given for a change decided then: a refund that somebody asked for
+ * since, or money that no refund of ours explains. A refund that was asked for before the change is for something else.
+ */
+function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: readonly RefundRecord[]): boolean {
+  const last = lastAttempts(own), askedAt = (r: RefundRecord) => Math.min(...own.filter((x) => requestOf(x) === requestOf(r)).map((x) => Date.parse(x.createdAt)));
+  if (last.some((r) => !byPrice(r) && askedAt(r) >= Date.parse(decidedAt) - CLOCKS_MS)) return true;
+  return c.amountRefundedMinor > last.reduce((n, r) => n + (r.notRepeatedBy ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
+}
+
+/**
+ * What became of the money that one lower price gives back on one charge.
+ *
+ *   done           it went back by its own refund or with the whole charge, or Finance closed that refund. Whether it is
+ *                  booked is for payouts.ts to say, as for any other refund.
+ *   goes_with_all  a refund of the whole charge is on its way, so nothing is sent beside it.
+ *   covered        Finance says that other money gave it back already, and that money is still gone. It is to be recorded.
+ *   owed           it goes back by a refund of its own. Whether that was asked for, or failed, is for refunds.ts to see.
+ *   unclear        other money went back that may have been given for this very change, or no longer covers it: Finance says.
+ */
+export type PartStanding = "done" | "goes_with_all" | "covered" | "owed" | "unclear";
+type Part = Pick<AdjustmentPart, "changeId" | "paymentId" | "refundMinor">;
+/** `coveredMinor`: what other money on the charge is said to cover for earlier changes that are not recorded yet. */
+function partStanding(part: Part, view: ChangeView, coveredMinor = 0): PartStanding {
+  const c = view.charges.find((x) => x.id === part.paymentId)!, own = refundsOf(view, c.id), last = lastAttempts(own);
+  if (allGone(c, own)) return "done";
+  const mine = last.find((r) => requestOf(r) === priceRefundKey(c.id, part.changeId));
+  if (mine?.notRepeatedBy) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
+  if (mine) return mine.state === "succeeded" ? "done" : "owed";
+  if (last.some((r) => standsNow(r) && requestOf(r).endsWith(":full"))) return "goes_with_all";
+
+  const here = (x: { readonly changeId: string; readonly paymentId: string }) => x.changeId === part.changeId && x.paymentId === c.id;
+  const record = view.recorded.find(here), said = view.covers.filter(here).at(-1);
+  if (record && !record.coveredBy) return "owed";
+  if (!record && said && !said.covers) return "owed";
+  if (!record && !said) return otherRefundSince(view.instructions.find((i) => i.changeId === part.changeId)!.decidedAt, c, own) ? "unclear" : "owed";
+  // The other money has to be enough for all that it is said to cover.
+  const standing = own.filter(standsNow), gone = Math.max(c.amountRefundedMinor, total(c, standing)) - total(c, standing.filter(byPrice)) + paidOutsideMinor(own.filter((r) => !byPrice(r)));
+  const covered = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && a.coveredBy ? a.refundMinor : 0), record ? 0 : coveredMinor + part.refundMinor);
+  return gone < covered ? "unclear" : record ? "done" : "covered";
+}
+/** The same for all that the changes of a booking give back, in their order: the same money never covers two of them. */
+export function partStandings<P extends Part>(parts: readonly P[], view: ChangeView): ReadonlyMap<P, PartStanding> {
+  const covered = new Map<string, number>(), out = new Map<P, PartStanding>();
+  for (const p of parts) {
+    const before = covered.get(p.paymentId) ?? 0, standing = partStanding(p, view, before);
+    out.set(p, standing);
+    if (standing === "covered") covered.set(p.paymentId, before + p.refundMinor);
+  }
+  return out;
+}
+export const OTHER_REFUND = (part: Pick<AdjustmentPart, "changeId" | "paymentId">): Held =>
+  ({ ok: false, reason: "other_refund_on_charge", detail: `other money went back on ${part.paymentId}, and nobody has said whether it was for ${part.changeId}` });
 
 /** Where the money of a changed booking stands. Every amount is in exactly one place. A charge that Finance settled is in none: its money is gone. */
 export interface BookingMoney {
@@ -120,41 +206,67 @@ export interface BookingMoney {
   readonly counted: readonly string[];
 }
 
-/** What to charge follows from the agreed prices alone. A refund that is owed or on its way is never set off against it: the charge waits for it. */
+/**
+ * What to charge follows from the agreed prices alone. A refund that is owed or on its way is never set off against it: the
+ * charge waits for it, whatever that refund is for (owner, 2026-12-22).
+ */
 export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: ChangeView): Promise<Checked<BookingMoney>> {
   const cancelled = planCancellation(view);
   if (!cancelled.ok) return cancelled;
   const plan = cancelled.value ? null : await planPriceChanges(deps.tax, view);
   if (plan && !plan.ok) return plan;
+  const price = plan?.value ?? null, over = view.bookingCancelled || cancelled.value !== null;
+  const disputed = disputeHolds(price?.disputed ?? []);
+  if (disputed) return disputed;
+  if (plan && !price && view.inApp && !over && view.instructions.length > 0) return { ok: false, reason: "not_paid", detail: "nothing was paid for this booking yet" };
+  const standings = partStandings(price?.parts ?? [], view), unclear = [...standings].find(([, standing]) => standing === "unclear");
+  if (unclear) return OTHER_REFUND(unclear[0]);
   let capturedMinor = 0, refundedMinor = 0, refundOnItsWayMinor = 0, refundOwedMinor = 0;
   for (const c of view.charges.filter((x) => !view.settled.includes(x.id))) {
-    const standing = view.refunds.filter((r) => r.bookingPaymentId === c.id && (r.state === "requested" || r.state === "pending" || r.state === "succeeded"));
-    const sum = (list: readonly RefundRecord[]) => (list.some((r) => r.amountMinor === null) ? c.amountCapturedMinor : list.reduce((n, r) => n + r.amountMinor!, 0));
-    // Stripe counts a refund as refunded from the moment it is made. Until it has succeeded, the money is on its way all the same.
-    const gone = Math.max(c.amountRefundedMinor, sum(standing)), onItsWay = Math.min(gone, Math.max(gone - c.amountRefundedMinor, sum(standing.filter((r) => r.state !== "succeeded"))));
+    const own = refundsOf(view, c.id), standing = own.filter(standsNow), { owedMinor, unclearMinor } = refundPosition(c, own), parts = price?.parts.filter((p) => p.paymentId === c.id) ?? [];
+    if (!over && c.amountCapturedMinor > 0 && parts.reduce((n, p) => n + p.refundMinor, 0) < c.amountCapturedMinor && allGone(c, own)) return { ok: false, reason: "payment_gone_back", detail: `all of ${c.id} went back, and the booking stands` };
+    // Stripe counts a refund as refunded from the moment it is made. Until it has succeeded, the money is on its way all the
+    // same, and so is what the provider still counts of one that failed.
+    const gone = Math.max(c.amountRefundedMinor, total(c, standing)), onItsWay = Math.min(gone, Math.max(gone - c.amountRefundedMinor, total(c, standing.filter((r) => r.state !== "succeeded")), unclearMinor));
     capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay; refundOnItsWayMinor += onItsWay;
-    if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) ? 0 : Math.max(0, c.amountCapturedMinor - gone);
-    const parts = plan?.value?.parts.filter((p) => p.paymentId === c.id) ?? [];
-    refundOwedMinor += parts.filter((p) => !standing.some((r) => attemptOf(r.idempotencyKey).request === priceRefundKey(c.id, p.changeId))).reduce((n, p) => n + p.refundMinor, 0);
+    const left = Math.max(0, c.amountCapturedMinor - paidOutsideMinor(own) - gone);
+    if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) || chargeClosed(c, view) ? 0 : left;
+    else {
+      // Every refund that failed and that nobody closed is owed, one of support as well as one for a lower price.
+      const failed = Math.max(0, c.amountRefundedMinor + owedMinor - gone), asked = new Set(lastAttempts(own).map(requestOf));
+      const notAsked = parts.filter((p) => !asked.has(priceRefundKey(c.id, p.changeId)) && standings.get(p) === "owed");
+      refundOwedMinor += Math.min(left, failed + notAsked.reduce((n, p) => n + p.refundMinor, 0));
+    }
   }
-  const outstanding = plan?.value?.outstanding ?? null;
+  const outstanding = over ? null : price?.outstanding ?? null;
   const chargeWaits = !outstanding ? null : view.open ? "payment_open" : refundOnItsWayMinor + refundOwedMinor > 0 ? "refund_not_settled" : null;
   return { ok: true, value: { capturedMinor, refundedMinor, refundOnItsWayMinor, refundOwedMinor, outstanding, paymentOpen: view.open, chargeWaits, counted: view.charges.filter((c) => c.amountCapturedMinor > 0).map((c) => c.id) } };
 }
 
 /**
- * Do the agreed changes of its booking keep this charge out of payouts? `change_not_settled`: something still goes back for
- * them, or a person has to look at them first. Asked again right before a payout is sent.
+ * Do the agreed changes of its booking keep this charge out of payouts? Asked again right before a payout is sent.
+ *
+ *   change_not_settled  something still goes back on it for them, or a person has to look at them first.
+ *   change_money_kept   Finance closed the refund of a lower price, because the traveller was paid in another way or not at
+ *                       all. The Buddy's balance still has that money, so the payout would be for the old price.
+ *
+ * Only what the changes take from this very charge counts. A dispute, or a refund, on another charge of the booking keeps
+ * that one's money back and nothing else (owner, 2026-12-18): payouts.ts looks at each charge for that.
  */
-export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeView | null): "change_not_settled" | null {
+export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeView | null): "change_not_settled" | "change_money_kept" | null {
   if (!view || view.instructions.length === 0) return null;
   const HOLD = "change_not_settled" as const;
   const cancelled = planCancellation(view);
   if (!cancelled.ok || cancelled.value) return HOLD; // what a cancelled booking still has goes back
-  const walked = walkPrices(view);
-  if (!walked.ok) return HOLD;
-  const cuts = walked.value?.cuts.filter((c) => c.charge.id === p.id) ?? [];
-  return cuts.every((c) => view.recorded.some((r) => r.changeId === c.changeId && r.paymentId === p.id && adjustmentMade(r, view.refunds))) ? null : HOLD;
+  const walked = walkPrices(view), c = view.charges.find((x) => x.id === p.id);
+  if (!walked.ok || !c) return HOLD;
+  const gone = allGone(c, refundsOf(view, c.id)), cuts = (walked.value?.cuts ?? []).filter((x) => x.charge.id === p.id)
+    .map((x) => view.recorded.find((r) => r.changeId === x.changeId && r.paymentId === p.id) ?? { changeId: x.changeId, paymentId: p.id, refundMinor: x.fromMinor - x.toMinor, unrecorded: true });
+  if (cuts.some((x) => partStanding(x, view) !== "done" || ("unrecorded" in x && !gone))) return HOLD;
+  return c.amountRefundedMinor < Math.min(c.amountCapturedMinor, cuts.reduce((n, x) => n + x.refundMinor, 0)) ? "change_money_kept" : null;
 }
+
+/** The charges of a changed booking that nothing about its changes keeps back. A payout of any other one is refused by the database too. */
+export const payableCharges = (view: ChangeView): readonly string[] => view.charges.filter((c) => c.amountCapturedMinor > 0 && !view.settled.includes(c.id) && changesHold(c, view) === null).map((c) => c.id);
 
 export { waitsByItself, type HeldReason };

@@ -12,6 +12,9 @@
  * a lost dispute. The decision names each lost dispute it relies on, as it stood then. When a refund fails at the bank
  * later, or one of those disputes turns out otherwise, the booking waits for Finance again. An old decision does not count
  * for what happened after it: when a dispute was won in the end and the money went back in another way, Finance decides anew.
+ *
+ * A replacement ends for good once Finance has decided `returned` about the payment that took the place: that one is gone,
+ * so the payment it stood for counts again, and nothing has to be decided about it a second time.
  */
 import { heldDispute } from "./disputeEvidence.js";
 import type { BookingPaymentRecord, BookingPaymentStore, Read, RefundRecord } from "./model.js";
@@ -46,13 +49,29 @@ export interface DuplicateDecisions {
  */
 export type DuplicateStanding = "undecided" | "settled" | "reopened" | "unreadable";
 
-/** `booking`: all payments of the booking. A replacement counts only where the payment that Finance named took money of it. */
+type RefundsOf = (paymentId: string) => Promise<Read<readonly RefundRecord[]>>;
+
+/** `booking`: all payments of the booking. A replacement counts only where the payment that Finance named took money of it, and was not returned itself. */
 export async function duplicateStanding(
-  store: Pick<BookingPaymentStore, "readDisputeEvidence">, p: BookingPaymentRecord, booking: readonly BookingPaymentRecord[], refunds: readonly RefundRecord[], decisions: readonly DuplicateDecision[],
+  store: Pick<BookingPaymentStore, "readDisputeEvidence">, refundsOf: RefundsOf, p: BookingPaymentRecord, booking: readonly BookingPaymentRecord[], decisions: readonly DuplicateDecision[],
 ): Promise<DuplicateStanding> {
-  const about = decisions.filter((d) => (d.outcome === "returned" ? d.paymentId === p.id : d.replacesId === p.id && booking.some((o) => o.id === d.paymentId && o.id !== p.id && o.amountCapturedMinor > 0)));
+  const returned = (id: string) => decisions.filter((d) => d.outcome === "returned" && d.paymentId === id), about = returned(p.id);
+  for (const d of decisions) {
+    const instead = d.outcome === "replacement" && d.replacesId === p.id ? booking.find((o) => o.id === d.paymentId && o.id !== p.id && o.amountCapturedMinor > 0) : undefined;
+    if (!instead) continue;
+    const gone = await countsForNothing(store, refundsOf, instead, returned(instead.id));
+    if (gone === "unreadable") return gone;
+    if (gone !== "settled") about.push(d);
+  }
+  return countsForNothing(store, refundsOf, p, about);
+}
+
+/** Does this payment count for nothing by one of these decisions, all of them about it? */
+async function countsForNothing(store: Pick<BookingPaymentStore, "readDisputeEvidence">, refundsOf: RefundsOf, p: BookingPaymentRecord, about: readonly DuplicateDecision[]): Promise<DuplicateStanding> {
   if (about.length === 0) return "undecided";
-  if (refundHold(p, refunds)) return "reopened";
+  const refunds = await refundsOf(p.id);
+  if (!refunds.ok) return "unreadable";
+  if (refundHold(p, refunds.value)) return "reopened";
   if (p.amountRefundedMinor >= p.amountCapturedMinor && about.some((d) => d.lost.length === 0)) return "settled";
   if (about.every((d) => d.lost.length === 0)) return "reopened";
   const disputes = await store.readDisputeEvidence(p.id);

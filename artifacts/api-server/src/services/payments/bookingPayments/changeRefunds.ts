@@ -14,9 +14,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
-import { notYetRecorded, planCancellation, planPriceChanges, priceRefundKey, priceRefundRequest, type AdjustmentPart } from "./changeAccounting.js";
+import { disputeHolds, notYetRecorded, planCancellation, planPriceChanges, priceRefundKey, priceRefundRequest, type AdjustmentPart, type Held } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
-import { adjustmentMade, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
+import { chargeClosed, OTHER_REFUND, partStandings, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
 import type { PaymentSliceDeps, SliceOutcome } from "./deps.js";
 import { requestBookingRefund } from "./refunds.js";
 
@@ -29,16 +29,17 @@ export type ChangeSettlement =
   | { readonly state: "held"; readonly reason: string; readonly detail: string };
 
 const waiting = (reason: string): ChangeSettlement => ({ state: "waiting", reason });
+const forAPerson = ({ reason, detail }: Held): ChangeSettlement => ({ state: "held", reason, detail });
 /** Answers of refunds.ts that a person has to settle. Any other one that is not a success is asked again. */
 const FOR_A_PERSON: ReadonlySet<string> = new Set(["refund_failed_before", "prior_payout_review", "refund_given_up", "refunded_by_hand", "refunded_anew", "refund_terms_changed", "amount_exceeds_refundable", "change_not_recorded"]);
 
 const originalPrice = (view: ChangeView): number => [...view.instructions].sort((a, b) => a.revision - b.revision)[0]!.previousServiceMinor;
 
-function toRecord(view: ChangeView, part: AdjustmentPart, request: string, recordedAt: string): AdjustmentRecord {
+function toRecord(view: ChangeView, part: AdjustmentPart, request: string, recordedAt: string, coveredBy: string | null = null): AdjustmentRecord {
   const i = view.instructions.find((x) => x.changeId === part.changeId)!;
   return {
     ...part, request, bookingId: view.bookingId, reason: i.cause ?? "price_reduced", initiator: i.initiator, originalServiceMinor: originalPrice(view), previousServiceMinor: i.previousServiceMinor,
-    revisedServiceMinor: i.revisedServiceMinor, currency: i.currency, consent: i.consent, delivery: i.delivery, decidedAt: i.decidedAt, recordedAt,
+    revisedServiceMinor: i.revisedServiceMinor, currency: i.currency, consent: i.consent, delivery: i.delivery, decidedAt: i.decidedAt, recordedAt, coveredBy,
   };
 }
 
@@ -51,12 +52,12 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
     if (view === "unreadable") return waiting("store_unavailable");
     if (view === null || !deps.changes) return { state: "settled", compensation: null };
     const now = deps.now().toISOString(), cancelled = planCancellation(view);
-    if (!cancelled.ok) return waitsByItself(cancelled.reason) ? waiting(cancelled.reason) : { state: "held", reason: cancelled.reason, detail: cancelled.detail };
+    if (!cancelled.ok) return waitsByItself(cancelled.reason) ? waiting(cancelled.reason) : forAPerson(cancelled);
 
     if (cancelled.value) {
       const { change, trigger, parts, disputed, compensation } = cancelled.value;
       const own = view.recorded.filter((r) => r.changeId === change.changeId && parts.some((p) => p.paymentId === r.paymentId)), fresh = notYetRecorded(parts, own);
-      if (!fresh.ok) return { state: "held", reason: fresh.reason, detail: fresh.detail };
+      if (!fresh.ok) return forAPerson(fresh);
       const known = await deps.changes.readCompensation(bookingId);
       if (!known.ok) return waiting("store_unavailable");
       if (known.value && known.value.payMinor !== (compensation?.payMinor ?? 0)) return { state: "held", reason: "recorded_differs", detail: "another pay for the delivered part is recorded" };
@@ -67,41 +68,50 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
         if (!w.ok) return waiting("store_unavailable");
       }
       // Also ends every attempt that is still open, so this is asked for as long as one is.
-      const left = view.charges.filter((c) => parts.some((p) => p.paymentId === c.id) && c.amountRefundedMinor < c.amountCapturedMinor), stopped: ChangeSettlement[] = [];
+      const left = view.charges.filter((c) => parts.some((p) => p.paymentId === c.id) && !chargeClosed(c, view)), stopped: ChangeSettlement[] = [];
       for (const c of left.length > 0 ? left : view.open ? [null] : []) {
         const stop = stops(await requestBookingRefund(deps, { bookingId, ...(c && { paymentId: c.id }), trigger, actorIsAdmin: true, actorUserId: SYSTEM, worker: true }));
         if (stop) stopped.push(stop);
       }
       if (stopped.length > 0) return worst(stopped);
       if (left.length > 0 || view.open) return waiting("refund_on_its_way");
-      if (disputed.length > 0) return { state: "held", reason: "charge_disputed", detail: `${disputed.join(" and ")}: the dispute decides about this money` };
+      const lost = disputeHolds(disputed);
+      if (lost) return forAPerson(lost);
       return { state: "settled", compensation: pay ?? known.value };
     }
 
     const plan = await planPriceChanges(deps.tax, view);
-    if (!plan.ok) return waitsByItself(plan.reason) ? waiting(plan.reason) : { state: "held", reason: plan.reason, detail: plan.detail };
+    if (!plan.ok) return waitsByItself(plan.reason) ? waiting(plan.reason) : forAPerson(plan);
     if (plan.value === null) return { state: "settled", compensation: null };
     // What was recorded on a charge that counts for nothing by now is done with, whichever refund gave its money back.
-    const stands = (a: AdjustmentRecord) => !view.settled.includes(a.paymentId);
-    const fresh = notYetRecorded(plan.value.parts, view.recorded.filter(stands));
-    if (!fresh.ok) return { state: "held", reason: fresh.reason, detail: fresh.detail };
-    const added = fresh.value.map((p) => toRecord(view, p, priceRefundKey(p.paymentId, p.changeId), now));
-    if (added.length > 0) {
-      const w = await deps.changes.record(added, null);
+    const { parts } = plan.value, recorded = view.recorded.filter((a) => !view.settled.includes(a.paymentId)), known = notYetRecorded(parts, recorded);
+    if (!known.ok) return forAPerson(known);
+    // Two refunds of one charge go one after the other, so the first one that cannot go stops the rest of that charge.
+    const stopped = new Map<string, ChangeSettlement>(), next: AdjustmentPart[] = [], covered = new Set<AdjustmentPart>();
+    for (const [p, standing] of partStandings(parts, view)) {
+      if (stopped.has(p.paymentId) || standing === "done") continue;
+      const dispute = disputeHolds(plan.value.disputed.filter((id) => id === p.paymentId));
+      if (dispute) stopped.set(p.paymentId, forAPerson(dispute));
+      else if (standing === "unclear") stopped.set(p.paymentId, forAPerson(OTHER_REFUND(p)));
+      else if (standing === "goes_with_all") stopped.set(p.paymentId, waiting("refund_on_its_way"));
+      else { next.push(p); if (standing === "covered") covered.add(p); }
+    }
+    const fresh = next.filter((p) => known.value.includes(p));
+    if (fresh.length > 0) {
+      const saidIn = (p: AdjustmentPart) => (covered.has(p) ? view.covers.filter((x) => x.changeId === p.changeId && x.paymentId === p.paymentId).at(-1)!.id : null);
+      const w = await deps.changes.record(fresh.map((p) => toRecord(view, p, priceRefundKey(p.paymentId, p.changeId), now, saidIn(p))), null);
       if (!w.ok && w.conflict) continue;
       if (!w.ok) return waiting("store_unavailable");
     }
-    // Two refunds of one charge go one after the other, so the first one that is stopped stops the rest of that charge.
-    const stopped = new Map<string, ChangeSettlement>();
-    for (const a of [...view.recorded.filter(stands), ...added]) {
-      if (stopped.has(a.paymentId) || adjustmentMade(a, view.refunds)) continue;
-      const stop = stops(await requestBookingRefund(deps, { bookingId, paymentId: a.paymentId, trigger: "price_reduced", amountMinor: a.refundMinor, requestKey: priceRefundRequest(a.changeId), actorIsAdmin: true, actorUserId: SYSTEM, worker: true }));
-      if (stop) stopped.set(a.paymentId, stop);
+    for (const p of next) {
+      if (covered.has(p) || stopped.has(p.paymentId)) continue;
+      const stop = stops(await requestBookingRefund(deps, { bookingId, paymentId: p.paymentId, trigger: "price_reduced", amountMinor: p.refundMinor, requestKey: priceRefundRequest(p.changeId), actorIsAdmin: true, actorUserId: SYSTEM, worker: true }));
+      if (stop) stopped.set(p.paymentId, stop);
     }
     if (stopped.size > 0) return worst([...stopped.values()]);
     const after = await readChanges(deps, bookingId);
     if (after === "unreadable" || after === null) return waiting("store_unavailable");
-    return after.recorded.filter(stands).every((a) => adjustmentMade(a, after.refunds)) ? { state: "settled", compensation: null } : waiting("refund_on_its_way");
+    return [...partStandings(parts, after).values()].every((standing) => standing === "done") ? { state: "settled", compensation: null } : waiting("refund_on_its_way");
   }
   return waiting("recorded_by_another_call");
 }

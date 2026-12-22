@@ -51,6 +51,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   already_decided: [409, "Finance has already decided otherwise about one of these payments, and that decision stands."],
   changed_since: [409, "This payment changed while the provider was being read. Run this again."],
   not_a_duplicate: [409, "No other payment of this booking took money that still counts."],
+  replacement_required: [409, "This payment pays for the booking, and the one that would stay is only a second payment. Decide that the other one takes its place."],
   not_the_same_terms: [409, "The two payments are not about the same price for the same Buddy, so one cannot take the place of the other."],
   replacement_not_whole: [409, "The payment that would stay was not taken in full, or some of it went back."],
   evidence_differs: [409, "What the provider answered does not match this payment. Nothing was changed."],

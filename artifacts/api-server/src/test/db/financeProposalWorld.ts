@@ -85,7 +85,9 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   /** And one that knows the agreed changes as well. Without their tables it reads nothing and books nothing. */
   const changes = supabaseChangeRecords(bridge.client), withChanges: PaymentSliceDeps = { ...deps, store: withAgreedChanges(deps.store, changes), changes, obligations: supabaseObligations(bridge.client) };
 
-  const deliver = async (by = deps) => { for (const d of sim.control.deliveries()) assert.equal((await processPaymentWebhook(by, d)).httpStatus, 200); };
+  /** The last calls that the database turned down, to say with an assertion. */
+  const trouble = () => bridge.failed.slice(-3).join(" | ");
+  const deliver = async (by = deps) => { for (const d of sim.control.deliveries()) assert.equal((await processPaymentWebhook(by, d)).httpStatus, 200, trouble()); };
 
   /** A Buddy with a verified account and one confirmed booking that Ana has paid. */
   async function paid(name: string, by = deps): Promise<Earned> {
@@ -164,11 +166,9 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   const payable = async (b: Earned) => Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
 
   return {
-    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable,
+    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable, trouble,
     /** What leaves for Stripe from here on goes through this. Null: straight to the simulator. */
     through: (t: StripeTransport | null) => { transport = t ?? sim.transport; },
-    /** The last calls that the database turned down, to say with an assertion. */
-    trouble: () => bridge.failed.slice(-3).join(" | "),
     /** After every test: each request to Stripe was well formed, and the database bridge knew every query. */
     checked: () => { transport = sim.transport; assert.deepEqual(sim.violations, []); assert.deepEqual(bridge.unmodelled.splice(0), []); },
     async close() { _setTestServiceClient(null as never); await pool.end(); await w.close(); },

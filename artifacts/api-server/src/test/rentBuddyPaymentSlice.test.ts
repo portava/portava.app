@@ -2652,9 +2652,11 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   const october = () => { w.clock.now = new Date("2026-10-03T12:00:00.000Z"); };
 
   /** The database keeps these charges out of every payout, as it does when a review was opened after the planner had looked. */
-  function keepsOut(...ids: string[]): void {
+  function keepsOut(...ids: string[]): void { refusesBy("write refused", ...ids); }
+  /** And says why. */
+  function refusesBy(detail: string, ...ids: string[]): void {
     const { store } = w.deps;
-    w.deps = { ...w.deps, store: { ...store, movePaymentToPayout: async (held, payoutId, updatedAt) => (payoutId !== null && ids.includes(held.id) ? { ok: false, conflict: false, detail: "write refused" } : store.movePaymentToPayout(held, payoutId, updatedAt)) } };
+    w.deps = { ...w.deps, store: { ...store, movePaymentToPayout: async (held, payoutId, updatedAt) => (payoutId !== null && ids.includes(held.id) ? { ok: false, conflict: false, detail } : store.movePaymentToPayout(held, payoutId, updatedAt)) } };
   }
   /** Another Buddy with a paid booking. Their charge comes after those of the first one. */
   async function otherBuddy(): Promise<string> {
@@ -2699,7 +2701,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       // The database looks at the charges of the payout, as its rule does. This server knows nothing of it.
       let refused = 0;
       w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" && tied()[kept] === id ? (refused++, { ok: false, conflict: false, detail: name }) : store.transitionPayout(id, from, patch, expect)) } };
-      keepsOut(kept);
+      const word = name === "second_payment_undecided" ? "write refused" : name;
+      refusesBy(word, kept);
       const told = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [first], new Set(own))).body["results"])[0] as unknown;
       if (lost) {
         // The plan is taken back, and its charges cannot be let go yet: that is said, and running it again finishes it.
@@ -2708,7 +2711,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       } else assert.deepEqual(await told([]), { payoutId: first, result: name });
       assert.deepEqual([await told([]), refused, seen.requests, tied()], [{ payoutId: first, result: "skipped_carried_forward" }, 1, 0, { [kept]: null, [second]: null }]);
       const next = await planMonthlyPayouts(w.deps, POLICY, "2026-09");
-      assert.deepEqual([next.httpStatus, next.body["ineligible"]], [200, [{ paymentId: kept, reason: "held_by_the_database" }]]);
+      assert.deepEqual([next.httpStatus, next.body["ineligible"]], [200, [{ paymentId: kept, reason: word === "write refused" ? "held_by_the_database" : word }]]);
       const mine = tied()[second]!;
       assert.deepEqual([await runOnce(mine), w.store.payouts.get(mine)!.amountMinor, tied()[kept]], [{ payoutId: mine, result: "requested" }, 3600, null]);
       w.deps = without; w.clock.now = new Date("2026-11-03T12:00:00.000Z");
@@ -2726,6 +2729,22 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" ? { ok: false, conflict: false, detail: name } : store.transitionPayout(id, from, patch, expect)) } };
       assert.deepEqual(rows((await executePlannedPayouts(w.deps, [payoutId], new Set([own]))).body["results"]), [{ payoutId, result: said }]);
     }
+  });
+
+  it("nor when another run takes that plan back in between, so that nobody can see any more whose charges were in it", async () => {
+    w = world();
+    const paymentId = await finalisedPayment();
+    october();
+    await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+    const payoutId = tied()[paymentId]!, { store } = w.deps, name = "second_payment_undecided";
+    let others: unknown = null;
+    w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      if (patch.failureCode !== "no_answer_recorded") return store.transitionPayout(id, from, patch, expect);
+      if (others === null) { others = "running"; others = rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"]); }
+      return { ok: false, conflict: false, detail: name };
+    } } };
+    const told = rows((await executePlannedPayouts(w.deps, [payoutId], new Set([BOOKING]))).body["results"]);
+    assert.deepEqual([others, tied()[paymentId], told], [[{ payoutId, result: name }], null, [{ payoutId, result: "payments_changed" }]]);
   });
 
   it("a charge planned and sent in another month in between stays in that payout, and the new one cannot be sent", async () => {

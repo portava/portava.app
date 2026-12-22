@@ -9,7 +9,7 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
-import { guardPaymentProvider } from "../services/payments/PaymentProvider.js";
+import { guardPaymentProvider, intentHandle } from "../services/payments/PaymentProvider.js";
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { AdjustmentInstruction, DeliveryDecision } from "../services/payments/bookingPayments/changeAccounting.js";
@@ -18,7 +18,8 @@ import { settleBookingChanges, settleChangedBookings } from "../services/payment
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
-import type { BookingForPayment, BookingPaymentRecord } from "../services/payments/bookingPayments/model.js";
+import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
+import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { executePlannedPayouts, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { REFUND_LEASE_MS, REFUND_TRIGGERS, repeatRefund, requestBookingRefund, type RefundRequest } from "../services/payments/bookingPayments/refunds.js";
@@ -114,7 +115,25 @@ async function money() {
   const { capturedMinor, refundedMinor, refundOnItsWayMinor, refundOwedMinor, outstanding } = m.value;
   return [capturedMinor, refundedMinor, refundOnItsWayMinor, refundOwedMinor, outstanding?.serviceMinor ?? 0];
 }
+/** Why what is outstanding must not be charged yet, or why nobody can say what is. */
+async function chargeWaits() {
+  const view = await readChanges(deps, BOOKING);
+  assert.ok(view && view !== "unreadable");
+  const m = await bookingMoney(deps, view);
+  return m.ok ? m.value.chargeWaits : m.reason;
+}
 const NOTHING_WAITS = { state: "settled", compensation: null };
+const why = async () => { const got = await settle(); return got.state === "settled" ? got.state : got.reason; };
+/** Support refunds part of a charge. */
+async function goodwill(p: BookingPaymentRecord, amountMinor: number, requestKey = `goodwill-${amountMinor}`): Promise<RefundRecord> {
+  const { httpStatus, body } = await requestBookingRefund(deps, { bookingId: BOOKING, paymentId: p.id, trigger: "support_decision", amountMinor, requestKey, actorIsAdmin: true, actorUserId: "admin-1" });
+  assert.equal(httpStatus, 202, JSON.stringify(body));
+  await deliver();
+  return [...store.refunds.values()].at(-1)!;
+}
+const bounce = async (r: RefundRecord) => { fake.control.failRefund(store.refunds.get(r.id)!.refundRef!); await deliver(); };
+/** Finance closes a failed refund: it is not sent again, and this much of it was paid to the traveller in another way (rab_close_failed_refund, 4393). */
+const close = (r: RefundRecord, paidOutsideMinor: number) => store.refunds.set(r.id, { ...store.refunds.get(r.id)!, notRepeatedBy: "decision-1", givenUpMinor: r.amountMinor, paidOutsideMinor, givenUpByHandMinor: 0 });
 
 describe("a lower price goes back by itself", () => {
   it("40 to 30 to 25: 15 in all with its tax. The tip stays, and the books are those of a booking at 25", async () => {
@@ -138,7 +157,7 @@ describe("a lower price goes back by itself", () => {
     const { recordedAt, decidedAt, ...said } = changes.adjustments[1]!;
     assert.deepEqual(said, {
       changeId: "c2", paymentId: p.id, bookingId: BOOKING, request: key(p, "c2"), reason: "price_reduced", initiator: "traveller", originalServiceMinor: 4000, previousServiceMinor: 3000, revisedServiceMinor: 2500,
-      currency: "USD", consent: { party: "buddy", revision: 2 }, delivery: "not_started", serviceMinor: 500, taxMinor: 50, tipMinor: 0, refundMinor: 550, commissionMinor: 50, platformTaxMinor: 50,
+      currency: "USD", consent: { party: "buddy", revision: 2 }, delivery: "not_started", serviceMinor: 500, taxMinor: 50, tipMinor: 0, refundMinor: 550, commissionMinor: 50, platformTaxMinor: 50, coveredBy: null,
     });
     assert.ok(Date.parse(recordedAt) >= Date.parse(decidedAt));
     assert.deepEqual([...store.refunds.values()].map((r) => [r.reason, r.amountMinor, r.requestedByRole, r.requestedByPartyId]), [["price_reduced", 1100, "admin", null], ["price_reduced", 550, "admin", null]]);
@@ -288,7 +307,7 @@ describe("what was interrupted is finished, once", () => {
     agree(4000, 3000); fake.control.script.failNextOperation("refundPayment", "provider_unreachable");
     assert.equal((await settle()).state, "waiting");
     // Four others around it: two unreadable, and two whose lower price the Buddy never agreed to.
-    for (const [n, id] of ["a-1", "a-2", "z-1", "z-2"].entries()) changes.instructions.push({ ...changes.instructions[0]!, changeId: `x${n}`, bookingId: id, ...(n % 2 === 0 ? {} : { initiator: "traveller" as const }) });
+    for (const [n, id] of ["a-1", "a-2", "z-1", "z-2"].entries()) { store.bookings.set(id, { ...store.bookings.get(BOOKING)!, bookingId: id }); changes.instructions.push({ ...changes.instructions[0]!, changeId: `x${n}`, bookingId: id, ...(n % 2 === 0 ? {} : { initiator: "traveller" as const }) }); }
     const { listInstructions } = changes, seen: string[] = [];
     changes.listInstructions = async (id) => { if (id === "a-1" || id === "z-1") throw new Error("down (injected)"); return listInstructions(id); };
     const sweep = () => settleChangedBookings(deps, async (id, found) => { seen.push(`${id} ${found.reason}`); });
@@ -472,8 +491,11 @@ describe("a change is declined after Finance settled a second payment of the boo
   const settledByFinance = (paymentId: string, by?: string) => {
     const lost = Object.entries(store.disputeEvidence.get(paymentId) ?? {}).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : []));
     const decision = by ? { id: "decision-1", paymentId: by, outcome: "replacement" as const, replacesId: paymentId, lost } : { id: "decision-1", paymentId, outcome: "returned" as const, replacesId: null, lost };
-    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === BOOKING ? [decision] : [] }) } };
+    decisions.push(decision);
+    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === BOOKING ? decisions : [] }) } };
   };
+  let decisions: DuplicateDecision[] = [];
+  beforeEach(() => { decisions = []; });
 
   it("a dispute about a part of it was lost: the rest of its money is still here, so the decision does not settle it", async () => {
     await paid(4000, 0);
@@ -546,12 +568,25 @@ describe("a change is declined after Finance settled a second payment of the boo
     const got = await settle();
     assert.deepEqual([got.state === "held" && got.reason, sent.map(([k]) => k), changes.adjustments.map((a) => a.paymentId)], ["duplicate_reopened", [`rab-refund:${second.id}:provider_cancelled:full`], [second.id]]);
   });
+
+  it("the dispute turned, the second payment was given back, and Finance decided that it was one too many: the first one counts again, for a lower price and for the Buddy", async () => {
+    const { lost, second } = await replaced();
+    won(lost);
+    await goodwill(second, 4400);
+    agree(4000, 3000); sent = [];
+    assert.equal(await why(), "duplicate_reopened", "Finance has not decided about it yet");
+    settledByFinance(second.id);
+    await settle(); await deliver();
+    assert.deepEqual([await settle(), sent, await money()], [NOTHING_WAITS, [[key(store.payments.get(lost)!, "c1"), 1100]], [4400, 1100, 0, 0, 0]]);
+    completed();
+    assert.deepEqual(await plan(), { planned: [2700], waits: [] }, "nothing is left of the second one");
+    // Its refund fails at the bank after all: that decision does not stand any more, and nobody knows which of the two counts.
+    await bounce([...store.refunds.values()].find((x) => x.bookingPaymentId === second.id)!);
+    assert.deepEqual([await why(), (await plan()).planned], ["duplicate_reopened", []]);
+  });
 });
 
 describe("where the money stands: taken, given back, on its way back, still to go back, and still to be charged", () => {
-  /** Why what is outstanding must not be charged yet. */
-  const chargeWaits = async () => { const v = await readChanges(deps, BOOKING); assert.ok(v && v !== "unreadable"); const m = await bookingMoney(deps, v); return m.ok ? m.value.chargeWaits : m.reason; };
-
   it("40 to 30 to 35: 11 goes back, and only once it has is 5 charged. Neither is set off against the other", async () => {
     await paid();
     agree(4000, 3000);
@@ -616,6 +651,124 @@ describe("where the money stands: taken, given back, on its way back, still to g
   });
 });
 
+describe("money that went back for something else", () => {
+  it("a refund of support that failed at the bank is owed like any other: nothing more is charged before it has arrived", async () => {
+    const p = await paid(4000, 0), five = await goodwill(p, 500);
+    agree(4000, 5000);
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 500, 0, 0, 1000], null]);
+    await bounce(five);
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 0, 500, 1000], "refund_not_settled"]);
+    // The provider still counts it, so nobody can tell whether the traveller has it.
+    store.payments.set(p.id, { ...store.payments.get(p.id)!, amountRefundedMinor: 500 });
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 500, 0, 1000], "refund_not_settled"]);
+    store.payments.set(p.id, { ...store.payments.get(p.id)!, amountRefundedMinor: 0 });
+    close(five, 500);
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 0, 0, 1000], null], "Finance closed it");
+  });
+
+  it("the refund of a lower price failed, and Finance closed it: it is owed no more and a higher price can be charged. The Buddy waits, because the charge still has that money", async () => {
+    for (const outside of [1100, 0]) {
+      world(); await paid(4000, 0);
+      agree(4000, 3000); await settle(); await deliver();
+      const back = [...store.refunds.values()][0]!;
+      await bounce(back);
+      agree(3000, 3500);
+      assert.deepEqual([await why(), await chargeWaits()], ["refund_failed_before", "refund_not_settled"]);
+      close(back, outside); sent = [];
+      assert.deepEqual([await settle(), await money(), await chargeWaits(), sent], [NOTHING_WAITS, [4400, 0, 0, 0, 500], null, []], `${outside} paid outside`);
+      completed();
+      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+    }
+  });
+
+  it("everything was to go back, that refund failed and Finance closed it: the cancelled booking is settled", async () => {
+    const p = await paid(4000, 0);
+    decline(4000); await settle(); await deliver();
+    await bounce([...store.refunds.values()][0]!);
+    assert.equal(await why(), "refund_failed_before");
+    close([...store.refunds.values()][0]!, 4400); sent = [];
+    assert.deepEqual([await settle(), await money(), sent, first().id], [NOTHING_WAITS, [4400, 0, 0, 0, 0], [], p.id]);
+    completed();
+    assert.deepEqual((await plan()).planned, [], "and nobody pays the Buddy for it");
+  });
+
+  it("support refunded something before the price was lowered: that was for something else, and both go back", async () => {
+    const p = await paid(4000, 0);
+    await goodwill(p, 500); later(10 * 60_000);
+    agree(4000, 3000); await settle(); await deliver();
+    assert.deepEqual([await settle(), await money(), await chargeWaits()], [NOTHING_WAITS, [4400, 1600, 0, 0, 0], null]);
+    // And once a lower price is on record, a later refund of support changes nothing about it.
+    await goodwill(store.payments.get(p.id)!, 300);
+    assert.deepEqual([await settle(), await money(), changes.adjustments.map((a) => [a.refundMinor, a.coveredBy])], [NOTHING_WAITS, [4400, 1900, 0, 0, 0], [[1100, null]]]);
+    completed();
+    assert.deepEqual((await plan()).planned.length, 1);
+  });
+
+  for (const [how, back] of [["support refunded it", async (p: BookingPaymentRecord) => { await goodwill(p, 1100); }], ["somebody refunded it at the provider by hand", async (p: BookingPaymentRecord) => { assert.equal((await fake.refundPayment({ idempotencyKey: "by-hand", intent: intentHandle(p as never), amountMinor: 1100, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false })).status, "ok"); await deliver(); }]] as const) {
+    it(`the price was lowered and before anything was recorded ${how}: Finance says whether that was for the change, and then the rest follows by itself`, async () => {
+      for (const covers of [true, false]) {
+        world(); const p = await paid(4000, 0);
+        agree(4000, 3000); await back(first()); sent = [];
+        completed();
+        assert.deepEqual([await why(), await chargeWaits(), (await plan()).waits, sent, changes.adjustments], ["other_refund_on_charge", "other_refund_on_charge", ["change_not_settled"], [], []]);
+        changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers });
+        assert.deepEqual(await settle(), NOTHING_WAITS);
+        await deliver();
+        assert.deepEqual([await settle(), sent.length, changes.adjustments.map((a) => a.coveredBy), (await money())[1]], [NOTHING_WAITS, covers ? 0 : 1, [covers ? "said-1" : null], covers ? 1100 : 2200], String(covers));
+        assert.deepEqual((await plan()).planned, [covers ? 2700 : 1800]);
+      }
+    });
+  }
+
+  it("Finance said that other money covered the lower price: it has to be enough, and it has to stay gone", async () => {
+    const p = await paid(4000, 0);
+    agree(4000, 3000); agree(3000, 2500);
+    const r = await goodwill(p, 1100);
+    for (const changeId of ["c1", "c2"]) changes.covers.push({ id: `said-${changeId}`, changeId, paymentId: p.id, covers: true });
+    assert.deepEqual([await why(), changes.adjustments.map((a) => a.changeId), sent.length], ["other_refund_on_charge", ["c1"], 1], "11.00 are enough for the first change, and nothing is left of them for the second");
+    changes.covers.push({ id: "said-again", changeId: "c2", paymentId: p.id, covers: false });
+    await settle(); await deliver();
+    assert.deepEqual([await settle(), (await money())[1]], [NOTHING_WAITS, 1650]);
+    await bounce(r);
+    assert.deepEqual([await why(), await chargeWaits()], ["other_refund_on_charge", "other_refund_on_charge"], "it failed at the bank after all");
+    await goodwill(store.payments.get(p.id)!, 1100, "sent-again");
+    assert.deepEqual([await settle(), (await money())[1], await chargeWaits()], [NOTHING_WAITS, 1650, null]);
+  });
+
+  it("the booking was cancelled the ordinary way and all of it went back: a lower price from before gives nothing back beside it, recorded or not", async () => {
+    for (const recorded of [false, true]) {
+      world(); await paid(4000, 0);
+      agree(4000, 3000);
+      if (recorded) { store.failNext("insertRefund"); await settle(); assert.equal(changes.adjustments.length, 1); }
+      sent = [];
+      booking({ status: "cancelled_by_buddy", cancelledAt: now.toISOString() });
+      await stopCancelledBooking(deps, BOOKING);
+      assert.deepEqual([await settle(), changes.adjustments.length], [{ state: "waiting", reason: "refund_on_its_way" }, recorded ? 1 : 0], "nothing more is recorded while all of it is on its way");
+      await deliver();
+      assert.deepEqual([await settle(), sent.map(([, amount]) => amount), await money(), await chargeWaits()], [NOTHING_WAITS, ["full"], [4400, 4400, 0, 0, 0], null], String(recorded));
+    }
+  });
+
+  it("all of the first payment went back and the booking stands: nobody is asked for the difference to a higher price", async () => {
+    const p = await paid(4000, 0);
+    agree(4000, 5000); await goodwill(p, 4400);
+    assert.equal(await chargeWaits(), "payment_gone_back");
+    booking({ status: "cancelled_by_traveler" });
+    assert.deepEqual([await chargeWaits(), await money()], [null, [4400, 4400, 0, 0, 0]], "a cancelled booking has nothing more to pay");
+  });
+
+  it("a booking that nobody has paid yet is not settled, unless it is paid in cash or was cancelled", async () => {
+    const p = await paid(4000, 0);
+    store.payments.set(p.id, { ...p, state: "canceled", amountCapturedMinor: 0 });
+    agree(4000, 5000);
+    assert.equal(await chargeWaits(), "not_paid");
+    booking({ paymentMode: "deposit_plus_cash" });
+    assert.deepEqual([await chargeWaits(), await money()], [null, [0, 0, 0, 0, 0]]);
+    booking({ paymentMode: "full_in_app", status: "cancelled_by_traveler" });
+    assert.equal(await chargeWaits(), null);
+  });
+});
+
 describe("a dispute on a booking whose price was lowered", () => {
   it("lost: the Buddy bears what the lower price earned and Portava its own share, as for a booking at that price", async () => {
     // A booking at 30.00 from the start, and one that came down to it.
@@ -637,6 +790,22 @@ describe("a dispute on a booking whose price was lowered", () => {
       change();
       const got = await settle();
       assert.deepEqual([got.state === "held" && got.reason, sent], ["charge_disputed", []]);
+    }
+  });
+
+  it("holds its own charge and nothing else: what a lower price takes from the other one goes back, and the Buddy is paid for that one", async () => {
+    for (const outcome of ["open", "lost"] as const) {
+      world(); const p = await paid(4000, 0), extra = await increase(4000, 5000);
+      const d = fake.control.openDispute(store.payments.get(p.id)!.intentRef!, "fraudulent"); await deliver();
+      if (outcome === "lost") { fake.control.resolveDispute(d.disputeRef, "lost"); await deliver(); }
+      agree(5000, 4500); await settle(); await deliver();
+      assert.deepEqual([await settle(), sent, await chargeWaits()], [NOTHING_WAITS, [[key(extra, "c2"), 550]], "charge_disputed"], outcome);
+      completed();
+      const { planned, waits } = await plan();
+      assert.deepEqual([planned, waits], [[450], outcome === "open" ? ["not_settled"] : ["not_settled"]], outcome);
+      // A lower price that reaches down to the disputed charge waits for the dispute there. The other one gives back its share.
+      agree(4500, 3500); await settle(); await deliver();
+      assert.deepEqual([await why(), sent.slice(1), changes.adjustments.map((a) => [a.changeId, a.paymentId])], ["charge_disputed", [[key(extra, "c3"), 550]], [["c2", extra.id], ["c3", extra.id]]]);
     }
   });
 });

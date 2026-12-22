@@ -1,0 +1,53 @@
+-- Rollback of rabDuplicateDecisionsProposal.sql. For review; not registered.
+-- It goes after the rollbacks of bookingSupplementaryCaptureProposal.sql and rabChangeFinanceProposal.sql, which ask it what
+-- was decided, and before those of 4394 and 4393, which it is built on. Deploy the servers from before this file first.
+--
+-- It refuses once Finance has decided about a second payment: nothing else holds that. And as long as a booking that was paid
+-- twice waits for such a decision, because this file is what keeps the Buddy from being paid for both.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+LOCK TABLE public.rent_buddy_bookings,public.rent_buddy_booking_payments,public.rent_buddy_payment_refunds,public.rent_buddy_monthly_payouts,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
+DO $check$
+BEGIN
+ IF to_regclass('public.rab_change_adjustments') IS NOT NULL OR to_regclass('public.rab_supplementary_charges') IS NOT NULL THEN
+  RAISE EXCEPTION 'duplicate_decisions_still_read' USING HINT='Roll back the proposals that were installed after this one first.'; END IF;
+ IF EXISTS(SELECT FROM public.rab_finance_decisions WHERE kind IN ('duplicate_returned','duplicate_replacement')) THEN
+  RAISE EXCEPTION 'duplicate_decisions_in_use' USING HINT='Finance has decided about a second payment. That record is kept.'; END IF;
+ IF EXISTS(SELECT FROM (SELECT booking_id FROM public.rent_buddy_booking_payments WHERE amount_captured_minor>0 GROUP BY booking_id HAVING count(*)>1) b WHERE public.rab_second_payment_waits(b.booking_id)) THEN
+  RAISE EXCEPTION 'second_payment_undecided' USING HINT='A booking that was paid twice waits for Finance.'; END IF;
+END $check$;
+
+-- 4393's function, without the case that was put before the others.
+DO $rescue$
+DECLARE was text:=pg_get_functiondef('public.rab_rescue_finance_state(public.rent_buddy_bookings)'::regprocedure); ours text:='WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' ';
+BEGIN
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(was,ours,'');
+END $rescue$;
+DO $write_off$
+DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure);
+ ours text:=' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10);
+BEGIN
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(was,ours,'');
+END $write_off$;
+DROP TRIGGER rab_second_payment_payout_guard ON public.rent_buddy_monthly_payouts;
+DROP TRIGGER zz_rab_second_payment_replacement_guard ON public.rent_buddy_bookings;
+DROP FUNCTION public.rab_debt_is_repaid(uuid),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
+ public.rab_second_payment_waits(uuid),public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_duplicate_standing(uuid),
+ public.rab_duplicate_returned(uuid),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_refund_waits(public.rent_buddy_booking_payments);
+-- 4393's record again, with the five kinds it had.
+DROP INDEX public.rfd_duplicate,public.rfd_replaced;
+ALTER TABLE public.rab_finance_decisions
+ DROP CONSTRAINT rfd_replaces,
+ DROP CONSTRAINT rfd_subject,
+ DROP CONSTRAINT rab_finance_decisions_kind_check,
+ ADD CONSTRAINT rab_finance_decisions_kind_check CHECK(kind IN ('dispute_settled','debt_written_off','write_off_taken_back','fare_loss_written_off','refund_not_repeated')),
+ ADD CONSTRAINT rfd_subject CHECK(CASE kind
+  WHEN 'refund_not_repeated' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0
+  WHEN 'dispute_settled' THEN payment_id IS NOT NULL AND dispute_ref IS NOT NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor>=0
+  WHEN 'debt_written_off' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NOT NULL AND fare_key IS NULL AND amount_minor>0
+  WHEN 'write_off_taken_back' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NOT NULL AND fare_key IS NULL AND amount_minor<0
+  ELSE payment_id IS NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NOT NULL AND amount_minor>0 END),
+ DROP COLUMN replaces_id;
+COMMIT;

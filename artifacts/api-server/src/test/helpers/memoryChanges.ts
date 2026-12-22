@@ -4,7 +4,7 @@
  * where the journal and the fee rules read it, as the store does for a reviewed settlement.
  */
 import { allocationOf, type AdjustmentInstruction, type DeliveryDecision, type SupplementLink } from "../../services/payments/bookingPayments/changeAccounting.js";
-import type { AdjustmentRecord, ChangeRecords, CompensationRecord } from "../../services/payments/bookingPayments/changeRecords.js";
+import type { AdjustmentRecord, ChangeRecords, CompensationRecord, RefundCover } from "../../services/payments/bookingPayments/changeRecords.js";
 import type { MemoryStore } from "./memoryBookingPayments.js";
 
 export interface MemoryChanges extends ChangeRecords {
@@ -13,6 +13,7 @@ export interface MemoryChanges extends ChangeRecords {
   readonly adjustments: AdjustmentRecord[];
   readonly deliveries: DeliveryDecision[];
   readonly compensations: CompensationRecord[];
+  readonly covers: RefundCover[];
   /** How many bookings one page has. */
   pageSize: number;
   failNext(op: "listChangedBookings" | "listInstructions" | "listAdjustments" | "record"): void;
@@ -23,13 +24,14 @@ export function createMemoryChanges(store: MemoryStore): MemoryChanges {
   const down = { ok: false as const, detail: "down (injected)" };
   const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
   const c: MemoryChanges = {
-    instructions: [], links: [], adjustments: [], deliveries: [], compensations: [], pageSize: 2,
+    instructions: [], links: [], adjustments: [], deliveries: [], compensations: [], covers: [], pageSize: 2,
     failNext(op) { failing.add(op); },
     listInstructions: async (id) => (fails("listInstructions") ? down : { ok: true, value: copy(c.instructions.filter((i) => i.bookingId === id)) }),
     listSupplementLinks: async (id) => ({ ok: true, value: copy(c.links.filter((l) => store.payments.get(l.paymentId)?.bookingId === id)) }),
     listAdjustments: async (id) => (fails("listAdjustments") ? down : { ok: true, value: copy(c.adjustments.filter((a) => a.bookingId === id)) }),
     readDelivery: async (id) => ({ ok: true, value: copy(c.deliveries.find((d) => c.instructions.some((i) => i.changeId === d.changeId && i.bookingId === id)) ?? null) }),
     readCompensation: async (id) => ({ ok: true, value: copy(c.compensations.find((x) => x.bookingId === id) ?? null) }),
+    listRefundCovers: async (id) => ({ ok: true, value: copy(c.covers.filter((x) => c.instructions.some((i) => i.changeId === x.changeId && i.bookingId === id))) }),
     listChangedBookings: async (after) => {
       if (fails("listChangedBookings")) return down;
       const all = [...new Set(c.instructions.map((i) => i.bookingId))].filter((id) => after === null || id > after).sort();

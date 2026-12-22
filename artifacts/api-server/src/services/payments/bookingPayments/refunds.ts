@@ -40,7 +40,7 @@
  */
 import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import { agreedFee, refundFeeMinor } from "./lossShare.js";
+import { agreedFee, refundFeeInAllMinor, refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
 import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { payoutMayHaveLeft } from "./payouts.js";
@@ -119,13 +119,14 @@ const forAnAmount = (trigger: RefundTrigger): boolean => trigger === "support_de
 /**
  * The fee Finance approved to give back on this charge, or null when no review stands on it. Read from the immutable
  * decision, so a repeated request asks for the same total whatever has been booked in between. With the key of an agreed
- * price change, the total up to that change.
+ * price change, the total up to that change, and `pricesMinor`: what the prices up to it give back.
  */
-async function approvedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, key?: string): Promise<{ readonly ok: true; readonly value: number | null } | { readonly ok: false }> {
+async function approvedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, key?: string): Promise<{ readonly ok: true; readonly value: number | null; readonly pricesMinor: number | null } | { readonly ok: false }> {
   const p = await deps.store.findPaymentByIntent(payment.provider, payment.intentRef ?? "");
   if (!p.ok || !p.value) return { ok: false };
   const a = p.value.refundAllocation, upTo = a?.parts && key !== undefined ? a.parts.findIndex((x) => x.request === attemptOf(key).request) : -1;
-  return { ok: true, value: agreedFee(a, upTo < 0 ? Infinity : a!.parts!.slice(0, upTo + 1).reduce((n, x) => n + x.refundMinor, 0)).approvedFeeMinor };
+  const pricesMinor = upTo < 0 ? null : a!.parts!.slice(0, upTo + 1).reduce((n, x) => n + x.refundMinor, 0);
+  return { ok: true, value: agreedFee(a, pricesMinor ?? Infinity).approvedFeeMinor, pricesMinor };
 }
 
 const canReturnExactFee = (deps: PaymentSliceDeps): boolean => deps.provider.capabilities().exactPlatformFeeReturn;
@@ -178,7 +179,13 @@ async function returnsFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
     if (agreed.value !== null) return true;
   }
   const amount = asked === p.amountCapturedMinor - p.amountRefundedMinor ? "full" : asked;
-  if (approved !== null) return proportionFits(p, amount, approved);
+  if (approved !== null) {
+    const a = await approvedFee(deps, payment, key);
+    if (!a.ok) return false;
+    // Money that went back for something else had its ordinary part of the fee: that is not in the way of a price change.
+    return proportionFits(p, amount, a.pricesMinor === null || amount === "full" ? approved : refundFeeInAllMinor({ capturedMinor: p.amountCapturedMinor, refundedMinor: p.amountRefundedMinor + amount, feeCollectedMinor: p.platformFeeCollectedMinor,
+      approvedFeeMinor: approved, reviewedRefundMinor: a.pricesMinor }));
+  }
   const { request } = attemptOf(key), others = refunds.filter((r) => attemptOf(r.idempotencyKey).request !== request);
   return feeStillDue(p, amount, refundDecidedMinor(p, others) + (amount === "full" ? 0 : amount));
 }
