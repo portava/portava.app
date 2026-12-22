@@ -251,6 +251,18 @@ describe("owner decisions of 2026-12-22, Roam: what the database already keeps",
     assert.deepEqual([...(await ended.durable()).consented].sort(), [...ended.people].sort());
   });
 
+  it("price decision: a Roam outing stores no price or currency, so nothing payable can change under an approval", async () => {
+    // What a member approves is the checkpoint. If a payable amount is ever stored for an outing, a change to it has to
+    // end the approvals too (the owner's decision), and this test is the reminder.
+    const money = await w.root.all<Json>(`SELECT table_name||'.'||column_name AS c FROM information_schema.columns
+      WHERE table_schema='public' AND table_name IN ('roam_occurrences','roam_trip_links','roam_parties','roam_delegations','roam_core_jobs')
+        AND column_name ~* '(price|currency|amount|fee|cost|minor|usd)' ORDER BY 1`);
+    assert.deepEqual(money.map((m) => m.c), []);
+    const stored = await w.root.one<number>(`SELECT count(*)::int FROM information_schema.columns
+      WHERE table_schema='public' AND table_name IN ('roam_occurrences','roam_trip_links','roam_parties','roam_delegations','roam_core_jobs')`);
+    assert.ok(stored > 20, `the five tables were read: ${stored} columns`);
+  });
+
   it("decision 6: after a late withdrawal the party's places are held for 600 seconds", async () => {
     assert.equal(await w.root.one<number>("SELECT public.roam_withdrawal_hold_seconds()"), 600);
     const s = await r.stop();
@@ -292,6 +304,33 @@ describe("owner decisions of 2026-12-22, Buddy: what the database already keeps"
     const d = await a.durable();
     assert.deepEqual([d.status, d.confirmations, d.charges, d.notices, d.events, d.operations.map((o) => [o.state, o.receipt])],
       ["scheduled", [done.receipt], 0, 1, 1, [["confirmed", done.receipt]]]);
+  });
+
+  it("price decision: the price and terms of a reviewed Buddy offer cannot change in place, and an approval for another amount or currency reserves nothing", async () => {
+    const a = await r.appointment(), op = randomUUID();
+    assert.equal(await a.attest(op), "recorded");
+    assert.equal(await a.reserve(op), "held");
+    // The payable price, the place, the time, the length and the party of a quoted offer are fixed. New terms are a new offer with its own review.
+    for (const change of ["reviewed_total_minor=reviewed_total_minor+100", "total_usd=total_usd+1", "rab_meeting_label='Elsewhere'",
+      "rab_starts_at=rab_starts_at+interval '1 hour'", "duration_h=duration_h+1", "group_size=group_size+1"])
+      await assert.rejects(w.root.all(`UPDATE public.rent_buddy_bookings SET ${change} WHERE id=$1`, [a.booking]), /immutable_appointment_terms/, change);
+    assert.equal((await a.review()).review, a.reviewed, "the review still names the terms that were approved");
+    const done = await a.execute(op);
+    assert.equal(done.state, "confirmed", JSON.stringify(done));
+
+    // An approval that names another amount, or another currency, is not an approval of this offer.
+    const b = await r.appointment();
+    const dearer = randomUUID(), foreign = randomUUID();
+    await b.attest(dearer, r.service, { amount: b.terms.amount + 100 });
+    const more = (await b.reserve(dearer, r.service, { amount: b.terms.amount + 100 })) as unknown as Json;
+    assert.match(String(more.raised), /fresh_payer_approval_required|payer_evidence_required/, JSON.stringify(more));
+    assert.equal(await b.attest(foreign), "recorded");
+    const [sql, args] = b.statement.reserve(foreign);
+    assert.ok(sql.includes("'USD'"));
+    const other = await r.service.one<Json>(sql.replace("'USD'", "'EUR'"), args).then((v) => ({ raised: undefined, v }), (err: Error) => ({ raised: err.message, v: null }));
+    assert.match(String(other.raised), /fresh_payer_approval_required|payer_evidence_required/, JSON.stringify(other));
+    const d = await b.durable();
+    assert.deepEqual([d.status, d.operations, d.confirmations, d.charges], ["requested", [], [], 0]);
   });
 
   it("decision 5: failed attempts stay on record, and the retry that follows them is the one capture", async () => {
