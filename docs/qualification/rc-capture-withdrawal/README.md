@@ -439,7 +439,7 @@ payment already taken, a request to cancel and each answer to it, and the hold a
 payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
-Deliberate faults, 107 in 4395, 46 in the server code, five in the screens and one in the test harness,
+Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
 were each caught by at least one of these tests.
 
 ## Run it
