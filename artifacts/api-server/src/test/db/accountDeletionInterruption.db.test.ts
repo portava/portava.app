@@ -1646,6 +1646,33 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       assert.deepEqual([await operator('close', second), await held()], [{ closed: true }, [free, free, free, free]], told);
     }
   });
+  it('closing a case cannot erase the payer while an accepted refund awaits its final event', async () => {
+    const s = await subject();
+    const id = await fare(s.user, { seen: 'captured', credit: 'open' });
+    await unguarded(`UPDATE trail_fare_credit_requests SET asked_at=now()-interval '2 hours' WHERE instruction='${id}'`);
+    assert.deepEqual([await openCase(id), await paymentOpen(s.user)], [true, true]);
+    assert.deepEqual(await operator('close', id), { closed: true });
+    // Closing the listing ends the operator hold. The pending processor operation independently holds deletion.
+    const holds = async () => [await paymentOpen(s.user), await needsOperator(s.user)];
+    assert.deepEqual([await openCase(id), await holds()], [false, [true, false]]);
+    const before = await snapshot(s);
+    const outcomes = await replay(s);
+    assert.ok(outcomes.length > 0);
+    for (const outcome of outcomes) {
+      assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment' }]);
+    }
+    assert.deepEqual(await snapshot(s), before);
+    // A posted movement without the matching returned amount transfers the hold to 4411.
+    await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key)
+      VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${(id + id).replaceAll('-', '')}')`);
+    assert.deepEqual(await holds(), [false, true]);
+    await wentBack(id, 49);
+    assert.deepEqual(await holds(), [false, true]);
+    await wentBack(id, 50, 2);
+    assert.deepEqual(await holds(), [false, false]);
+    assert.equal((await alone(s)).ok, true);
+    await assertComplete(s);
+  });
   it('a refund that never arrived holds on after an operator closed the case, until the money is back', async () => {
     for (const [told, shape] of [['refused, and nobody else can pay', { credit: 'no effect', shared: true }], ['failed after it was reported, and nobody else can pay', { credit: 'posted', shared: true }], ['refused', { credit: 'no effect' }], ['failed after it was reported', { credit: 'posted' }]] as Array<[string, Fare]>) {
       const user = await stranger(), id = await fare(user, { seen: 'captured', ...shape }), other = await stranger(); assert.deepEqual([await needsOperator(user), await needsOperator(other)], [true, false], told);
