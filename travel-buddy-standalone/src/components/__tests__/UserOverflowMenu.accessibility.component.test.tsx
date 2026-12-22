@@ -228,6 +228,15 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
       expect(focus).not.toHaveBeenCalled();
     });
 
+    // iOS puts focus back on the opener when the first menu closes, behind the new sheet.
+    it('moves focus to its title once it is on screen', async () => {
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet(action);
+      await act(async () => { shownModal().props.onShow?.(); });
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(focus.mock.calls[0][0].props.accessibilityRole).toBe('header');
+    });
+
     it.each(exits)('returns to the opener once when closed by %s', async (_name, exit) => {
       await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
       await openSheet(action);
@@ -252,8 +261,11 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     await render(<UserOverflowMenu userId="mai" displayName="Mai" isMuted={on} isRestricted={on} />);
     await openSheet(action);
     await submit(action);
-    if (os === 'ios') expect(announce).not.toHaveBeenCalled();
     await expectReturned();
+    // iOS lands the focus move about 0.8 s later and cuts off earlier speech.
+    await act(async () => { jest.advanceTimersByTime(900); });
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(1000); });
     expect(announce.mock.calls).toEqual([[said, { queue: true }]]);
     expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]);
   });
